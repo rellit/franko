@@ -68,7 +68,8 @@ jobs:
       - name: Testserver starten
         run: docker compose -f tests/docker-compose.yml up -d --wait
       - name: Integrationstests
-        run: cargo test -p franko-imap -p franko-smtp --features it -- --ignored
+        # Die 100k-Messung läuft nur von Hand (Release-Build, siehe M03).
+        run: cargo test -p franko-imap -p franko-smtp --features it -- --ignored --skip header_sync_100k
       - name: Server-Logs bei Fehlern
         if: failure()
         run: docker compose -f tests/docker-compose.yml logs

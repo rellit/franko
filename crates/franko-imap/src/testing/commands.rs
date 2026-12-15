@@ -1,0 +1,542 @@
+//! Postfach-Befehle des Mock-Servers (nach der Anmeldung).
+
+use std::io;
+
+use tokio::io::AsyncWriteExt;
+use tokio::sync::broadcast;
+
+use super::mailstore::{body_structure, envelope, mailbox as mbox, same_name};
+use super::{Conn, EventKind, MockEvent};
+use crate::proto::{format_internal_date, parse_internal_date, parse_set, uid_set};
+
+/// Ab dieser Größe schreibt FETCH seinen Puffer weg.
+const FLUSH_AT: usize = 64 * 1024;
+
+fn flag_list(flags: &[String]) -> String {
+    format!("({})", flags.join(" "))
+}
+
+fn text(a: &[u8]) -> String {
+    String::from_utf8_lossy(a).into_owned()
+}
+
+fn in_set(set: &[std::ops::RangeInclusive<u32>], uid: u32) -> bool {
+    set.iter().any(|r| r.contains(&uid))
+}
+
+/// Zahl nach einem Schlüsselwort, z. B. `CHANGEDSINCE 7`.
+fn number_after(text: &str, key: &str) -> Option<u64> {
+    let start = text.find(key)? + key.len();
+    let digits: String = text[start..]
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
+async fn send_bytes(c: &mut Conn, bytes: &[u8]) -> io::Result<()> {
+    c.stream.write_all(bytes).await?;
+    c.stream.flush().await
+}
+
+pub(super) async fn mailbox(
+    c: &mut Conn,
+    tag: &str,
+    name: &str,
+    args: &[Vec<u8>],
+) -> io::Result<()> {
+    let arg = |i: usize| args.get(i).map(|a| text(a)).unwrap_or_default();
+    let rest = |from: usize| {
+        args.get(from..)
+            .unwrap_or_default()
+            .iter()
+            .map(|a| text(a))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    match name {
+        "ENABLE" => {
+            let mut enabled = Vec::new();
+            for a in args {
+                let a = text(a).to_ascii_uppercase();
+                if a == "QRESYNC" && c.cfg.qresync {
+                    c.qresync = true;
+                    enabled.push(a);
+                } else if a == "CONDSTORE" && c.cfg.condstore {
+                    enabled.push(a);
+                }
+            }
+            if !enabled.is_empty() {
+                c.send(&format!("* ENABLED {}\r\n", enabled.join(" ")))
+                    .await?;
+            }
+            c.finish(tag, "OK ENABLE erledigt").await
+        }
+        "LIST" => {
+            let extra = rest(2).to_ascii_uppercase();
+            if extra.contains("RETURN") && !c.cfg.list_extended {
+                return c.finish(tag, "BAD RETURN unbekannt").await;
+            }
+            let subscribed = extra.contains("SUBSCRIBED");
+            let out = list_lines(c, "LIST", subscribed, false);
+            c.send(&out).await?;
+            c.finish(tag, "OK LIST erledigt").await
+        }
+        "LSUB" => {
+            let out = list_lines(c, "LSUB", false, true);
+            c.send(&out).await?;
+            c.finish(tag, "OK LSUB erledigt").await
+        }
+        "SELECT" | "EXAMINE" => select(c, tag, name, &arg(0), &rest(1)).await,
+        "STATUS" => {
+            let line = {
+                let store = c.shared.store();
+                store.folder(&arg(0)).filter(|f| f.selectable).map(|f| {
+                    let mut items = format!(
+                        "MESSAGES {} UIDNEXT {} UIDVALIDITY {} UNSEEN {}",
+                        f.messages.len(),
+                        f.uidnext,
+                        f.uidvalidity,
+                        f.unseen()
+                    );
+                    if c.cfg.condstore {
+                        items.push_str(&format!(" HIGHESTMODSEQ {}", f.highestmodseq));
+                    }
+                    format!("* STATUS {} ({items})\r\n", mbox(&f.name))
+                })
+            };
+            match line {
+                Some(l) => {
+                    c.send(&l).await?;
+                    c.finish(tag, "OK STATUS erledigt").await
+                }
+                None => c.finish(tag, "NO Ordner unbekannt").await,
+            }
+        }
+        "UID FETCH" => fetch(c, tag, &arg(0), &rest(1)).await,
+        "UID SEARCH" => {
+            let Some(sel) = c.selected.clone() else {
+                return c.finish(tag, "BAD Kein Ordner gewählt").await;
+            };
+            let query = rest(0).to_ascii_uppercase();
+            let uids: Vec<String> = {
+                let store = c.shared.store();
+                let f = store.folder(&sel).expect("gewählt");
+                let set = query
+                    .strip_prefix("UID ")
+                    .map(|s| parse_set(s.trim(), f.max_uid()));
+                f.messages
+                    .iter()
+                    .filter(|m| set.as_ref().is_none_or(|s| in_set(s, m.uid)))
+                    .map(|m| m.uid.to_string())
+                    .collect()
+            };
+            let mut line = String::from("* SEARCH");
+            for u in uids {
+                line.push(' ');
+                line.push_str(&u);
+            }
+            line.push_str("\r\n");
+            c.send(&line).await?;
+            c.finish(tag, "OK SEARCH erledigt").await
+        }
+        "UID STORE" => store(c, tag, &arg(0), &arg(1), &rest(2)).await,
+        "APPEND" => append(c, tag, args).await,
+        "NOTIFY" => {
+            if !c.cfg.notify {
+                return c.finish(tag, "BAD NOTIFY unbekannt").await;
+            }
+            c.notify = !rest(0).eq_ignore_ascii_case("NONE");
+            c.finish(tag, "OK NOTIFY erledigt").await
+        }
+        "UNSELECT" | "CLOSE" => {
+            c.selected = None;
+            c.finish(tag, &format!("OK {name} erledigt")).await
+        }
+        _ => c.finish(tag, "BAD Unbekannter Befehl").await,
+    }
+}
+
+fn list_lines(c: &Conn, kind: &str, with_subscribed: bool, only_subscribed: bool) -> String {
+    let store = c.shared.store();
+    let delimiter = store.delimiter;
+    let mut out = String::new();
+    for f in &store.folders {
+        if only_subscribed && !f.subscribed {
+            continue;
+        }
+        let mut attrs: Vec<&str> = Vec::new();
+        if !f.selectable {
+            attrs.push("\\Noselect");
+        }
+        attrs.push(if store.has_children(&f.name) {
+            "\\HasChildren"
+        } else {
+            "\\HasNoChildren"
+        });
+        if c.cfg.special_use
+            && kind == "LIST"
+            && let Some(su) = &f.special_use
+        {
+            attrs.push(su);
+        }
+        if with_subscribed && f.subscribed {
+            attrs.push("\\Subscribed");
+        }
+        out.push_str(&format!(
+            "* {kind} ({}) \"{delimiter}\" {}\r\n",
+            attrs.join(" "),
+            mbox(&f.name)
+        ));
+    }
+    out
+}
+
+async fn select(c: &mut Conn, tag: &str, cmd: &str, name: &str, params: &str) -> io::Result<()> {
+    let params = params.to_ascii_uppercase();
+    if params.contains("QRESYNC") && !c.qresync {
+        return c.finish(tag, "BAD QRESYNC nicht eingeschaltet").await;
+    }
+    if params.contains("CONDSTORE") && !c.cfg.condstore {
+        return c.finish(tag, "BAD CONDSTORE unbekannt").await;
+    }
+    let out = {
+        let store = c.shared.store();
+        match store.folder(name).filter(|f| f.selectable) {
+            None => None,
+            Some(f) => {
+                let mut out = String::from(
+                    "* FLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft)\r\n\
+                     * OK [PERMANENTFLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*)] ok\r\n",
+                );
+                out.push_str(&format!("* {} EXISTS\r\n* 0 RECENT\r\n", f.messages.len()));
+                out.push_str(&format!(
+                    "* OK [UIDVALIDITY {}] UIDs valid\r\n",
+                    f.uidvalidity
+                ));
+                out.push_str(&format!(
+                    "* OK [UIDNEXT {}] Predicted next UID\r\n",
+                    f.uidnext
+                ));
+                if c.cfg.condstore {
+                    out.push_str(&format!(
+                        "* OK [HIGHESTMODSEQ {}] Highest\r\n",
+                        f.highestmodseq
+                    ));
+                }
+                if let Some(start) = params.find("QRESYNC (") {
+                    let inner = &params[start + "QRESYNC (".len()..];
+                    let inner = inner.split(')').next().unwrap_or_default();
+                    let mut parts = inner.split_whitespace();
+                    let validity: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+                    let since: u64 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+                    let known = parts
+                        .next()
+                        .map(|s| parse_set(s.trim_matches('('), f.uidnext));
+                    if validity == f.uidvalidity {
+                        let mut gone: Vec<u32> = f
+                            .expunged
+                            .iter()
+                            .filter(|(u, m)| {
+                                *m > since && known.as_ref().is_none_or(|k| in_set(k, *u))
+                            })
+                            .map(|(u, _)| *u)
+                            .collect();
+                        gone.sort_unstable();
+                        if !gone.is_empty() {
+                            out.push_str(&format!("* VANISHED (EARLIER) {}\r\n", uid_set(&gone)));
+                        }
+                        for (i, m) in f.messages.iter().enumerate() {
+                            if m.modseq > since {
+                                out.push_str(&format!(
+                                    "* {} FETCH (UID {} FLAGS {} MODSEQ ({}))\r\n",
+                                    i + 1,
+                                    m.uid,
+                                    flag_list(&m.flags),
+                                    m.modseq
+                                ));
+                            }
+                        }
+                    }
+                }
+                Some((out, f.name.clone()))
+            }
+        }
+    };
+    let Some((out, folder)) = out else {
+        c.selected = None;
+        return c.finish(tag, "NO Ordner unbekannt").await;
+    };
+    c.send(&out).await?;
+    c.selected = Some(folder);
+    c.read_only = cmd == "EXAMINE";
+    let mode = if c.read_only {
+        "READ-ONLY"
+    } else {
+        "READ-WRITE"
+    };
+    c.finish(tag, &format!("OK [{mode}] {cmd} erledigt")).await
+}
+
+async fn fetch(c: &mut Conn, tag: &str, set: &str, items: &str) -> io::Result<()> {
+    let Some(sel) = c.selected.clone() else {
+        return c.finish(tag, "BAD Kein Ordner gewählt").await;
+    };
+    let items = items.to_ascii_uppercase();
+    let changed_since = number_after(&items, "CHANGEDSINCE");
+    let want = |w: &str| items.contains(w);
+    let (flags, envelope_, structure, date, size) = (
+        want("FLAGS"),
+        want("ENVELOPE"),
+        want("BODYSTRUCTURE"),
+        want("INTERNALDATE"),
+        want("RFC822.SIZE"),
+    );
+    let modseq = c.cfg.condstore && (want("MODSEQ") || changed_since.is_some());
+    let body = want("BODY[]") || want("BODY.PEEK[]");
+    let messages: Vec<(usize, super::MockMessage)> = {
+        let store = c.shared.store();
+        let f = store.folder(&sel).expect("gewählt");
+        let set = parse_set(set, f.max_uid());
+        f.messages
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| in_set(&set, m.uid) && changed_since.is_none_or(|cs| m.modseq > cs))
+            .map(|(i, m)| (i + 1, m.clone()))
+            .collect()
+    };
+    let mut out: Vec<u8> = Vec::with_capacity(FLUSH_AT * 2);
+    for (seq, m) in messages {
+        out.extend_from_slice(format!("* {seq} FETCH (UID {}", m.uid).as_bytes());
+        if flags {
+            out.extend_from_slice(format!(" FLAGS {}", flag_list(&m.flags)).as_bytes());
+        }
+        if modseq {
+            out.extend_from_slice(format!(" MODSEQ ({})", m.modseq).as_bytes());
+        }
+        if date {
+            out.extend_from_slice(
+                format!(
+                    " INTERNALDATE \"{}\"",
+                    format_internal_date(m.internal_date)
+                )
+                .as_bytes(),
+            );
+        }
+        if size {
+            out.extend_from_slice(format!(" RFC822.SIZE {}", m.raw.len()).as_bytes());
+        }
+        if envelope_ {
+            out.extend_from_slice(format!(" ENVELOPE {}", envelope(&m.raw)).as_bytes());
+        }
+        if structure {
+            out.extend_from_slice(format!(" BODYSTRUCTURE {}", body_structure(&m.raw)).as_bytes());
+        }
+        if body {
+            out.extend_from_slice(format!(" BODY[] {{{}}}\r\n", m.raw.len()).as_bytes());
+            out.extend_from_slice(&m.raw);
+        }
+        out.extend_from_slice(b")\r\n");
+        if out.len() >= FLUSH_AT {
+            send_bytes(c, &out).await?;
+            out.clear();
+        }
+    }
+    send_bytes(c, &out).await?;
+    c.finish(tag, "OK FETCH erledigt").await
+}
+
+async fn store(c: &mut Conn, tag: &str, set: &str, op: &str, flags: &str) -> io::Result<()> {
+    let Some(sel) = c.selected.clone() else {
+        return c.finish(tag, "BAD Kein Ordner gewählt").await;
+    };
+    if c.read_only {
+        return c.finish(tag, "NO Ordner nur lesend geöffnet").await;
+    }
+    let op = op.to_ascii_uppercase();
+    let silent = op.ends_with(".SILENT");
+    let flags: Vec<String> = flags
+        .trim()
+        .trim_start_matches('(')
+        .trim_end_matches(')')
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    let (changed, out) = {
+        let mut store = c.shared.store();
+        let f = store.folder_mut(&sel).expect("gewählt");
+        let set = parse_set(set, f.max_uid());
+        let mut changed = Vec::new();
+        let mut out = String::new();
+        for i in 0..f.messages.len() {
+            if !in_set(&set, f.messages[i].uid) {
+                continue;
+            }
+            let before = f.messages[i].flags.clone();
+            let mut now = before.clone();
+            if op.starts_with('+') {
+                for fl in &flags {
+                    if !now.iter().any(|x| x.eq_ignore_ascii_case(fl)) {
+                        now.push(fl.clone());
+                    }
+                }
+            } else if op.starts_with('-') {
+                now.retain(|x| !flags.iter().any(|fl| fl.eq_ignore_ascii_case(x)));
+            } else {
+                now.clone_from(&flags);
+            }
+            if now != before {
+                let modseq = f.next_modseq();
+                let m = &mut f.messages[i];
+                m.flags = now;
+                m.modseq = modseq;
+                changed.push(m.uid);
+            }
+            if !silent {
+                let m = &f.messages[i];
+                out.push_str(&format!(
+                    "* {} FETCH (UID {} FLAGS {})\r\n",
+                    i + 1,
+                    m.uid,
+                    flag_list(&m.flags)
+                ));
+            }
+        }
+        (changed, out)
+    };
+    for uid in changed {
+        c.shared.emit(c.id, &sel, EventKind::Flags(uid));
+    }
+    c.send(&out).await?;
+    c.finish(tag, "OK STORE erledigt").await
+}
+
+async fn append(c: &mut Conn, tag: &str, args: &[Vec<u8>]) -> io::Result<()> {
+    if args.len() < 2 {
+        return c.finish(tag, "BAD APPEND braucht Ordner und Mail").await;
+    }
+    let name = text(&args[0]);
+    let raw = &args[args.len() - 1];
+    let middle = args[1..args.len() - 1]
+        .iter()
+        .map(|a| text(a))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (flags, date) = match middle.strip_prefix('(') {
+        Some(rest) => {
+            let (inside, after) = rest.split_once(')').unwrap_or((rest, ""));
+            (
+                inside.split_whitespace().map(String::from).collect(),
+                after.trim().to_string(),
+            )
+        }
+        None => (Vec::new(), middle.trim().to_string()),
+    };
+    let date = parse_internal_date(&date).unwrap_or(1_797_321_600);
+    let result = {
+        let mut store = c.shared.store();
+        store.folder_mut(&name).filter(|f| f.selectable).map(|f| {
+            let uid = f.append(raw, &flags, date);
+            (f.uidvalidity, uid, f.name.clone())
+        })
+    };
+    match result {
+        Some((validity, uid, folder)) => {
+            c.shared.emit(c.id, &folder, EventKind::New);
+            c.finish(
+                tag,
+                &format!("OK [APPENDUID {validity} {uid}] APPEND erledigt"),
+            )
+            .await
+        }
+        None => c.finish(tag, "NO [TRYCREATE] Ordner unbekannt").await,
+    }
+}
+
+/// IDLE bis `DONE`; meldet dabei Änderungen anderer Verbindungen. `false`: Verbindung zu.
+pub(super) async fn idle(
+    c: &mut Conn,
+    tag: &str,
+    events: &mut broadcast::Receiver<MockEvent>,
+) -> io::Result<bool> {
+    c.send("+ idling\r\n").await?;
+    loop {
+        tokio::select! {
+            frame = c.read_frame() => {
+                return match frame? {
+                    Some(f) if f.trim_ascii().eq_ignore_ascii_case(b"DONE") => {
+                        c.send(&format!("{tag} OK IDLE beendet\r\n")).await?;
+                        Ok(true)
+                    }
+                    Some(_) => {
+                        c.send(&format!("{tag} BAD DONE erwartet\r\n")).await?;
+                        Ok(true)
+                    }
+                    None => Ok(false),
+                };
+            }
+            ev = events.recv() => match ev {
+                Ok(ev) => {
+                    if let Some(line) = notification(c, &ev) {
+                        c.send(&line).await?;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    let count = c.selected.as_ref().and_then(|s| {
+                        c.shared.store().folder(s).map(|f| f.messages.len())
+                    });
+                    if let Some(n) = count {
+                        c.send(&format!("* {n} EXISTS\r\n")).await?;
+                    }
+                }
+                Err(broadcast::error::RecvError::Closed) => return Ok(false),
+            },
+        }
+    }
+}
+
+/// Was eine Verbindung im IDLE über eine Änderung erfährt.
+fn notification(c: &Conn, ev: &MockEvent) -> Option<String> {
+    if ev.origin == c.id {
+        return None;
+    }
+    let store = c.shared.store();
+    let f = store.folder(&ev.folder)?;
+    let selected = c.selected.as_deref().is_some_and(|s| same_name(s, &f.name));
+    if selected {
+        return Some(match &ev.kind {
+            EventKind::New | EventKind::Reset => format!("* {} EXISTS\r\n", f.messages.len()),
+            EventKind::Flags(uid) => {
+                let seq = f.seq_of(*uid)?;
+                let m = &f.messages[seq - 1];
+                let modseq = if c.cfg.condstore {
+                    format!(" MODSEQ ({})", m.modseq)
+                } else {
+                    String::new()
+                };
+                format!(
+                    "* {seq} FETCH (UID {uid} FLAGS {}{modseq})\r\n",
+                    flag_list(&m.flags)
+                )
+            }
+            EventKind::Expunge { uid, seq } => {
+                if c.qresync {
+                    format!("* VANISHED {uid}\r\n")
+                } else {
+                    format!("* {seq} EXPUNGE\r\n")
+                }
+            }
+        });
+    }
+    if c.notify {
+        return Some(format!(
+            "* STATUS {} (MESSAGES {} UIDNEXT {} UNSEEN {})\r\n",
+            mbox(&f.name),
+            f.messages.len(),
+            f.uidnext,
+            f.unseen()
+        ));
+    }
+    None
+}

@@ -1,0 +1,713 @@
+//! Sync-Engine gegen den Mock-Server: Erstabgleich, Push (IDLE/NOTIFY), Abfrage, Offline,
+//! UIDVALIDITY, Server ohne CONDSTORE/QRESYNC, Verbindungsbudget, Offline-Warteschlange.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::{Engine, PW, account, eventually, folder, now, scope, subjects};
+use franko_core::account::{AuthMethod, Security, SyncScope};
+use franko_core::action::Action;
+use franko_core::secret::Secret;
+use franko_imap::sync::{Attention, EngineCommand, Event, PushMode};
+use franko_imap::testing::{MockConfig, MockServer, sample_mail};
+use franko_imap::{Command, ImapConfig, Session};
+use franko_net::Timeouts;
+use franko_net::testing::trust_test_ca;
+use franko_store::Store;
+
+fn imap(port: u16) -> ImapConfig {
+    ImapConfig {
+        host: "localhost".into(),
+        port,
+        security: Security::Tls,
+        auth: AuthMethod::Automatic,
+        username: "tim@example.org".into(),
+        trust: trust_test_ca(),
+        timeouts: Timeouts::default(),
+        plaintext_confirmed: false,
+    }
+}
+
+trait Start {
+    fn start(server: &MockServer, store: &Arc<Store>, scope: SyncScope) -> Engine;
+    fn start_with(server: &MockServer, store: &Arc<Store>, scope: SyncScope, pw: &str) -> Engine;
+}
+
+impl Start for Engine {
+    fn start(server: &MockServer, store: &Arc<Store>, scope: SyncScope) -> Engine {
+        Engine::spawn(imap(server.port), PW, store, scope)
+    }
+
+    fn start_with(server: &MockServer, store: &Arc<Store>, scope: SyncScope, pw: &str) -> Engine {
+        Engine::spawn(imap(server.port), pw, store, scope)
+    }
+}
+
+fn seed(server: &MockServer) {
+    let t = now();
+    server.append(
+        "INBOX",
+        &sample_mail("Hallo", "Anna <anna@example.org>", "Hi"),
+        &["\\Seen"],
+        t,
+    );
+    server.append(
+        "INBOX",
+        &sample_mail("Rechnung", "shop@example.com", "Bitte zahlen"),
+        &[],
+        t,
+    );
+    server.append(
+        "INBOX",
+        &sample_mail("Alt", "Bob <bob@example.org>", "Lange her"),
+        &[],
+        t - 90 * 86_400,
+    );
+    server.append(
+        "Archiv",
+        &sample_mail("Abgelegt", "anna@example.org", "x"),
+        &["\\Seen"],
+        t,
+    );
+    server.append(
+        "Alt",
+        &sample_mail("Unabonniert", "x@example.org", "x"),
+        &[],
+        t,
+    );
+}
+
+/// Eine zweite Sitzung, wie ein anderes Mailprogramm.
+async fn other_client(server: &MockServer) -> Session {
+    let cfg = imap(server.port);
+    let mut s = Session::connect(&cfg).await.unwrap();
+    s.login(&cfg.username, &Secret::new(PW), cfg.auth, false)
+        .await
+        .unwrap();
+    s
+}
+
+#[tokio::test]
+async fn initial_sync_lists_folders_counts_headers_and_bodies() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, SyncScope::default());
+    engine.synced().await;
+
+    let folders = store.folders(&account()).unwrap();
+    let names: Vec<&str> = folders.iter().map(|f| f.info.name.as_str()).collect();
+    assert_eq!(names[0], "INBOX", "Posteingang zuerst");
+    for n in [
+        "Gesendet",
+        "Entw&APw-rfe",
+        "Papierkorb",
+        "Archiv",
+        "Archiv/2025",
+        "Projekte",
+        "Projekte/Franko",
+        "Alt",
+    ] {
+        assert!(names.contains(&n), "{n} fehlt in {names:?}");
+    }
+    let inbox = folder(&store, "INBOX");
+    assert_eq!((inbox.total, inbox.unseen), (3, 2));
+    assert_eq!(inbox.display_name(), "Posteingang");
+    let drafts = folder(&store, "Entw&APw-rfe");
+    assert_eq!(drafts.display_name(), "Entwürfe");
+    assert_eq!(drafts.info.special_use.as_deref(), Some("\\Drafts"));
+    assert_eq!(
+        folder(&store, "Gesendet").info.special_use.as_deref(),
+        Some("\\Sent")
+    );
+    assert_eq!(folder(&store, "Projekte/Franko").depth(), 1);
+    assert!(!folder(&store, "Projekte").info.selectable);
+    let archive = folder(&store, "Archiv");
+    assert_eq!((archive.total, archive.unseen), (1, 0));
+    // Nicht abonniert: bekannt, aber nicht abgeglichen.
+    let alt = folder(&store, "Alt");
+    assert!(!alt.info.subscribed);
+    assert_eq!(alt.total, 0);
+
+    assert_eq!(subjects(&store, "INBOX"), vec!["Alt", "Hallo", "Rechnung"]);
+    let list = store.messages(inbox.id, 0, 10).unwrap();
+    let hallo = list
+        .iter()
+        .find(|m| m.subject.as_deref() == Some("Hallo"))
+        .unwrap();
+    assert!(hallo.seen);
+    assert_eq!(hallo.from[0].email().as_deref(), Some("anna@example.org"));
+    // Inhalte der letzten 30 Tage sind da, ältere nicht.
+    let old = list
+        .iter()
+        .find(|m| m.subject.as_deref() == Some("Alt"))
+        .unwrap();
+    assert!(hallo.has_body && !old.has_body);
+    let body = store.body(inbox.id, hallo.uid).unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("Hi"));
+    // QRESYNC wurde eingeschaltet, LIST kam mit RETURN (kein LSUB).
+    let cmds = server.commands();
+    assert!(cmds.contains(&"ENABLE".to_string()));
+    assert!(!cmds.contains(&"LSUB".to_string()));
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn new_mail_arrives_via_idle_within_5s() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    let online = engine.until(10, |e| matches!(e, Event::Online(_))).await;
+    assert!(matches!(online, Event::Online(PushMode::Idle)));
+    engine.synced().await;
+
+    let mut other = other_client(&server).await;
+    let raw = sample_mail("Per APPEND", "carla@example.org", "Neu!");
+    other
+        .run_ok(Command::new("APPEND").astring("INBOX").string(&raw))
+        .await
+        .unwrap();
+    let took = eventually(5, || {
+        subjects(&store, "INBOX").contains(&"Per APPEND".to_string())
+    })
+    .await;
+    eprintln!("APPEND → Cache per IDLE: {took:?}");
+    assert!(
+        server.connections().max_active <= 3,
+        "zwei Verbindungen der Engine + Testclient"
+    );
+    other.logout().await;
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn polling_with_a_single_connection() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(1, 1));
+    let online = engine.until(10, |e| matches!(e, Event::Online(_))).await;
+    assert!(matches!(online, Event::Online(PushMode::Poll)));
+    engine.synced().await;
+    server.append(
+        "INBOX",
+        &sample_mail("Abgefragt", "d@example.org", "x"),
+        &[],
+        now(),
+    );
+    server.append(
+        "Archiv/2025",
+        &sample_mail("Tief", "d@example.org", "x"),
+        &[],
+        now(),
+    );
+    eventually(5, || {
+        subjects(&store, "INBOX").contains(&"Abgefragt".to_string())
+            && subjects(&store, "Archiv/2025") == vec!["Tief".to_string()]
+    })
+    .await;
+    assert_eq!(
+        server.connections().max_active,
+        1,
+        "Budget 1: keine Push-Verbindung"
+    );
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn connection_budget_of_two_is_never_exceeded() {
+    let server = MockServer::start(MockConfig {
+        notify: true,
+        ..MockConfig::default()
+    })
+    .await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(2, 1));
+    engine.synced().await;
+    for i in 0..5 {
+        server.append(
+            "INBOX",
+            &sample_mail(&format!("Neu {i}"), "e@example.org", "x"),
+            &[],
+            now(),
+        );
+        server.append(
+            "Archiv",
+            &sample_mail(&format!("Archiv {i}"), "e@example.org", "x"),
+            &[],
+            now(),
+        );
+        engine.handle.send(EngineCommand::SyncNow);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    eventually(5, || subjects(&store, "Archiv").len() == 6).await;
+    let stats = server.connections();
+    assert_eq!(stats.max_active, 2, "{stats:?}");
+    assert_eq!(
+        stats.total, 2,
+        "keine neuen Verbindungen je Abgleich: {stats:?}"
+    );
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn notify_pushes_changes_in_other_folders() {
+    let server = MockServer::start(MockConfig {
+        notify: true,
+        ..MockConfig::default()
+    })
+    .await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    // Abfrage nur stündlich: was ankommt, kam per NOTIFY.
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    // Warten, bis NOTIFY eingerichtet ist.
+    eventually(5, || server.commands().contains(&"IDLE".to_string())).await;
+    assert!(server.commands().contains(&"NOTIFY".to_string()));
+    server.append(
+        "Archiv",
+        &sample_mail("Per NOTIFY", "f@example.org", "x"),
+        &[],
+        now(),
+    );
+    let took = eventually(5, || {
+        subjects(&store, "Archiv").contains(&"Per NOTIFY".to_string())
+    })
+    .await;
+    eprintln!("Archiv-Mail per NOTIFY: {took:?}");
+    engine.stop().await;
+}
+
+async fn flag_changes_are_picked_up(cfg: MockConfig) {
+    let server = MockServer::start(cfg).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(2, 1));
+    engine.synced().await;
+    let inbox = folder(&store, "INBOX");
+    let uid = server.uids("INBOX")[1];
+    assert!(
+        !store
+            .flags(inbox.id, uid)
+            .unwrap()
+            .unwrap()
+            .contains(&"\\Flagged".to_string())
+    );
+
+    // Ein anderes Programm markiert per STORE.
+    let mut other = other_client(&server).await;
+    other
+        .run_ok(Command::new("SELECT").astring("INBOX"))
+        .await
+        .unwrap();
+    other
+        .run_ok(Command::new("UID STORE").raw(&format!("{uid} +FLAGS (\\Flagged \\Seen)")))
+        .await
+        .unwrap();
+    eventually(5, || {
+        let f = store.flags(inbox.id, uid).unwrap().unwrap();
+        f.contains(&"\\Flagged".to_string()) && f.contains(&"\\Seen".to_string())
+    })
+    .await;
+    assert_eq!(folder(&store, "INBOX").unseen, 1);
+
+    // Flags weg und eine Mail gelöscht.
+    server.set_flags("INBOX", uid, &[]);
+    let first = server.uids("INBOX")[0];
+    server.expunge("INBOX", first);
+    eventually(5, || {
+        store.flags(inbox.id, uid).unwrap().unwrap().is_empty()
+            && store.flags(inbox.id, first).unwrap().is_none()
+    })
+    .await;
+    // Auch in einem Ordner ohne Push (Abfrage).
+    let a = server.uids("Archiv")[0];
+    server.set_flags("Archiv", a, &["\\Seen", "$Wichtig"]);
+    let archive = folder(&store, "Archiv");
+    eventually(5, || {
+        store.flags(archive.id, a).unwrap().unwrap()
+            == vec!["\\Seen".to_string(), "$Wichtig".to_string()]
+    })
+    .await;
+    other.logout().await;
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn flag_changes_with_qresync() {
+    flag_changes_are_picked_up(MockConfig::default()).await;
+}
+
+#[tokio::test]
+async fn flag_changes_with_condstore_only() {
+    flag_changes_are_picked_up(MockConfig {
+        qresync: false,
+        ..MockConfig::default()
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn flag_changes_without_condstore_and_qresync() {
+    flag_changes_are_picked_up(MockConfig::basic()).await;
+}
+
+#[tokio::test]
+async fn sync_without_extensions_uses_lsub_and_uid_compare() {
+    let server = MockServer::start(MockConfig::basic()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    assert_eq!(subjects(&store, "INBOX"), vec!["Alt", "Hallo", "Rechnung"]);
+    assert!(
+        folder(&store, "Gesendet").info.special_use.is_none(),
+        "ohne SPECIAL-USE"
+    );
+    assert!(!folder(&store, "Alt").info.subscribed, "Abos per LSUB");
+    let cmds = server.commands();
+    assert!(cmds.contains(&"LSUB".to_string()));
+    assert!(!cmds.contains(&"ENABLE".to_string()));
+    assert!(!cmds.contains(&"NOTIFY".to_string()));
+
+    // Neustart mit gefülltem Cache: Abgleich über UIDs und Flags.
+    engine.stop().await;
+    server.expunge("INBOX", server.uids("INBOX")[0]);
+    server.append(
+        "INBOX",
+        &sample_mail("Danach", "g@example.org", "x"),
+        &[],
+        now(),
+    );
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    assert_eq!(subjects(&store, "INBOX"), vec!["Alt", "Danach", "Rechnung"]);
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn qresync_restart_removes_vanished_mails() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = {
+        let mut e = Engine::start(&server, &store, scope(2, 3600));
+        e.synced().await;
+        e
+    };
+    engine.stop().await;
+    let uids = server.uids("INBOX");
+    server.expunge("INBOX", uids[0]);
+    server.set_flags("INBOX", uids[2], &["\\Answered"]);
+    server.clear_commands();
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    let inbox = folder(&store, "INBOX");
+    assert_eq!(store.uids(inbox.id).unwrap(), uids[1..].to_vec());
+    assert_eq!(
+        store.flags(inbox.id, uids[2]).unwrap().unwrap(),
+        vec!["\\Answered"]
+    );
+    // Mit QRESYNC braucht es dafür weder UID SEARCH noch einen Flag-Vergleich.
+    let cmds = server.commands();
+    assert!(!cmds.contains(&"UID SEARCH".to_string()), "{cmds:?}");
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn uidvalidity_change_rebuilds_folder_without_ghosts() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    let inbox = folder(&store, "INBOX");
+    let before = inbox.state.uidvalidity;
+
+    // Neue UIDs: aus 1,2,3 werden nach dem Löschen von 1 die UIDs 1,2 – dieselben Zahlen, andere
+    // Mails. Ohne Neuaufbau stünde „Hallo“ weiter unter UID 1.
+    server.expunge("INBOX", 1);
+    server.bump_uidvalidity("INBOX");
+    engine.handle.send(EngineCommand::SyncNow);
+    eventually(5, || folder(&store, "INBOX").state.uidvalidity != before).await;
+    engine.synced().await;
+    assert_eq!(subjects(&store, "INBOX"), vec!["Alt", "Rechnung"]);
+    let inbox = folder(&store, "INBOX");
+    assert_eq!(store.uids(inbox.id).unwrap(), server.uids("INBOX"));
+    assert_eq!(inbox.total, 2);
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn restart_offline_keeps_cache_and_resumes_on_reconnect() {
+    let dir = std::env::temp_dir().join(format!("franko-sync-offline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    {
+        let store = Arc::new(Store::open(&dir).unwrap());
+        let mut engine = Engine::start(&server, &store, scope(2, 3600));
+        engine.synced().await;
+        engine.stop().await;
+    }
+
+    // „Neustart“ ohne Netz: alles kommt aus dem Cache.
+    server.set_reachable(false);
+    let store = Arc::new(Store::open(&dir).unwrap());
+    let inbox = folder(&store, "INBOX");
+    assert_eq!((inbox.total, inbox.unseen), (3, 2));
+    assert_eq!(subjects(&store, "INBOX"), vec!["Alt", "Hallo", "Rechnung"]);
+    assert_eq!(store.folders(&account()).unwrap().len(), 9);
+
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    let offline = engine
+        .until(5, |e| matches!(e, Event::Offline { .. }))
+        .await;
+    let Event::Offline { retry_in, .. } = offline else {
+        unreachable!()
+    };
+    assert_eq!(retry_in, Duration::from_millis(100));
+    // Weitere Versuche warten länger (bis zur Obergrenze).
+    let Event::Offline { retry_in, .. } = engine
+        .until(5, |e| matches!(e, Event::Offline { .. }))
+        .await
+    else {
+        unreachable!()
+    };
+    assert_eq!(retry_in, Duration::from_millis(200));
+
+    // Während der Pause kommt Post; dann ist das Netz zurück.
+    server.append(
+        "INBOX",
+        &sample_mail("Während offline", "h@example.org", "x"),
+        &[],
+        now(),
+    );
+    server.set_reachable(true);
+    engine.until(5, |e| matches!(e, Event::Online(_))).await;
+    engine.synced().await;
+    assert!(subjects(&store, "INBOX").contains(&"Während offline".to_string()));
+
+    // Verbindung bricht mitten im Betrieb ab: die Engine verbindet sich neu.
+    server.set_reachable(false);
+    engine
+        .until(5, |e| matches!(e, Event::Offline { .. }))
+        .await;
+    server.set_reachable(true);
+    server.append(
+        "INBOX",
+        &sample_mail("Nach Abbruch", "h@example.org", "x"),
+        &[],
+        now(),
+    );
+    engine.until(5, |e| matches!(e, Event::Online(_))).await;
+    engine.synced().await;
+    assert!(subjects(&store, "INBOX").contains(&"Nach Abbruch".to_string()));
+    engine.stop().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn offline_queue_is_replayed_or_discarded() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    engine.stop().await;
+
+    let inbox = folder(&store, "INBOX");
+    let validity = inbox.state.uidvalidity.unwrap();
+    let uid = server.uids("INBOX")[1];
+    let set = |folder: &str, uidvalidity: u32, uid: u32, add: &[&str], remove: &[&str]| {
+        Action::SetFlags {
+            folder: folder.into(),
+            uidvalidity,
+            uid,
+            add: add.iter().map(|s| (*s).to_string()).collect(),
+            remove: remove.iter().map(|s| (*s).to_string()).collect(),
+        }
+    };
+    // Offline gelesen und markiert (Cache zuerst, dann Warteschlange).
+    store
+        .set_flags_local(inbox.id, uid, &["\\Seen".into(), "\\Flagged".into()], &[])
+        .unwrap();
+    store
+        .enqueue(
+            &account(),
+            &set("INBOX", validity, uid, &["\\Seen", "\\Flagged"], &[]),
+            now(),
+        )
+        .unwrap();
+    // Veraltet (Ordner neu aufgebaut), Ordner weg, ungültiges Flag: verwerfen.
+    store
+        .enqueue(
+            &account(),
+            &set("INBOX", validity + 7, uid, &["\\Deleted"], &[]),
+            now(),
+        )
+        .unwrap();
+    store
+        .enqueue(
+            &account(),
+            &set("Gibt es nicht", 1, 1, &["\\Seen"], &[]),
+            now(),
+        )
+        .unwrap();
+    store
+        .enqueue(
+            &account(),
+            &set("INBOX", validity, uid, &["kaputt)"], &[]),
+            now(),
+        )
+        .unwrap();
+    assert_eq!(store.queued(&account()).unwrap().len(), 4);
+
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    assert!(store.queued(&account()).unwrap().is_empty());
+    let flags = server.flags("INBOX", uid).unwrap();
+    assert!(flags.contains(&"\\Seen".to_string()) && flags.contains(&"\\Flagged".to_string()));
+    assert!(!flags.contains(&"\\Deleted".to_string()));
+    // Der Abgleich danach überschreibt die lokale Änderung nicht.
+    let local = store.flags(inbox.id, uid).unwrap().unwrap();
+    assert!(local.contains(&"\\Flagged".to_string()), "{local:?}");
+
+    // Online: neue Aktion wird sofort abgespielt.
+    store
+        .set_flags_local(inbox.id, uid, &[], &["\\Flagged".into()])
+        .unwrap();
+    store
+        .enqueue(
+            &account(),
+            &set("INBOX", validity, uid, &[], &["\\Flagged"]),
+            now(),
+        )
+        .unwrap();
+    engine.handle.send(EngineCommand::QueueChanged);
+    eventually(5, || {
+        !server
+            .flags("INBOX", uid)
+            .unwrap()
+            .contains(&"\\Flagged".to_string())
+    })
+    .await;
+    eventually(5, || store.queued(&account()).unwrap().is_empty()).await;
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn rejected_password_waits_for_a_new_one() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start_with(&server, &store, scope(2, 3600), "falsch");
+    let e = engine
+        .until(5, |e| matches!(e, Event::NeedsAttention(_)))
+        .await;
+    assert!(matches!(
+        e,
+        Event::NeedsAttention(Attention::AuthRejected(_))
+    ));
+    // Kein Dauerfeuer auf den Server, solange der Nutzer nichts tut.
+    let attempts = server.connections().total;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(server.connections().total, attempts);
+    engine
+        .handle
+        .send(EngineCommand::SetPassword(Secret::new(PW)));
+    engine.synced().await;
+    assert_eq!(folder(&store, "INBOX").total, 3);
+    engine.stop().await;
+}
+
+/// 100 000 Mails in einem Ordner: Erstabgleich der Kopfdaten und erneuter Abgleich, jeweils
+/// mit und ohne CONDSTORE/QRESYNC; Zeit und Speicher.
+/// `cargo test --release -p franko-imap --test sync -- --ignored --nocapture header_sync_100k`
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "Messung, dauert"]
+async fn header_sync_100k() {
+    for (label, cfg) in [
+        ("QRESYNC", MockConfig::default()),
+        ("ohne CONDSTORE/QRESYNC", MockConfig::basic()),
+    ] {
+        measure_100k(label, cfg).await;
+    }
+}
+
+async fn measure_100k(label: &str, cfg: MockConfig) {
+    const N: u32 = 100_000;
+    let server = MockServer::start(MockConfig {
+        noise: false,
+        ..cfg
+    })
+    .await;
+    let t = now() - 400 * 86_400;
+    server.append_bulk("Archiv", N, |i| {
+        let raw = sample_mail(
+            &format!("Nachricht Nummer {i} über etwas Wichtiges"),
+            &format!("Absender {i} <absender{i}@example.org>"),
+            "Kurzer Text.",
+        );
+        (raw, t + i64::from(i))
+    });
+    let dir = std::env::temp_dir().join(format!("franko-sync-100k-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Arc::new(Store::open(&dir).unwrap());
+    let rss_before = proc_status("VmRSS");
+    let hwm_before = proc_status("VmHWM");
+    let start = Instant::now();
+    let mut engine = Engine::start(&server, &store, scope(1, 3600));
+    engine.until(600, |e| matches!(e, Event::Idle)).await;
+    let first = start.elapsed();
+    let hwm_after = proc_status("VmHWM");
+    assert_eq!(folder(&store, "Archiv").total, N);
+    engine.stop().await;
+
+    // Erneuter Abgleich mit vollem Cache, ein paar Änderungen am Server.
+    for uid in [10, 50_000, 99_999] {
+        server.set_flags("Archiv", uid, &["\\Seen"]);
+    }
+    server.expunge("Archiv", 77);
+    let start = Instant::now();
+    let mut engine = Engine::start(&server, &store, scope(1, 3600));
+    engine.until(600, |e| matches!(e, Event::Idle)).await;
+    let again = start.elapsed();
+    let archive = folder(&store, "Archiv");
+    assert_eq!((archive.total, archive.unseen), (N - 1, N - 4));
+    engine.stop().await;
+
+    let db: u64 = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok()?.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum();
+    eprintln!(
+        "100k Kopfdaten ({label}): Erstabgleich {:.1} s, erneuter Abgleich {:.2} s; \
+         RSS vorher {} MiB, Spitze danach {} MiB (Zuwachs höchstens {} MiB); Cache {} MiB",
+        first.as_secs_f64(),
+        again.as_secs_f64(),
+        rss_before / 1024,
+        hwm_after / 1024,
+        hwm_after.saturating_sub(hwm_before.max(rss_before)) / 1024,
+        db / (1024 * 1024)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Wert aus `/proc/self/status` in KiB (nur Linux; sonst 0).
+fn proc_status(key: &str) -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .unwrap_or_default()
+        .lines()
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix(':').map(str::trim))
+        .and_then(|v| v.trim_end_matches(" kB").trim().parse().ok())
+        .unwrap_or(0)
+}

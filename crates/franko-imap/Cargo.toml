@@ -18,6 +18,7 @@ it = ["testing"]
 [dependencies]
 franko-core.workspace = true
 franko-net.workspace = true
+franko-store.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["net", "time", "io-util", "rt", "sync", "macros"] }

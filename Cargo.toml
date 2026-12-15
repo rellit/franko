@@ -20,6 +20,7 @@ franko-net = { path = "crates/franko-net" }
 franko-imap = { path = "crates/franko-imap" }
 franko-smtp = { path = "crates/franko-smtp" }
 franko-secrets = { path = "crates/franko-secrets" }
+franko-store = { path = "crates/franko-store" }
 
 # UI – Iced bewusst exakt gepinnt (Upgrades als eigener Schritt)
 iced = { version = "=0.14.0", default-features = false }
@@ -46,6 +47,9 @@ x509-cert = { version = "0.2", default-features = false, features = ["std"] }
 imap-proto = "0.17"
 keyring = "4.2"
 keyring-core = "1.1"
+
+# Cache (M03): gebündeltes SQLite (Public Domain), rusqlite MIT
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # SASL (M02): RustCrypto, Generation digest 0.10
 base64 = "0.22"

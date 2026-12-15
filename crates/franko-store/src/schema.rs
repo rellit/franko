@@ -1,0 +1,87 @@
+//! Schema und Migrationen. Die Version steht in `PRAGMA user_version`; jede Migration läuft in
+//! einer eigenen Transaktion. Ein Cache von einer neueren Version wird nicht angefasst.
+
+use rusqlite::Connection;
+
+use crate::{Result, StoreError};
+
+const MIGRATIONS: &[&str] = &[
+    // 1 – M03: Ordner, Mails, Warteschlange
+    r"
+    CREATE TABLE folders (
+        id            INTEGER PRIMARY KEY,
+        account       TEXT    NOT NULL,
+        name          TEXT    NOT NULL,
+        delimiter     TEXT,
+        attributes    TEXT    NOT NULL DEFAULT '',
+        special_use   TEXT,
+        subscribed    INTEGER NOT NULL DEFAULT 0,
+        selectable    INTEGER NOT NULL DEFAULT 1,
+        uidvalidity   INTEGER,
+        uidnext       INTEGER,
+        highestmodseq INTEGER,
+        synced_at     INTEGER,
+        UNIQUE (account, name)
+    );
+    CREATE TABLE messages (
+        id              INTEGER PRIMARY KEY,
+        folder          INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        uid             INTEGER NOT NULL,
+        modseq          INTEGER NOT NULL DEFAULT 0,
+        flags           TEXT    NOT NULL DEFAULT '',
+        seen            INTEGER NOT NULL DEFAULT 0,
+        flagged         INTEGER NOT NULL DEFAULT 0,
+        answered        INTEGER NOT NULL DEFAULT 0,
+        deleted         INTEGER NOT NULL DEFAULT 0,
+        draft           INTEGER NOT NULL DEFAULT 0,
+        internal_date   INTEGER,
+        size            INTEGER NOT NULL DEFAULT 0,
+        date            TEXT,
+        subject         TEXT,
+        from_           TEXT,
+        sender          TEXT,
+        reply_to        TEXT,
+        to_             TEXT,
+        cc              TEXT,
+        bcc             TEXT,
+        in_reply_to     TEXT,
+        message_id      TEXT,
+        structure       TEXT,
+        has_attachments INTEGER NOT NULL DEFAULT 0,
+        body            TEXT,
+        UNIQUE (folder, uid)
+    );
+    CREATE INDEX messages_by_date ON messages (folder, internal_date DESC);
+    CREATE INDEX messages_unseen ON messages (folder) WHERE seen = 0 AND deleted = 0;
+    CREATE INDEX messages_body ON messages (body) WHERE body IS NOT NULL;
+    CREATE TABLE queue (
+        id         INTEGER PRIMARY KEY,
+        account    TEXT    NOT NULL,
+        action     TEXT    NOT NULL,
+        created_at INTEGER NOT NULL,
+        attempts   INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT
+    );
+    ",
+];
+
+/// Neueste Schema-Version.
+pub(crate) const VERSION: i64 = MIGRATIONS.len() as i64;
+
+pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
+    let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if current > VERSION {
+        return Err(StoreError::TooNew {
+            found: current,
+            supported: VERSION,
+        });
+    }
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", i as i64 + 1)?;
+        tx.commit()?;
+        tracing::info!(version = i + 1, "Cache-Schema aktualisiert");
+    }
+    Ok(())
+}

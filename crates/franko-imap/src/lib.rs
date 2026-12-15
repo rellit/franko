@@ -10,8 +10,10 @@
 pub mod command;
 pub mod error;
 pub mod framing;
+mod proto;
 pub mod response;
 pub mod session;
+pub mod sync;
 #[cfg(feature = "testing")]
 pub mod testing;
 

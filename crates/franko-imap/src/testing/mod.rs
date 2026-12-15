@@ -4,9 +4,20 @@
 //! AUTHENTICATE (PLAIN, LOGIN, CRAM-MD5, SCRAM-SHA-1/-256 mit und ohne -PLUS), NOOP, LOGOUT.
 //! Auf Wunsch streut er unbekannte Antworten (mit Literal) ein und schleust nach STARTTLS Daten
 //! ein, um die Abwehr zu prüfen.
+//!
+//! Für den Abgleich führt er ein Postfach ([`Mailstore`]) und kennt ENABLE, LIST/LSUB (auch mit
+//! RETURN), SELECT/EXAMINE mit CONDSTORE/QRESYNC, STATUS, UID FETCH/SEARCH/STORE, APPEND, IDLE
+//! und NOTIFY – jeweils so weit, wie Franko sie nutzt. Die Erweiterungen lassen sich einzeln
+//! abschalten; der Server zählt Verbindungen und kann „unerreichbar“ werden.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod commands;
+mod mailstore;
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+
+pub use mailstore::{Mailstore, MockFolder, MockMessage, sample_mail};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -15,6 +26,7 @@ use franko_core::secret::Secret;
 use franko_net::testing::TestStream as MockStream;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::broadcast;
 
 use crate::framing::Framer;
 
@@ -49,6 +61,13 @@ pub struct MockConfig {
     pub inject_after_starttls: bool,
     /// SCRAM-PLUS: Bindungsdaten absichtlich falsch melden.
     pub reject_channel_binding: bool,
+    /// Erweiterungen nach der Anmeldung.
+    pub condstore: bool,
+    pub qresync: bool,
+    pub idle: bool,
+    pub notify: bool,
+    pub special_use: bool,
+    pub list_extended: bool,
 }
 
 impl Default for MockConfig {
@@ -66,7 +85,100 @@ impl Default for MockConfig {
             noise: true,
             inject_after_starttls: false,
             reject_channel_binding: false,
+            condstore: true,
+            qresync: true,
+            idle: true,
+            notify: false,
+            special_use: true,
+            list_extended: true,
         }
+    }
+}
+
+impl MockConfig {
+    /// Ein Server wie ein älteres Courier/UW-IMAP: ohne CONDSTORE, QRESYNC, NOTIFY, LIST-EXTENDED
+    /// und SPECIAL-USE, aber mit IDLE.
+    pub fn basic() -> Self {
+        Self {
+            condstore: false,
+            qresync: false,
+            notify: false,
+            special_use: false,
+            list_extended: false,
+            ..Self::default()
+        }
+    }
+}
+
+/// Eine Änderung am Postfach, die andere Verbindungen (im IDLE) erfahren.
+#[derive(Debug, Clone)]
+pub(crate) struct MockEvent {
+    /// Verbindung, die die Änderung ausgelöst hat (`usize::MAX`: Test).
+    origin: usize,
+    folder: String,
+    kind: EventKind,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum EventKind {
+    New,
+    Flags(u32),
+    Expunge { uid: u32, seq: usize },
+    Reset,
+}
+
+/// Zahlen zu den Verbindungen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConnectionStats {
+    pub active: usize,
+    pub max_active: usize,
+    pub total: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct Shared {
+    mailstore: Mutex<Mailstore>,
+    events: broadcast::Sender<MockEvent>,
+    log: Mutex<Vec<String>>,
+    active: AtomicUsize,
+    max_active: AtomicUsize,
+    total: AtomicUsize,
+    next_id: AtomicUsize,
+    reachable: AtomicBool,
+    tasks: Mutex<Vec<tokio::task::AbortHandle>>,
+}
+
+impl Shared {
+    fn store(&self) -> std::sync::MutexGuard<'_, Mailstore> {
+        self.mailstore
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn emit(&self, origin: usize, folder: &str, kind: EventKind) {
+        let _ = self.events.send(MockEvent {
+            origin,
+            folder: folder.to_string(),
+            kind,
+        });
+    }
+}
+
+/// Zählt eine Verbindung, solange sie lebt.
+struct ConnGuard(Arc<Shared>);
+
+impl ConnGuard {
+    fn new(shared: Arc<Shared>) -> Self {
+        let now = shared.active.fetch_add(1, Ordering::SeqCst) + 1;
+        shared.max_active.fetch_max(now, Ordering::SeqCst);
+        shared.total.fetch_add(1, Ordering::SeqCst);
+        Self(shared)
+    }
+}
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -74,25 +186,50 @@ impl Default for MockConfig {
 #[derive(Debug, Clone)]
 pub struct MockServer {
     pub port: u16,
-    log: Arc<Mutex<Vec<String>>>,
+    shared: Arc<Shared>,
 }
+
+/// So meldet der Test selbst Änderungen (wie ein anderes Programm am Server).
+const TEST_ORIGIN: usize = usize::MAX;
 
 impl MockServer {
     pub async fn start(cfg: MockConfig) -> Self {
+        Self::start_with(cfg, Mailstore::default()).await
+    }
+
+    pub async fn start_with(cfg: MockConfig, mailstore: Mailstore) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let log = Arc::new(Mutex::new(Vec::new()));
+        let shared = Arc::new(Shared {
+            mailstore: Mutex::new(mailstore),
+            events: broadcast::channel(4096).0,
+            log: Mutex::new(Vec::new()),
+            active: AtomicUsize::new(0),
+            max_active: AtomicUsize::new(0),
+            total: AtomicUsize::new(0),
+            next_id: AtomicUsize::new(0),
+            reachable: AtomicBool::new(true),
+            tasks: Mutex::new(Vec::new()),
+        });
         let server = Self {
             port,
-            log: log.clone(),
+            shared: shared.clone(),
         };
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
+                if !shared.reachable.load(Ordering::SeqCst) {
+                    drop(tcp);
+                    continue;
+                }
                 let cfg = cfg.clone();
-                let log = log.clone();
-                tokio::spawn(async move {
-                    let _ = serve(tcp, cfg, log).await;
+                let shared2 = shared.clone();
+                let task = tokio::spawn(async move {
+                    let _guard = ConnGuard::new(shared2.clone());
+                    let _ = serve(tcp, cfg, shared2).await;
                 });
+                let mut tasks = shared.tasks.lock().unwrap();
+                tasks.retain(|t| !t.is_finished());
+                tasks.push(task.abort_handle());
             }
         });
         server
@@ -100,15 +237,143 @@ impl MockServer {
 
     /// Empfangene Befehle (Name, bei AUTHENTICATE mit Verfahren), z. B. `AUTHENTICATE PLAIN`.
     pub fn commands(&self) -> Vec<String> {
-        self.log.lock().unwrap().clone()
+        self.shared.log.lock().unwrap().clone()
+    }
+
+    pub fn clear_commands(&self) {
+        self.shared.log.lock().unwrap().clear();
+    }
+
+    pub fn connections(&self) -> ConnectionStats {
+        ConnectionStats {
+            active: self.shared.active.load(Ordering::SeqCst),
+            max_active: self.shared.max_active.load(Ordering::SeqCst),
+            total: self.shared.total.load(Ordering::SeqCst),
+        }
+    }
+
+    /// `false`: alle Verbindungen brechen ab, neue werden sofort geschlossen.
+    pub fn set_reachable(&self, reachable: bool) {
+        self.shared.reachable.store(reachable, Ordering::SeqCst);
+        if !reachable {
+            for t in self.shared.tasks.lock().unwrap().drain(..) {
+                t.abort();
+            }
+        }
+    }
+
+    /// Liest das Postfach.
+    pub fn with_mailstore<T>(&self, f: impl FnOnce(&Mailstore) -> T) -> T {
+        f(&self.shared.store())
+    }
+
+    pub fn create_folder(&self, name: &str, special_use: Option<&str>, subscribed: bool) {
+        self.shared
+            .store()
+            .folders
+            .push(MockFolder::new(name, special_use, subscribed));
+    }
+
+    /// Legt eine Mail ab, als käme sie von außen; liefert die UID.
+    pub fn append(&self, folder: &str, raw: &[u8], flags: &[&str], internal_date: i64) -> u32 {
+        let flags: Vec<String> = flags.iter().map(|f| (*f).to_string()).collect();
+        let uid = self
+            .shared
+            .store()
+            .folder_mut(folder)
+            .expect("Ordner")
+            .append(raw, &flags, internal_date);
+        self.shared.emit(TEST_ORIGIN, folder, EventKind::New);
+        uid
+    }
+
+    /// Legt viele Mails auf einmal ab (ohne Push-Meldung).
+    pub fn append_bulk(
+        &self,
+        folder: &str,
+        count: u32,
+        mut make: impl FnMut(u32) -> (Vec<u8>, i64),
+    ) {
+        let mut store = self.shared.store();
+        let f = store.folder_mut(folder).expect("Ordner");
+        f.messages.reserve(count as usize);
+        for i in 0..count {
+            let (raw, date) = make(i);
+            f.append(&raw, &[], date);
+        }
+    }
+
+    /// Setzt die Flags einer Mail (wie ein anderes Programm).
+    pub fn set_flags(&self, folder: &str, uid: u32, flags: &[&str]) {
+        {
+            let mut store = self.shared.store();
+            let f = store.folder_mut(folder).expect("Ordner");
+            let modseq = f.next_modseq();
+            let seq = f.seq_of(uid).expect("UID");
+            let m = &mut f.messages[seq - 1];
+            m.flags = flags.iter().map(|f| (*f).to_string()).collect();
+            m.modseq = modseq;
+        }
+        self.shared.emit(TEST_ORIGIN, folder, EventKind::Flags(uid));
+    }
+
+    pub fn expunge(&self, folder: &str, uid: u32) {
+        let seq = self
+            .shared
+            .store()
+            .folder_mut(folder)
+            .expect("Ordner")
+            .expunge(uid)
+            .expect("UID");
+        self.shared
+            .emit(TEST_ORIGIN, folder, EventKind::Expunge { uid, seq });
+    }
+
+    /// Neue UIDVALIDITY: alle Mails bekommen neue UIDs (wie nach einer Server-Migration).
+    pub fn bump_uidvalidity(&self, folder: &str) {
+        {
+            let mut store = self.shared.store();
+            let f = store.folder_mut(folder).expect("Ordner");
+            f.uidvalidity += 1;
+            f.expunged.clear();
+            let old = std::mem::take(&mut f.messages);
+            f.uidnext = 1;
+            for m in old {
+                let flags = m.flags.clone();
+                f.append(&m.raw, &flags, m.internal_date);
+            }
+        }
+        self.shared.emit(TEST_ORIGIN, folder, EventKind::Reset);
+    }
+
+    pub fn uids(&self, folder: &str) -> Vec<u32> {
+        self.with_mailstore(|s| {
+            s.folder(folder)
+                .map(|f| f.messages.iter().map(|m| m.uid).collect())
+                .unwrap_or_default()
+        })
+    }
+
+    pub fn flags(&self, folder: &str, uid: u32) -> Option<Vec<String>> {
+        self.with_mailstore(|s| {
+            let f = s.folder(folder)?;
+            Some(f.messages[f.seq_of(uid)? - 1].flags.clone())
+        })
     }
 }
 
 struct Conn {
+    id: usize,
     stream: MockStream,
     framer: Framer,
     cfg: MockConfig,
+    shared: Arc<Shared>,
     authed: bool,
+    /// Gewählter Ordner und ob nur lesend (EXAMINE).
+    selected: Option<String>,
+    read_only: bool,
+    qresync: bool,
+    notify: bool,
 }
 
 impl Conn {
@@ -127,18 +392,23 @@ impl Conn {
     fn capabilities(&self) -> String {
         let mut caps = vec!["IMAP4rev1".to_string()];
         if self.authed {
-            caps.extend(
-                [
-                    "IDLE",
-                    "CONDSTORE",
-                    "QRESYNC",
-                    "ENABLE",
-                    "MOVE",
-                    "SPECIAL-USE",
-                    "NAMESPACE",
-                ]
-                .map(String::from),
-            );
+            let c = &self.cfg;
+            for (on, name) in [
+                (c.idle, "IDLE"),
+                (c.condstore, "CONDSTORE"),
+                (c.qresync, "QRESYNC"),
+                (true, "ENABLE"),
+                (true, "UIDPLUS"),
+                (true, "MOVE"),
+                (c.special_use, "SPECIAL-USE"),
+                (c.list_extended, "LIST-EXTENDED"),
+                (c.notify, "NOTIFY"),
+                (true, "NAMESPACE"),
+            ] {
+                if on {
+                    caps.push(name.into());
+                }
+            }
         } else {
             if self.cfg.tls == MockTls::StartTls && !self.is_tls() {
                 caps.push("STARTTLS".into());
@@ -203,21 +473,24 @@ impl Conn {
     }
 }
 
-async fn serve(
-    tcp: TcpStream,
-    cfg: MockConfig,
-    log: Arc<Mutex<Vec<String>>>,
-) -> std::io::Result<()> {
+async fn serve(tcp: TcpStream, cfg: MockConfig, shared: Arc<Shared>) -> std::io::Result<()> {
+    let mut events = shared.events.subscribe();
     let acceptor = franko_net::testing::acceptor(cfg.cert);
     let stream = match cfg.tls {
         MockTls::Implicit => MockStream::Tls(Box::new(acceptor.accept(tcp).await?)),
         _ => MockStream::Plain(tcp),
     };
     let mut c = Conn {
+        id: shared.next_id.fetch_add(1, Ordering::SeqCst),
         stream,
         framer: Framer::default(),
         cfg,
+        shared: shared.clone(),
         authed: false,
+        selected: None,
+        read_only: false,
+        qresync: false,
+        notify: false,
     };
     let greeting = if c.cfg.capability_in_greeting {
         format!(
@@ -238,7 +511,7 @@ async fn serve(
             ),
             _ => name.clone(),
         };
-        log.lock().unwrap().push(entry);
+        shared.log.lock().unwrap().push(entry);
         match name.as_str() {
             "CAPABILITY" => {
                 let caps = c.capabilities();
@@ -279,6 +552,12 @@ async fn serve(
                 }
             }
             "AUTHENTICATE" => authenticate(&mut c, &tag, &args).await?,
+            "IDLE" if c.authed && c.cfg.idle => {
+                if !commands::idle(&mut c, &tag, &mut events).await? {
+                    return Ok(());
+                }
+            }
+            _ if c.authed => commands::mailbox(&mut c, &tag, &name, &args).await?,
             _ => c.finish(&tag, "BAD Unbekannter Befehl").await?,
         }
     }

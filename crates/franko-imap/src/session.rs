@@ -250,7 +250,8 @@ impl Session {
         }
     }
 
-    fn note_untagged(&mut self, r: Response, untagged: &mut Vec<Response>) {
+    /// Merkt sich Capabilities und BYE-Texte aus ungetaggten Antworten.
+    fn note(&mut self, r: &Response) {
         if let Some(caps) = r.capabilities() {
             self.caps = caps;
         }
@@ -259,10 +260,9 @@ impl Session {
         {
             self.bye = Some(status.text);
         }
-        untagged.push(r);
     }
 
-    fn complete(&mut self, r: &Response, untagged: Vec<Response>) -> Result<Completion, ImapError> {
+    fn complete(&mut self, r: &Response) -> Result<StatusLine, ImapError> {
         let status = r
             .status()
             .ok_or_else(|| ImapError::Protocol("Abschluss ohne Status".into()))?;
@@ -270,17 +270,28 @@ impl Session {
             self.caps = caps;
         }
         tracing::debug!(response = %r.label(), "←");
-        Ok(Completion { status, untagged })
+        Ok(status)
     }
 
     /// Führt einen Befehl aus und sammelt alle Antworten bis zum Abschluss. `NO`/`BAD` sind hier
     /// kein Fehler; siehe [`run_ok`](Self::run_ok).
     pub async fn run(&mut self, cmd: Command) -> Result<Completion, ImapError> {
+        let mut untagged = Vec::new();
+        let status = self.run_each(cmd, |r| untagged.push(r)).await?;
+        Ok(Completion { status, untagged })
+    }
+
+    /// Wie [`run`](Self::run), reicht ungetaggte Antworten aber sofort weiter, statt sie zu
+    /// sammeln – für große FETCH-Antworten ohne Speicherspitze.
+    pub async fn run_each(
+        &mut self,
+        cmd: Command,
+        mut on_untagged: impl FnMut(Response),
+    ) -> Result<StatusLine, ImapError> {
         let tag = self.next_tag();
         tracing::debug!(%tag, command = cmd.log_line(), "→");
         let segments = cmd.encode(&tag, self.literal_mode());
         drop(cmd);
-        let mut untagged = Vec::new();
         for seg in segments {
             let bytes = Zeroizing::new(seg.bytes);
             self.write(&bytes).await?;
@@ -289,9 +300,12 @@ impl Session {
                     let r = self.read().await?;
                     match r.kind() {
                         Kind::Continuation(_) => break,
-                        Kind::Tagged(t) if t == tag => return self.complete(&r, untagged),
+                        Kind::Tagged(t) if t == tag => return self.complete(&r),
                         Kind::Tagged(_) => return Err(foreign_tag()),
-                        Kind::Untagged => self.note_untagged(r, &mut untagged),
+                        Kind::Untagged => {
+                            self.note(&r);
+                            on_untagged(r);
+                        }
                     }
                 }
             }
@@ -299,24 +313,109 @@ impl Session {
         loop {
             let r = self.read().await?;
             match r.kind() {
-                Kind::Tagged(t) if t == tag => return self.complete(&r, untagged),
+                Kind::Tagged(t) if t == tag => return self.complete(&r),
                 Kind::Tagged(_) => return Err(foreign_tag()),
                 Kind::Continuation(_) => {
                     return Err(ImapError::Protocol("unerwartete Fortsetzung".into()));
                 }
-                Kind::Untagged => self.note_untagged(r, &mut untagged),
+                Kind::Untagged => {
+                    self.note(&r);
+                    on_untagged(r);
+                }
+            }
+        }
+    }
+
+    /// Wie [`run_each`](Self::run_each), aber `NO`/`BAD` werden zum Fehler.
+    pub async fn run_each_ok(
+        &mut self,
+        cmd: Command,
+        on_untagged: impl FnMut(Response),
+    ) -> Result<StatusLine, ImapError> {
+        let name = command_name(&cmd);
+        let status = self.run_each(cmd, on_untagged).await?;
+        match status.status {
+            Status::Ok => Ok(status),
+            _ => Err(ImapError::Command {
+                command: name,
+                text: status.text,
+            }),
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // IDLE (RFC 2177)
+
+    /// Startet IDLE und liefert das Tag. Antworten vor der Fortsetzung gehen an `on_untagged`.
+    pub async fn idle_begin(
+        &mut self,
+        mut on_untagged: impl FnMut(Response),
+    ) -> Result<String, ImapError> {
+        let tag = self.next_tag();
+        tracing::debug!(%tag, command = "IDLE", "→");
+        self.write(format!("{tag} IDLE\r\n").as_bytes()).await?;
+        loop {
+            let r = self.read().await?;
+            match r.kind() {
+                Kind::Continuation(_) => return Ok(tag),
+                Kind::Tagged(t) if t == tag => {
+                    let status = self.complete(&r)?;
+                    return Err(ImapError::Command {
+                        command: "IDLE".into(),
+                        text: status.text,
+                    });
+                }
+                Kind::Tagged(_) => return Err(foreign_tag()),
+                Kind::Untagged => {
+                    self.note(&r);
+                    on_untagged(r);
+                }
+            }
+        }
+    }
+
+    /// Wartet im IDLE auf die nächste Antwort, höchstens `limit` lang (`None`: nichts kam).
+    pub async fn idle_wait(
+        &mut self,
+        limit: std::time::Duration,
+    ) -> Result<Option<Response>, ImapError> {
+        match self.read_timeout(Some(limit)).await {
+            Ok(r) => {
+                self.note(&r);
+                Ok(Some(r))
+            }
+            Err(ImapError::Net(NetError::Timeout(Stage::Response))) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Beendet IDLE (`DONE`) und wartet auf den Abschluss.
+    pub async fn idle_end(
+        &mut self,
+        tag: &str,
+        mut on_untagged: impl FnMut(Response),
+    ) -> Result<(), ImapError> {
+        self.write(b"DONE\r\n").await?;
+        loop {
+            let r = self.read().await?;
+            match r.kind() {
+                Kind::Tagged(t) if t == tag => {
+                    self.complete(&r)?;
+                    return Ok(());
+                }
+                Kind::Tagged(_) => return Err(foreign_tag()),
+                Kind::Continuation(_) => {}
+                Kind::Untagged => {
+                    self.note(&r);
+                    on_untagged(r);
+                }
             }
         }
     }
 
     /// Wie [`run`](Self::run), aber `NO`/`BAD` werden zum Fehler.
     pub async fn run_ok(&mut self, cmd: Command) -> Result<Completion, ImapError> {
-        let name = cmd
-            .log_line()
-            .split(' ')
-            .next()
-            .unwrap_or_default()
-            .to_owned();
+        let name = command_name(&cmd);
         let done = self.run(cmd).await?;
         match done.status.status {
             Status::Ok => Ok(done),
@@ -392,7 +491,7 @@ impl Session {
                 .sensitive();
             self.caps = Capabilities::default();
             let done = self.run(cmd).await?;
-            return self.finish_auth(done).await;
+            return self.finish_auth(done.status).await;
         }
         self.authenticate(mech, username, password, binding).await
     }
@@ -427,7 +526,6 @@ impl Session {
         tracing::debug!(%tag, command = %format!("AUTHENTICATE {mech}"), "→");
         self.caps = Capabilities::default();
         self.write(line.as_bytes()).await?;
-        let mut untagged = Vec::new();
         loop {
             let r = self.read().await?;
             match r.kind() {
@@ -457,20 +555,20 @@ impl Session {
                     }
                 }
                 Kind::Tagged(t) if t == tag => {
-                    let done = self.complete(&r, untagged)?;
-                    if done.status.status == Status::Ok {
+                    let done = self.complete(&r)?;
+                    if done.status == Status::Ok {
                         machine.finished()?;
                     }
                     return self.finish_auth(done).await;
                 }
                 Kind::Tagged(_) => return Err(foreign_tag()),
-                Kind::Untagged => self.note_untagged(r, &mut untagged),
+                Kind::Untagged => self.note(&r),
             }
         }
     }
 
-    async fn finish_auth(&mut self, done: Completion) -> Result<(), ImapError> {
-        match done.status.status {
+    async fn finish_auth(&mut self, done: StatusLine) -> Result<(), ImapError> {
+        match done.status {
             Status::Ok => {
                 self.authenticated = true;
                 tracing::info!("Angemeldet");
@@ -481,26 +579,28 @@ impl Session {
             }
             Status::No => {
                 tracing::warn!(
-                    code = done
-                        .status
-                        .code
-                        .as_ref()
-                        .map(|c| c.name.as_str())
-                        .unwrap_or(""),
+                    code = done.code.as_ref().map(|c| c.name.as_str()).unwrap_or(""),
                     "Anmeldung abgelehnt"
                 );
                 self.refresh_capabilities().await.ok();
-                Err(ImapError::AuthRejected(done.status.text))
+                Err(ImapError::AuthRejected(done.text))
             }
-            Status::Bye => Err(ImapError::Bye(done.status.text)),
-            Status::Bad | Status::PreAuth => Err(ImapError::Protocol(format!(
-                "Anmeldung: {}",
-                done.status.text
-            ))),
+            Status::Bye => Err(ImapError::Bye(done.text)),
+            Status::Bad | Status::PreAuth => {
+                Err(ImapError::Protocol(format!("Anmeldung: {}", done.text)))
+            }
         }
     }
 }
 
 fn foreign_tag() -> ImapError {
     ImapError::Protocol("Antwort mit fremdem Tag".into())
+}
+
+fn command_name(cmd: &Command) -> String {
+    cmd.log_line()
+        .split(' ')
+        .next()
+        .unwrap_or_default()
+        .to_owned()
 }

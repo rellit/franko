@@ -233,6 +233,8 @@ pub struct SyncScope {
     pub prefetch_days: u32,
     /// Abfrageintervall in Sekunden für Ordner ohne Push.
     pub poll_interval_secs: u32,
+    /// Höchstzahl gleichzeitiger IMAP-Verbindungen (1 = kein Push, nur Abfrage im Intervall).
+    pub max_connections: u32,
 }
 
 impl Default for SyncScope {
@@ -240,6 +242,7 @@ impl Default for SyncScope {
         Self {
             prefetch_days: 30,
             poll_interval_secs: 300,
+            max_connections: 2,
         }
     }
 }
