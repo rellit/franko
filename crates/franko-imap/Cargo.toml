@@ -1,6 +1,6 @@
 [package]
 name = "franko-imap"
-description = "Sync-Engine je Konto, Verbindungen, IDLE/NOTIFY, Offline-Queue"
+description = "IMAP: Sitzungsschicht (Rahmung, Befehle, STARTTLS, SASL), später Sync-Engine je Konto"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,28 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Mock-IMAP-Server für Tests (auch aus anderen Crates).
+testing = ["franko-net/testing", "franko-core/testing", "dep:tokio-rustls"]
+# Integrationstests gegen Dovecot (tests/docker-compose.yml).
+it = []
+
 [dependencies]
+franko-core.workspace = true
+franko-net.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["net", "time", "io-util", "rt", "sync", "macros"] }
+imap-proto.workspace = true
+base64.workspace = true
+rand.workspace = true
+zeroize.workspace = true
+tokio-rustls = { workspace = true, optional = true }
+
+[dev-dependencies]
+franko-imap = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,31 @@
+[package]
+name = "franko-net"
+description = "Verbindungsaufbau: DNS, TCP, TLS mit Systemprüfung und Zertifikats-Pinning"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+franko-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["net", "time", "io-util", "rt"] }
+rustls.workspace = true
+tokio-rustls.workspace = true
+rustls-platform-verifier.workspace = true
+x509-cert.workspace = true
+sha2.workspace = true
+
+[features]
+# Test-Server mit den Zertifikaten aus tests/fixtures/tls, auch für Tests anderer Crates.
+testing = []
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+
+[lints]
+workspace = true

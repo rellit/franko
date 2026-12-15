@@ -1,0 +1,263 @@
+//! Verbindungsaufbau für IMAP und SMTP: DNS, TCP, TLS.
+//!
+//! - Zertifikate werden gegen den Trust-Store des Betriebssystems geprüft
+//!   (`rustls-platform-verifier`), damit Firmen-CAs ohne Extra-Schritt funktionieren.
+//! - Hat der Nutzer einem Zertifikat für dieses Konto ausdrücklich vertraut, gilt genau dieses
+//!   Zertifikat (SHA-256 des Server-Zertifikats) – auch wenn es selbstsigniert oder abgelaufen ist.
+//! - Schlägt die Prüfung fehl, liefert der Fehler [`NetError::Untrusted`] alles, was der Dialog
+//!   zeigt: Grund, Aussteller, Gültigkeit, Fingerabdruck.
+//!
+//! STARTTLS-Logik (Befehl, Pflicht, kein Downgrade) liegt in den Protokoll-Crates; hier gibt es
+//! nur [`Stream::upgrade`].
+
+mod cert;
+mod stream;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use franko_core::account::CertFingerprint;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, SignatureScheme};
+use tokio::net::TcpStream;
+
+pub use cert::{CertInfo, CertProblem, fingerprint};
+pub use stream::Stream;
+
+/// Zeitlimits je Schritt.
+#[derive(Debug, Clone, Copy)]
+pub struct Timeouts {
+    pub connect: Duration,
+    pub tls: Duration,
+    /// Warten auf eine Antwort des Servers.
+    pub response: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(10),
+            tls: Duration::from_secs(10),
+            response: Duration::from_secs(30),
+        }
+    }
+}
+
+/// Wem vertraut wird.
+#[derive(Debug, Clone, Default)]
+pub struct Trust {
+    /// Für dieses Konto ausdrücklich vertraute Zertifikate.
+    pub pinned: Vec<CertFingerprint>,
+    /// Zusätzliche Wurzelzertifikate (Tests mit der Test-CA; keine Oberfläche dafür).
+    pub extra_roots: Vec<CertificateDer<'static>>,
+}
+
+/// Schritt, in dem eine Zeitüberschreitung auftrat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Connect,
+    Tls,
+    Response,
+}
+
+impl std::fmt::Display for Stage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Stage::Connect => "Verbindungsaufbau",
+            Stage::Tls => "TLS-Handshake",
+            Stage::Response => "Warten auf den Server",
+        })
+    }
+}
+
+/// Fehler beim Verbinden. Die Texte sind für Menschen geschrieben und landen so im Dialog.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum NetError {
+    #[error("Server „{host}“ nicht gefunden ({detail})")]
+    Dns { host: String, detail: String },
+    #[error("Keine Verbindung zu {host}, Port {port} ({detail})")]
+    Tcp {
+        host: String,
+        port: u16,
+        detail: String,
+    },
+    #[error("Zeitüberschreitung beim {0}")]
+    Timeout(Stage),
+    #[error("TLS-Verbindung fehlgeschlagen ({0})")]
+    Tls(String),
+    #[error("Zertifikat nicht vertrauenswürdig: {}", .0.problem)]
+    Untrusted(Box<CertInfo>),
+    #[error("Verbindung unterbrochen ({0})")]
+    Io(String),
+}
+
+impl NetError {
+    pub fn io(e: &std::io::Error) -> Self {
+        NetError::Io(e.kind().to_string())
+    }
+}
+
+/// Löst den Namen auf und verbindet per TCP. DNS- und TCP-Fehler werden unterschieden.
+pub async fn connect_tcp(host: &str, port: u16, timeouts: Timeouts) -> Result<TcpStream, NetError> {
+    let addrs: Vec<_> =
+        match tokio::time::timeout(timeouts.connect, tokio::net::lookup_host((host, port))).await {
+            Err(_) => return Err(NetError::Timeout(Stage::Connect)),
+            Ok(Err(e)) => {
+                return Err(NetError::Dns {
+                    host: host.to_owned(),
+                    detail: e.kind().to_string(),
+                });
+            }
+            Ok(Ok(addrs)) => addrs.collect(),
+        };
+    if addrs.is_empty() {
+        return Err(NetError::Dns {
+            host: host.to_owned(),
+            detail: "keine Adresse".into(),
+        });
+    }
+    let mut last = None;
+    for addr in addrs {
+        match tokio::time::timeout(timeouts.connect, TcpStream::connect(addr)).await {
+            Ok(Ok(stream)) => {
+                let _ = stream.set_nodelay(true);
+                tracing::debug!(%addr, "TCP verbunden");
+                return Ok(stream);
+            }
+            Ok(Err(e)) => last = Some(e.kind().to_string()),
+            Err(_) => last = Some("Zeitüberschreitung".into()),
+        }
+    }
+    Err(NetError::Tcp {
+        host: host.to_owned(),
+        port,
+        detail: last.unwrap_or_default(),
+    })
+}
+
+/// Kryptografie-Anbieter für rustls: *ring* (Apache-2.0/ISC, reines Rust + Assembler, kein CMake).
+///
+/// rustls markiert `ring::default_provider` seit 0.23.48 als veraltet, weil *ring* keinen
+/// Post-Quanten-Schlüsseltausch (X25519MLKEM768) kann. Die Alternative `aws-lc-rs` bringt die
+/// OpenSSL-Lizenz (nicht auf unserer Liste) und eine C-Toolchain mit. Entscheidung und
+/// Wiedervorlage: ADR 0010.
+#[allow(deprecated)]
+pub fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
+/// Baut die TLS-Verbindung über einem bestehenden TCP-Strom auf.
+pub(crate) async fn tls_handshake(
+    tcp: TcpStream,
+    host: &str,
+    trust: &Trust,
+    timeouts: Timeouts,
+) -> Result<tokio_rustls::client::TlsStream<TcpStream>, NetError> {
+    let provider = crypto_provider();
+    let platform = if trust.extra_roots.is_empty() {
+        rustls_platform_verifier::Verifier::new(provider.clone())
+    } else {
+        rustls_platform_verifier::Verifier::new_with_extra_roots(
+            trust.extra_roots.iter().cloned(),
+            provider.clone(),
+        )
+    }
+    .map_err(|e| NetError::Tls(e.to_string()))?;
+    let rejected = Arc::new(Mutex::new(None));
+    let verifier = PinningVerifier {
+        inner: Arc::new(platform),
+        pinned: trust.pinned.clone(),
+        rejected: rejected.clone(),
+    };
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| NetError::Tls(e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    let name = ServerName::try_from(host.to_owned())
+        .map_err(|_| NetError::Tls(format!("ungültiger Servername „{host}“")))?;
+    let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
+    match tokio::time::timeout(timeouts.tls, connector.connect(name, tcp)).await {
+        Err(_) => Err(NetError::Timeout(Stage::Tls)),
+        Ok(Ok(tls)) => Ok(tls),
+        Ok(Err(e)) => {
+            let info = rejected.lock().ok().and_then(|mut slot| slot.take());
+            match info {
+                Some(info) => Err(NetError::Untrusted(Box::new(info))),
+                None => Err(NetError::Tls(e.to_string())),
+            }
+        }
+    }
+}
+
+/// Prüft über den Plattform-Verifier und lässt gepinnte Zertifikate zu. Merkt sich bei Ablehnung,
+/// welches Zertifikat abgelehnt wurde und warum.
+#[derive(Debug)]
+struct PinningVerifier {
+    inner: Arc<rustls_platform_verifier::Verifier>,
+    pinned: Vec<CertFingerprint>,
+    rejected: Arc<Mutex<Option<CertInfo>>>,
+}
+
+impl ServerCertVerifier for PinningVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        let fp = fingerprint(end_entity);
+        if self.pinned.contains(&fp) {
+            tracing::info!(fingerprint = %fp.as_hex(), "Zertifikat vom Nutzer vertraut (gepinnt)");
+            return Ok(ServerCertVerified::assertion());
+        }
+        match self.inner.verify_server_cert(
+            end_entity,
+            intermediates,
+            server_name,
+            ocsp_response,
+            now,
+        ) {
+            Ok(ok) => Ok(ok),
+            Err(e) => {
+                let problem = CertProblem::from_error(&e, end_entity);
+                tracing::warn!(%problem, "Zertifikat abgelehnt");
+                if let Ok(mut slot) = self.rejected.lock() {
+                    *slot = Some(CertInfo::parse(end_entity, problem));
+                }
+                Err(e)
+            }
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.inner.supported_verify_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests;

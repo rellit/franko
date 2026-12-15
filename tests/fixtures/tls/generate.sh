@@ -19,5 +19,10 @@ leaf server-a "DNS:localhost,IP:127.0.0.1" -days $days
 leaf server-b "DNS:localhost,IP:127.0.0.1" -days $days
 leaf wrong-host "DNS:wrong.example" -days $days
 leaf expired "DNS:localhost,IP:127.0.0.1" -not_before 20200101000000Z -not_after 20210101000000Z
+# Selbstsigniertes Server-Zertifikat ohne CA (für „selbstsigniert“ im Dialog)
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout self-signed.key \
+  -out self-signed.crt -days $days -subj "/O=Franko Tests/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -addext "extendedKeyUsage=serverAuth" \
+  -addext "basicConstraints=CA:FALSE"
 rm -f ca.srl
 chmod 644 *.key *.crt

@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::account::{Account, AccountId};
+
 /// Aktuelle Version des Dateiformats.
 pub const SETTINGS_VERSION: u32 = 1;
 
@@ -30,6 +32,10 @@ pub struct Settings {
     pub version: u32,
     /// Darstellung.
     pub appearance: Appearance,
+    /// Konten in der Reihenfolge des Ordnerbaums. Passwörter stehen nie hier, sondern im
+    /// Schlüsselbund.
+    #[serde(rename = "account", skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<Account>,
 }
 
 impl Default for Settings {
@@ -37,7 +43,36 @@ impl Default for Settings {
         Self {
             version: SETTINGS_VERSION,
             appearance: Appearance::default(),
+            accounts: Vec::new(),
         }
+    }
+}
+
+impl Settings {
+    pub fn account(&self, id: &AccountId) -> Option<&Account> {
+        self.accounts.iter().find(|a| &a.id == id)
+    }
+
+    pub fn account_mut(&mut self, id: &AccountId) -> Option<&mut Account> {
+        self.accounts.iter_mut().find(|a| &a.id == id)
+    }
+
+    /// Fügt ein Konto hinzu oder ersetzt das mit gleicher ID.
+    pub fn upsert_account(&mut self, account: Account) {
+        match self.account_mut(&account.id) {
+            Some(existing) => *existing = account,
+            None => self.accounts.push(account),
+        }
+    }
+
+    /// Nächste freie Kontofarbe (Index in `color.accounts`), reihum.
+    pub fn next_account_color(&self, palette_len: usize) -> usize {
+        if palette_len == 0 {
+            return 0;
+        }
+        (0..palette_len)
+            .find(|i| !self.accounts.iter().any(|a| a.color == *i))
+            .unwrap_or(self.accounts.len() % palette_len)
     }
 }
 
@@ -122,6 +157,44 @@ mod tests {
         assert!(text.contains("version = 1"), "{text}");
         assert!(text.contains("color-scheme = \"dark\""), "{text}");
         assert_eq!(Settings::from_toml(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn accounts_roundtrip_as_array_of_tables() {
+        use crate::account::{Account, AccountId};
+        let mut s = Settings::default();
+        let mut a = Account {
+            id: AccountId::from_random([9; 8]),
+            display_name: "Arbeit".into(),
+            ..Account::default()
+        };
+        a.imap.host = "imap.example.org".into();
+        s.upsert_account(a.clone());
+        a.display_name = "Büro".into();
+        s.upsert_account(a.clone());
+        assert_eq!(s.accounts.len(), 1);
+        let text = s.to_toml().unwrap();
+        assert!(text.contains("[[account]]"), "{text}");
+        assert!(text.contains("[account.imap]"), "{text}");
+        let back = Settings::from_toml(&text).unwrap();
+        assert_eq!(back.account(&a.id).unwrap().display_name, "Büro");
+    }
+
+    #[test]
+    fn next_color_takes_first_free_slot() {
+        use crate::account::Account;
+        let mut s = Settings::default();
+        assert_eq!(s.next_account_color(8), 0);
+        s.accounts.push(Account {
+            color: 0,
+            ..Account::default()
+        });
+        s.accounts.push(Account {
+            color: 2,
+            ..Account::default()
+        });
+        assert_eq!(s.next_account_color(8), 1);
+        assert_eq!(s.next_account_color(0), 0);
     }
 
     #[test]

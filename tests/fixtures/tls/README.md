@@ -9,5 +9,6 @@ Nur für Tests. Die Schlüssel sind öffentlich und dürfen nie außerhalb der T
 | `server-b.crt/.key` | wie A, anderer Schlüssel; Dovecot „alt“ (Port 12993) – für „anderes Zertifikat → erneuter Dialog“ |
 | `expired.crt/.key` | `localhost`, abgelaufen 2021 |
 | `wrong-host.crt/.key` | ausgestellt für `wrong.example` |
+| `self-signed.crt/.key` | `localhost`, selbstsigniert ohne CA – für „selbstsigniert“ im Zertifikatsdialog |
 
 Neu erzeugen: `sh generate.sh` (überschreibt alles; danach Tests anpassen, falls Fingerprints fest verdrahtet sind).
