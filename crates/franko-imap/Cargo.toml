@@ -13,7 +13,7 @@ publish.workspace = true
 # Mock-IMAP-Server für Tests (auch aus anderen Crates).
 testing = ["franko-net/testing", "franko-core/testing", "dep:tokio-rustls"]
 # Integrationstests gegen Dovecot (tests/docker-compose.yml).
-it = []
+it = ["testing"]
 
 [dependencies]
 franko-core.workspace = true

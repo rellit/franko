@@ -6,15 +6,14 @@
 //! ein, um die Abwehr zu prüfen.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use franko_core::sasl::{ScramHash, ScramServer, cram_md5_response};
 use franko_core::secret::Secret;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use franko_net::testing::TestStream as MockStream;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::framing::Framer;
@@ -105,56 +104,6 @@ impl MockServer {
     }
 }
 
-enum MockStream {
-    Plain(TcpStream),
-    Tls(Box<tokio_rustls::server::TlsStream<TcpStream>>),
-    Gone,
-}
-
-impl AsyncRead for MockStream {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        match self.get_mut() {
-            MockStream::Plain(s) => Pin::new(s).poll_read(cx, buf),
-            MockStream::Tls(s) => Pin::new(s.as_mut()).poll_read(cx, buf),
-            MockStream::Gone => Poll::Ready(Ok(())),
-        }
-    }
-}
-
-impl AsyncWrite for MockStream {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<std::io::Result<usize>> {
-        match self.get_mut() {
-            MockStream::Plain(s) => Pin::new(s).poll_write(cx, buf),
-            MockStream::Tls(s) => Pin::new(s.as_mut()).poll_write(cx, buf),
-            MockStream::Gone => Poll::Ready(Ok(0)),
-        }
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        match self.get_mut() {
-            MockStream::Plain(s) => Pin::new(s).poll_flush(cx),
-            MockStream::Tls(s) => Pin::new(s.as_mut()).poll_flush(cx),
-            MockStream::Gone => Poll::Ready(Ok(())),
-        }
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        match self.get_mut() {
-            MockStream::Plain(s) => Pin::new(s).poll_shutdown(cx),
-            MockStream::Tls(s) => Pin::new(s.as_mut()).poll_shutdown(cx),
-            MockStream::Gone => Poll::Ready(Ok(())),
-        }
-    }
-}
-
 struct Conn {
     stream: MockStream,
     framer: Framer,
@@ -164,18 +113,11 @@ struct Conn {
 
 impl Conn {
     fn is_tls(&self) -> bool {
-        matches!(self.stream, MockStream::Tls(_))
+        self.stream.is_tls()
     }
 
     fn channel_binding(&self) -> Option<Vec<u8>> {
-        let MockStream::Tls(tls) = &self.stream else {
-            return None;
-        };
-        let mut out = vec![0u8; 32];
-        tls.get_ref()
-            .1
-            .export_keying_material(&mut out, b"EXPORTER-Channel-Binding", None)
-            .ok()?;
+        let mut out = self.stream.channel_binding()?;
         if self.cfg.reject_channel_binding {
             out[0] ^= 0xff;
         }
@@ -315,12 +257,9 @@ async fn serve(
                     reply.push_str("* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] eingeschleust\r\n");
                 }
                 c.send(&reply).await?;
-                let MockStream::Plain(tcp) = std::mem::replace(&mut c.stream, MockStream::Gone)
-                else {
-                    return Ok(());
-                };
+                let plain = std::mem::replace(&mut c.stream, MockStream::Gone);
                 c.framer.clear();
-                c.stream = MockStream::Tls(Box::new(acceptor.accept(tcp).await?));
+                c.stream = plain.upgrade(&acceptor).await?;
             }
             "LOGIN" => {
                 if c.cfg.login_disabled_without_tls && !c.is_tls() {

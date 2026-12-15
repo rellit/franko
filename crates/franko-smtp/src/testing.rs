@@ -1,0 +1,284 @@
+//! Mock-SMTP-Server für Tests (Feature `testing`). Nie im ausgelieferten Programm.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::{Arc, Mutex};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
+use franko_core::sasl::{ScramHash, ScramServer, cram_md5_response};
+use franko_core::secret::Secret;
+use franko_net::testing::TestStream;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MockTls {
+    Implicit,
+    StartTls,
+    Plain,
+}
+
+#[derive(Debug, Clone)]
+pub struct MockConfig {
+    pub tls: MockTls,
+    pub cert: &'static str,
+    /// Angebotene Verfahren; ohne TLS bietet der Server (wie üblich) keine an.
+    pub mechanisms: Vec<&'static str>,
+    pub auth_without_tls: bool,
+    pub username: String,
+    pub password: String,
+    pub inject_after_starttls: bool,
+}
+
+impl Default for MockConfig {
+    fn default() -> Self {
+        Self {
+            tls: MockTls::Implicit,
+            cert: "server-a",
+            mechanisms: vec!["SCRAM-SHA-256", "PLAIN", "LOGIN"],
+            auth_without_tls: false,
+            username: "tim@example.org".into(),
+            password: "franko-test".into(),
+            inject_after_starttls: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MockServer {
+    pub port: u16,
+    log: Arc<Mutex<Vec<String>>>,
+}
+
+impl MockServer {
+    pub async fn start(cfg: MockConfig) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let server = Self {
+            port,
+            log: log.clone(),
+        };
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let cfg = cfg.clone();
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let _ = serve(tcp, cfg, log).await;
+                });
+            }
+        });
+        server
+    }
+
+    /// Empfangene Befehle, z. B. `EHLO`, `AUTH PLAIN`.
+    pub fn commands(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+}
+
+struct Conn {
+    stream: TestStream,
+    buf: Vec<u8>,
+    cfg: MockConfig,
+}
+
+impl Conn {
+    async fn send(&mut self, text: &str) -> std::io::Result<()> {
+        self.stream.write_all(text.as_bytes()).await?;
+        self.stream.flush().await
+    }
+
+    async fn line(&mut self) -> std::io::Result<Option<String>> {
+        let mut tmp = [0u8; 4096];
+        loop {
+            if let Some(end) = self.buf.windows(2).position(|w| w == b"\r\n") {
+                let line: Vec<u8> = self.buf.drain(..end + 2).collect();
+                return Ok(Some(String::from_utf8_lossy(&line[..end]).into_owned()));
+            }
+            let n = self.stream.read(&mut tmp).await?;
+            if n == 0 {
+                return Ok(None);
+            }
+            self.buf.extend_from_slice(&tmp[..n]);
+        }
+    }
+
+    fn ehlo_lines(&self) -> Vec<String> {
+        let mut lines = vec![
+            "franko-mock".to_string(),
+            "PIPELINING".into(),
+            "SIZE 10240000".into(),
+        ];
+        if self.cfg.tls == MockTls::StartTls && !self.stream.is_tls() {
+            lines.push("STARTTLS".into());
+        }
+        if self.stream.is_tls() || self.cfg.auth_without_tls {
+            let mechs: Vec<&str> = self
+                .cfg
+                .mechanisms
+                .iter()
+                .copied()
+                .filter(|m| !m.ends_with("-PLUS") || self.stream.is_tls())
+                .collect();
+            if !mechs.is_empty() {
+                lines.push(format!("AUTH {}", mechs.join(" ")));
+            }
+        }
+        lines.push("8BITMIME".into());
+        lines
+    }
+}
+
+async fn serve(
+    tcp: TcpStream,
+    cfg: MockConfig,
+    log: Arc<Mutex<Vec<String>>>,
+) -> std::io::Result<()> {
+    let acceptor = franko_net::testing::acceptor(cfg.cert);
+    let stream = match cfg.tls {
+        MockTls::Implicit => TestStream::Tls(Box::new(acceptor.accept(tcp).await?)),
+        _ => TestStream::Plain(tcp),
+    };
+    let mut c = Conn {
+        stream,
+        buf: Vec::new(),
+        cfg,
+    };
+    c.send("220 franko-mock ESMTP bereit\r\n").await?;
+    while let Some(line) = c.line().await? {
+        let mut words = line.split(' ');
+        let verb = words.next().unwrap_or_default().to_ascii_uppercase();
+        let entry = if verb == "AUTH" {
+            format!(
+                "AUTH {}",
+                words
+                    .clone()
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_uppercase()
+            )
+        } else {
+            verb.clone()
+        };
+        log.lock().unwrap().push(entry);
+        match verb.as_str() {
+            "EHLO" => {
+                let lines = c.ehlo_lines();
+                let mut out = String::new();
+                for (i, l) in lines.iter().enumerate() {
+                    let sep = if i + 1 == lines.len() { ' ' } else { '-' };
+                    out.push_str(&format!("250{sep}{l}\r\n"));
+                }
+                c.send(&out).await?;
+            }
+            "STARTTLS" if c.cfg.tls == MockTls::StartTls && !c.stream.is_tls() => {
+                let mut reply = "220 Ready to start TLS\r\n".to_string();
+                if c.cfg.inject_after_starttls {
+                    reply.push_str("250 eingeschleust\r\n");
+                }
+                c.send(&reply).await?;
+                let plain = std::mem::replace(&mut c.stream, TestStream::Gone);
+                c.buf.clear();
+                c.stream = plain.upgrade(&acceptor).await?;
+            }
+            "AUTH" => {
+                let mech = words.next().unwrap_or_default().to_ascii_uppercase();
+                let initial = words.next().map(|ir| {
+                    if ir == "=" {
+                        Vec::new()
+                    } else {
+                        B64.decode(ir).unwrap_or_default()
+                    }
+                });
+                auth(&mut c, &mech, initial).await?;
+            }
+            "NOOP" | "RSET" => c.send("250 OK\r\n").await?,
+            "QUIT" => {
+                c.send("221 Tschüss\r\n").await?;
+                return Ok(());
+            }
+            _ => c.send("502 Unbekannter Befehl\r\n").await?,
+        }
+    }
+    Ok(())
+}
+
+async fn auth(c: &mut Conn, mech: &str, initial: Option<Vec<u8>>) -> std::io::Result<()> {
+    let offered = c
+        .ehlo_lines()
+        .iter()
+        .any(|l| l.starts_with("AUTH ") && l.split(' ').any(|m| m == mech));
+    if !offered {
+        return c.send("504 Verfahren nicht angeboten\r\n").await;
+    }
+    macro_rules! ask {
+        ($challenge:expr) => {{
+            c.send(&format!("334 {}\r\n", B64.encode($challenge)))
+                .await?;
+            match c.line().await? {
+                Some(l) if l == "*" => return c.send("501 Abgebrochen\r\n").await,
+                Some(l) => B64.decode(l.as_bytes()).unwrap_or_default(),
+                None => return Ok(()),
+            }
+        }};
+    }
+    let user = c.cfg.username.clone();
+    let pass = c.cfg.password.clone();
+    let ok = match mech {
+        "PLAIN" => {
+            let msg = match initial {
+                Some(m) => m,
+                None => ask!(b""),
+            };
+            let parts: Vec<&[u8]> = msg.split(|b| *b == 0).collect();
+            parts.len() == 3 && parts[1] == user.as_bytes() && parts[2] == pass.as_bytes()
+        }
+        "LOGIN" => {
+            let u = ask!(b"Username:");
+            let p = ask!(b"Password:");
+            u == user.as_bytes() && p == pass.as_bytes()
+        }
+        "CRAM-MD5" => {
+            let challenge = b"<4711.0815@franko-mock>";
+            let resp = ask!(challenge);
+            resp == cram_md5_response(&user, &Secret::new(pass.clone()), challenge)
+        }
+        m if m.starts_with("SCRAM-") => {
+            let hash = if m.starts_with("SCRAM-SHA-256") {
+                ScramHash::Sha256
+            } else {
+                ScramHash::Sha1
+            };
+            let plus = c
+                .ehlo_lines()
+                .iter()
+                .any(|l| l.starts_with("AUTH ") && l.contains("-PLUS"));
+            let mut server = ScramServer::new(hash, &user, &pass, plus, c.stream.channel_binding());
+            let first = match initial {
+                Some(m) => m,
+                None => ask!(b""),
+            };
+            match server.server_first(&String::from_utf8_lossy(&first)) {
+                Err(_) => false,
+                Ok(sf) => {
+                    let cf = ask!(sf.as_bytes());
+                    match server.server_final(&String::from_utf8_lossy(&cf)) {
+                        Err(_) => false,
+                        Ok(v) => {
+                            let _ = ask!(v.as_bytes());
+                            true
+                        }
+                    }
+                }
+            }
+        }
+        _ => false,
+    };
+    if ok {
+        c.send("235 2.7.0 Authentication successful\r\n").await
+    } else {
+        c.send("535 5.7.8 Authentication credentials invalid\r\n")
+            .await
+    }
+}

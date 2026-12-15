@@ -54,5 +54,24 @@ jobs:
           name: licenses
           path: target/licenses.html
 
-  # Integrationstests gegen Dovecot (IMAP) und Mailpit (SMTP) – in M02 einrichten,
-  # siehe docs/plan/TESTSTRATEGIE.md.
+  # Integrationstests gegen Dovecot (IMAP) und Mailpit (SMTP), siehe docs/plan/TESTSTRATEGIE.md.
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux-Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Testserver starten
+        run: docker compose -f tests/docker-compose.yml up -d --wait
+      - name: Integrationstests
+        run: cargo test -p franko-imap -p franko-smtp --features it -- --ignored
+      - name: Server-Logs bei Fehlern
+        if: failure()
+        run: docker compose -f tests/docker-compose.yml logs
+      - name: Testserver stoppen
+        if: always()
+        run: docker compose -f tests/docker-compose.yml down

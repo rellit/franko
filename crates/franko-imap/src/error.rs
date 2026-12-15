@@ -1,6 +1,6 @@
 //! Fehler der IMAP-Sitzung. Die Texte sind für Menschen geschrieben (Verbindungstest, Statuszeile).
 
-use franko_core::sasl::{ScramError, SelectError};
+use franko_core::sasl::{SaslError, ScramError, SelectError};
 use franko_net::NetError;
 
 use crate::framing::FrameError;
@@ -43,6 +43,15 @@ fn detail(text: &str) -> String {
         String::new()
     } else {
         format!(" – der Server meldet: {text}")
+    }
+}
+
+impl From<SaslError> for ImapError {
+    fn from(e: SaslError) -> Self {
+        match e {
+            SaslError::Scram(e) => ImapError::Scram(e),
+            other => ImapError::Protocol(other.to_string()),
+        }
     }
 }
 

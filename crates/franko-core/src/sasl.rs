@@ -88,7 +88,7 @@ pub struct ServerOffer {
 }
 
 impl ServerOffer {
-    fn offers(&self, mechanism: Mechanism) -> bool {
+    pub fn offers(&self, mechanism: Mechanism) -> bool {
         match mechanism {
             Mechanism::ImapLogin => self.login_command,
             m => self
@@ -444,6 +444,192 @@ pub fn scram_hash(mechanism: Mechanism) -> Option<ScramHash> {
 /// `true` für die -PLUS-Varianten.
 pub fn uses_channel_binding(mechanism: Mechanism) -> bool {
     mechanism.needs_channel_binding()
+}
+
+/// Fehler im SASL-Ablauf.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SaslError {
+    #[error("Unerwartete Rückfrage des Servers bei der Anmeldung")]
+    Unexpected,
+    #[error("Kein SASL-Verfahren")]
+    NotSasl,
+    #[error(transparent)]
+    Scram(#[from] ScramError),
+}
+
+/// gs2-Kopf: `p` bei -PLUS; `y`, wenn wir binden könnten, der Server -PLUS aber nicht anbietet;
+/// sonst `n` (RFC 5802, 6).
+pub fn binding_for(mech: Mechanism, offer: &ServerOffer, cb: Option<Vec<u8>>) -> ChannelBinding {
+    match cb {
+        Some(data) if uses_channel_binding(mech) => ChannelBinding::TlsExporter(data),
+        Some(_) => {
+            let plus = format!("{}-PLUS", mech.sasl_name());
+            if offer.sasl.iter().any(|m| m.eq_ignore_ascii_case(&plus)) {
+                ChannelBinding::Unsupported
+            } else {
+                ChannelBinding::SupportedNotUsed
+            }
+        }
+        None => ChannelBinding::Unsupported,
+    }
+}
+
+pub fn without_plus(mech: Mechanism) -> Mechanism {
+    match mech {
+        Mechanism::ScramSha256Plus => Mechanism::ScramSha256,
+        Mechanism::ScramSha1Plus => Mechanism::ScramSha1,
+        other => other,
+    }
+}
+
+pub fn is_channel_binding_problem(server_error: &str) -> bool {
+    matches!(
+        server_error,
+        "channel-binding-not-supported"
+            | "unsupported-channel-binding-type"
+            | "channel-bindings-dont-match"
+    )
+}
+
+/// Ablauf eines SASL-Verfahrens auf Client-Seite, unabhängig vom Protokoll (IMAP `AUTHENTICATE`,
+/// SMTP `AUTH`). Base64 und Leitung macht der Aufrufer.
+pub enum SaslExchange {
+    Plain {
+        response: zeroize::Zeroizing<Vec<u8>>,
+        sent: bool,
+    },
+    Login {
+        username: String,
+        password: Secret,
+        step: u8,
+    },
+    CramMd5 {
+        username: String,
+        password: Secret,
+        sent: bool,
+    },
+    Scram {
+        client: Box<ScramClient>,
+        step: u8,
+    },
+}
+
+impl SaslExchange {
+    /// `nonce`: Client-Nonce für SCRAM (z. B. Base64 von 18 Zufallsbytes).
+    pub fn new(
+        mech: Mechanism,
+        username: &str,
+        password: &Secret,
+        binding: ChannelBinding,
+        nonce: &str,
+    ) -> Result<Self, SaslError> {
+        Ok(match mech {
+            Mechanism::Plain => SaslExchange::Plain {
+                response: zeroize::Zeroizing::new(plain_response(username, password)),
+                sent: false,
+            },
+            Mechanism::Login => SaslExchange::Login {
+                username: username.to_owned(),
+                password: password.clone(),
+                step: 0,
+            },
+            Mechanism::CramMd5 => SaslExchange::CramMd5 {
+                username: username.to_owned(),
+                password: password.clone(),
+                sent: false,
+            },
+            Mechanism::ImapLogin => {
+                return Err(SaslError::NotSasl);
+            }
+            scram => {
+                let hash = scram_hash(scram).ok_or(SaslError::NotSasl)?;
+                SaslExchange::Scram {
+                    client: Box::new(ScramClient::new(hash, username, password, nonce, binding)?),
+                    step: 0,
+                }
+            }
+        })
+    }
+
+    /// Erste Nachricht für SASL-IR, falls das Verfahren eine hat.
+    pub fn initial(&mut self) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, SaslError> {
+        Ok(match self {
+            SaslExchange::Plain { response, sent } => {
+                *sent = true;
+                Some(response.clone())
+            }
+            SaslExchange::Scram { client, step } => {
+                *step = 1;
+                Some(zeroize::Zeroizing::new(client.client_first().into_bytes()))
+            }
+            _ => None,
+        })
+    }
+
+    pub fn respond(&mut self, challenge: &[u8]) -> Result<zeroize::Zeroizing<Vec<u8>>, SaslError> {
+        let unexpected = || SaslError::Unexpected;
+        Ok(zeroize::Zeroizing::new(match self {
+            SaslExchange::Plain { response, sent } => {
+                if *sent {
+                    return Err(unexpected());
+                }
+                *sent = true;
+                response.to_vec()
+            }
+            SaslExchange::Login {
+                username,
+                password,
+                step,
+            } => {
+                *step += 1;
+                match step {
+                    1 => username.as_bytes().to_vec(),
+                    2 => password.expose().as_bytes().to_vec(),
+                    _ => return Err(unexpected()),
+                }
+            }
+            SaslExchange::CramMd5 {
+                username,
+                password,
+                sent,
+            } => {
+                if *sent {
+                    return Err(unexpected());
+                }
+                *sent = true;
+                cram_md5_response(username, password, challenge)
+            }
+            SaslExchange::Scram { client, step } => {
+                let text = std::str::from_utf8(challenge).map_err(|_| SaslError::Unexpected)?;
+                match step {
+                    0 => {
+                        *step = 1;
+                        client.client_first().into_bytes()
+                    }
+                    1 => {
+                        *step = 2;
+                        client.client_final(text)?.into_bytes()
+                    }
+                    2 => {
+                        client.verify_server_final(text)?;
+                        *step = 3;
+                        Vec::new()
+                    }
+                    _ => return Err(unexpected()),
+                }
+            }
+        }))
+    }
+
+    /// Nach `OK`: Bei SCRAM muss der Server sich ausgewiesen haben.
+    pub fn finished(&self) -> Result<(), SaslError> {
+        match self {
+            SaslExchange::Scram { step, .. } if *step != 3 => {
+                Err(SaslError::Scram(ScramError::ServerSignature))
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 /// SCRAM-Gegenstelle für Testserver (Mock-IMAP/-SMTP). Nie im ausgelieferten Programm.

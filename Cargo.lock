@@ -1246,6 +1246,18 @@ dependencies = [
 [[package]]
 name = "franko-smtp"
 version = "0.1.0"
+dependencies = [
+ "base64",
+ "franko-core",
+ "franko-net",
+ "franko-smtp",
+ "rand",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "zeroize",
+]
 
 [[package]]
 name = "franko-spell"

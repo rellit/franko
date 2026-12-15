@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use franko_core::account::{AuthMethod, Security, ServerConfig};
 use franko_core::sasl::{
-    self, ChannelBinding, Mechanism, ScramClient, ScramError, SelectContext, ServerOffer,
+    self, ChannelBinding, Mechanism, SaslExchange, ScramError, SelectContext, ServerOffer,
 };
 use franko_core::secret::Secret;
 use franko_net::{NetError, Stage, Stream, Timeouts, Trust};
@@ -361,14 +361,14 @@ impl Session {
         };
         let mech = sasl::select(&offer, choice, ctx)?;
         tracing::info!(mechanism = %mech, "Anmeldung");
-        let binding = binding_for(mech, &offer, cb);
+        let binding = sasl::binding_for(mech, &offer, cb);
         match self.login_with(mech, username, password, binding).await {
             Err(ImapError::Scram(ScramError::Server(e)))
                 if sasl::uses_channel_binding(mech)
                     && choice == AuthMethod::Automatic
-                    && is_channel_binding_problem(&e) =>
+                    && sasl::is_channel_binding_problem(&e) =>
             {
-                let fallback = without_plus(mech);
+                let fallback = sasl::without_plus(mech);
                 tracing::warn!(mechanism = %fallback, "Channel Binding abgelehnt – ohne erneut");
                 self.login_with(fallback, username, password, ChannelBinding::Unsupported)
                     .await?;
@@ -404,7 +404,13 @@ impl Session {
         password: &Secret,
         binding: ChannelBinding,
     ) -> Result<(), ImapError> {
-        let mut machine = SaslMachine::new(mech, username, password, binding)?;
+        let nonce = {
+            use rand::RngCore as _;
+            let mut raw = [0u8; 18];
+            rand::thread_rng().fill_bytes(&mut raw);
+            B64.encode(raw)
+        };
+        let mut machine = SaslExchange::new(mech, username, password, binding, &nonce)?;
         let tag = self.next_tag();
         let mut line = Zeroizing::new(format!("{tag} AUTHENTICATE {}", mech.sasl_name()));
         if self.caps.has("SASL-IR")
@@ -446,7 +452,7 @@ impl Session {
                                     break;
                                 }
                             }
-                            return Err(e);
+                            return Err(e.into());
                         }
                     }
                 }
@@ -497,184 +503,4 @@ impl Session {
 
 fn foreign_tag() -> ImapError {
     ImapError::Protocol("Antwort mit fremdem Tag".into())
-}
-
-/// gs2-Kopf: `p` bei -PLUS; `y`, wenn wir binden könnten, der Server -PLUS aber nicht anbietet;
-/// sonst `n` (RFC 5802, 6).
-fn binding_for(mech: Mechanism, offer: &ServerOffer, cb: Option<Vec<u8>>) -> ChannelBinding {
-    match cb {
-        Some(data) if sasl::uses_channel_binding(mech) => ChannelBinding::TlsExporter(data),
-        Some(_) => {
-            let plus = format!("{}-PLUS", mech.sasl_name());
-            if offer.sasl.iter().any(|m| m.eq_ignore_ascii_case(&plus)) {
-                ChannelBinding::Unsupported
-            } else {
-                ChannelBinding::SupportedNotUsed
-            }
-        }
-        None => ChannelBinding::Unsupported,
-    }
-}
-
-fn without_plus(mech: Mechanism) -> Mechanism {
-    match mech {
-        Mechanism::ScramSha256Plus => Mechanism::ScramSha256,
-        Mechanism::ScramSha1Plus => Mechanism::ScramSha1,
-        other => other,
-    }
-}
-
-fn is_channel_binding_problem(server_error: &str) -> bool {
-    matches!(
-        server_error,
-        "channel-binding-not-supported"
-            | "unsupported-channel-binding-type"
-            | "channel-bindings-dont-match"
-    )
-}
-
-/// Ablauf eines SASL-Verfahrens auf Client-Seite.
-enum SaslMachine {
-    Plain {
-        response: Zeroizing<Vec<u8>>,
-        sent: bool,
-    },
-    Login {
-        username: String,
-        password: Secret,
-        step: u8,
-    },
-    CramMd5 {
-        username: String,
-        password: Secret,
-        sent: bool,
-    },
-    Scram {
-        client: Box<ScramClient>,
-        step: u8,
-    },
-}
-
-impl SaslMachine {
-    fn new(
-        mech: Mechanism,
-        username: &str,
-        password: &Secret,
-        binding: ChannelBinding,
-    ) -> Result<Self, ImapError> {
-        Ok(match mech {
-            Mechanism::Plain => SaslMachine::Plain {
-                response: Zeroizing::new(sasl::plain_response(username, password)),
-                sent: false,
-            },
-            Mechanism::Login => SaslMachine::Login {
-                username: username.to_owned(),
-                password: password.clone(),
-                step: 0,
-            },
-            Mechanism::CramMd5 => SaslMachine::CramMd5 {
-                username: username.to_owned(),
-                password: password.clone(),
-                sent: false,
-            },
-            Mechanism::ImapLogin => {
-                return Err(ImapError::Protocol("LOGIN ist kein SASL-Verfahren".into()));
-            }
-            scram => {
-                let hash = sasl::scram_hash(scram)
-                    .ok_or_else(|| ImapError::Protocol("unbekanntes Verfahren".into()))?;
-                let nonce = {
-                    use rand::RngCore as _;
-                    let mut raw = [0u8; 18];
-                    rand::thread_rng().fill_bytes(&mut raw);
-                    B64.encode(raw)
-                };
-                SaslMachine::Scram {
-                    client: Box::new(ScramClient::new(hash, username, password, &nonce, binding)?),
-                    step: 0,
-                }
-            }
-        })
-    }
-
-    /// Erste Nachricht für SASL-IR, falls das Verfahren eine hat.
-    fn initial(&mut self) -> Result<Option<Zeroizing<Vec<u8>>>, ImapError> {
-        Ok(match self {
-            SaslMachine::Plain { response, sent } => {
-                *sent = true;
-                Some(response.clone())
-            }
-            SaslMachine::Scram { client, step } => {
-                *step = 1;
-                Some(Zeroizing::new(client.client_first().into_bytes()))
-            }
-            _ => None,
-        })
-    }
-
-    fn respond(&mut self, challenge: &[u8]) -> Result<Zeroizing<Vec<u8>>, ImapError> {
-        let unexpected = || ImapError::Protocol("unerwartete Rückfrage bei der Anmeldung".into());
-        Ok(Zeroizing::new(match self {
-            SaslMachine::Plain { response, sent } => {
-                if *sent {
-                    return Err(unexpected());
-                }
-                *sent = true;
-                response.to_vec()
-            }
-            SaslMachine::Login {
-                username,
-                password,
-                step,
-            } => {
-                *step += 1;
-                match step {
-                    1 => username.as_bytes().to_vec(),
-                    2 => password.expose().as_bytes().to_vec(),
-                    _ => return Err(unexpected()),
-                }
-            }
-            SaslMachine::CramMd5 {
-                username,
-                password,
-                sent,
-            } => {
-                if *sent {
-                    return Err(unexpected());
-                }
-                *sent = true;
-                sasl::cram_md5_response(username, password, challenge)
-            }
-            SaslMachine::Scram { client, step } => {
-                let text = std::str::from_utf8(challenge)
-                    .map_err(|_| ImapError::Protocol("SCRAM-Nachricht ist kein Text".into()))?;
-                match step {
-                    0 => {
-                        *step = 1;
-                        client.client_first().into_bytes()
-                    }
-                    1 => {
-                        *step = 2;
-                        client.client_final(text)?.into_bytes()
-                    }
-                    2 => {
-                        client.verify_server_final(text)?;
-                        *step = 3;
-                        Vec::new()
-                    }
-                    _ => return Err(unexpected()),
-                }
-            }
-        }))
-    }
-
-    /// Nach `OK`: Bei SCRAM muss der Server sich ausgewiesen haben.
-    fn finished(&self) -> Result<(), ImapError> {
-        match self {
-            SaslMachine::Scram { step, .. } if *step != 3 => {
-                Err(ImapError::Scram(ScramError::ServerSignature))
-            }
-            _ => Ok(()),
-        }
-    }
 }

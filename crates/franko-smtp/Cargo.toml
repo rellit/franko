@@ -1,6 +1,6 @@
 [package]
 name = "franko-smtp"
-description = "Versand, Postausgang"
+description = "SMTP: Verbindung, STARTTLS, Anmeldung (eigener Client, ADR 0010); später Versand und Postausgang"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,26 @@ authors.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Mock-SMTP-Server für Tests.
+testing = ["franko-net/testing", "franko-core/testing", "dep:tokio-rustls"]
+# Integrationstests gegen Mailpit (tests/docker-compose.yml).
+it = ["testing"]
+
 [dependencies]
+franko-core.workspace = true
+franko-net.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["net", "time", "io-util", "rt", "macros"] }
+base64.workspace = true
+rand.workspace = true
+zeroize.workspace = true
+tokio-rustls = { workspace = true, optional = true }
+
+[dev-dependencies]
+franko-smtp = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
 
 [lints]
 workspace = true
