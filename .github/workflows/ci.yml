@@ -48,7 +48,10 @@ jobs:
         with:
           tool: cargo-about
       - name: Lizenzliste erzeugen
-        run: cargo about generate about.hbs -o target/licenses.html
+        # Ohne Build gibt es im frischen Checkout noch kein target/.
+        run: |
+          mkdir -p target
+          cargo about generate about.hbs -o target/licenses.html
       - uses: actions/upload-artifact@v4
         with:
           name: licenses
