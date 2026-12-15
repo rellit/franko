@@ -82,12 +82,16 @@ impl Engine {
 }
 
 pub fn folder(store: &Store, name: &str) -> Folder {
+    find_folder(store, name).unwrap_or_else(|| panic!("Ordner {name} fehlt"))
+}
+
+/// Ordner, falls schon (oder noch) im Cache – für Wartebedingungen.
+pub fn find_folder(store: &Store, name: &str) -> Option<Folder> {
     store
         .folders(&account())
         .unwrap()
         .into_iter()
         .find(|f| f.info.name == name)
-        .unwrap_or_else(|| panic!("Ordner {name} fehlt"))
 }
 
 /// Wartet, bis `check` stimmt; liefert die Wartezeit.

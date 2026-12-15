@@ -1,7 +1,7 @@
 # Testumgebung für die Integrationstests (siehe docs/plan/TESTSTRATEGIE.md).
 #
-#   docker compose -f tests/docker-compose.yml up -d
-#   cargo test --workspace --features it -- --ignored
+#   docker compose -f tests/docker-compose.yml up -d --wait
+#   cargo test -p franko-imap -p franko-smtp --features it -- --ignored --skip header_sync_100k
 #   docker compose -f tests/docker-compose.yml down
 #
 # Die Ports sind innen und außen gleich, damit dieselben Konfigurationen auch ohne Port-Mapping

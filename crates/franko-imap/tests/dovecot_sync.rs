@@ -12,7 +12,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{Engine, PW, eventually, folder, scope, subjects};
+use common::{Engine, PW, eventually, find_folder, folder, scope, subjects};
 use franko_core::account::{AuthMethod, Security};
 use franko_core::secret::Secret;
 use franko_imap::sync::EngineCommand;
@@ -148,7 +148,8 @@ async fn dovecot_full_sync_push_and_uidvalidity() {
     })
     .await;
 
-    // UIDVALIDITY: Ordner löschen und neu anlegen.
+    // UIDVALIDITY: Ordner löschen und neu anlegen. Der Cache kennt „Temp“ erst nach dem nächsten
+    // Abgleich und verliert ihn kurz, wenn er auf dem Server fehlt – daher `find_folder`.
     for cmd in ["CREATE", "SUBSCRIBE"] {
         other
             .run_ok(Command::new(cmd).astring("Temp"))
@@ -158,7 +159,10 @@ async fn dovecot_full_sync_push_and_uidvalidity() {
     append(&mut other, "Temp", "Weg 1", "").await;
     append(&mut other, "Temp", "Weg 2", "").await;
     engine.handle.send(EngineCommand::SyncNow);
-    eventually(5, || subjects(&store, "Temp").len() == 2).await;
+    eventually(5, || {
+        find_folder(&store, "Temp").is_some() && subjects(&store, "Temp").len() == 2
+    })
+    .await;
     let before = folder(&store, "Temp").state.uidvalidity;
     other.run_ok(Command::new("UNSELECT")).await.unwrap();
     other
@@ -173,9 +177,9 @@ async fn dovecot_full_sync_push_and_uidvalidity() {
     }
     append(&mut other, "Temp", "Neu angelegt", "").await;
     engine.handle.send(EngineCommand::SyncNow);
-    eventually(5, || folder(&store, "Temp").state.uidvalidity != before).await;
     eventually(5, || {
-        subjects(&store, "Temp") == vec!["Neu angelegt".to_string()]
+        find_folder(&store, "Temp").is_some_and(|f| f.state.uidvalidity != before)
+            && subjects(&store, "Temp") == vec!["Neu angelegt".to_string()]
     })
     .await;
     other.logout().await;

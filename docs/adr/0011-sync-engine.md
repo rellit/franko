@@ -73,7 +73,7 @@ Danach holt die Engine neue Mails mit `UID FETCH n:* (… ENVELOPE BODYSTRUCTURE
 - Der Mock-Server (`franko-imap`, Feature `testing`) führt ein Postfachmodell: UIDs, Mod-Sequenzen und ein Löschprotokoll.
 - Er kann CONDSTORE, QRESYNC, IDLE, NOTIFY, SPECIAL-USE und LIST-EXTENDED; jede Erweiterung lässt sich einzeln abschalten.
 - Er zählt Verbindungen und kann „unerreichbar“ werden.
-- Dovecot-Tests laufen in CI.
+- Dovecot-Tests (`tests/dovecot_sync.rs`, mit und ohne CONDSTORE/QRESYNC) laufen mit `docker compose` lokal und im CI-Job `integration`.
 
 ## Folgen
 
