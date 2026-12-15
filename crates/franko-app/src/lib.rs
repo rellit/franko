@@ -1,0 +1,77 @@
+//! Franko – Oberfläche (Iced), Fenster, Theme, Einstellungen.
+//!
+//! Die Binary `franko` ruft nur [`run`] auf; alles andere liegt in dieser Bibliothek, damit
+//! Headless-Tests die Ansichten prüfen können.
+
+pub mod app;
+pub mod icons;
+pub mod logging;
+pub mod paths;
+pub mod settings_file;
+pub mod theme;
+pub mod ui;
+
+use std::time::Instant;
+
+use anyhow::Context as _;
+
+/// Inter (OFL-1.1), mitgeliefert.
+pub const FONTS: [&[u8]; 2] = [
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+];
+
+/// Iced-Einstellungen mit mitgelieferter Schrift und Basisgröße aus den Tokens.
+pub fn iced_settings(tokens: &theme::Tokens) -> iced::Settings {
+    iced::Settings {
+        id: Some("franko".to_owned()),
+        fonts: FONTS.iter().map(|f| (*f).into()).collect(),
+        default_font: ui::style::INTER,
+        default_text_size: tokens.typography.scale.mail_body.size.into(),
+        ..iced::Settings::default()
+    }
+}
+
+/// Startet Franko.
+pub fn run(started: Instant) -> anyhow::Result<()> {
+    let paths = paths::AppPaths::detect().context("Verzeichnisse ermitteln")?;
+    let _log_guard = logging::init(&paths.log_dir());
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        config = %paths.config_dir.display(),
+        data = %paths.data_dir.display(),
+        "Franko startet"
+    );
+
+    let tokens = theme::Tokens::bundled().context("Design-Tokens laden")?;
+    let settings_path = paths.settings_file();
+    let loaded = settings_file::load(&settings_path);
+
+    let config = app::BootConfig {
+        tokens: tokens.clone(),
+        settings: loaded.settings,
+        settings_path: loaded.writable.then_some(settings_path),
+        started,
+        startup_probe: std::env::var_os("FRANKO_STARTUP_PROBE").is_some(),
+    };
+    // Prüft die Tokens einmal vorab, damit der Boot unten nicht scheitern kann.
+    app::Franko::new(config.clone()).context("Theme aus Tokens erzeugen")?;
+
+    iced::daemon(
+        move || match app::Franko::new(config.clone()) {
+            Ok(state) => state.boot(),
+            // Oben bereits geprüft; derselbe Aufruf kann hier nicht scheitern.
+            Err(e) => unreachable!("Theme-Prüfung vor dem Start: {e}"),
+        },
+        app::Franko::update,
+        app::Franko::view,
+    )
+    .title(app::Franko::title)
+    .theme(app::Franko::theme)
+    .style(app::Franko::style)
+    .subscription(app::Franko::subscription)
+    .settings(iced_settings(&tokens))
+    .run()
+    .context("Oberfläche")?;
+    Ok(())
+}

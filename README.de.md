@@ -16,7 +16,7 @@ Ein schlanker, schneller und vollständiger IMAP-Mailclient für Windows, Linux 
 
 ![Franko Hauptfenster](docs/design/screens/franko-hauptfenster-hell.png)
 
-> **Stand:** Konzept fertig, Umsetzung beginnt. Noch nichts zum Herunterladen.
+> **Stand:** in Entwicklung (Meilensteine siehe Roadmap). Noch nichts zum Herunterladen.
 
 ## Warum „Franko“?
 
@@ -49,6 +49,23 @@ Kein Kalender, kein Adressbuch, keine Aufgaben, keine Plugins – nur Mail. Exch
 - **Konzept und Design:** [`docs/konzept/`](docs/konzept/), [`docs/design/`](docs/design/)
 - **Roadmap und Meilensteine:** [`docs/plan/`](docs/plan/)
 - **Architekturentscheidungen:** [`docs/adr/`](docs/adr/)
+
+## Bauen
+
+Voraussetzungen: Rust 1.88 oder neuer. Unter Linux zusätzlich die Entwicklungspakete für Wayland/X11, xkbcommon, D-Bus und fontconfig, z. B. unter Debian/Ubuntu:
+
+```sh
+sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev libdbus-1-dev libfontconfig1-dev
+```
+
+```sh
+cargo run -p franko-app                 # Franko starten (Debug-Build)
+cargo run --release -p franko-app       # Release-Build
+cargo test --workspace                  # Unit- und Headless-UI-Tests
+cargo xtask licenses                    # Lizenzprüfung + target/licenses.html
+```
+
+Umgebungsvariablen: `FRANKO_PROFILE_DIR` legt Einstellungen, Daten und Cache unter einen Ordner (praktisch zum Testen); `FRANKO_LOG` setzt die Ausführlichkeit des Protokolls (z. B. `debug`). Die Protokolldatei liegt im Datenverzeichnis unter `logs/`.
 
 ## Lizenz
 

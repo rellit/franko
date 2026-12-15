@@ -16,7 +16,7 @@ A lean, fast and complete IMAP mail client for Windows, Linux and macOS – writ
 
 ![Franko main window](docs/design/screens/franko-hauptfenster-hell.png)
 
-> **Status:** concept complete, implementation starting. Nothing to download yet.
+> **Status:** in development (see the roadmap for milestones). Nothing to download yet.
 
 ## Why “Franko”?
 
@@ -52,7 +52,20 @@ No calendar, no contacts app, no tasks, no plugins. Just mail. Exchange/EWS, Mic
 
 ## Building
 
-Franko is not buildable yet. Once milestone M00 is done, this section will list the toolchain and commands (`cargo run -p franko-app`).
+Requirements: Rust 1.88 or newer. On Linux additionally the development packages for Wayland/X11, xkbcommon, D-Bus and fontconfig, e.g. on Debian/Ubuntu:
+
+```sh
+sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev libdbus-1-dev libfontconfig1-dev
+```
+
+```sh
+cargo run -p franko-app                 # start Franko (debug build)
+cargo run --release -p franko-app       # release build
+cargo test --workspace                  # unit and headless UI tests
+cargo xtask licenses                    # license check + target/licenses.html
+```
+
+Environment variables: `FRANKO_PROFILE_DIR` puts settings, data and cache below one folder (handy for testing); `FRANKO_LOG` sets the log level (e.g. `debug`). The log file lives in the data directory under `logs/`.
 
 ## License
 

@@ -1,7 +1,6 @@
 name: CI
 
-# Rust-CI für Windows, Linux und macOS. Die Schritte laufen erst, sobald es ein
-# Cargo.toml gibt (ab Meilenstein M00); vorher ist der Workflow ein No-op.
+# Rust-CI für Windows, Linux und macOS: Format, Clippy, Tests; Lizenzprüfung und Lizenzliste.
 
 on:
   push:
@@ -10,6 +9,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Headless-UI-Tests mit dem Software-Renderer (CI-Runner haben keine GPU).
+  ICED_TEST_BACKEND: tiny-skia
 
 jobs:
   check:
@@ -22,24 +23,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Linux-Abhängigkeiten
-        if: runner.os == 'Linux' && hashFiles('Cargo.toml') != ''
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libdbus-1-dev libfontconfig1-dev
       - uses: dtolnay/rust-toolchain@stable
-        if: hashFiles('Cargo.toml') != ''
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-        if: hashFiles('Cargo.toml') != ''
       - name: Format
-        if: runner.os == 'Linux' && hashFiles('Cargo.toml') != ''
+        if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - name: Clippy
-        if: hashFiles('Cargo.toml') != ''
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
-        if: hashFiles('Cargo.toml') != ''
         run: cargo test --workspace
 
   licenses:
@@ -47,7 +44,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
-        if: hashFiles('Cargo.toml') != ''
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Lizenzliste erzeugen
+        run: cargo about generate about.hbs -o target/licenses.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: licenses
+          path: target/licenses.html
 
   # Integrationstests gegen Dovecot (IMAP) und Mailpit (SMTP) – in M02 einrichten,
   # siehe docs/plan/TESTSTRATEGIE.md.

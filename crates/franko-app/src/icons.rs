@@ -1,0 +1,178 @@
+//! Lucide-Icons als SVG (ISC), eingebettet per `include_bytes!`.
+//!
+//! Die Farbe setzt der Stil des Widgets, nicht die SVG-Datei (siehe `assets/icons/README.md`).
+
+use std::sync::OnceLock;
+
+use iced::widget::svg;
+
+/// Alle mitgelieferten Icons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Icon {
+    Archive,
+    Check,
+    ChevronDown,
+    ChevronRight,
+    CircleCheck,
+    Clock,
+    Ellipsis,
+    ExternalLink,
+    Eye,
+    EyeOff,
+    FilePenLine,
+    Folder,
+    FolderOpen,
+    Forward,
+    Inbox,
+    KeyRound,
+    Layers,
+    Lock,
+    Mail,
+    MailOpen,
+    Monitor,
+    Moon,
+    Paperclip,
+    Plus,
+    ReceiptText,
+    RefreshCw,
+    Reply,
+    ReplyAll,
+    Search,
+    Send,
+    Server,
+    Settings,
+    ShieldAlert,
+    ShieldCheck,
+    SquarePen,
+    Star,
+    Sun,
+    Trash2,
+    TriangleAlert,
+    User,
+    WifiOff,
+    X,
+}
+
+impl Icon {
+    /// Alle Icons, z. B. für Tests und die spätere Icon-Auswahl der Verschiebe-Knöpfe.
+    pub const ALL: [Icon; 42] = [
+        Icon::Archive,
+        Icon::Check,
+        Icon::ChevronDown,
+        Icon::ChevronRight,
+        Icon::CircleCheck,
+        Icon::Clock,
+        Icon::Ellipsis,
+        Icon::ExternalLink,
+        Icon::Eye,
+        Icon::EyeOff,
+        Icon::FilePenLine,
+        Icon::Folder,
+        Icon::FolderOpen,
+        Icon::Forward,
+        Icon::Inbox,
+        Icon::KeyRound,
+        Icon::Layers,
+        Icon::Lock,
+        Icon::Mail,
+        Icon::MailOpen,
+        Icon::Monitor,
+        Icon::Moon,
+        Icon::Paperclip,
+        Icon::Plus,
+        Icon::ReceiptText,
+        Icon::RefreshCw,
+        Icon::Reply,
+        Icon::ReplyAll,
+        Icon::Search,
+        Icon::Send,
+        Icon::Server,
+        Icon::Settings,
+        Icon::ShieldAlert,
+        Icon::ShieldCheck,
+        Icon::SquarePen,
+        Icon::Star,
+        Icon::Sun,
+        Icon::Trash2,
+        Icon::TriangleAlert,
+        Icon::User,
+        Icon::WifiOff,
+        Icon::X,
+    ];
+
+    /// SVG-Quelltext.
+    pub fn bytes(self) -> &'static [u8] {
+        match self {
+            Icon::Archive => include_bytes!("../assets/icons/archive.svg"),
+            Icon::Check => include_bytes!("../assets/icons/check.svg"),
+            Icon::ChevronDown => include_bytes!("../assets/icons/chevron-down.svg"),
+            Icon::ChevronRight => include_bytes!("../assets/icons/chevron-right.svg"),
+            Icon::CircleCheck => include_bytes!("../assets/icons/circle-check.svg"),
+            Icon::Clock => include_bytes!("../assets/icons/clock.svg"),
+            Icon::Ellipsis => include_bytes!("../assets/icons/ellipsis.svg"),
+            Icon::ExternalLink => include_bytes!("../assets/icons/external-link.svg"),
+            Icon::Eye => include_bytes!("../assets/icons/eye.svg"),
+            Icon::EyeOff => include_bytes!("../assets/icons/eye-off.svg"),
+            Icon::FilePenLine => include_bytes!("../assets/icons/file-pen-line.svg"),
+            Icon::Folder => include_bytes!("../assets/icons/folder.svg"),
+            Icon::FolderOpen => include_bytes!("../assets/icons/folder-open.svg"),
+            Icon::Forward => include_bytes!("../assets/icons/forward.svg"),
+            Icon::Inbox => include_bytes!("../assets/icons/inbox.svg"),
+            Icon::KeyRound => include_bytes!("../assets/icons/key-round.svg"),
+            Icon::Layers => include_bytes!("../assets/icons/layers.svg"),
+            Icon::Lock => include_bytes!("../assets/icons/lock.svg"),
+            Icon::Mail => include_bytes!("../assets/icons/mail.svg"),
+            Icon::MailOpen => include_bytes!("../assets/icons/mail-open.svg"),
+            Icon::Monitor => include_bytes!("../assets/icons/monitor.svg"),
+            Icon::Moon => include_bytes!("../assets/icons/moon.svg"),
+            Icon::Paperclip => include_bytes!("../assets/icons/paperclip.svg"),
+            Icon::Plus => include_bytes!("../assets/icons/plus.svg"),
+            Icon::ReceiptText => include_bytes!("../assets/icons/receipt-text.svg"),
+            Icon::RefreshCw => include_bytes!("../assets/icons/refresh-cw.svg"),
+            Icon::Reply => include_bytes!("../assets/icons/reply.svg"),
+            Icon::ReplyAll => include_bytes!("../assets/icons/reply-all.svg"),
+            Icon::Search => include_bytes!("../assets/icons/search.svg"),
+            Icon::Send => include_bytes!("../assets/icons/send.svg"),
+            Icon::Server => include_bytes!("../assets/icons/server.svg"),
+            Icon::Settings => include_bytes!("../assets/icons/settings.svg"),
+            Icon::ShieldAlert => include_bytes!("../assets/icons/shield-alert.svg"),
+            Icon::ShieldCheck => include_bytes!("../assets/icons/shield-check.svg"),
+            Icon::SquarePen => include_bytes!("../assets/icons/square-pen.svg"),
+            Icon::Star => include_bytes!("../assets/icons/star.svg"),
+            Icon::Sun => include_bytes!("../assets/icons/sun.svg"),
+            Icon::Trash2 => include_bytes!("../assets/icons/trash-2.svg"),
+            Icon::TriangleAlert => include_bytes!("../assets/icons/triangle-alert.svg"),
+            Icon::User => include_bytes!("../assets/icons/user.svg"),
+            Icon::WifiOff => include_bytes!("../assets/icons/wifi-off.svg"),
+            Icon::X => include_bytes!("../assets/icons/x.svg"),
+        }
+    }
+
+    /// Iced-Handle, einmal pro Icon erzeugt, damit der Renderer-Cache greift.
+    pub fn handle(self) -> svg::Handle {
+        static HANDLES: OnceLock<Vec<svg::Handle>> = OnceLock::new();
+        let handles = HANDLES.get_or_init(|| {
+            Icon::ALL
+                .iter()
+                .map(|icon| svg::Handle::from_memory(icon.bytes()))
+                .collect()
+        });
+        let index = Icon::ALL.iter().position(|i| *i == self).unwrap_or(0);
+        handles[index].clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_icons_are_svg_with_design_stroke() {
+        for icon in Icon::ALL {
+            let text = std::str::from_utf8(icon.bytes()).unwrap();
+            assert!(text.contains("<svg"), "{icon:?}");
+            assert!(text.contains("stroke-width=\"2.33\""), "{icon:?}");
+            assert!(text.contains("currentColor"), "{icon:?}");
+        }
+    }
+}

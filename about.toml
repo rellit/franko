@@ -15,3 +15,7 @@ accepted = [
 ]
 ignore-build-dependencies = false
 ignore-dev-dependencies = true
+
+# CC0-1.0 nur für diese Crate (kommt über wgpu/naga mit Iced), siehe ADR 0004 und deny.toml.
+[hexf-parse]
+accepted = ["CC0-1.0"]

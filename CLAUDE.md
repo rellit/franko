@@ -75,16 +75,21 @@ site/               # GitHub-Pages-Site mit Anwenderhilfe (Astro Starlight)
 ```bash
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace                      # Unit-Tests
+cargo test --workspace                      # Unit- und Headless-UI-Tests
 cargo test --workspace -- --ignored         # Integrationstests (Docker-Testumgebung, siehe TESTSTRATEGIE)
 cargo deny check                            # Lizenzen, Advisories, Quellen
-cargo about generate about.hbs -o target/licenses.html
-cargo run -p franko-app
+cargo xtask licenses                        # deny (Lizenzen) + cargo about → target/licenses.html
+cargo run -p franko-app                     # Binary heißt `franko`
 
 cd site && npm ci && npm run dev            # Anwenderhilfe lokal
 ```
 
-(Befehle in M00 an den tatsächlichen Aufbau anpassen.)
+Umgebung: `FRANKO_PROFILE_DIR=<ordner>` legt Einstellungen/Daten/Cache unter einen Ordner (Tests, Screenshots);
+`FRANKO_LOG=debug` für mehr Protokoll; `FRANKO_STARTUP_PROBE=1` misst die Startzeit bis zum ersten Bild und beendet;
+`ICED_TEST_BACKEND=tiny-skia` lässt die Headless-UI-Tests ohne GPU laufen (so in CI);
+`FRANKO_SNAPSHOT_DIR=<ordner>` schreibt beim Layout-Test Bilder des Hauptfensters zum Ansehen.
+
+Plattformpfade kommen aus `etcetera` statt `directories` (MPL-2.0 über `option-ext`, siehe ADR 0004).
 
 ## Anwenderhilfe
 

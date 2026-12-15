@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+# Spike-Code aus M01 ist Wegwerf-Code und gehört nicht zum Workspace.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+authors = ["Tim Haller"]
+repository = "https://github.com/rellit/franko"
+publish = false
+
+[workspace.dependencies]
+# Eigene Crates
+franko-core = { path = "crates/franko-core" }
+
+# UI – Iced bewusst exakt gepinnt (Upgrades als eigener Schritt)
+iced = { version = "=0.14.0", default-features = false }
+iced_test = "=0.14.0"
+
+# Allgemein
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std", "ansi"] }
+tracing-appender = "0.2"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

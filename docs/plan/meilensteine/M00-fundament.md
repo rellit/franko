@@ -20,13 +20,13 @@ Netzwerk, Konten, echte Daten.
 
 ## Abnahmekriterien
 
-- [ ] `cargo run -p franko-app` öffnet ein Fenster mit Ordnerleiste links, Aktionsleiste, Liste und Vorschau in den Farben der Tokens.
-- [ ] Systemumschaltung hell/dunkel wird beim Start übernommen; ein Schalter in den (vorläufigen) Einstellungen überschreibt sie.
-- [ ] Theme-Werte stammen nachweislich aus `tokens.json` (Test: Token ändern → Farbe im Theme ändert sich).
-- [ ] CI grün auf allen drei Plattformen (fmt, clippy `-D warnings`, test).
-- [ ] `cargo deny check` grün; `cargo about generate` erzeugt eine Liste ohne unbekannte Lizenzen.
-- [ ] Anwenderhilfe ist unter der Pages-URL erreichbar.
-- [ ] Kaltstart bis sichtbares Fenster < 500 ms im Release-Build auf einem aktuellen Rechner (gemessen und notiert).
+- [x] `cargo run -p franko-app` öffnet ein Fenster mit Ordnerleiste links, Aktionsleiste, Liste und Vorschau in den Farben der Tokens. – Test `franko-app/tests/layout.rs` (Lage und Maße der vier Bereiche per Widget-ID, Pixelfarben aus den Tokens, wgpu und tiny-skia); Fenster unter Wayland gestartet.
+- [x] Systemumschaltung hell/dunkel wird beim Start übernommen; ein Schalter in den (vorläufigen) Einstellungen überschreibt sie. – `iced::system::theme()` beim Start, `theme_changes()` danach; Test `tests/color_scheme.rs` (Übernahme, Überschreiben, Speichern, Neustart, Klick im Einstellungsfenster).
+- [x] Theme-Werte stammen nachweislich aus `tokens.json` (Test: Token ändern → Farbe im Theme ändert sich). – `theme::tests::changing_a_token_changes_the_theme`.
+- [ ] CI grün auf allen drei Plattformen (fmt, clippy `-D warnings`, test). – Lokal (Linux) grün; Workflow liegt bereit, läuft erst mit dem GitHub-Repo (siehe Offene Punkte).
+- [x] `cargo deny check` grün; `cargo about generate` erzeugt eine Liste ohne unbekannte Lizenzen. – Nach ADR 0004 (`etcetera` statt `directories`, CC0-Einzelausnahme für `hexf-parse`); `cargo xtask licenses`.
+- [ ] Anwenderhilfe ist unter der Pages-URL erreichbar. – `npm run build` in `site/` läuft durch (28 Seiten); Veröffentlichung braucht das GitHub-Repo.
+- [x] Kaltstart bis sichtbares Fenster < 500 ms im Release-Build auf einem aktuellen Rechner (gemessen und notiert). – 136–156 ms vom `exec` bis zum ersten Bild (5 Läufe, AMD Ryzen 7 5800X, Arch Linux, Wayland, `FRANKO_STARTUP_PROBE=1`), davon ~135 ms ab `main`.
 
 ## Tests
 
@@ -37,3 +37,8 @@ Unit-Tests für Token-Laden und Pfade; ein Iced-Headless-Test, der das Grundlayo
 Startseite: Hinweis „in Entwicklung“ bleibt. Keine weiteren Änderungen.
 
 ## Offene Punkte
+
+- **Für Tim:** GitHub-Repo `rellit/franko` anlegen, Branches pushen, Einstellung „Pages: GitHub Actions“ setzen. Erst dann laufen CI auf Windows/macOS und der Pages-Workflow; die beiden offenen Kriterien oben hängen daran.
+- **ADR 0004:** CC0-1.0 als Einzelausnahme für `hexf-parse` (über Iced → wgpu → naga) bitte bestätigen; `directories` wurde wegen MPL-2.0 (`option-ext`) durch `etcetera` ersetzt.
+- Iceds `radio` gibt seine Beschriftung nicht an Widget-Operationen weiter (für Tests und Barrierefreiheit unsichtbar); die Einstellungen nutzen deshalb eigene Optionszeilen.
+- Die Knöpfe der Aktionsleiste sind Platzhalter ohne Funktion (M08/M10); „Konto hinzufügen“ folgt in M02.

@@ -1,5 +1,5 @@
 # cargo-deny – Lizenz- und Abhängigkeitsprüfung für Franko
-# Mit der aktuellen cargo-deny-Version in M00 validieren (`cargo deny check`).
+# Validiert in M00 mit cargo-deny 0.22 (`cargo deny check`).
 
 [graph]
 all-features = true
@@ -27,7 +27,12 @@ confidence-threshold = 0.93
 # MPL-2.0 ist NICHT freigegeben. Falls die Freigabe kommt (offene Frage),
 # hier gezielt pro Crate eintragen, z. B.:
 # exceptions = [ { allow = ["MPL-2.0"], crate = "spellbook" } ]
-exceptions = []
+#
+# CC0-1.0 (Gemeinfreiheits-Widmung, kein Copyleft) gezielt für eine Crate, die Iceds
+# GPU-Renderer (wgpu → naga) zwingend mitbringt. Begründung und Freigabe: ADR 0004.
+exceptions = [
+    { allow = ["CC0-1.0"], crate = "hexf-parse" },
+]
 
 [bans]
 multiple-versions = "warn"

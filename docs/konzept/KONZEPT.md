@@ -441,6 +441,7 @@ Aktionen gehen von der Oberfläche an die Sync-Engine, die Server und Cache abgl
 | Async | `tokio` | MIT |  |
 | Benachrichtigung, Tray | `notify-rust`, `tray-icon` | MIT/Apache-2.0 |  |
 | Dateidialoge | `rfd` | MIT |  |
+| Plattformpfade | `etcetera` | MIT/Apache-2.0 | Statt `directories`, das über `dirs-sys` MPL-2.0 mitbringt (ADR 0004) |
 
 Die Lizenzangaben sind Stand der Recherche; maßgeblich ist der automatische Check im Build (siehe Lizenzen).
 
@@ -467,6 +468,7 @@ Das Projekt steht unter MIT. Erlaubt sind nur Abhängigkeiten mit permissiven Li
 | --- | --- | --- |
 | MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, 0BSD, Unicode-3.0, CDLA-Permissive-2.0 | Erlaubt | Permissiv, mit MIT-Distribution vereinbar |
 | OFL-1.1 | Erlaubt, nur für Schriften | Schrift darf gebündelt werden, bleibt selbst OFL |
+| CC0-1.0 | Einzelfreigabe | Gemeinfreiheits-Widmung ohne Pflichten; zugelassen nur für `hexf-parse` (über Iced → wgpu → naga), ADR 0004 |
 | MPL-2.0 | Einzelfreigabe | Datei-Copyleft: Quellen geänderter MPL-Dateien müssen offen bleiben; betrifft Stylo in Blitz und spellbook (Rechtschreibprüfung unter Linux) |
 | LGPL, GPL, AGPL, SSPL, proprietär | Verboten | Nicht MIT-kompatibel bzw. Pflichten beim Verlinken; betrifft z. B. Sequoia (OpenPGP). Rechtschreib-Wörterbücher liefert Franko deshalb nicht mit, sondern nutzt die des Systems |
 

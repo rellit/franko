@@ -75,13 +75,13 @@ Entferne Franko über die Systemsteuerung, deinen Paketmanager oder durch Lösch
 | --- | --- | --- |
 | Windows | `%APPDATA%\Franko` | `%LOCALAPPDATA%\Franko` |
 | Linux | `~/.config/franko` | `~/.local/share/franko`, `~/.cache/franko` |
-| macOS | `~/Library/Application Support/Franko` | `~/Library/Caches/Franko` |
+| macOS | `~/Library/Application Support/Franko` | `~/Library/Application Support/Franko`, `~/Library/Caches/Franko` |
 
 Gespeicherte Passwörter löschst du im Schlüsselbund deines Systems (Einträge beginnen mit „franko“), oder du entfernst vorher die Konten in Franko.
 
 ## Aus dem Quellcode bauen
 
-Du brauchst eine aktuelle [Rust-Toolchain](https://rustup.rs/). Unter Linux zusätzlich die Entwicklungspakete für Wayland/X11 und D-Bus (die genaue Liste steht im README des Repos).
+Du brauchst eine aktuelle [Rust-Toolchain](https://rustup.rs/) (mindestens 1.88). Unter Linux zusätzlich die Entwicklungspakete für Wayland/X11 und D-Bus (die genaue Liste steht im README des Repos).
 
 ```sh
 git clone https://github.com/rellit/franko.git

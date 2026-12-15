@@ -1,0 +1,83 @@
+//! Ansichten der Fenster.
+
+pub mod main_window;
+pub mod settings_window;
+pub mod style;
+
+use iced::widget::{Container, Svg, container, svg, text, tooltip};
+use iced::{Color, Element, Length};
+
+use crate::icons::Icon;
+use crate::theme::{Palette, Tokens};
+
+/// Was eine Ansicht zum Zeichnen braucht.
+#[derive(Clone, Copy)]
+pub struct Ui<'a> {
+    pub p: Palette,
+    pub t: &'a Tokens,
+}
+
+impl Ui<'_> {
+    /// Abstand aus dem 4-px-Raster (`space.gap`), `index` 0 = 4 px … 5 = 32 px.
+    pub fn gap(&self, index: usize) -> f32 {
+        self.t
+            .space
+            .gap
+            .get(index)
+            .copied()
+            .unwrap_or(self.t.space.grid * (index as f32 + 1.0))
+    }
+
+    /// Ein Icon in Token-Größe und Farbe.
+    pub fn icon<'b>(&self, icon: Icon, size: f32, color: Color) -> Svg<'b> {
+        svg(icon.handle())
+            .width(size)
+            .height(size)
+            .style(style::icon_color(color))
+    }
+
+    /// Text in einer Stufe der Schriftskala.
+    pub fn text<'b>(
+        &self,
+        content: impl text::IntoFragment<'b>,
+        scale: crate::theme::TextStyle,
+        color: Color,
+    ) -> text::Text<'b> {
+        text(content)
+            .size(scale.size)
+            .font(style::font_for_weight(scale.weight))
+            .color(color)
+    }
+
+    /// Senkrechte Trennlinie (1 px).
+    pub fn vline<'b, M: 'b>(&self) -> Container<'b, M> {
+        container(iced::widget::space())
+            .width(1)
+            .height(Length::Fill)
+            .style(style::fill(self.p.border))
+    }
+
+    /// Waagerechte Trennlinie (1 px).
+    pub fn hline<'b, M: 'b>(&self) -> Container<'b, M> {
+        container(iced::widget::space())
+            .width(Length::Fill)
+            .height(1)
+            .style(style::fill(self.p.border))
+    }
+
+    /// Hängt einen Tooltip an (Pflicht für Icon-Knöpfe ohne Text, siehe DESIGN.md).
+    pub fn tip<'b, M: 'b>(
+        &self,
+        content: impl Into<Element<'b, M>>,
+        label: &'b str,
+    ) -> Element<'b, M> {
+        tooltip(
+            content,
+            container(text(label).size(self.t.typography.scale.meta.size))
+                .padding([4, 8])
+                .style(style::surface(self.p.toast_background, self.p.toast_text)),
+            tooltip::Position::Bottom,
+        )
+        .into()
+    }
+}

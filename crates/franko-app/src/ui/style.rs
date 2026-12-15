@@ -1,0 +1,206 @@
+//! Stilfunktionen für Widgets. Alle Farben kommen aus der [`Palette`], alle Maße aus den Tokens.
+
+use iced::widget::{button, container, svg, text_input};
+use iced::{Background, Border, Color, Font, Theme, font};
+
+use crate::theme::Palette;
+
+/// Inter, mitgeliefert (OFL-1.1).
+pub const INTER: Font = Font::with_name("Inter");
+
+/// Inter halbfett (600).
+pub const INTER_SEMIBOLD: Font = Font {
+    weight: font::Weight::Semibold,
+    ..INTER
+};
+
+/// Schrift für ein Token-Gewicht.
+pub fn font_for_weight(weight: u16) -> Font {
+    if weight >= 600 { INTER_SEMIBOLD } else { INTER }
+}
+
+/// Fläche in einer Farbe.
+pub fn fill(color: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(color)),
+        ..container::Style::default()
+    }
+}
+
+/// Fläche mit Textfarbe.
+pub fn surface(background: Color, text: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(background)),
+        text_color: Some(text),
+        ..container::Style::default()
+    }
+}
+
+/// Eingabefeld-ähnliche Fläche mit Rahmen.
+pub fn field(p: Palette, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(p.field)),
+        text_color: Some(p.text_tertiary),
+        border: Border {
+            color: p.border,
+            width: 1.0,
+            radius: radius.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// Karte (z. B. Hinweis- oder Fehlerkasten).
+pub fn card(background: Color, border: Color, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(background)),
+        border: Border {
+            color: border,
+            width: 1.0,
+            radius: radius.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// Primärknopf (Petrol).
+pub fn primary_button(p: Palette, radius: f32) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let background = match status {
+            button::Status::Hovered | button::Status::Pressed => p.accent_hover,
+            _ => p.accent,
+        };
+        // Auch ohne Funktion (Platzhalter bis M10) in Akzentfarbe, wie im Design.
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: p.on_accent,
+            border: Border {
+                radius: radius.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// Sekundärknopf mit Rahmen.
+pub fn secondary_button(
+    p: Palette,
+    radius: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: Some(Background::Color(match status {
+            button::Status::Hovered | button::Status::Pressed => p.field,
+            _ => p.background,
+        })),
+        text_color: if status == button::Status::Disabled {
+            p.text_tertiary
+        } else {
+            p.text
+        },
+        border: Border {
+            color: p.border,
+            width: 1.0,
+            radius: radius.into(),
+        },
+        ..button::Style::default()
+    }
+}
+
+/// Flacher Knopf (Aktionsleiste, Icon-Knöpfe).
+pub fn flat_button(p: Palette, radius: f32) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: match status {
+            button::Status::Hovered | button::Status::Pressed => Some(Background::Color(p.field)),
+            _ => None,
+        },
+        text_color: match status {
+            button::Status::Disabled => p.text_tertiary,
+            _ => p.text_secondary,
+        },
+        border: Border {
+            radius: radius.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    }
+}
+
+/// Eintrag in einer Navigation (Ordnerleiste, Einstellungen).
+pub fn nav_item(
+    p: Palette,
+    selected: bool,
+    radius: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: if selected {
+            Some(Background::Color(p.selection))
+        } else {
+            match status {
+                button::Status::Hovered | button::Status::Pressed => {
+                    Some(Background::Color(p.border_soft))
+                }
+                _ => None,
+            }
+        },
+        text_color: if selected { p.accent_text } else { p.text },
+        border: Border {
+            radius: radius.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    }
+}
+
+/// Filter-Chip über der Liste.
+pub fn chip(p: Palette, selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: if selected {
+            Some(Background::Color(p.selection))
+        } else if matches!(status, button::Status::Hovered) {
+            Some(Background::Color(p.field))
+        } else {
+            None
+        },
+        text_color: if selected {
+            p.accent_text
+        } else {
+            p.text_secondary
+        },
+        border: Border {
+            radius: 999.0.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    }
+}
+
+/// Icon in einer Farbe.
+pub fn icon_color(color: Color) -> impl Fn(&Theme, svg::Status) -> svg::Style {
+    move |_, _| svg::Style { color: Some(color) }
+}
+
+/// Textfeld.
+pub fn input(p: Palette, radius: f32) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
+    move |_, status| {
+        let border_color = match status {
+            text_input::Status::Focused { .. } => p.accent,
+            _ => p.border,
+        };
+        text_input::Style {
+            background: Background::Color(match status {
+                text_input::Status::Disabled => p.field,
+                _ => p.background,
+            }),
+            border: Border {
+                color: border_color,
+                width: 1.0,
+                radius: radius.into(),
+            },
+            icon: p.text_tertiary,
+            placeholder: p.text_tertiary,
+            value: p.text,
+            selection: p.selection,
+        }
+    }
+}

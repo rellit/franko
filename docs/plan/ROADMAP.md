@@ -30,7 +30,7 @@ flowchart LR
 
 | Nr. | Meilenstein | Ergebnis, das man ausprobieren kann | Status |
 | --- | --- | --- | --- |
-| [M00](meilensteine/M00-fundament.md) | Fundament | Leeres Franko-Fenster mit Drei-Bereiche-Layout und Theme startet auf allen drei Plattformen; CI und Lizenzcheck grün; Pages online | offen |
+| [M00](meilensteine/M00-fundament.md) | Fundament | Leeres Franko-Fenster mit Drei-Bereiche-Layout und Theme startet auf allen drei Plattformen; CI und Lizenzcheck grün; Pages online | in Arbeit (lokal fertig; CI auf drei Plattformen und Pages warten auf das GitHub-Repo) |
 | [M01](meilensteine/M01-spikes.md) | Spikes | Entscheidungen zu HTML-Engine, IMAP-Bibliothek, Liste, Drag & Drop, Mehrfenster, Rechtschreib-APIs, Krypto als ADRs | offen |
 | [M02](meilensteine/M02-konten-verbindung.md) | Konten & Verbindung | Konto anlegen, Verbindung testen (TLS, STARTTLS, SASL), Passwort im Schlüsselbund, Zertifikatsdialog | offen |
 | [M03](meilensteine/M03-sync-cache.md) | Sync & Cache | Ordner und Mails landen im Cache, Push per IDLE, Offline-Start aus dem Cache | offen |
