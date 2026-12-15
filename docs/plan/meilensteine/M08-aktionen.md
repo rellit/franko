@@ -2,7 +2,7 @@
 
 **Ziel:** Mails lassen sich schnell ordnen – per Aktionsleiste, eigenen Verschiebe-Knöpfen, Drag & Drop, Tastatur und Kontextmenü –, und alles ist rückgängig zu machen.
 
-**Voraussetzungen:** M07, ADR Drag & Drop · **Konzept:** Aktionen und Bedienung
+**Voraussetzungen:** M07, ADR 0006 (Drag & Drop, eigener Code) · **Konzept:** Aktionen und Bedienung
 
 ## Umfang
 

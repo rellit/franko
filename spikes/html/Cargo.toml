@@ -1,0 +1,15 @@
+[package]
+name = "spike-html"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+litehtml = { version = "0.2.6", features = ["pixbuf", "email"] }
+blitz-html = "0.3.0-beta.7"
+blitz-dom = "0.3.0-beta.7"
+blitz-paint = "0.3.0-beta.7"
+blitz-traits = "0.3.0-beta.7"
+anyrender_vello_cpu = "0.20"
+anyrender = "*"
+png = "0.18"

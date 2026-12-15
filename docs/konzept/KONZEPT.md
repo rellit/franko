@@ -280,11 +280,11 @@ Franko prüft beim Schreiben mit der Rechtschreibprüfung bzw. den Wörterbüche
 | --- | --- | --- | --- |
 | Windows | Windows-Rechtschreibprüfung (`ISpellChecker`) | `windows`-Crate | MIT oder Apache-2.0 |
 | macOS | `NSSpellChecker` | `objc2-app-kit` | MIT |
-| Linux | Installierte Hunspell-Wörterbücher (z. B. Paket `hunspell-de`) | [`spellbook`](https://docs.rs/crate/spellbook/0.4.2/source/Cargo.toml) oder zur Laufzeit geladene System-`libhunspell` | MPL-2.0 (Einzelfreigabe) bzw. nichts gebündelt |
+| Linux | Installierte Hunspell-Wörterbücher (z. B. Paket `hunspell-de`) | [`spellbook`](https://docs.rs/crate/spellbook/0.4.2/source/Cargo.toml) (Empfehlung, ADR 0008) oder zur Laufzeit geladene System-`libhunspell` | MPL-2.0 (Einzelfreigabe) bzw. nichts gebündelt |
 
 - Sprache pro Mail umschaltbar, Default je Identität.
 - Rechtsklick auf ein markiertes Wort: Vorschläge, *Ignorieren*, *Zum Wörterbuch hinzufügen* (eigenes Benutzerwörterbuch von Franko).
-- Markierung: Ob der Iced-Editor Wellenlinien zeichnen kann, klärt der Spike; sonst werden Fehler farbig hervorgehoben.
+- Markierung: Der Iced-Editor kann keine Wellenlinien zeichnen (ADR 0007); Fehler werden farbig hervorgehoben (Token `spellError`).
 
 ### Entwürfe und Versand
 
@@ -425,10 +425,10 @@ Aktionen gehen von der Oberfläche an die Sync-Engine, die Server und Cache abgl
 | Aufgabe | Crate / Komponente | Lizenz | Bemerkung |
 | --- | --- | --- | --- |
 | Oberfläche | `iced` 0.14 | MIT | Mehrfenster über `iced::daemon`; IME-Unterstützung seit 0.14 |
-| Drag & Drop in der App | `iced_drop` oder eigenes Widget | MIT | Nur innerhalb der App |
-| HTML-Darstellung | `iced_webview_v2` mit litehtml oder Blitz | MIT + BSD-3-Clause (litehtml) bzw. MIT/Apache-2.0 + MPL-2.0 (Stylo in Blitz) | Entscheidung per Spike, siehe Risiken |
+| Drag & Drop in der App | eigener Code aus `mouse_area`, `stack`, `pin` | – | ADR 0006; Datei-Drop von außen über winit (nicht unter Wayland) |
+| HTML-Darstellung | litehtml oder Blitz hinter eigenem Trait in `franko-html` | MIT + BSD-3-Clause (litehtml) bzw. MIT/Apache-2.0 + MPL-2.0 (14 Stylo-Crates in Blitz) | Entscheidungsvorlage in ADR 0002: Blitz bei MPL-Freigabe, sonst litehtml |
 | HTML bereinigen / zu Text | `ammonia`, `html2text` | MIT/Apache-2.0, MIT | Vor jeder Darstellung bzw. für Zitate |
-| IMAP | `imap-next` / `imap-codec` | MIT oder Apache-2.0 | Sans-I/O, IDLE und AUTHENTICATE sauber abgebildet; Alternative `async-imap` |
+| IMAP | eigene Sitzungsschicht in `franko-imap`, Parser `imap-proto` | MIT oder Apache-2.0 | Eigene Rahmung überspringt unbekannte Antworten; NOTIFY, QRESYNC und SASL als eigener Code (ADR 0003) |
 | Mail parsen | `mail-parser` | Apache-2.0 oder MIT | Inkl. UTF-7, ISO-2022-JP, RFC 6532 |
 | Mail bauen und senden | `lettre` | MIT | SMTP-Submission, TLS, SASL |
 | TLS | `rustls` + `rustls-platform-verifier` | Apache-2.0/ISC/MIT | Prüfung gegen den OS-Trust-Store |
@@ -496,15 +496,16 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 
 | Risiko | Auswirkung | Gegenmaßnahme |
 | --- | --- | --- |
-| HTML-Engine: litehtml kann kein CSS-Grid und keine CSS-Variablen und braucht C++-Tooling (clang); Blitz ist pre-alpha und bringt Stylo unter MPL-2.0 mit | Newsletter und Firmen-Mails sehen falsch aus | Spike mit ca. 200 echten Mails aus eigenen Postfächern; Engine hinter eigenem Trait kapseln, damit sie austauschbar bleibt |
-| Kryptografie ist sicherheitskritisch; rPGP und die RustCrypto-CMS-Crates sind jünger als GnuPG oder OpenSSL | Falsch angezeigte Signaturen oder Klartext-Lecks | Interop-Tests mit Mails aus Thunderbird, Outlook und GnuPG; Klartext nie cachen; externer Review vor dem Release |
+| HTML-Engine: litehtml kann kein CSS-Grid und beachtet alte Tabellen-Attribute nur teilweise, braucht C++-Tooling; Blitz ist Beta und bringt 14 Crates unter MPL-2.0 mit (Spike, ADR 0002) | Newsletter und Firmen-Mails sehen falsch aus | Spike mit synthetischem Korpus erledigt; Test mit ca. 200 echten Mails beim Maintainer; Engine hinter eigenem Trait kapseln |
+| Kryptografie ist sicherheitskritisch; rPGP und die RustCrypto-CMS-Crates sind jünger als GnuPG oder OpenSSL; `rsa` 0.9 hat ein offenes Seitenkanal-Advisory (RUSTSEC-2023-0071) | Falsch angezeigte Signaturen oder Klartext-Lecks | Interop mit GnuPG und OpenSSL im Spike grün (ADR 0009); Tests mit Mails aus Thunderbird und Outlook; Klartext nie cachen; Wechsel auf `rsa` 0.10 vor der Krypto-Phase; externer Review vor dem Release |
 | Kein formatierter Rich-Text-Editor in Iced | Kein WYSIWYG beim Schreiben | Markdown-basierter Modus *Formatiert* |
-| Rechtschreib-Markierung: unklar, ob der Iced-Editor Wellenlinien zeichnen kann | Weniger gewohnte Darstellung | Farbige Hervorhebung als Fallback |
+| Rechtschreib-Markierung: Der Iced-Editor kann keine Wellenlinien zeichnen (ADR 0007) | Weniger gewohnte Darstellung | Farbige Hervorhebung; Upstream-Beitrag nach V1 erwägen |
 | Drag-out aus der App ins Betriebssystem fehlt in Iced/winit | Anhänge nicht auf den Desktop ziehbar | *Speichern unter*, *Alle speichern* |
+| Datei-Drop von außen fehlt im Wayland-Backend von winit 0.30 (ADR 0006) | Unter Wayland keine Dateien ins Verfassen-Fenster ziehbar | Knopf *Anhängen*; XWayland als Ausweg; bei winit-Upgrade prüfen |
 | OAuth2 bei Google und Microsoft verlangt registrierte Client-IDs; Google prüft Apps mit vollem Mail-Zugriff zusätzlich | Login bei großen Providern kostet Registrierung und ggf. Audit | Generisches OAuth2 mit konfigurierbaren Endpunkten und Client-ID; App-Passwörter als Weg ohne OAuth; Entscheidung vor Phase 6 |
 | Unsignierte macOS-Builds | Gatekeeper-Warnung, Nutzer muss das Öffnen bestätigen | Anleitung auf der Projektseite; Signatur später |
 | Iced ist noch „experimental“, APIs ändern sich zwischen Versionen | Umbauaufwand bei Upgrades | Version pinnen, Upgrades bewusst einplanen, eigene Widgets klein halten |
-| Screenreader-Unterstützung in Iced ist noch eingeschränkt | Barrierefreiheit unvollständig | Stand bei Projektstart prüfen; volle Tastaturbedienung von Anfang an |
+| Iced 0.14 hat keine AccessKit-Anbindung; Screenreader sehen ein leeres Fenster (Notiz in `docs/plan/SPIKES.md`) | Barrierefreiheit unvollständig | Volle Tastaturbedienung von Anfang an; bei jedem Iced-Upgrade prüfen |
 | Verbindungslimits der Server bei vielen Ordnern und Rollen | Abbrüche, Sperren | Verbindungen pro Konto deckeln, NOTIFY nutzen, sonst Polling |
 
 ### Entscheidungen
@@ -523,8 +524,9 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 
 ### Offene Fragen
 
-- [ ] HTML-Engine: litehtml (C++-Build) oder Blitz (MPL-2.0-Anteil) – entscheidet der Spike, oder gibt es eine Präferenz?
-- [ ] MPL-2.0 als Einzelfreigabe zulassen? Betrifft Blitz/Stylo und `spellbook` für Linux.
+- [ ] HTML-Engine: litehtml (C++-Build) oder Blitz (MPL-2.0-Anteil)? Entscheidungsvorlage und Testanleitung mit echten Mails in ADR 0002.
+- [ ] MPL-2.0 als Einzelfreigabe zulassen? Betrifft Blitz/Stylo (14 Crates, ADR 0002) und `spellbook` für Linux (ADR 0008).
+- [ ] Lizenz `bzip2-1.0.6` für `libbz2-rs-sys` (über rPGP) zulassen, oder rPGP ohne bzip2 bauen (ADR 0009)?
 - [ ] Markenrecherche für „Franko“ in TMview vor der ersten öffentlichen Version?
 - [ ] Eigene Domain für Franko, oder reicht GitHub Pages?
 - [ ] Lokale Filterregeln oder Sieve-Verwaltung als erstes Thema nach V1?

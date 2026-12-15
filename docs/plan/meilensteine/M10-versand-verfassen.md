@@ -9,7 +9,7 @@
 - Verfassen-Fenster nach `docs/design/screens/franko-verfassen.png`: Von (Identität), An/Cc/Bcc mit Adress-Chips und Vervollständigung aus bekannten Adressen (lokal aus dem Cache), Betreff, Editor, Anhangsleiste.
 - Zwei Modi: *Formatiert* (kleine Leiste für fett, kursiv, Listen, Links, Zitat; intern Markdown, Markdown-Syntax direkt tippbar; Versand als `multipart/alternative` mit Text- und HTML-Teil via `pulldown-cmark`) und *Nur Text* (`format=flowed`). Standardmodus pro Identität.
 - Antworten, Allen antworten, Weiterleiten (inline und als Anhang); Zitat mit Kopfzeile; Antwort-Identität nach Empfängeradresse.
-- Anhänge per Knopf, Drag & Drop von Dateien und Einfügen; Warnung bei Überschreitung des SMTP-`SIZE`-Limits.
+- Anhänge per Knopf, Drag & Drop von Dateien (nicht unter Wayland, ADR 0006) und Einfügen; Warnung bei Überschreitung des SMTP-`SIZE`-Limits.
 - Prüfungen vor dem Senden: leerer Betreff; Wörter wie „Anhang“/„attached“ ohne Anhang.
 - Entwürfe: automatische Sicherung lokal und in die Rolle Entwürfe (Default-Ziel); Entwurf wieder öffnen.
 - Versand über `lettre` (SMTP mit TLS/STARTTLS, SASL wie M02); Postausgang mit Wiederholung; Kopie in Gesendet-Default (abschaltbar für Server, die selbst ablegen).

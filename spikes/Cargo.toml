@@ -1,0 +1,8 @@
+# Wegwerf-Code der Spikes aus M01 – eigener Workspace, nicht Teil von `cargo test --workspace`.
+[workspace]
+resolver = "3"
+members = ["imap-lib", "virtual-list", "dnd", "editor", "spell", "crypto", "html"]
+
+[workspace.package]
+edition = "2024"
+publish = false

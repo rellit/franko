@@ -2,7 +2,7 @@
 
 **Ziel:** Signierte und verschlüsselte Mails lesen und schreiben – mit S/MIME und OpenPGP, interoperabel mit gängigen Clients.
 
-**Voraussetzungen:** M05, M10, ADR Krypto · **Konzept:** S/MIME und OpenPGP
+**Voraussetzungen:** M05, M10, ADR 0009 (rPGP + `cms`; vorher Wechsel auf `rsa` 0.10) · **Konzept:** S/MIME und OpenPGP
 
 ## Umfang
 

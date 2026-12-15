@@ -5,6 +5,11 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | Nr. | Titel | Status |
 | --- | --- | --- |
 | [0001](0001-entscheidungen-konzeptphase.md) | Entscheidungen aus der Konzeptphase | angenommen |
-| 0002 | HTML-Engine (litehtml oder Blitz) | offen – Ergebnis aus Spike M01 |
-| 0003 | IMAP-Bibliothek (imap-next oder async-imap) | offen – Ergebnis aus Spike M01 |
+| [0002](0002-html-engine.md) | HTML-Engine: litehtml oder Blitz | vorgeschlagen – Entscheidungsvorlage (echte Mails, MPL-Frage) |
+| [0003](0003-imap-bibliothek.md) | IMAP-Bibliothek: eigene Sitzungsschicht auf `imap-proto` | angenommen |
 | [0004](0004-lizenzen-fundament.md) | Lizenzfunde im Fundament: Plattformpfade (`etcetera`) und CC0 in wgpu | vorgeschlagen (CC0-Ausnahme wartet auf Bestätigung) |
+| [0005](0005-virtualisierte-liste.md) | Virtualisierte Nachrichtenliste | angenommen |
+| [0006](0006-drag-and-drop.md) | Drag & Drop: eigener Code, kein Datei-Drop unter Wayland | angenommen |
+| [0007](0007-editor.md) | Editor: farbige Fehlermarkierung, eigenes Kontextmenü | angenommen |
+| [0008](0008-rechtschreibpruefung.md) | Rechtschreibprüfung: System-APIs, Hunspell unter Linux | vorgeschlagen – Entscheidungsvorlage (MPL-Frage) |
+| [0009](0009-krypto.md) | OpenPGP mit rPGP, S/MIME mit `cms` | angenommen – offene Punkte: bzip2-Lizenz, RSA-Advisory |

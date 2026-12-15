@@ -20,9 +20,9 @@
 
 ## Abnahmekriterien
 
-- [ ] Für jeden Spike gibt es ein ADR (oder eine Notiz) mit Optionen, Messwerten und Entscheidung bzw. Entscheidungsvorlage.
-- [ ] Offene Lizenzfragen (MPL-2.0) sind dem Maintainer zur Entscheidung vorgelegt; `deny.toml` spiegelt die Entscheidung.
-- [ ] Konzept und betroffene Meilenstein-Dateien sind an die Ergebnisse angepasst.
+- [x] Für jeden Spike gibt es ein ADR (oder eine Notiz) mit Optionen, Messwerten und Entscheidung bzw. Entscheidungsvorlage. – ADR 0002, 0003, 0005–0009; Notizen Mehrfenster und Barrierefreiheit in [`docs/plan/SPIKES.md`](../SPIKES.md).
+- [x] Offene Lizenzfragen (MPL-2.0) sind dem Maintainer zur Entscheidung vorgelegt; `deny.toml` spiegelt die Entscheidung. – Vorlagen in ADR 0002 (Blitz/Stylo, 14 Crates) und ADR 0008 (`spellbook`), zusätzlich `bzip2-1.0.6` in ADR 0009; solange nicht entschieden ist, bleibt MPL-2.0 in `deny.toml` gesperrt und keine betroffene Crate im Workspace.
+- [x] Konzept und betroffene Meilenstein-Dateien sind an die Ergebnisse angepasst. – Konzept (Bausteine, Rechtschreibung, Risiken, offene Fragen), CLAUDE.md (Technik, offene Entscheidungen), M02, M04, M05, M08, M10, M11, M12, M14.
 
 ## Tests
 
@@ -33,3 +33,8 @@ Spike-Code braucht keine Tests; Messwerte (Renderzeit, Speicher, FPS) werden im 
 Keine Änderungen.
 
 ## Offene Punkte
+
+- **Für Tim – HTML-Engine:** Test mit ca. 200 eigenen Mails nach der Anleitung in ADR 0002 und Entscheidung litehtml oder Blitz.
+- **Für Tim – Lizenzen:** MPL-2.0 für Stylo-Familie (Blitz) und `spellbook`? Lizenz `bzip2-1.0.6` für `libbz2-rs-sys` oder rPGP ohne bzip2?
+- Der HTML-Spike nutzt ein synthetisches Korpus (sechs Mails) statt echter Postfächer; Build auf Windows und macOS ist nicht geprüft (nur Linux verfügbar), ebenso die Rechtschreib-APIs von Windows und macOS.
+- Messwerte für die Liste stammen von einem Rechner (Linux, Ryzen 7 5800X, RX 580).

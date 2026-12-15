@@ -10,7 +10,7 @@
 - Signaturen als zentrale, benannte Liste (Nur Text oder Formatiert, gleicher Editor wie beim Verfassen); Auswahl im Verfassen-Fenster; Wechsel der Identität tauscht die Signatur, solange sie nicht von Hand geändert wurde; Position über/unter dem Zitat; Trennzeile `-- ` optional. Bilder in Signaturen folgen nach V1.
 - `franko-spell`: Trait `SpellChecker` mit Backends Windows (`ISpellChecker`), macOS (`NSSpellChecker`), Linux (Hunspell-Wörterbücher des Systems laut ADR); ohne Wörterbuch: Prüfung aus, Hinweis in den Einstellungen.
 - Sprache pro Mail wählbar, Standard pro Identität; automatische Erkennung optional (falls Plattform-API das bietet).
-- Markierung im Editor, Vorschläge im Kontextmenü, „Zum Wörterbuch hinzufügen“ (eigene Liste, plattformneutral).
+- Markierung im Editor (farbig, keine Wellenlinien – ADR 0007), Linux-Anbindung nach ADR 0008, Vorschläge im Kontextmenü, „Zum Wörterbuch hinzufügen“ (eigene Liste, plattformneutral).
 - Zitate, Signatur, Adressen, URLs und Code-Blöcke werden nicht geprüft.
 
 ## Abnahmekriterien

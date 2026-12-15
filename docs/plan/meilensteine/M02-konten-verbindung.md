@@ -2,7 +2,7 @@
 
 **Ziel:** Ein Konto lässt sich manuell anlegen und testen; Franko verbindet sich sicher per IMAP und SMTP und speichert Zugangsdaten im Schlüsselbund.
 
-**Voraussetzungen:** M00, ADR 0003 · **Konzept:** Konten, Anmeldung und Sicherheit
+**Voraussetzungen:** M00, ADR 0003 (eigene Sitzungsschicht auf `imap-proto`) · **Konzept:** Konten, Anmeldung und Sicherheit
 
 ## Umfang
 

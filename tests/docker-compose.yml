@@ -1,0 +1,64 @@
+# Testumgebung für die Integrationstests (siehe docs/plan/TESTSTRATEGIE.md).
+#
+#   docker compose -f tests/docker-compose.yml up -d
+#   cargo test --workspace --features it -- --ignored
+#   docker compose -f tests/docker-compose.yml down
+#
+# Die Ports sind innen und außen gleich, damit dieselben Konfigurationen auch ohne Port-Mapping
+# laufen. Alle Konten haben das Passwort „franko-test“; jeder Test nimmt einen frischen Namen.
+# Zertifikate: tests/fixtures/tls (Test-CA ohne Wert).
+
+x-dovecot: &dovecot
+  image: dovecot/dovecot:2.4.5
+  volumes:
+    - ./dovecot:/etc/dovecot:ro
+    - ./fixtures/tls:/etc/franko-tls:ro
+  tmpfs:
+    - /run/dovecot:uid=1000,gid=1000
+
+services:
+  # Alle Erweiterungen; TLS 10993, STARTTLS 10143; Zertifikat server-a.
+  dovecot-full:
+    <<: *dovecot
+    command: ["/dovecot/sbin/dovecot", "-F", "-c", "/etc/dovecot/full.conf"]
+    ports: ["10143:10143", "10993:10993"]
+
+  # Wie full, aber Zertifikat server-b auf 12993.
+  dovecot-alt:
+    <<: *dovecot
+    command: ["/dovecot/sbin/dovecot", "-F", "-c", "/etc/dovecot/alt.conf"]
+    ports: ["12993:12993"]
+
+  # IMAP4rev1 ohne TLS und ohne Erweiterungen, nur PLAIN/LOGIN; 11143.
+  dovecot-basic:
+    <<: *dovecot
+    command: ["/dovecot/sbin/dovecot", "-F", "-c", "/etc/dovecot/basic.conf"]
+    ports: ["11143:11143"]
+
+  # SMTP-Submission mit STARTTLS (11587), API/Web auf 18025.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    volumes:
+      - ./fixtures/tls:/etc/franko-tls:ro
+    environment:
+      MP_SMTP_BIND_ADDR: "0.0.0.0:11587"
+      MP_UI_BIND_ADDR: "0.0.0.0:18025"
+      MP_SMTP_TLS_CERT: /etc/franko-tls/server-a.crt
+      MP_SMTP_TLS_KEY: /etc/franko-tls/server-a.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+    ports: ["11587:11587", "18025:18025"]
+
+  # SMTP mit implizitem TLS (11465), API/Web auf 18026.
+  mailpit-tls:
+    image: axllent/mailpit:v1.35.1
+    volumes:
+      - ./fixtures/tls:/etc/franko-tls:ro
+    environment:
+      MP_SMTP_BIND_ADDR: "0.0.0.0:11465"
+      MP_UI_BIND_ADDR: "0.0.0.0:18026"
+      MP_SMTP_TLS_CERT: /etc/franko-tls/server-a.crt
+      MP_SMTP_TLS_KEY: /etc/franko-tls/server-a.key
+      MP_SMTP_REQUIRE_TLS: "true"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+    ports: ["11465:11465", "18026:18026"]

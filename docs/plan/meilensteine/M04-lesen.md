@@ -2,7 +2,7 @@
 
 **Ziel:** Mails lassen sich lesen: Ordnerbaum, virtualisierte Liste, Vorschau für Text-Mails, Anhänge, Quelltext und Mail im eigenen Fenster.
 
-**Voraussetzungen:** M03, M01 (Liste, Mehrfenster) · **Konzept:** Nachrichtenliste und Lesen, Ordnerbaum
+**Voraussetzungen:** M03, M01 (ADR 0005 Liste, Notiz Mehrfenster in `docs/plan/SPIKES.md`) · **Konzept:** Nachrichtenliste und Lesen, Ordnerbaum
 
 ## Umfang
 

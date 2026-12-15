@@ -1,0 +1,8 @@
+[package]
+name = "spike-virtual-list"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+iced = { version = "=0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "x11", "wayland", "tokio"] }

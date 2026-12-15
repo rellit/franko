@@ -44,7 +44,7 @@ Bei Widersprüchen gilt: Entscheidungstabelle im Konzept > Konzepttext > Meilens
 
 - Rust stable, Edition 2024, `rust-version` im Workspace festlegen.
 - **Iced 0.14** (Version pinnen, Upgrades bewusst als eigener Schritt), Mehrfenster über `iced::daemon`.
-- Async: `tokio`. IMAP: `imap-next`/`imap-codec` (Alternative `async-imap`). MIME: `mail-parser`. SMTP und Mail bauen: `lettre`. TLS: `rustls` + `rustls-platform-verifier`. HTTP: `reqwest` (rustls). DNS: `hickory-resolver`. OAuth2: `oauth2`. Secrets: `keyring`. Cache: `rusqlite` (bundled, FTS5). HTML: `ammonia`, `html2text`, Darstellung per Spike (litehtml oder Blitz). Markdown: `pulldown-cmark`. OpenPGP: `pgp` (rPGP). S/MIME: `cms` (RustCrypto), ggf. `smime-tree`. Rechtschreibung: Windows-API über `windows`, macOS über `objc2-app-kit`, Linux über System-Hunspell-Wörterbücher.
+- Async: `tokio`. IMAP: eigene Sitzungsschicht in `franko-imap`, Parser `imap-proto` (ADR 0003). MIME: `mail-parser`. SMTP und Mail bauen: `lettre`. TLS: `rustls` + `rustls-platform-verifier`. HTTP: `reqwest` (rustls). DNS: `hickory-resolver`. OAuth2: `oauth2`. Secrets: `keyring`. Cache: `rusqlite` (bundled, FTS5). HTML: `ammonia`, `html2text`, Darstellung litehtml oder Blitz (Entscheidungsvorlage ADR 0002). Markdown: `pulldown-cmark`. OpenPGP: `pgp` (rPGP). S/MIME: `cms` (RustCrypto) mit eigener Prüf-/MIME-Schicht (ADR 0009); rPGP ohne Feature `bzip2`. Rechtschreibung: Windows-API über `windows`, macOS über `objc2-app-kit`, Linux über System-Hunspell-Wörterbücher (ADR 0008); nur `franko-spell` darf `unsafe` (FFI) mit `// SAFETY:`-Kommentar.
 - Fehler: `thiserror` in Bibliotheks-Crates, `anyhow` nur in `franko-app`. Kein `unwrap()`/`expect()` außerhalb von Tests, außer mit Begründungskommentar.
 - Logging: `tracing`; keine Mail-Inhalte, Adressen nur gekürzt, keine Secrets.
 
@@ -107,4 +107,4 @@ Plattformpfade kommen aus `etcetera` statt `directories` (MPL-2.0 über `option-
 
 ## Offene Entscheidungen (nicht still entscheiden)
 
-HTML-Engine (litehtml vs. Blitz, per Spike M01) · MPL-2.0 zulassen? · OAuth2-Client-IDs für Google/Microsoft · eigene Domain · Lokale Filterregeln/Sieve nach V1 · OpenPGP-Smartcards/GnuPG nach V1 · Markenrecherche „Franko“ vor erster öffentlicher Version.
+HTML-Engine (litehtml vs. Blitz, Vorlage ADR 0002) · MPL-2.0 zulassen (Blitz, `spellbook`)? · Lizenz `bzip2-1.0.6` (ADR 0009)? · OAuth2-Client-IDs für Google/Microsoft · eigene Domain · Lokale Filterregeln/Sieve nach V1 · OpenPGP-Smartcards/GnuPG nach V1 · Markenrecherche „Franko“ vor erster öffentlicher Version.

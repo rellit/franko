@@ -1,0 +1,9 @@
+[package]
+name = "spike-spell"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+spellbook = "0.4.2"   # MPL-2.0 – nur im Spike, im Workspace erst nach Freigabe
+libloading = "0.8"    # ISC

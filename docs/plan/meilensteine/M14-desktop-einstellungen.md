@@ -13,7 +13,7 @@
 - Einstellungsfenster vollständig, Seiten wie in `site/src/content/docs/referenz/einstellungen.md`: Allgemein, Darstellung, Konten, Sonderordner, Aktionsleiste, Lesen, Schreiben, Signaturen, Schlüssel & Zertifikate, Tastenkürzel, Erweitert (Cache, Protokoll, Speicherorte).
 - About-Dialog nach `docs/design/screens/franko-about.png`: Name, Version, Commit, Build-Datum, Plattform, Grafik-Backend; „Diagnose kopieren“; MIT mit Copyright-Zeile; durchsuchbare Drittanbieterliste aus `cargo about` (eingebettet) mit Zusammenfassung je Lizenz und vollem Lizenztext; Zusatzliste für Inter (OFL-1.1) und Lucide (ISC); Links zu Website, Quellcode, Fehler melden.
 - Hilfe-Menü und F1: öffnen die passende Seite der Anwenderhilfe im Browser (kontextbezogen, Zuordnung in einer Tabelle).
-- Barrierefreiheit: vollständige Tastaturbedienung, sichtbarer Fokus, Kontraste laut Tokens; Screenreader soweit Iced es hergibt (Stand aus M01).
+- Barrierefreiheit: vollständige Tastaturbedienung, sichtbarer Fokus, Kontraste laut Tokens; Screenreader soweit Iced es hergibt (Stand M01: Iced 0.14 ohne AccessKit, siehe `docs/plan/SPIKES.md`).
 
 ## Abnahmekriterien
 

@@ -2,7 +2,7 @@
 
 **Ziel:** HTML-Mails werden sicher und gut lesbar dargestellt; externe Inhalte werden nur nach Freigabe geladen.
 
-**Voraussetzungen:** M04, ADR 0002 (HTML-Engine) · **Konzept:** Formate, Bilder und externe Inhalte
+**Voraussetzungen:** M04, ADR 0002 (HTML-Engine; Entscheidung des Maintainers) · **Konzept:** Formate, Bilder und externe Inhalte
 
 ## Umfang
 
