@@ -1,0 +1,9 @@
+# Textdateien überall mit LF auschecken (auch unter Windows), damit Tests und Testdaten auf allen
+# Plattformen dieselben Bytes sehen.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.woff2 binary
+*.ttf binary
+*.otf binary

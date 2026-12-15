@@ -37,7 +37,14 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --workspace
+        shell: bash
+        # Schlägt ein Test fehl, stehen die Abschnitte der Fehlschläge zusätzlich als Annotationen
+        # am Lauf: die sind ohne Anmeldung lesbar (API check-runs/<id>/annotations), die Logs nicht.
+        run: |
+          if ! cargo test --workspace --no-fail-fast 2>&1 | tee test.log; then
+            perl tools/ci-annotate-failures.pl test.log
+            exit 1
+          fi
 
   licenses:
     runs-on: ubuntu-latest

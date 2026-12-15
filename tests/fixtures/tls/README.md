@@ -11,4 +11,6 @@ Nur für Tests. Die Schlüssel sind öffentlich und dürfen nie außerhalb der T
 | `wrong-host.crt/.key` | ausgestellt für `wrong.example` |
 | `self-signed.crt/.key` | `localhost`, selbstsigniert ohne CA – für „selbstsigniert“ im Zertifikatsdialog |
 
-Neu erzeugen: `sh generate.sh` (überschreibt alles; danach Tests anpassen, falls Fingerprints fest verdrahtet sind).
+Server-Zertifikate gelten 800 Tage, die CA 20 Jahre: macOS lehnt TLS-Serverzertifikate mit mehr als 825 Tagen Laufzeit ab, auch von eigenen CAs. Der Test `fixture_certificates_are_valid` (`franko-net`) schlägt 60 Tage vor Ablauf fehl.
+
+Neu erzeugen: `sh generate.sh` (überschreibt alles; Fingerprints sind nirgends fest verdrahtet).

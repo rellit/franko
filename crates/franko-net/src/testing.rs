@@ -127,3 +127,38 @@ impl AsyncWrite for TestStream {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use x509_cert::Certificate;
+    use x509_cert::der::Decode;
+
+    use super::cert;
+
+    /// Server-Zertifikate der Tests: höchstens 825 Tage lang (sonst lehnt macOS sie ab, auch von
+    /// eigenen CAs) und noch mindestens 60 Tage gültig.
+    #[test]
+    fn fixture_certificates_are_valid() {
+        const DAY: u64 = 86_400;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        for name in ["server-a", "server-b", "wrong-host", "self-signed"] {
+            let c = Certificate::from_der(cert(name).as_ref()).unwrap();
+            let validity = &c.tbs_certificate.validity;
+            let from = validity.not_before.to_unix_duration().as_secs();
+            let to = validity.not_after.to_unix_duration().as_secs();
+            assert!(
+                to - from <= 825 * DAY,
+                "{name}: gilt länger als 825 Tage – macOS lehnt es ab (tests/fixtures/tls/generate.sh)"
+            );
+            assert!(
+                to > now + 60 * DAY,
+                "{name}: läuft in weniger als 60 Tagen ab – tests/fixtures/tls/generate.sh ausführen"
+            );
+        }
+    }
+}
