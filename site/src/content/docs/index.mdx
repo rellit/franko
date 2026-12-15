@@ -1,0 +1,63 @@
+---
+title: Franko
+description: Schlanker, vollständiger IMAP-Mailclient für Windows, Linux und macOS. Anwenderhilfe.
+template: splash
+hero:
+  tagline: Deine Post, franko. Ein schlanker Mailclient, der trotzdem alles kann, was man im Alltag braucht.
+  image:
+    file: ../../assets/logo.svg
+  actions:
+    - text: Loslegen
+      link: erste-schritte/installation/
+      icon: right-arrow
+    - text: Quellcode auf GitHub
+      link: https://github.com/rellit/franko
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import hauptfenster from '../../assets/screens/franko-hauptfenster-hell.png';
+
+:::caution[In Entwicklung]
+Franko ist noch nicht veröffentlicht. Diese Hilfe beschreibt den geplanten Stand von Version 1.0 und wächst mit jedem Meilenstein. Abbildungen sind Entwürfe aus der Konzeptphase.
+:::
+
+<Image src={hauptfenster} alt="Franko-Hauptfenster: Ordnerleiste links, Nachrichtenliste mit Threads in der Mitte, Vorschau rechts" />
+
+## Was Franko ist
+
+Franko ist ein reines E-Mail-Programm für **IMAP**-Postfächer. Kein Kalender, keine Aufgaben, kein Feed-Reader – dafür ein aufgeräumtes Fenster, das schnell reagiert, auch offline funktioniert und dir die Werkzeuge gibt, mit denen du deine Post wirklich in den Griff bekommst.
+
+<CardGrid>
+	<Card title="Ein Posteingang für alle Konten" icon="email">
+		Der gemeinsame Posteingang zeigt alle Konten zusammen, ein farbiger Streifen sagt dir, wohin jede Mail gehört.
+	</Card>
+	<Card title="Sonderordner, die mitdenken" icon="list-format">
+		Hat dein Server „Sent“ und „Gesendet“? Franko fasst beide zu einem Eintrag zusammen und legt Neues dort ab, wo du willst.
+	</Card>
+	<Card title="Aufräumen mit einem Klick" icon="rocket">
+		Spam-Knopf, eigene Verschiebe-Knöpfe mit Icon, Drag & Drop, Tastenkürzel – und alles lässt sich rückgängig machen.
+	</Card>
+	<Card title="Sicher und privat" icon="approve-check">
+		TLS ohne stilles Downgrade, Passwörter im Schlüsselbund, Bilder erst nach Freigabe, S/MIME und OpenPGP eingebaut.
+	</Card>
+	<Card title="Schreiben ohne Ballast" icon="pencil">
+		Nur Text oder formatiert per Markdown, Rechtschreibprüfung des Systems, Signaturen pro Absender.
+	</Card>
+	<Card title="Frei und quelloffen" icon="open-book">
+		MIT-Lizenz, geschrieben in Rust. Für Windows, Linux und macOS.
+	</Card>
+</CardGrid>
+
+## Wo anfangen?
+
+<CardGrid>
+	<LinkCard title="Installation" href="erste-schritte/installation/" description="Franko auf Windows, Linux oder macOS installieren." />
+	<LinkCard title="Konto einrichten" href="erste-schritte/konto-einrichten/" description="Das erste Postfach verbinden – automatisch oder von Hand." />
+	<LinkCard title="Die Oberfläche" href="erste-schritte/oberflaeche/" description="Ordnerleiste, Liste, Vorschau und Aktionsleiste im Überblick." />
+	<LinkCard title="Tastenkürzel" href="referenz/tastenkuerzel/" description="Alles Wichtige ohne Maus." />
+</CardGrid>
+
+Und falls du dich fragst, warum ein Mailprogramm „Franko“ heißt: [Das steht hier](ueber/name/).

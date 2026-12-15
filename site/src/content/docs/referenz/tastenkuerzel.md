@@ -1,0 +1,60 @@
+---
+title: Tastenkürzel
+description: Alle Standard-Tastenkürzel von Franko und wie du sie änderst.
+sidebar:
+  order: 1
+---
+
+Auf dem Mac ersetzt **Cmd** die **Strg**-Taste, und **Entf** ist **Rückschritt** bzw. **Fn+Rückschritt**. Alle Kürzel lassen sich unter **Einstellungen → Tastenkürzel** ändern; dort siehst du auch, ob ein Kürzel doppelt belegt ist.
+
+## Mails bearbeiten
+
+| Aktion | Kürzel |
+| --- | --- |
+| Neue Mail | Strg+N |
+| Antworten | Strg+R |
+| Allen antworten | Strg+Shift+R |
+| Weiterleiten | Strg+L |
+| Archivieren | A |
+| Spam | J |
+| Kein Spam | Shift+J |
+| Löschen (in den Papierkorb) | Entf |
+| Endgültig löschen | Shift+Entf |
+| Gelesen / ungelesen | M |
+| Markieren / Markierung entfernen | S |
+| Verschiebe-Knopf 1 bis 9 | Alt+1 … Alt+9 |
+| Rückgängig | Strg+Z |
+
+## Navigation
+
+| Aktion | Kürzel |
+| --- | --- |
+| Nächste / vorherige Mail | ↓ / ↑ |
+| Konversation aufklappen / zuklappen | → / ← |
+| Mail im eigenen Fenster öffnen | Enter |
+| Zwischen Ordnerleiste, Liste und Vorschau wechseln | Tab / Shift+Tab |
+| Suchen | Strg+F |
+| Suche beenden | Esc |
+
+## Auswahl
+
+| Aktion | Kürzel |
+| --- | --- |
+| Alle auswählen | Strg+A |
+| Auswahl erweitern | Shift+↑ / Shift+↓ |
+| Einzelne Mail hinzufügen oder entfernen | Strg+Klick |
+| Bereich auswählen | Shift+Klick |
+
+## Verfassen
+
+| Aktion | Kürzel |
+| --- | --- |
+| Senden | Strg+Enter |
+| Fett / Kursiv / Link | Strg+B / Strg+I / Strg+K |
+
+## Programm
+
+| Aktion | Kürzel |
+| --- | --- |
+| Einstellungen | Strg+, |
+| Hilfe zur aktuellen Ansicht | F1 |

@@ -1,0 +1,31 @@
+# Festlegungen der Anwenderhilfe, die das Konzept offenlässt
+
+Die Anwenderhilfe in `site/` beschreibt den geplanten V1-Stand. An einigen Stellen nennt sie konkrete Namen, Kürzel oder Pfade, die das Konzept nicht vorgibt. Diese Liste macht sie sichtbar. Beim Umsetzen gilt: entweder genau so bauen, oder Hilfe und diese Liste im selben PR ändern. Erledigte Punkte abhaken.
+
+## Bedienung
+
+- [ ] Einstellungen öffnen mit **Strg+,** (macOS: Cmd+,); F1 öffnet die Hilfe zur aktuellen Ansicht (M14).
+- [ ] Senden mit **Strg+Enter**; Fett/Kursiv/Link mit **Strg+B / Strg+I / Strg+K** im Modus *Formatiert* (M10).
+- [ ] **Esc** beendet die Suche und stellt die vorherige Ansicht her (M09).
+- [ ] Dialog **Über Franko** ist erreichbar (Ort, z. B. über das „…“-Menü, in M14 festlegen und in der Hilfe nennen).
+- [ ] Kontextmenü Ordner: **Als Konversationen anzeigen** (M06); Konto: **Sonderordner …**, **Alle Ordner anzeigen** (M07).
+- [ ] Postausgang erscheint im Ordnerbaum nur, wenn er etwas enthält; fehlgeschlagene Mails tragen die Server-Meldung (M10).
+- [ ] Verfassen-Fenster schließen fragt **Verwerfen** / Entwurf behalten (M10).
+- [ ] Verschiebe-Knöpfe: Icon-Auswahl mit Suche, Ausblenden per Auge-Symbol (M08).
+- [ ] Sonderordner-Seite: Knopf **Ordner hinzufügen**, Option **Standardziele auch am Server markieren**, Abschnitt **Gemeinsame Ansicht** (M07).
+- [ ] Sprache der Rechtschreibprüfung unten im Verfassen-Fenster; nicht installierte Sprachen als „nicht verfügbar“ markiert (M11).
+- [ ] OpenPGP-Schlüssel: **Als überprüft markieren**, **Öffentlichen Schlüssel exportieren**, **An Mail anhängen**, **Exportieren → Mit privatem Schlüssel** (M12).
+- [ ] OAuth2 mit eigenen Endpunkten unter **Server → Anmeldung → OAuth2 → Erweitert** (M13).
+- [ ] Einstellung **Synchronisation** mit Abfrageintervall und Zahl der Verbindungen pro Konto (M03/M14).
+- [ ] Update-Hinweis beim Start, abschaltbar unter **Einstellungen → Allgemein** (M15).
+
+## Einstellungsseiten (M14)
+
+Allgemein · Darstellung · Konten · Sonderordner · Aktionsleiste · Lesen · Schreiben · Signaturen · Schlüssel & Zertifikate · Tastenkürzel · Erweitert. Inhalte siehe `site/src/content/docs/referenz/einstellungen.md`.
+
+## Pakete und Pfade (M00, M15)
+
+- [ ] winget-ID `rellit.Franko`, AUR-Paket `franko-bin`, Dateinamen `Franko-<Version>-x86_64.AppImage`, `Franko-<Version>.dmg`.
+- [ ] Datenpfade wie in `erste-schritte/installation.md` (Windows `%APPDATA%\Franko`, `%LOCALAPPDATA%\Franko`; Linux `~/.config/franko`, `~/.local/share/franko`, `~/.cache/franko`; macOS `~/Library/Application Support/Franko`, `~/Library/Caches/Franko`).
+- [ ] Schlüsselbund-Einträge beginnen mit „franko“.
+- [ ] Systemvoraussetzungen (Windows 10+, die zwei aktuellen macOS-Hauptversionen) nach M01 bestätigen.

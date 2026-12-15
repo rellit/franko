@@ -1,0 +1,12 @@
+/* Franko: Petrol als einziger Akzent (siehe docs/design/tokens.json) */
+:root {
+	--sl-color-accent-low: #12393d;
+	--sl-color-accent: #177c85;
+	--sl-color-accent-high: #a9e0e4;
+	--sl-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #e1f0f0;
+	--sl-color-accent: #0b6b74;
+	--sl-color-accent-high: #08474d;
+}

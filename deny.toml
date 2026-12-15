@@ -1,0 +1,44 @@
+# cargo-deny – Lizenz- und Abhängigkeitsprüfung für Franko
+# Mit der aktuellen cargo-deny-Version in M00 validieren (`cargo deny check`).
+
+[graph]
+all-features = true
+
+[advisories]
+ignore = []
+
+[licenses]
+# Nur permissive Lizenzen (siehe CLAUDE.md, Abschnitt „Harte Regeln“).
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.93
+# MPL-2.0 ist NICHT freigegeben. Falls die Freigabe kommt (offene Frage),
+# hier gezielt pro Crate eintragen, z. B.:
+# exceptions = [ { allow = ["MPL-2.0"], crate = "spellbook" } ]
+exceptions = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # LGPL – widerspricht der Lizenz-Policy
+    { crate = "sequoia-openpgp", reason = "LGPL-2.0-or-later" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

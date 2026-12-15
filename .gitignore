@@ -1,0 +1,25 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Site (Astro/Starlight)
+/site/node_modules/
+/site/dist/
+/site/.astro/
+
+# Generated
+/licenses.html
+/crates/franko-app/assets/generated/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local secrets and test data
+.env
+*.p12
+*.pfx
+!tests/fixtures/**/*.p12

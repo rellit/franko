@@ -1,0 +1,76 @@
+---
+title: Einstellungen
+description: Überblick über alle Einstellungen von Franko.
+sidebar:
+  order: 2
+---
+
+Die Einstellungen öffnest du mit **Strg+,** (macOS: **Cmd+,**). Änderungen gelten sofort. **F1** in den Einstellungen öffnet die Hilfe zur aktuellen Seite.
+
+## Allgemein
+
+- **Beim Schließen in den Infobereich minimieren** – Franko läuft weiter und meldet neue Mails.
+- **Nach Updates suchen** – Hinweis beim Start, wenn eine neue Version erschienen ist.
+
+## Darstellung
+
+- **Farbschema:** wie das System, hell, dunkel.
+- **Ordnerleiste:** links, rechts, ausgeblendet.
+- **Liste und Vorschau:** nebeneinander, untereinander, nur Liste.
+- **Listenzeilen:** zweizeilig oder einzeilig mit Spalten.
+- **Dichte:** komfortabel, kompakt.
+
+Siehe [Die Oberfläche](../../erste-schritte/oberflaeche/).
+
+## Konten
+
+Pro Konto:
+
+- **Anzeigename** und **Kontofarbe**.
+- **Server:** IMAP und SMTP mit Adresse, Port, Verschlüsselung, Anmeldeverfahren, Benutzername, vertrauenswürdigen Zertifikaten. Mit **Verbindung testen** prüfst du die Angaben. Siehe [Anmeldung und Zertifikate](../../sicherheit/anmeldung-und-zertifikate/).
+- **Identitäten:** siehe [Identitäten und Signaturen](../../schreiben/identitaeten-und-signaturen/).
+- **Synchronisation:** Zeitraum, für den Franko Mailinhalte vorab herunterlädt (Standard: 30 Tage; Kopfzeilen lädt es immer für alle Mails); Abfrageintervall für Ordner ohne Push.
+- **Externe Inhalte:** überschreibt die globale Einstellung für dieses Konto.
+- **Kopie in Gesendet ablegen:** abschalten, wenn der Server selbst eine Kopie ablegt.
+- **Benachrichtigungen** für neue Mails in diesem Konto.
+- **Konto entfernen.**
+
+## Sonderordner
+
+Zuordnung der Ordner zu den Rollen pro Konto, Standardziele, Anzeige zugeordneter Ordner im Baum, Rollen in der gemeinsamen Ansicht. Siehe [Sonderordner](../../ordnen/sonderordner/).
+
+## Aktionsleiste
+
+Eigene Verschiebe-Knöpfe anlegen, sortieren, ausblenden. Siehe [Verschiebe-Knöpfe](../../ordnen/verschiebe-knoepfe/).
+
+## Lesen
+
+- **Bevorzugte Fassung:** HTML oder Text.
+- **Schrift für Textmails:** proportional oder feste Zeichenbreite.
+- **Als gelesen markieren:** sofort, nach einer Verzögerung oder nie automatisch.
+- **Externe Inhalte:** nie automatisch, vertrauenswürdige Absender, immer; Liste der freigegebenen Absender und Domains. Siehe [Bilder und Datenschutz](../../lesen/bilder-und-datenschutz/).
+- **Konversationen:** Vorgabe an/aus; eigene Antworten in Konversationen zeigen.
+
+## Schreiben
+
+- **Senden verzögern:** aus oder einige Sekunden.
+- **Benutzerwörterbuch** der Rechtschreibprüfung.
+- Prüfungen vor dem Senden (leerer Betreff, vergessener Anhang) ein- oder ausschalten.
+
+## Signaturen
+
+Die Liste deiner Signaturen und die Trennzeile `-- `. Siehe [Identitäten und Signaturen](../../schreiben/identitaeten-und-signaturen/).
+
+## Schlüssel & Zertifikate
+
+Eigene und fremde OpenPGP-Schlüssel und S/MIME-Zertifikate. Siehe [Schlüssel verwalten](../../sicherheit/schluessel-verwalten/).
+
+## Tastenkürzel
+
+Alle Kürzel ändern oder zurücksetzen. Siehe [Tastenkürzel](../tastenkuerzel/).
+
+## Erweitert
+
+- **Cache leeren:** löscht den lokalen Speicher eines oder aller Konten. Franko baut ihn vom Server neu auf; auf dem Server geht nichts verloren. Vorher verschickt Franko den Postausgang und legt lokal gesicherte Entwürfe auf dem Server ab.
+- **Protokoll:** Ausführlichkeit einstellen und Protokollordner öffnen. Das Protokoll enthält keine Passwörter und keine Mailinhalte.
+- **Speicherorte** von Einstellungen, Cache und Protokoll.

@@ -1,0 +1,41 @@
+# Franko – Design
+
+Ruhige Flächen, **Petrol als einziger Akzent**, Kontofarben nur als Streifen, Punkt und Chip – und genau eine Aktionsleiste. Alle Layout-Varianten bestehen aus denselben drei Bausteinen: Ordnerleiste, Liste, Vorschau.
+
+- **Editierbare Canvas:** [Franko – Design](https://claude.ai/artifact/UAC8ffRTd5JkAvPu1rG8BZ) (Quelle der Screens)
+- **Screens als PNG:** [`screens/`](screens/) (2× Auflösung)
+- **Screens als HTML:** [`mockups/`](mockups/) – im Browser öffnen; Inline-Styles zeigen exakte Abstände und Farben
+- **Tokens:** [`tokens.json`](tokens.json) – verbindliche Farben, Schriftgrößen, Maße für das Iced-Theme
+- **Diagramme:** [`diagramme/`](diagramme/) – Rollen-Modell und Architektur
+
+## Screens
+
+| Screen | Datei | Zeigt |
+| --- | --- | --- |
+| Hauptfenster hell | `franko-hauptfenster-hell.png` | Ordnerleiste links, Liste mit Threads, Vorschau einer Konversation mit S/MIME-Siegel, Aktionsleiste mit eigenen Verschiebe-Knöpfen |
+| Hauptfenster dunkel | `franko-hauptfenster-dunkel.png` | Liste und Vorschau untereinander, Ordnerleiste rechts, Rolle „Gesendet“ mit Spalte *Ordner*, verschlüsselte Mail, Rückgängig-Leiste |
+| Verfassen | `franko-verfassen.png` | Markdown-Modus, Rechtschreibvorschläge, Signieren/Verschlüsseln (OpenPGP), fehlender Schlüssel |
+| Sonderordner | `franko-sonderordner.png` | Rollen mit mehreren Quellordnern und Default-Ziel, Einstellungs-Navigation |
+| About | `franko-about.png` | Version, Diagnose kopieren, durchsuchbare Lizenzliste |
+| Gestaltung | `franko-gestaltung.png` | Farben hell/dunkel, Kontofarben, Schriftskala, Bausteine, Maße |
+
+Alle Namen, Adressen und Inhalte in den Mockups sind erfunden.
+
+## Regeln
+
+1. **Ein Akzent.** Petrol (`#0B6B74` hell, `#177C85` Knopf / `#7CCFD4` Text dunkel) nur für Primärknopf, Auswahl, Ungelesen-Punkt, Links und Fokus. Keine weiteren Akzentfarben.
+2. **Kontofarben** (8 Vorgaben, frei wählbar) erscheinen nur als 3-px-Streifen links in Listenzeilen, als Punkt im Ordnerbaum und als Chip. Nie als Fläche. Petrol ist keine Kontofarbe.
+3. **Status-Farben** nur für Bedeutung: Grün = Signatur gültig, Gelb = Warnung (z. B. Schlüssel fehlt), Rot = ungültig/Fehler.
+4. **Schrift:** Inter, Basisgröße 14 px (bewusst größer als in IDEs). Ziffern tabellarisch nur in Zeit-/Datumsspalten.
+5. **Icons:** Lucide (ISC), Strich 1,75 px, 16–18 px, immer mit Tooltip bzw. Accessible Name, wenn ohne Text.
+6. **Kontrast:** Text mindestens 4,5:1 – auch kleine graue Labels. Die Tokens sind darauf geprüft; neue Farben ebenfalls prüfen.
+7. **Keine Bestätigungsdialoge** für umkehrbare Aktionen; stattdessen Rückgängig-Leiste unten mittig (8 s).
+8. **Titelleiste:** die des Betriebssystems (Snap-Layouts unter Windows, Tiling unter Linux).
+9. **Hell/Dunkel** folgt dem System, manuell umschaltbar. Dichte: komfortabel (Default) / kompakt.
+
+## Umsetzung in Iced
+
+- Ein eigenes `Theme`-Modul in `franko-app` liest die Werte aus `tokens.json` (per `include_str!` + serde beim Start oder per Build-Skript als Konstanten). Keine Farbwerte direkt in Widgets.
+- Widget-Stile über die `style`-Funktionen von Iced je Komponente (Button primär/sekundär/Icon, Listenzeile, Ordnereintrag, Chip, Siegel, Toast).
+- Icons als SVG (`iced::widget::svg`, Quellen per `include_bytes!`), Farbe über den Stil, nicht im SVG.
+- Inter wird mitgeliefert (OFL-1.1) und beim Start geladen; Fallback auf die Systemschrift.

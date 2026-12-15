@@ -1,0 +1,105 @@
+# CLAUDE.md – Franko
+
+Franko ist ein schlanker, aber vollständiger **IMAP-Mailclient** für Windows, Linux und macOS, geschrieben in **Rust mit Iced**, Lizenz **MIT**. Dieses Repo ist ein Übergabepaket aus der Konzeptphase: Konzept, Design, Meilensteinplan und Anwenderhilfe liegen vor, der Code entsteht ab Meilenstein M00.
+
+> **Erster Schritt:** Existiert der Ordner `_einrichten/`, zuerst `sh _einrichten/einrichten.sh` ausführen. Das legt `.claude/commands/` und `.github/` (CI, Pages, PR-Vorlage) an und entfernt den Ordner. Danach `git init` bzw. Remote `rellit/franko` einrichten.
+
+## Wo was steht
+
+| Thema | Datei | Verbindlichkeit |
+| --- | --- | --- |
+| Konzept (Funktionen, Architektur, Risiken, Entscheidungen) | `docs/konzept/KONZEPT.md` | Quelle der Wahrheit |
+| Design (Screens, Tokens, Regeln) | `docs/design/DESIGN.md`, `docs/design/tokens.json`, `docs/design/screens/` | Verbindlich für die UI |
+| Plan | `docs/plan/ROADMAP.md`, `docs/plan/meilensteine/M00…M15` | Reihenfolge und Abnahme |
+| Teststrategie | `docs/plan/TESTSTRATEGIE.md` | Verbindlich |
+| Architekturentscheidungen | `docs/adr/` | Jede neue Grundsatzentscheidung als ADR |
+| Anwenderhilfe (GitHub Pages) | `site/src/content/docs/` | Muss zum Verhalten der App passen |
+| Lizenz-Policy | `deny.toml`, `about.toml`, Abschnitt „Lizenzen“ im Konzept | Harte Regel |
+
+Bei Widersprüchen gilt: Entscheidungstabelle im Konzept > Konzepttext > Meilenstein-Datei > Mockup. Unklar oder nicht geregelt → nachfragen bzw. ADR-Entwurf mit Optionen vorlegen, nicht still entscheiden.
+
+## Arbeitsweise
+
+1. **Meilensteine in Reihenfolge** abarbeiten (`docs/plan/ROADMAP.md`). Der Slash-Befehl `/naechster-meilenstein` startet den nächsten offenen.
+2. Pro Meilenstein ein Branch `m<NN>-<kurzname>`, kleine Commits, am Ende PR mit der Checkliste aus `.github/pull_request_template.md`.
+3. **Erst Tests, dann Code** für alle reinen Logik-Teile (Rollen, Threads, MIME, Sync-Zustände). Abnahmekriterien der Meilenstein-Datei sind Testfälle.
+4. Ein Meilenstein ist fertig, wenn alle Abnahmekriterien abgehakt sind, CI grün ist, die Anwenderhilfe den neuen Stand beschreibt und `docs/plan/ROADMAP.md` den Status zeigt.
+5. Entscheidungen, die vom Konzept abweichen oder es ergänzen → `docs/adr/NNNN-titel.md` (Vorlage `docs/adr/0000-vorlage.md`) und Konzept nachziehen.
+6. Nichts „nebenbei“ einbauen, was nicht im aktuellen Meilenstein steht. Auffälligkeiten als Notiz in die Meilenstein-Datei („Offene Punkte“).
+
+## Harte Regeln
+
+- **Lizenzen:** nur MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, 0BSD, Unicode-3.0, CDLA-Permissive-2.0 (und OFL-1.1 nur für Schriften). **Verboten:** GPL, LGPL, AGPL, SSPL, proprietär – also z. B. kein `sequoia-openpgp`, kein gebündeltes Hunspell/Enchant, keine mitgelieferten Rechtschreib-Wörterbücher. **MPL-2.0 nur nach Freigabe** (offene Frage, betrifft Blitz/Stylo und `spellbook`). `cargo deny check` muss grün sein; neue Abhängigkeiten im PR begründen.
+- **UI liest nur aus dem Cache.** Kein Netzwerkzugriff aus dem UI-Thread; alles Netz läuft über die Sync-Engine bzw. klar abgegrenzte Dienste (Autodiscovery, Abruf externer Inhalte).
+- **Geheimnisse** (Passwörter, Tokens, private Schlüssel) nur im Schlüsselbund des Systems oder passphrasegeschützt; nie im Klartext, nie im Log.
+- **Entschlüsselte Inhalte** nie in Cache oder Volltextindex schreiben.
+- **Externe Inhalte** (Bilder, CSS, Fonts) nur nach der Bilder-Regel laden, ohne Cookies und Referrer. HTML wird vor jeder Darstellung bereinigt, kein JavaScript.
+- **Kein stilles TLS-Downgrade.** STARTTLS ist Pflicht, wenn gewählt; unverschlüsselt nur nach ausdrücklicher Warnung.
+- **Server bleibt die Wahrheit.** Keine lokale Ablage, die andere Clients nicht sehen. Sonderordner-Attribute am Server nur per Opt-in setzen.
+- **Keine Bestätigungsdialoge** für umkehrbare Aktionen – stattdessen Rückgängig.
+- **Design-Tokens** statt Farbwerten im Code (`docs/design/tokens.json`).
+- Unix/Windows/macOS gleichwertig: keine plattformspezifischen Pfade hart codieren (`directories`-Crate), CI auf allen drei.
+
+## Technik
+
+- Rust stable, Edition 2024, `rust-version` im Workspace festlegen.
+- **Iced 0.14** (Version pinnen, Upgrades bewusst als eigener Schritt), Mehrfenster über `iced::daemon`.
+- Async: `tokio`. IMAP: `imap-next`/`imap-codec` (Alternative `async-imap`). MIME: `mail-parser`. SMTP und Mail bauen: `lettre`. TLS: `rustls` + `rustls-platform-verifier`. HTTP: `reqwest` (rustls). DNS: `hickory-resolver`. OAuth2: `oauth2`. Secrets: `keyring`. Cache: `rusqlite` (bundled, FTS5). HTML: `ammonia`, `html2text`, Darstellung per Spike (litehtml oder Blitz). Markdown: `pulldown-cmark`. OpenPGP: `pgp` (rPGP). S/MIME: `cms` (RustCrypto), ggf. `smime-tree`. Rechtschreibung: Windows-API über `windows`, macOS über `objc2-app-kit`, Linux über System-Hunspell-Wörterbücher.
+- Fehler: `thiserror` in Bibliotheks-Crates, `anyhow` nur in `franko-app`. Kein `unwrap()`/`expect()` außerhalb von Tests, außer mit Begründungskommentar.
+- Logging: `tracing`; keine Mail-Inhalte, Adressen nur gekürzt, keine Secrets.
+
+### Workspace-Aufbau (in M00 anlegen)
+
+```
+crates/
+  franko-app        # Binary: Iced-UI, Fenster, Theme, Einstellungen
+  franko-core       # Domänenmodell ohne I/O: Konten, Rollen, Aktionen, Threads, Undo
+  franko-store      # SQLite-Cache, Migrationen, FTS5, Blob-Ablage
+  franko-imap       # Sync-Engine je Konto, Verbindungen, IDLE/NOTIFY, Offline-Queue
+  franko-smtp       # Versand, Postausgang
+  franko-mime       # Parsen, Bauen, Sanitizing, Markdown → multipart/alternative, Zitate
+  franko-html       # Trait für die HTML-Engine + Adapter
+  franko-crypto     # OpenPGP, S/MIME, Schlüsselverwaltung
+  franko-secrets    # Schlüsselbund-Abstraktion
+  franko-spell      # Rechtschreibung je Plattform
+  franko-discovery  # Autoconfig, ISPDB, DNS-SRV, OAuth2-Flows
+xtask/              # Hilfsaufgaben (Lizenzliste erzeugen, Fixtures)
+tests/              # Integrationstests, Fixtures (Mails, Schlüssel)
+site/               # GitHub-Pages-Site mit Anwenderhilfe (Astro Starlight)
+```
+
+`franko-core` hat keine Abhängigkeit auf Iced, Tokio oder Netz – dort liegt die testbare Logik.
+
+## Befehle
+
+```bash
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                      # Unit-Tests
+cargo test --workspace -- --ignored         # Integrationstests (Docker-Testumgebung, siehe TESTSTRATEGIE)
+cargo deny check                            # Lizenzen, Advisories, Quellen
+cargo about generate about.hbs -o target/licenses.html
+cargo run -p franko-app
+
+cd site && npm ci && npm run dev            # Anwenderhilfe lokal
+```
+
+(Befehle in M00 an den tatsächlichen Aufbau anpassen.)
+
+## Anwenderhilfe
+
+- Liegt in `site/src/content/docs/` (Deutsch, Starlight). Jede für Nutzer sichtbare Änderung aktualisiert die passende Seite im selben PR.
+- Seiten beschreiben **Verhalten**, nicht Code. Menü- und Knopfnamen exakt wie in der App.
+- Screenshots: bis zur echten App die Mockups aus `docs/design/screens/`, danach echte Screenshots in `site/src/assets/screens/` ersetzen.
+- Die Hilfe enthält derzeit den **geplanten** V1-Stand. Abschnitte, die noch nicht implementiert sind, bleiben stehen, bis der Meilenstein sie umsetzt; der Hinweis „in Entwicklung“ auf der Startseite fällt mit M15.
+- Wo das Konzept schweigt, hat die Hilfe UI-Namen, Kürzel und Pfade festgelegt. Diese stehen in `docs/plan/HILFE-ANNAHMEN.md`: entweder so umsetzen oder Hilfe und Liste im selben PR anpassen.
+- Interne Links immer **relativ** (`../../referenz/tastenkuerzel/`), nie mit `/franko/` am Anfang, damit `base` änderbar bleibt. Vor dem Merge: `npm run build` in `site/` muss durchlaufen.
+
+## Annahmen, die zu prüfen sind
+
+- GitHub-Repo `rellit/franko`, Pages unter `https://rellit.github.io/franko/` (in `site/astro.config.mjs` anpassen, falls anders; bei eigener Domain `base` entfernen und `site/public/CNAME` anlegen).
+- macOS-Builds vorerst unsigniert (Entscheidung), Signatur später.
+
+## Offene Entscheidungen (nicht still entscheiden)
+
+HTML-Engine (litehtml vs. Blitz, per Spike M01) · MPL-2.0 zulassen? · OAuth2-Client-IDs für Google/Microsoft · eigene Domain · Lokale Filterregeln/Sieve nach V1 · OpenPGP-Smartcards/GnuPG nach V1 · Markenrecherche „Franko“ vor erster öffentlicher Version.

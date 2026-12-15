@@ -1,0 +1,48 @@
+---
+title: Die Oberfläche
+description: Ordnerleiste, Aktionsleiste, Nachrichtenliste und Vorschau – und wie du das Layout an dich anpasst.
+sidebar:
+  order: 3
+---
+
+Franko besteht aus einem Fenster mit drei Bereichen und genau einer Aktionsleiste. Alles andere – Verfassen, einzelne Mails, Einstellungen – öffnet sich in eigenen Fenstern.
+
+![Franko-Hauptfenster mit Ordnerleiste links, Liste in der Mitte und Vorschau rechts](../../../assets/screens/franko-hauptfenster-hell.png)
+
+## Die Bereiche
+
+**Ordnerleiste.** Ganz oben steht **Gemeinsam** mit dem Posteingang aller Konten. Darunter folgt jedes Konto mit seiner Farbe, seinen [Sonderordnern](../../ordnen/sonderordner/) (Posteingang, Entwürfe, Gesendet, Archiv, Spam, Papierkorb) und den übrigen Ordnern. Zahlen zeigen ungelesene Mails. Ein kleines Ebenen-Symbol bedeutet: Hinter diesem Eintrag stehen mehrere Ordner auf dem Server.
+
+**Aktionsleiste.** Von links nach rechts: **Neu** · **Antworten**, **Allen antworten**, **Weiterleiten** · **Archiv**, **Spam**, **Löschen** · deine eigenen [Verschiebe-Knöpfe](../../ordnen/verschiebe-knoepfe/) · **Gelesen**, **Markieren** · rechts die **Suche**. Ist das Fenster zu schmal, wandern die hinteren Knöpfe in das Menü **…**.
+
+**Nachrichtenliste.** Eine Zeile pro Mail oder pro [Konversation](../../lesen/threads/). Ein Punkt in Akzentfarbe markiert Ungelesenes, ein Fähnchen markierte Mails, eine Büroklammer Anhänge. In gemeinsamen Ansichten zeigt ein farbiger Streifen links das Konto. Über der Liste sitzen die Schnellfilter **Ungelesen**, **Markiert** und **Mit Anhang**.
+
+**Vorschau.** Zeigt die ausgewählte Mail mit Absender, Empfängern, Datum und Betreff. Hast du mehrere Mails ausgewählt, steht hier „12 Nachrichten ausgewählt“ mit den passenden Aktionen.
+
+**Rückgängig-Leiste.** Nach jeder Aktion erscheint unten kurz eine Leiste wie „3 Nachrichten nach Archiv verschoben – Rückgängig“. Mehr dazu unter [Aktionen und Rückgängig](../../ordnen/aktionen/).
+
+## Layout anpassen
+
+Unter **Einstellungen → Darstellung**:
+
+| Einstellung | Möglichkeiten |
+| --- | --- |
+| Ordnerleiste | links, rechts, ausgeblendet |
+| Liste und Vorschau | nebeneinander, untereinander, nur Liste |
+| Listenzeilen | zweizeilig (Standard bei „nebeneinander“) oder einzeilig mit Spalten (Standard bei „untereinander“) |
+| Dichte | komfortabel, kompakt |
+| Farbschema | wie das System, hell, dunkel |
+
+Die Trennlinien zwischen den Bereichen lassen sich mit der Maus ziehen. Franko merkt sich Breiten und Höhen.
+
+![Franko dunkel, Liste und Vorschau untereinander, Ordnerleiste rechts](../../../assets/screens/franko-hauptfenster-dunkel.png)
+
+Im einzeiligen Listenlayout kannst du per Rechtsklick auf die Spaltenköpfe Spalten ein- und ausblenden (z. B. **Ordner**, **Größe**) und sie per Drag & Drop umsortieren. Ein Klick auf einen Spaltenkopf sortiert danach.
+
+## Mails in eigenen Fenstern
+
+Ein **Doppelklick** oder **Enter** öffnet die ausgewählte Mail in einem eigenen Fenster – mit eigener Aktionsleiste und Pfeilen für die vorherige und nächste Mail. Du kannst mehrere solcher Fenster gleichzeitig offen haben.
+
+## Tastatur
+
+Mit **Tab** wechselst du zwischen Ordnerleiste, Liste und Vorschau. In Liste und Baum bewegst du dich mit den Pfeiltasten. Alle Kürzel stehen unter [Tastenkürzel](../../referenz/tastenkuerzel/).
