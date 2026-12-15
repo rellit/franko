@@ -122,35 +122,41 @@ fn now() -> i64 {
         .as_secs() as i64
 }
 
-fn setup(password: &str) -> (Harness, MockServer, Account, Arc<MemoryStore>) {
-    let rt = tokio::runtime::Runtime::new().unwrap();
+fn seeded_server(rt: &tokio::runtime::Runtime) -> MockServer {
     let server = rt.block_on(MockServer::start(MockConfig::default()));
     let t = now();
-    server.append(
-        "INBOX",
-        &sample_mail("Hallo", "anna@example.org", "x"),
-        &["\\Seen"],
-        t,
-    );
-    server.append(
-        "INBOX",
-        &sample_mail("Neu 1", "anna@example.org", "x"),
-        &[],
-        t,
-    );
-    server.append(
-        "INBOX",
-        &sample_mail("Neu 2", "anna@example.org", "x"),
-        &[],
-        t,
-    );
-    server.append(
-        "Archiv/2025",
-        &sample_mail("Alt", "anna@example.org", "x"),
-        &[],
-        t,
-    );
-    let account = account(server.port);
+    for (folder, subject, flags) in [
+        ("INBOX", "Hallo", &["\\Seen"][..]),
+        ("INBOX", "Neu 1", &[]),
+        ("INBOX", "Neu 2", &[]),
+        ("Archiv/2025", "Alt", &[]),
+    ] {
+        server.append(
+            folder,
+            &sample_mail(subject, "anna@example.org", "x"),
+            flags,
+            t,
+        );
+    }
+    server
+}
+
+fn app(account: &Account, secrets: &Arc<MemoryStore>, cache: CacheLocation) -> Franko {
+    let mut settings = Settings::default();
+    settings.upsert_account(account.clone());
+    Franko::new(BootConfig {
+        tokens: Tokens::bundled().unwrap(),
+        settings,
+        settings_path: None,
+        started: Instant::now(),
+        startup_probe: false,
+        secrets: Some(secrets.clone()),
+        cache,
+    })
+    .unwrap()
+}
+
+fn secrets_with(account: &Account, password: &str) -> Arc<MemoryStore> {
     let secrets = Arc::new(MemoryStore::default());
     secrets
         .set(
@@ -159,18 +165,15 @@ fn setup(password: &str) -> (Harness, MockServer, Account, Arc<MemoryStore>) {
             &Secret::new(password),
         )
         .unwrap();
-    let mut settings = Settings::default();
-    settings.upsert_account(account.clone());
-    let app = Franko::new(BootConfig {
-        tokens: Tokens::bundled().unwrap(),
-        settings,
-        settings_path: None,
-        started: Instant::now(),
-        startup_probe: false,
-        secrets: Some(secrets.clone()),
-        cache: CacheLocation::Memory,
-    })
-    .unwrap();
+    secrets
+}
+
+fn setup(password: &str) -> (Harness, MockServer, Account, Arc<MemoryStore>) {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let server = seeded_server(&rt);
+    let account = account(server.port);
+    let secrets = secrets_with(&account, password);
+    let app = app(&account, &secrets, CacheLocation::Memory);
     (Harness::boot(app, rt), server, account, secrets)
 }
 
@@ -293,4 +296,54 @@ fn rejected_password_can_be_entered_again() {
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn restart_without_network_shows_cached_folders_at_once() {
+    let root = std::env::temp_dir().join(format!("franko-app-offline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let cache = CacheLocation::Disk {
+        data: root.join("data"),
+        cache: root.join("cache"),
+    };
+    // Der Server lebt in einer eigenen Laufzeit über beide „Programmstarts“ hinweg.
+    let server_rt = tokio::runtime::Runtime::new().unwrap();
+    let server = seeded_server(&server_rt);
+    let account = account(server.port);
+    let secrets = secrets_with(&account, PASSWORD);
+    let id = account.id.clone();
+    {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut h = Harness::boot(app(&account, &secrets, cache.clone()), rt);
+        h.until("erster Abgleich", |app| inbox_unseen(app, &id) == Some(2));
+    }
+
+    server.set_reachable(false);
+    let started = Instant::now();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let mut h = Harness::boot(app(&account, &secrets, cache), rt);
+    h.until("Ordner aus dem Cache", |app| {
+        inbox_unseen(app, &id) == Some(2)
+    });
+    let took = started.elapsed();
+    eprintln!("Ordner aus dem Cache nach {took:?}");
+    assert!(took < Duration::from_millis(500), "{took:?}");
+    h.until("offline", |app| {
+        matches!(app.sync_status.get(&id), Some(SyncStatus::Offline { .. }))
+    });
+    h.main_ui().find("2025").unwrap();
+
+    // Netz zurück: Franko gleicht nach, auch was in der Zwischenzeit kam.
+    server.append(
+        "INBOX",
+        &sample_mail("Neu 3", "bob@example.org", "x"),
+        &[],
+        now(),
+    );
+    server.set_reachable(true);
+    h.until("nachsynchronisiert", |app| {
+        inbox_unseen(app, &id) == Some(3)
+    });
+    drop(h);
+    let _ = std::fs::remove_dir_all(&root);
 }
