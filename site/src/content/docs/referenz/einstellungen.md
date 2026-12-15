@@ -29,7 +29,10 @@ Pro Konto:
 - **Anzeigename** und **Kontofarbe**.
 - **Server:** IMAP und SMTP mit Adresse, Port, Verschlüsselung, Anmeldeverfahren, Benutzername, vertrauenswürdigen Zertifikaten. Mit **Verbindung testen** prüfst du die Angaben. Siehe [Anmeldung und Zertifikate](../../sicherheit/anmeldung-und-zertifikate/).
 - **Identitäten:** siehe [Identitäten und Signaturen](../../schreiben/identitaeten-und-signaturen/).
-- **Synchronisation:** Zeitraum, für den Franko Mailinhalte vorab herunterlädt (Standard: 30 Tage; Kopfzeilen lädt es immer für alle Mails); Abfrageintervall für Ordner ohne Push.
+- **Synchronisation:**
+  - **Inhalte vorab laden:** Zeitraum, für den Franko Mailinhalte vorab herunterlädt (Standard: 30 Tage). Kopfzeilen lädt es immer für alle Mails, Mails über 1 MB erst beim Öffnen.
+  - **Abfrageintervall** für Ordner ohne Push (Standard: 5 Minuten).
+  - **Verbindungen:** wie viele Verbindungen Franko gleichzeitig zum Server öffnen darf (Standard: 2 – eine hält Push für neue Mails offen, eine gleicht ab). Bei 1 entfällt Push, Franko fragt dann auch den Posteingang im Abfrageintervall ab.
 - **Externe Inhalte:** überschreibt die globale Einstellung für dieses Konto.
 - **Kopie in Gesendet ablegen:** abschalten, wenn der Server selbst eine Kopie ablegt.
 - **Benachrichtigungen** für neue Mails in diesem Konto.

@@ -16,7 +16,8 @@ Die Anwenderhilfe in `site/` beschreibt den geplanten V1-Stand. An einigen Stell
 - [ ] Sprache der Rechtschreibprüfung unten im Verfassen-Fenster; nicht installierte Sprachen als „nicht verfügbar“ markiert (M11).
 - [ ] OpenPGP-Schlüssel: **Als überprüft markieren**, **Öffentlichen Schlüssel exportieren**, **An Mail anhängen**, **Exportieren → Mit privatem Schlüssel** (M12).
 - [ ] OAuth2 mit eigenen Endpunkten unter **Server → Anmeldung → OAuth2 → Erweitert** (M13).
-- [ ] Einstellung **Synchronisation** mit Abfrageintervall und Zahl der Verbindungen pro Konto (M03/M14).
+- [ ] Einstellung **Synchronisation** mit Abfrageintervall und Zahl der Verbindungen pro Konto (M03/M14). M03: Werte je Konto in `settings.toml` (`[account.sync]`: `prefetch-days` 30, `poll-interval-secs` 300, `max-connections` 2) und in der Engine wirksam; Hilfe nennt die Standardwerte und dass bei 1 Verbindung Push entfällt. Offen: die Einstellungsseite (M14).
+- [x] Hinweise unter dem Konto in der Ordnerleiste: „Offline – Franko versucht es weiter“, „Anmeldung abgelehnt“ mit Knopf **Passwort eingeben**, „Zertifikat nicht vertrauenswürdig“ (M03, `hilfe/fehlerbehebung.md`).
 - [ ] Update-Hinweis beim Start, abschaltbar unter **Einstellungen → Allgemein** (M15).
 
 ## Einstellungsseiten (M14)

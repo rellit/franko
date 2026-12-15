@@ -24,7 +24,7 @@ Du hast STARTTLS gewählt, aber der Server unterstützt es nicht. Franko bricht 
 - Stimmen Benutzername (oft die vollständige Adresse) und Passwort?
 - Ist bei deinem Anbieter die **Zwei-Faktor-Anmeldung** aktiv? Dann brauchst du ein [App-Passwort](../../erste-schritte/konto-einrichten/#app-passwörter).
 - Muss IMAP-Zugriff erst in den Einstellungen des Anbieters freigeschaltet werden? Bei manchen Anbietern ist er anfangs aus.
-- Hast du das Passwort kürzlich geändert? Gib es unter **Server → Passwort** neu ein.
+- Hast du das Passwort kürzlich geändert? Lehnt der Server die Anmeldung im laufenden Betrieb ab, steht in der Ordnerleiste unter dem Konto **Anmeldung abgelehnt** mit dem Knopf **Passwort eingeben**. Gib dort das aktuelle Passwort ein; Franko speichert es im Schlüsselbund und verbindet sich sofort neu. Bis dahin versucht Franko es nicht weiter, damit der Server dein Konto nicht wegen zu vieler Fehlversuche sperrt.
 
 ### Zertifikatswarnung
 
@@ -36,9 +36,19 @@ Franko findet keinen Schlüsselbund und öffnet deshalb das Fenster **Kein Schl�
 
 ## Synchronisation
 
+### Unter dem Konto steht „Offline“
+
+Franko erreicht den Server gerade nicht – etwa weil das Netz weg ist oder der Server neu startet. Du kannst trotzdem weiterarbeiten: Ordner, Zähler und alle bereits geladenen Mails kommen aus dem lokalen Cache, auch direkt nach dem Start ohne Netz.
+
+Franko versucht es von selbst erneut, zuerst nach wenigen Sekunden, dann in wachsenden Abständen bis höchstens alle fünf Minuten. Sobald die Verbindung steht, verschwindet der Hinweis, und Franko holt nach, was in der Zwischenzeit passiert ist. Bleibt der Hinweis lange stehen, prüfe deine Internetverbindung und die Punkte unter [Verbindung und Anmeldung](#verbindung-und-anmeldung).
+
+### Unter dem Konto steht „Zertifikat nicht vertrauenswürdig“
+
+Der Server zeigt ein anderes Zertifikat als beim Einrichten, und das System kann es nicht bestätigen. Franko verbindet sich dann nicht – siehe [Zertifikatswarnung](#zertifikatswarnung).
+
 ### Neue Mails erscheinen verzögert
 
-Franko erhält neue Mails im Posteingang sofort per Push. Für andere Ordner fragt es regelmäßig nach, sofern der Server keinen Push für alle Ordner anbietet. Das Intervall stellst du unter **Einstellungen → Konten →** Konto **→ Synchronisation** ein.
+Franko erhält neue Mails im Posteingang sofort per Push. Für andere Ordner fragt es regelmäßig nach (Standard: alle 5 Minuten), sofern der Server keinen Push für alle Ordner anbietet. Das Intervall stellst du unter **Einstellungen → Konten →** Konto **→ Synchronisation** ein. Steht dort **Verbindungen: 1**, gibt es keinen Push, und auch der Posteingang wird nur im Intervall abgefragt.
 
 ### Ein Ordner fehlt
 
@@ -52,7 +62,7 @@ Franko zeigt standardmäßig nur **abonnierte** Ordner. Rechtsklick auf das Kont
 
 ### „Zu viele Verbindungen“
 
-Manche Anbieter begrenzen die Zahl gleichzeitiger Verbindungen pro Postfach – auch über alle deine Geräte hinweg. Franko nutzt pro Konto nur wenige. Schließe Mailprogramme, die du nicht brauchst, oder verringere unter **Synchronisation** die Zahl der Verbindungen.
+Manche Anbieter begrenzen die Zahl gleichzeitiger Verbindungen pro Postfach – auch über alle deine Geräte hinweg. Franko nutzt pro Konto höchstens zwei: eine für Push, eine zum Abgleichen. Schließe Mailprogramme, die du nicht brauchst, oder stelle unter **Synchronisation** die Zahl der Verbindungen auf 1 (dann ohne Push).
 
 ## Darstellung
 
