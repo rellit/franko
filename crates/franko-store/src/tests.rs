@@ -201,6 +201,8 @@ fn bodies_are_shared_and_collected() {
     // Wieder öffnen: Schema bleibt, kein zweites Anlegen.
     let s = Store::open(&dir).unwrap();
     assert!(s.folder_id(&a, "INBOX").unwrap().is_some());
+    // Unter Windows lässt sich die geöffnete Datenbank nicht löschen.
+    drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

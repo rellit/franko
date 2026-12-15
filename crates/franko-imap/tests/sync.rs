@@ -229,6 +229,9 @@ async fn connection_budget_of_two_is_never_exceeded() {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let mut engine = Engine::start(&server, &store, scope(2, 1));
     engine.synced().await;
+    // Die Push-Verbindung entsteht erst nach dem Abgleich. Unter Windows dauert ihr Aufbau
+    // spürbar (`localhost` wird zuerst als ::1 versucht, der Mock lauscht auf 127.0.0.1).
+    eventually(10, || server.connections().active == 2).await;
     for i in 0..5 {
         server.append(
             "INBOX",

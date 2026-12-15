@@ -226,7 +226,7 @@ impl ServerCertVerifier for PinningVerifier {
         ) {
             Ok(ok) => Ok(ok),
             Err(e) => {
-                let problem = CertProblem::from_error(&e, end_entity);
+                let problem = CertProblem::from_error(&e, end_entity, now);
                 tracing::warn!(%problem, "Zertifikat abgelehnt");
                 if let Ok(mut slot) = self.rejected.lock() {
                     *slot = Some(CertInfo::parse(end_entity, problem));
