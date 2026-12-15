@@ -1170,6 +1170,7 @@ dependencies = [
  "franko-net",
  "franko-secrets",
  "franko-smtp",
+ "franko-store",
  "futures",
  "iced",
  "iced_runtime",

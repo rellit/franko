@@ -1,6 +1,6 @@
 //! Zustand, Nachrichten und Ablauf der Anwendung (Iced-Daemon mit mehreren Fenstern).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -8,13 +8,16 @@ use std::time::Instant;
 use franko_core::account::{AccountId, Protocol};
 use franko_core::secret::Secret;
 use franko_core::settings::{ColorScheme, Mode, Settings};
+use franko_imap::sync::{Attention, EngineCommand, EngineConfig, EngineHandle, Event};
 use franko_secrets::{MemoryStore, SecretKey, SecretStore, StoreKind};
+use franko_store::{Folder, Store};
 use iced::keyboard::{self, Key, Modifiers};
 use iced::{Element, Size, Subscription, Task, Theme, window};
 
 use crate::settings_file;
+use crate::sync::{self as engines, CacheLocation, SyncStatus, SyncUpdate};
 use crate::theme::{Palettes, Tokens};
-use crate::ui::passwords_window::{PasswordEntry, PasswordPrompt};
+use crate::ui::passwords_window::{PasswordEntry, PasswordPrompt, PromptKind};
 use crate::ui::{self, Ui};
 use crate::wizard::{self, Wizard, WizardMessage};
 
@@ -50,6 +53,16 @@ pub enum Message {
     Wizard(WizardMessage),
     PasswordEdited(usize, String),
     PasswordsSubmit,
+    /// Passwort gespeichert (nach „Anmeldung abgelehnt“); geht danach an die Engine.
+    PasswordStored(AccountId, Secret, Result<(), String>),
+    /// Passwort eines Kontos „Anmeldung abgelehnt“ neu eingeben.
+    AskPassword(AccountId),
+    /// Cache geöffnet (oder nicht).
+    StoreReady(Result<Arc<Store>, String>),
+    FoldersLoaded(AccountId, Result<Vec<Folder>, String>),
+    PasswordLoaded(AccountId, Result<Option<Secret>, String>),
+    /// Meldung einer Sync-Engine.
+    Sync(AccountId, SyncUpdate),
     /// Erstes gezeichnetes Bild (für die Startzeit-Messung).
     Frame,
     Noop,
@@ -68,6 +81,8 @@ pub struct BootConfig {
     pub startup_probe: bool,
     /// Passwortspeicher; `None` = beim Start den Schlüsselbund des Systems öffnen.
     pub secrets: Option<Arc<dyn SecretStore>>,
+    /// Wo der Cache liegt (oder: kein Abgleich).
+    pub cache: CacheLocation,
 }
 
 /// Der Anwendungszustand.
@@ -87,6 +102,18 @@ pub struct Franko {
     secrets_note: Option<String>,
     pub wizard: Option<Wizard>,
     pub passwords: Option<PasswordPrompt>,
+    cache: CacheLocation,
+    store: Option<Arc<Store>>,
+    /// Hinweis, wenn der Cache nicht geöffnet werden konnte.
+    cache_note: Option<String>,
+    engines: BTreeMap<AccountId, EngineHandle>,
+    /// Konten, deren Engine gerade startet (Passwort wird gelesen).
+    starting: BTreeSet<AccountId>,
+    pub sync_status: BTreeMap<AccountId, SyncStatus>,
+    /// Ordner je Konto, wie zuletzt aus dem Cache gelesen.
+    pub folders: BTreeMap<AccountId, Vec<Folder>>,
+    folders_loading: BTreeSet<AccountId>,
+    folders_stale: BTreeSet<AccountId>,
 }
 
 impl Franko {
@@ -109,6 +136,15 @@ impl Franko {
             secrets_note: None,
             wizard: None,
             passwords: None,
+            cache: config.cache,
+            store: None,
+            cache_note: None,
+            engines: BTreeMap::new(),
+            starting: BTreeSet::new(),
+            sync_status: BTreeMap::new(),
+            folders: BTreeMap::new(),
+            folders_loading: BTreeSet::new(),
+            folders_stale: BTreeSet::new(),
         })
     }
 
@@ -122,6 +158,12 @@ impl Franko {
         ];
         if self.secrets.is_none() {
             tasks.push(Task::perform(open_secrets(), Message::SecretsReady));
+        }
+        if !matches!(self.cache, CacheLocation::Off) {
+            tasks.push(Task::perform(
+                engines::open_store(self.cache.clone()),
+                Message::StoreReady,
+            ));
         }
         if self.settings.accounts.is_empty() && !self.startup_probe {
             tasks.push(self.open_account_wizard());
@@ -216,24 +258,54 @@ impl Franko {
                 }
                 Task::none()
             }
-            Message::PasswordsSubmit => {
-                if let (Some(prompt), Some(store)) = (self.passwords.take(), &self.secrets) {
-                    for entry in &prompt.entries {
-                        if entry.value.is_empty() {
-                            continue;
-                        }
-                        let secret = Secret::new(entry.value.clone());
-                        for protocol in [Protocol::Imap, Protocol::Smtp] {
-                            let key = SecretKey::new(entry.account.clone(), protocol);
-                            // Nur der Arbeitsspeicher-Speicher landet hier; er blockiert nicht.
-                            if let Err(e) = store.set(&key, &entry.label, &secret) {
-                                tracing::error!(error = %e, "Passwort nicht übernommen");
-                            }
-                        }
-                    }
+            Message::PasswordsSubmit => self.submit_passwords(),
+            Message::PasswordStored(account, secret, result) => {
+                if let Err(e) = result {
+                    tracing::error!(error = %e, "Passwort nicht gespeichert");
                 }
-                self.close_window(WindowKind::Passwords)
+                match self.engines.get(&account) {
+                    Some(engine) => {
+                        self.sync_status.insert(account, SyncStatus::Connecting);
+                        engine.send(EngineCommand::SetPassword(secret));
+                        Task::none()
+                    }
+                    None => self.start_engines(),
+                }
             }
+            Message::AskPassword(account) => self.ask_password(&account),
+            Message::StoreReady(Ok(store)) => {
+                self.store = Some(store);
+                let ids: Vec<AccountId> = self
+                    .settings
+                    .accounts
+                    .iter()
+                    .map(|a| a.id.clone())
+                    .collect();
+                let mut tasks: Vec<Task<Message>> =
+                    ids.into_iter().map(|id| self.load_folders(id)).collect();
+                tasks.push(self.start_engines());
+                Task::batch(tasks)
+            }
+            Message::StoreReady(Err(e)) => {
+                tracing::error!(error = %e, "Cache nicht geöffnet");
+                self.cache_note = Some(format!("Cache nicht verfügbar: {e}"));
+                Task::none()
+            }
+            Message::FoldersLoaded(account, result) => {
+                self.folders_loading.remove(&account);
+                match result {
+                    Ok(folders) => {
+                        self.folders.insert(account.clone(), folders);
+                    }
+                    Err(e) => tracing::error!(error = %e, "Ordner nicht gelesen"),
+                }
+                if self.folders_stale.remove(&account) {
+                    return self.load_folders(account);
+                }
+                Task::none()
+            }
+            Message::PasswordLoaded(account, result) => self.password_loaded(account, result),
+            Message::Sync(account, update) => self.sync_update(account, update),
             Message::OpenSettings => {
                 if let Some((id, _)) = self
                     .windows
@@ -278,7 +350,7 @@ impl Franko {
         let memory = ready.store.kind() == StoreKind::Memory;
         self.secrets = Some(ready.store);
         if !memory {
-            return Task::none();
+            return self.start_engines();
         }
         self.secrets_note =
             Some("Kein Schlüsselbund – Passwörter gelten nur bis zum Beenden.".to_owned());
@@ -297,6 +369,7 @@ impl Franko {
                 })
                 .collect(),
             reason: ready.problem.unwrap_or_default(),
+            kind: PromptKind::NoKeyring,
         });
         let (_, open) = window::open(passwords_window_settings());
         open.map(|id| Message::WindowOpened(id, WindowKind::Passwords))
@@ -368,7 +441,10 @@ impl Franko {
                     self.save_settings();
                 }
                 self.wizard = None;
-                return self.close_window(WindowKind::AccountWizard);
+                return Task::batch([
+                    self.close_window(WindowKind::AccountWizard),
+                    self.start_engines(),
+                ]);
             }
             WizardMessage::Saved(Err(e)) => {
                 w.saving = false;
@@ -381,6 +457,182 @@ impl Franko {
             }
         }
         Task::none()
+    }
+
+    /// Startet die Engines aller Konten, die noch keine haben – sobald Cache und Passwortspeicher
+    /// bereitstehen (ohne Schlüsselbund erst nach der Passwortabfrage).
+    fn start_engines(&mut self) -> Task<Message> {
+        let (Some(_), Some(secrets)) = (&self.store, self.secrets.clone()) else {
+            return Task::none();
+        };
+        if self.passwords.is_some() {
+            return Task::none();
+        }
+        let ids: Vec<AccountId> = self
+            .settings
+            .accounts
+            .iter()
+            .map(|a| a.id.clone())
+            .filter(|id| !self.engines.contains_key(id) && !self.starting.contains(id))
+            .collect();
+        Task::batch(ids.into_iter().map(|id| {
+            self.starting.insert(id.clone());
+            Task::perform(
+                engines::load_password(secrets.clone(), id.clone()),
+                move |r| Message::PasswordLoaded(id.clone(), r),
+            )
+        }))
+    }
+
+    fn password_loaded(
+        &mut self,
+        account: AccountId,
+        result: Result<Option<Secret>, String>,
+    ) -> Task<Message> {
+        let password = match result {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                self.starting.remove(&account);
+                self.sync_status.insert(account, SyncStatus::NoPassword);
+                return Task::none();
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "Passwort nicht gelesen");
+                self.starting.remove(&account);
+                self.sync_status.insert(account, SyncStatus::NoPassword);
+                return Task::none();
+            }
+        };
+        let (Some(store), Some(acc)) = (
+            self.store.clone(),
+            self.settings.accounts.iter().find(|a| a.id == account),
+        ) else {
+            self.starting.remove(&account);
+            return Task::none();
+        };
+        self.sync_status.insert(account, SyncStatus::Connecting);
+        engines::engine_task(EngineConfig::new(acc, password, store))
+    }
+
+    fn sync_update(&mut self, account: AccountId, update: SyncUpdate) -> Task<Message> {
+        match update {
+            SyncUpdate::Started(handle) => {
+                self.starting.remove(&account);
+                self.engines.insert(account, handle);
+                Task::none()
+            }
+            SyncUpdate::Stopped => {
+                self.engines.remove(&account);
+                Task::none()
+            }
+            SyncUpdate::Event(event) => {
+                let status = match event {
+                    Event::Connecting => SyncStatus::Connecting,
+                    Event::Online(mode) => SyncStatus::Online(mode),
+                    Event::Offline { reason, retry_in } => SyncStatus::Offline { reason, retry_in },
+                    Event::NeedsAttention(Attention::AuthRejected(_)) => SyncStatus::AuthRejected,
+                    Event::NeedsAttention(Attention::Untrusted(_)) => SyncStatus::Untrusted,
+                    Event::FoldersChanged | Event::FolderSynced(_) | Event::Idle => {
+                        return self.load_folders(account);
+                    }
+                };
+                // Nach dem Verbinden bleibt der Zustand „online“, auch wenn danach noch
+                // abgeglichen wird; Fehler ersetzen ihn.
+                self.sync_status.insert(account, status);
+                Task::none()
+            }
+        }
+    }
+
+    /// Liest die Ordner eines Kontos neu – höchstens ein Lesevorgang je Konto gleichzeitig.
+    fn load_folders(&mut self, account: AccountId) -> Task<Message> {
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        if self.folders_loading.contains(&account) {
+            self.folders_stale.insert(account);
+            return Task::none();
+        }
+        self.folders_loading.insert(account.clone());
+        Task::perform(engines::load_folders(store, account.clone()), move |r| {
+            Message::FoldersLoaded(account.clone(), r)
+        })
+    }
+
+    fn ask_password(&mut self, account: &AccountId) -> Task<Message> {
+        let Some(acc) = self.settings.accounts.iter().find(|a| &a.id == account) else {
+            return Task::none();
+        };
+        let keyring = self
+            .secrets
+            .as_ref()
+            .is_some_and(|s| s.kind() != StoreKind::Memory);
+        self.passwords = Some(PasswordPrompt {
+            entries: vec![PasswordEntry {
+                account: acc.id.clone(),
+                label: format!(
+                    "{} ({})",
+                    acc.display_name,
+                    acc.address().unwrap_or_default()
+                ),
+                value: String::new(),
+            }],
+            reason: String::new(),
+            kind: PromptKind::Rejected { keyring },
+        });
+        if let Some(id) = self.window_of(WindowKind::Passwords) {
+            return window::gain_focus(id);
+        }
+        let (_, open) = window::open(passwords_window_settings());
+        open.map(|id| Message::WindowOpened(id, WindowKind::Passwords))
+    }
+
+    fn submit_passwords(&mut self) -> Task<Message> {
+        let (Some(prompt), Some(store)) = (self.passwords.take(), self.secrets.clone()) else {
+            return Task::none();
+        };
+        let mut tasks = vec![self.close_window(WindowKind::Passwords)];
+        let protocols: &[Protocol] = match prompt.kind {
+            PromptKind::NoKeyring => &[Protocol::Imap, Protocol::Smtp],
+            // Abgelehnt hat der IMAP-Server; das SMTP-Passwort kann ein anderes sein.
+            PromptKind::Rejected { .. } => &[Protocol::Imap],
+        };
+        for entry in &prompt.entries {
+            if entry.value.is_empty() {
+                continue;
+            }
+            let secret = Secret::new(entry.value.clone());
+            let keys: Vec<SecretKey> = protocols
+                .iter()
+                .map(|p| SecretKey::new(entry.account.clone(), *p))
+                .collect();
+            if store.kind() == StoreKind::Memory {
+                // Der Arbeitsspeicher blockiert nicht.
+                for key in &keys {
+                    if let Err(e) = store.set(key, &entry.label, &secret) {
+                        tracing::error!(error = %e, "Passwort nicht übernommen");
+                    }
+                }
+                if let Some(engine) = self.engines.get(&entry.account) {
+                    self.sync_status
+                        .insert(entry.account.clone(), SyncStatus::Connecting);
+                    engine.send(EngineCommand::SetPassword(secret));
+                }
+            } else {
+                let account = entry.account.clone();
+                tasks.push(Task::perform(
+                    engines::store_password(
+                        store.clone(),
+                        keys,
+                        entry.label.clone(),
+                        secret.clone(),
+                    ),
+                    move |r| Message::PasswordStored(account.clone(), secret.clone(), r),
+                ));
+            }
+        }
+        tasks.push(self.start_engines());
+        Task::batch(tasks)
     }
 
     fn save_settings(&self) {
@@ -415,7 +667,9 @@ impl Franko {
             self.ui(),
             ui::main_window::MainData {
                 accounts: &self.settings.accounts,
-                note: self.secrets_note.as_deref(),
+                note: self.secrets_note.as_deref().or(self.cache_note.as_deref()),
+                folders: &self.folders,
+                status: &self.sync_status,
             },
         )
     }
@@ -424,7 +678,7 @@ impl Franko {
         match self.windows.get(&window) {
             Some(WindowKind::Settings) => "Einstellungen – Franko".to_owned(),
             Some(WindowKind::AccountWizard) => "Konto hinzufügen – Franko".to_owned(),
-            Some(WindowKind::Passwords) => "Passwörter – Franko".to_owned(),
+            Some(WindowKind::Passwords) => "Passwort – Franko".to_owned(),
             _ => "Franko".to_owned(),
         }
     }

@@ -184,7 +184,10 @@ fn bodies_are_shared_and_collected() {
     s.upsert_headers(copy, &[header(1, &[], 100)]).unwrap();
     assert_eq!(s.uids_without_body(inbox, 50, 10_000).unwrap(), vec![1]);
     assert!(s.uids_without_body(inbox, 150, 10_000).unwrap().is_empty());
-    assert!(s.uids_without_body(inbox, 50, 100).unwrap().is_empty(), "zu groß");
+    assert!(
+        s.uids_without_body(inbox, 50, 100).unwrap().is_empty(),
+        "zu groß"
+    );
     let raw = b"Subject: Hallo\r\n\r\nInhalt";
     s.set_body(inbox, 1, raw).unwrap();
     s.set_body(copy, 1, raw).unwrap();
@@ -308,4 +311,22 @@ fn attachment_detection() {
         ..Part::default()
     };
     assert!(!text_named.has_attachments());
+}
+
+#[test]
+fn lost_blob_counts_as_not_loaded() {
+    let root = std::env::temp_dir().join(format!("franko-store-split-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let s = Store::open_split(&root.join("data"), &root.join("cache")).unwrap();
+    let account = AccountId::from_random([3; 8]);
+    s.sync_folder_list(&account, &[folder("INBOX")]).unwrap();
+    let inbox = s.folder_id(&account, "INBOX").unwrap().unwrap();
+    s.upsert_headers(inbox, &[header(1, &[], 100)]).unwrap();
+    s.set_body(inbox, 1, b"Inhalt").unwrap();
+    assert!(root.join("data/cache.sqlite").exists());
+    assert_eq!(s.body(inbox, 1).unwrap().as_deref(), Some(&b"Inhalt"[..]));
+    std::fs::remove_dir_all(root.join("cache")).unwrap();
+    assert_eq!(s.body(inbox, 1).unwrap(), None);
+    assert_eq!(s.uids_without_body(inbox, 0, u32::MAX).unwrap(), vec![1]);
+    let _ = std::fs::remove_dir_all(&root);
 }

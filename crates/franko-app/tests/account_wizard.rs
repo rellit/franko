@@ -42,6 +42,7 @@ fn franko(settings: Settings, path: std::path::PathBuf, store: Arc<MemoryStore>)
         started: Instant::now(),
         startup_probe: false,
         secrets: Some(store),
+        cache: franko_app::sync::CacheLocation::Off,
     })
     .unwrap()
 }

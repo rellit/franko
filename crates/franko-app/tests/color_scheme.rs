@@ -24,6 +24,7 @@ fn franko(settings: Settings, path: Option<std::path::PathBuf>) -> Franko {
         started: Instant::now(),
         startup_probe: false,
         secrets: None,
+        cache: franko_app::sync::CacheLocation::Off,
     })
     .unwrap()
 }

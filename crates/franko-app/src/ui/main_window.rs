@@ -1,16 +1,21 @@
 //! Hauptfenster: Ordnerleiste, Aktionsleiste, Liste, Vorschau.
 //!
-//! Stand M02: Layout nach `docs/design/screens/franko-hauptfenster-hell.png`, Konten in der
-//! Ordnerleiste; Ordner und Mails folgen in M03. Die Bereiche tragen feste Widget-IDs, damit Tests
-//! sie finden.
+//! Stand M03: Layout nach `docs/design/screens/franko-hauptfenster-hell.png`; je Konto die
+//! abonnierten Ordner aus dem Cache mit Ungelesen-Zählern und Verbindungszustand. Auswahl, Liste
+//! und Vorschau folgen in M04. Die Bereiche tragen feste Widget-IDs, damit Tests sie finden.
 
-use franko_core::account::Account;
+use std::collections::BTreeMap;
+
+use franko_core::account::{Account, AccountId};
+use franko_store::Folder;
 use iced::widget::{Space, button, column, container, row, scrollable};
 use iced::{Alignment, Element, Length};
 
 use super::{Ui, style};
 use crate::app::Message;
+use crate::folders::{self, Role};
 use crate::icons::Icon;
+use crate::sync::SyncStatus;
 
 /// Text der leeren Liste (auch für Tests).
 pub const EMPTY_LIST_TEXT: &str = "Keine Nachrichten";
@@ -26,12 +31,32 @@ pub mod ids {
 /// Beschriftung des Knopfs „Konto hinzufügen“ (Tooltip, Tests).
 pub const ADD_ACCOUNT: &str = "Konto hinzufügen";
 
+/// Beschriftung des Knopfs bei abgelehnter Anmeldung (Tests).
+pub const ENTER_PASSWORD: &str = "Passwort eingeben";
+
 /// Was das Hauptfenster anzeigt.
 #[derive(Clone, Copy)]
 pub struct MainData<'a> {
     pub accounts: &'a [Account],
     /// Hinweis unten in der Ordnerleiste, z. B. „Kein Schlüsselbund“.
     pub note: Option<&'a str>,
+    /// Ordner je Konto aus dem Cache.
+    pub folders: &'a BTreeMap<AccountId, Vec<Folder>>,
+    pub status: &'a BTreeMap<AccountId, SyncStatus>,
+}
+
+fn role_icon(role: Role) -> Icon {
+    match role {
+        Role::Inbox => Icon::Inbox,
+        Role::Drafts => Icon::FilePenLine,
+        Role::Sent => Icon::Send,
+        Role::Archive => Icon::Archive,
+        Role::Junk => Icon::ShieldAlert,
+        Role::Trash => Icon::Trash2,
+        Role::All => Icon::Layers,
+        Role::Flagged => Icon::Star,
+        Role::Other => Icon::Folder,
+    }
 }
 
 /// Das ganze Hauptfenster.
@@ -39,7 +64,7 @@ pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     let right = column![
         toolbar(ui),
         ui.hline(),
-        row![list(ui), ui.vline(), preview(ui)].height(Length::Fill),
+        row![list(ui, data.accounts.is_empty()), ui.vline(), preview(ui)].height(Length::Fill),
     ];
     row![folder_pane(ui, data), ui.vline(), right]
         .height(Length::Fill)
@@ -67,11 +92,17 @@ fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
         .spacing(ui.gap(2))
         .align_y(Alignment::Center);
 
-    let entry = move |icon: Icon, label: &'a str, selected: bool| {
+    let entry = move |icon: Icon, label: &'a str, selected: bool, unread: u32| {
         let color = if selected {
             p.accent_text
         } else {
             p.text_secondary
+        };
+        let count: Element<'a, Message> = if unread > 0 {
+            ui.text(folders::counter(unread), scale.list_unread, color)
+                .into()
+        } else {
+            Space::new().into()
         };
         button(
             container(
@@ -86,6 +117,8 @@ fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
                         },
                         if selected { p.accent_text } else { p.text }
                     )
+                    .width(Length::Fill),
+                    count,
                 ]
                 .spacing(ui.gap(2))
                 .align_y(Alignment::Center),
@@ -101,9 +134,17 @@ fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     let shared = column![
         container(ui.text("GEMEINSAM", scale.label, p.text_tertiary))
             .padding([ui.gap(1), ui.gap(2)]),
-        entry(Icon::Inbox, "Posteingang", true),
-        entry(Icon::Send, "Gesendet", false),
-        entry(Icon::FilePenLine, "Entwürfe", false),
+        entry(
+            Icon::Inbox,
+            "Posteingang",
+            true,
+            data.folders
+                .values()
+                .map(|f| folders::inbox_unseen(f))
+                .sum()
+        ),
+        entry(Icon::Send, "Gesendet", false, 0),
+        entry(Icon::FilePenLine, "Entwürfe", false, 0),
     ]
     .spacing(2);
 
@@ -118,26 +159,7 @@ fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
         ]
         .spacing(2);
         for account in data.accounts {
-            let dot = container(Space::new())
-                .width(8)
-                .height(8)
-                .style(style::card(
-                    account_color(ui, account.color),
-                    account_color(ui, account.color),
-                    4.0,
-                ));
-            col = col.push(
-                container(
-                    row![
-                        dot,
-                        ui.text(account.display_name.as_str(), scale.list, p.text)
-                    ]
-                    .spacing(ui.gap(2))
-                    .align_y(Alignment::Center),
-                )
-                .center_y(t.size.folder_row)
-                .padding([0.0, ui.gap(2)]),
-            );
+            col = col.push(account_section(ui, account, data));
         }
         container(col).padding([ui.gap(2), 0.0]).into()
     };
@@ -180,9 +202,7 @@ fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
 
     let content = column![
         container(brand).padding([ui.gap(3), ui.gap(1)]),
-        shared,
-        accounts,
-        Space::new().height(Length::Fill),
+        scrollable(column![shared, accounts]).height(Length::Fill),
         note,
         ui.hline(),
         container(footer).padding([ui.gap(2), 0.0]),
@@ -195,6 +215,115 @@ fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
         .height(Length::Fill)
         .style(style::surface(p.sidebar, p.text))
         .into()
+}
+
+/// Ein Konto: Kopf mit Farbe und Name, Verbindungshinweis, abonnierte Ordner als Baum.
+fn account_section<'a>(
+    ui: Ui<'a>,
+    account: &'a Account,
+    data: MainData<'a>,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let color = account_color(ui, account.color);
+    let dot = container(Space::new())
+        .width(8)
+        .height(8)
+        .style(style::card(color, color, 4.0));
+    let head = container(
+        row![
+            dot,
+            ui.text(account.display_name.as_str(), scale.list_unread, p.text)
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+    )
+    .center_y(t.size.folder_row)
+    .padding([0.0, ui.gap(2)]);
+    let mut col = column![head].spacing(2);
+
+    if let Some(status) = data.status.get(&account.id)
+        && let Some((text, problem)) = status.note()
+    {
+        let color = if problem {
+            p.warning_text
+        } else {
+            p.text_tertiary
+        };
+        let icon = if problem {
+            Icon::TriangleAlert
+        } else {
+            Icon::RefreshCw
+        };
+        let line = row![
+            ui.icon(icon, t.size.icon_small, color),
+            ui.text(text, scale.meta, color).width(Length::Fill),
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center);
+        let mut block = column![line].spacing(ui.gap(0));
+        if status.wants_password() {
+            // Eigene Zeile, damit der Hinweis auch in schmalen Leisten nicht überlappt.
+            block = block.push(
+                button(ui.text(ENTER_PASSWORD, scale.meta, p.accent_text))
+                    .padding([2.0, ui.gap(1)])
+                    .on_press(Message::AskPassword(account.id.clone()))
+                    .style(style::flat_button(p, t.radius.small)),
+            );
+        }
+        col = col.push(container(block).padding([ui.gap(0), ui.gap(2)]));
+    }
+
+    let Some(list) = data.folders.get(&account.id) else {
+        return col.into();
+    };
+    for folder in folders::visible_tree(list) {
+        let role = folders::role(folder);
+        let selectable = folder.info.selectable;
+        let unread = folder.unseen > 0 && selectable;
+        let name_color = if selectable { p.text } else { p.text_tertiary };
+        let icon_color = if selectable {
+            p.text_secondary
+        } else {
+            p.text_tertiary
+        };
+        let count: Element<'a, Message> = if unread {
+            ui.text(
+                folders::counter(folder.unseen),
+                scale.list_unread,
+                p.accent_text,
+            )
+            .into()
+        } else {
+            Space::new().into()
+        };
+        let indent = ui.gap(3) * folder.depth() as f32;
+        col = col.push(
+            container(
+                row![
+                    Space::new().width(indent),
+                    ui.icon(role_icon(role), t.size.icon_regular, icon_color),
+                    ui.text(
+                        folder.display_name(),
+                        if unread {
+                            scale.list_unread
+                        } else {
+                            scale.list
+                        },
+                        name_color
+                    )
+                    .width(Length::Fill),
+                    count,
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            )
+            .center_y(t.size.folder_row)
+            .padding([0.0, ui.gap(2)]),
+        );
+    }
+    col.into()
 }
 
 fn toolbar<'a>(ui: Ui<'a>) -> Element<'a, Message> {
@@ -283,7 +412,7 @@ fn toolbar<'a>(ui: Ui<'a>) -> Element<'a, Message> {
         .into()
 }
 
-fn list<'a>(ui: Ui<'a>) -> Element<'a, Message> {
+fn list<'a>(ui: Ui<'a>, no_account: bool) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -317,13 +446,19 @@ fn list<'a>(ui: Ui<'a>) -> Element<'a, Message> {
     .spacing(ui.gap(0))
     .align_y(Alignment::Center);
 
-    let empty = column![
-        ui.text(EMPTY_LIST_TEXT, scale.section, p.text_secondary),
+    let hint: Element<'a, Message> = if no_account {
         ui.text(
             "Sobald ein Konto eingerichtet ist, erscheinen hier die Mails.",
             scale.meta,
-            p.text_tertiary
-        ),
+            p.text_tertiary,
+        )
+        .into()
+    } else {
+        Space::new().into()
+    };
+    let empty = column![
+        ui.text(EMPTY_LIST_TEXT, scale.section, p.text_secondary),
+        hint,
     ]
     .spacing(ui.gap(1))
     .align_x(Alignment::Center);

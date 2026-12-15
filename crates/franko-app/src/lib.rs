@@ -4,10 +4,12 @@
 //! Headless-Tests die Ansichten prüfen können.
 
 pub mod app;
+pub mod folders;
 pub mod icons;
 pub mod logging;
 pub mod paths;
 pub mod settings_file;
+pub mod sync;
 pub mod theme;
 pub mod ui;
 pub mod wizard;
@@ -55,6 +57,10 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
         started,
         startup_probe: std::env::var_os("FRANKO_STARTUP_PROBE").is_some(),
         secrets: None,
+        cache: sync::CacheLocation::Disk {
+            data: paths.data_dir.clone(),
+            cache: paths.cache_dir.clone(),
+        },
     };
     // Prüft die Tokens einmal vorab, damit der Boot unten nicht scheitern kann.
     app::Franko::new(config.clone()).context("Theme aus Tokens erzeugen")?;

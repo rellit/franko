@@ -109,7 +109,10 @@ mod tests {
         assert_eq!(decode_mutf7("Entw&APw-rfe"), "Entwürfe");
         assert_eq!(decode_mutf7("A &- B"), "A & B");
         assert_eq!(encode_mutf7("Entwürfe"), "Entw&APw-rfe");
-        assert_eq!(encode_mutf7("~peter/mail/台北/日本語"), "~peter/mail/&U,BTFw-/&ZeVnLIqe-");
+        assert_eq!(
+            encode_mutf7("~peter/mail/台北/日本語"),
+            "~peter/mail/&U,BTFw-/&ZeVnLIqe-"
+        );
         assert_eq!(encode_mutf7("A & B"), "A &- B");
         for s in ["Gelöschte Elemente", "Ärger", "📬 Post", "plain"] {
             assert_eq!(decode_mutf7(&encode_mutf7(s)), s);
@@ -124,7 +127,10 @@ mod tests {
 
     #[test]
     fn hierarchy() {
-        assert_eq!(leaf_and_depth("INBOX/Projekte/Franko", Some('/')), ("Franko", 2));
+        assert_eq!(
+            leaf_and_depth("INBOX/Projekte/Franko", Some('/')),
+            ("Franko", 2)
+        );
         assert_eq!(leaf_and_depth("INBOX.Archiv", Some('.')), ("Archiv", 1));
         assert_eq!(leaf_and_depth("Flach", None), ("Flach", 0));
         assert!(is_inbox("Inbox"));

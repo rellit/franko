@@ -48,11 +48,17 @@ pub struct Store {
 impl Store {
     /// Öffnet (oder erzeugt) den Cache in `dir`: `cache.sqlite` und `blobs/`.
     pub fn open(dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(dir)?;
-        let conn = Connection::open(dir.join("cache.sqlite"))?;
+        Self::open_split(dir, &dir.join("blobs"))
+    }
+
+    /// Datenbank (mit Offline-Warteschlange) in `db_dir`, Inhalte in `blob_dir`. Inhalte dürfen
+    /// verschwinden (Cache-Verzeichnis geleert): sie werden dann neu geladen.
+    pub fn open_split(db_dir: &Path, blob_dir: &Path) -> Result<Self> {
+        std::fs::create_dir_all(db_dir)?;
+        let conn = Connection::open(db_dir.join("cache.sqlite"))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        Self::init(conn, Blobs::Dir(dir.join("blobs")))
+        Self::init(conn, Blobs::Dir(blob_dir.to_path_buf()))
     }
 
     /// Cache nur im Arbeitsspeicher (Tests, Messungen).
@@ -417,10 +423,18 @@ impl Store {
             )
             .optional()?
             .flatten();
-        match hash {
-            Some(h) => self.blobs.get(&h),
-            None => Ok(None),
+        let Some(h) = hash else {
+            return Ok(None);
+        };
+        let bytes = self.blobs.get(&h)?;
+        if bytes.is_none() {
+            // Datei weg (Cache geleert): als „nicht geladen“ markieren, damit sie neu kommt.
+            self.conn().execute(
+                "UPDATE messages SET body = NULL WHERE folder = ?1 AND uid = ?2",
+                params![folder.0, uid],
+            )?;
         }
+        Ok(bytes)
     }
 
     /// Nachrichtenliste eines Ordners, neueste zuerst.

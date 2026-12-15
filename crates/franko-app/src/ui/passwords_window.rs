@@ -1,5 +1,5 @@
-//! Fenster „Passwörter eingeben“: erscheint beim Start, wenn kein Schlüsselbund verfügbar ist.
-//! Die Passwörter gelten dann nur bis zum Beenden.
+//! Fenster „Passwörter eingeben“: erscheint beim Start, wenn kein Schlüsselbund verfügbar ist
+//! (die Passwörter gelten dann nur bis zum Beenden), und wenn der Server eine Anmeldung ablehnt.
 
 use franko_core::account::AccountId;
 use iced::widget::{Space, button, column, container, row, scrollable, text_input};
@@ -24,13 +24,27 @@ impl Drop for PasswordEntry {
     }
 }
 
+/// Anlass der Abfrage.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum PromptKind {
+    /// Kein Schlüsselbund: Passwörter aller Konten für diese Sitzung.
+    #[default]
+    NoKeyring,
+    /// Der Server hat die Anmeldung abgelehnt; `keyring`: das neue Passwort wird gespeichert.
+    Rejected { keyring: bool },
+}
+
 /// Inhalt des Fensters.
 #[derive(Debug, Default)]
 pub struct PasswordPrompt {
     pub entries: Vec<PasswordEntry>,
     /// Warum es keinen Schlüsselbund gibt.
     pub reason: String,
+    pub kind: PromptKind,
 }
+
+/// Überschrift bei abgelehnter Anmeldung (auch für Tests).
+pub const REJECTED_TITLE: &str = "Anmeldung abgelehnt";
 
 pub const SUBMIT_BUTTON: &str = "Übernehmen";
 
@@ -55,23 +69,31 @@ pub fn view<'a>(ui: Ui<'a>, prompt: &'a PasswordPrompt) -> Element<'a, Message> 
             .spacing(ui.gap(0)),
         );
     }
+    let (title, explanation) = match prompt.kind {
+        PromptKind::NoKeyring => (
+            "Kein Schlüsselbund verfügbar",
+            "Franko kann Passwörter nur im Schlüsselbund deines Systems dauerhaft speichern. \
+             Gib sie für diese Sitzung ein – Franko behält sie nur im Arbeitsspeicher.",
+        ),
+        PromptKind::Rejected { keyring: true } => (
+            REJECTED_TITLE,
+            "Der Posteingangsserver hat das gespeicherte Passwort abgelehnt. Gib das aktuelle \
+             Passwort ein – Franko speichert es im Schlüsselbund und verbindet sich neu.",
+        ),
+        PromptKind::Rejected { keyring: false } => (
+            REJECTED_TITLE,
+            "Der Posteingangsserver hat das Passwort abgelehnt. Gib das aktuelle Passwort ein – \
+             Franko behält es bis zum Beenden und verbindet sich neu.",
+        ),
+    };
     let body = column![
         row![
             ui.icon(Icon::KeyRound, t.size.icon_regular + 4.0, p.warning_text),
-            ui.text(
-                "Kein Schlüsselbund verfügbar",
-                scale.preview_subject,
-                p.text
-            ),
+            ui.text(title, scale.preview_subject, p.text),
         ]
         .spacing(ui.gap(2))
         .align_y(Alignment::Center),
-        ui.text(
-            "Franko kann Passwörter nur im Schlüsselbund deines Systems dauerhaft speichern. \
-             Gib sie für diese Sitzung ein – Franko behält sie nur im Arbeitsspeicher.",
-            scale.mail_body,
-            p.text_secondary
-        ),
+        ui.text(explanation, scale.mail_body, p.text_secondary),
         ui.text(prompt.reason.as_str(), scale.meta, p.text_tertiary),
         fields,
     ]
