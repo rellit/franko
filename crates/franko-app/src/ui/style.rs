@@ -1,6 +1,7 @@
 //! Stilfunktionen für Widgets. Alle Farben kommen aus der [`Palette`], alle Maße aus den Tokens.
 
-use iced::widget::{button, container, svg, text_input};
+use iced::overlay::menu;
+use iced::widget::{button, container, pick_list, svg, text_input};
 use iced::{Background, Border, Color, Font, Theme, font};
 
 use crate::theme::Palette;
@@ -202,5 +203,39 @@ pub fn input(p: Palette, radius: f32) -> impl Fn(&Theme, text_input::Status) -> 
             value: p.text,
             selection: p.selection,
         }
+    }
+}
+
+/// Auswahlliste im Stil der Eingabefelder.
+pub fn select(p: Palette, radius: f32) -> impl Fn(&Theme, pick_list::Status) -> pick_list::Style {
+    move |_, status| pick_list::Style {
+        text_color: p.text,
+        placeholder_color: p.text_tertiary,
+        handle_color: p.text_secondary,
+        background: Background::Color(p.background),
+        border: Border {
+            color: match status {
+                pick_list::Status::Active => p.border,
+                _ => p.accent,
+            },
+            width: 1.0,
+            radius: radius.into(),
+        },
+    }
+}
+
+/// Aufgeklapptes Menü einer Auswahlliste.
+pub fn menu(p: Palette, radius: f32) -> impl Fn(&Theme) -> menu::Style {
+    move |_| menu::Style {
+        background: Background::Color(p.background),
+        border: Border {
+            color: p.border,
+            width: 1.0,
+            radius: radius.into(),
+        },
+        text_color: p.text,
+        selected_text_color: p.text,
+        selected_background: Background::Color(p.selection),
+        shadow: iced::Shadow::default(),
     }
 }

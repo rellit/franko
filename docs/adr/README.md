@@ -13,3 +13,4 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0007](0007-editor.md) | Editor: farbige Fehlermarkierung, eigenes Kontextmenü | angenommen |
 | [0008](0008-rechtschreibpruefung.md) | Rechtschreibprüfung: System-APIs, Hunspell unter Linux | vorgeschlagen – Entscheidungsvorlage (MPL-Frage) |
 | [0009](0009-krypto.md) | OpenPGP mit rPGP, S/MIME mit `cms` | angenommen – offene Punkte: bzip2-Lizenz, RSA-Advisory |
+| [0010](0010-verbindungsschicht.md) | Verbindungsschicht: `franko-net`, eigener SMTP-Client, rustls mit ring | angenommen – offener Punkt: Post-Quanten-Schlüsselaustausch |

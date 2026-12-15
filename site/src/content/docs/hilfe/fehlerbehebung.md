@@ -11,7 +11,7 @@ sidebar:
 
 Der Servername ist falsch geschrieben, oder dein Rechner hat keine Internetverbindung. Prüfe die Adresse in **Einstellungen → Konten →** Konto **→ Server** und vergleiche sie mit den Angaben deines Anbieters.
 
-### „Verbindung abgelehnt“ oder Zeitüberschreitung
+### „Keine Verbindung“ oder „Zeitüberschreitung“
 
 Meist passt der **Port** nicht zur **Verschlüsselung** (993/TLS bzw. 143/STARTTLS für IMAP, 465/TLS bzw. 587/STARTTLS für SMTP), oder eine Firewall blockiert den Port. In Firmennetzen sind manchmal nur bestimmte Ports offen – frag deine IT.
 
@@ -32,7 +32,7 @@ Siehe [Zertifikatswarnungen](../../sicherheit/anmeldung-und-zertifikate/#zertifi
 
 ### Franko fragt bei jedem Start nach dem Passwort
 
-Franko findet keinen Schlüsselbund. Unter Linux: Prüfe, ob GNOME Keyring oder KWallet läuft und entsperrt ist. Auf allen Systemen: Erlaube Franko den Zugriff, wenn das System danach fragt.
+Franko findet keinen Schlüsselbund und öffnet deshalb das Fenster **Kein Schlüsselbund verfügbar**. Unter dem Hinweistext steht der Grund, den das System gemeldet hat. Unter Linux: Prüfe, ob GNOME Keyring oder KWallet läuft und entsperrt ist. Auf allen Systemen: Erlaube Franko den Zugriff, wenn das System danach fragt.
 
 ## Synchronisation
 

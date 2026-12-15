@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Beim ersten Start öffnet Franko den Assistenten **Konto hinzufügen**. Weitere Konten fügst du später über **Einstellungen → Konten → Konto hinzufügen** hinzu.
+Beim ersten Start öffnet Franko den Assistenten **Konto hinzufügen**. Weitere Konten fügst du später mit dem **+** unten in der Ordnerleiste oder über **Einstellungen → Konten → Konto hinzufügen** hinzu.
 
 ## Was du brauchst
 
@@ -30,7 +30,13 @@ Das Ergebnis der Suche ist immer ein **Vorschlag**: Du kannst jedes Feld ändern
 
 ## Manuell einrichten
 
-Klicke im Assistenten jederzeit auf **Manuell einrichten**. Die Angaben findest du in der Hilfe deines Anbieters.
+Klicke im Assistenten jederzeit auf **Manuell einrichten**. Die Angaben findest du in der Hilfe deines Anbieters. Der Assistent hat drei Abschnitte:
+
+1. **Absender:** Name, E-Mail-Adresse und Passwort.
+2. **Posteingang (IMAP):** Server, Port, Verschlüsselung (**TLS**, **STARTTLS** oder **Keine Verschlüsselung**), Benutzername und Anmeldung.
+3. **Postausgang (SMTP):** dieselben Felder. Hat der Postausgang ein eigenes Passwort, wähle **Gleiches Passwort wie für den Posteingang** ab und trag es darunter ein.
+
+Wechselst du die Verschlüsselung, passt Franko den Port an, solange du noch den üblichen Port stehen hast. Als Benutzernamen übernimmt Franko deine E-Mail-Adresse, bis du ihn selbst änderst.
 
 | Feld | Typische Werte |
 | --- | --- |
@@ -43,8 +49,16 @@ Klicke im Assistenten jederzeit auf **Manuell einrichten**. Die Angaben findest 
 
 Mehr zu Verschlüsselung und Anmeldeverfahren steht unter [Anmeldung und Zertifikate](../../sicherheit/anmeldung-und-zertifikate/).
 
+### Verbindung testen und speichern
+
+**Verbindung testen** prüft Posteingang und Postausgang gleichzeitig. Unter jedem Abschnitt steht danach das Ergebnis, zum Beispiel „Verbunden · TLS 1.3 · Anmeldung mit SCRAM-SHA-256“, oder der Grund, warum es nicht geklappt hat: Server nicht gefunden, keine Verbindung, Zeitüberschreitung, kein STARTTLS, Zertifikat nicht vertrauenswürdig oder Anmeldung abgelehnt. Was dann hilft, steht unter [Fehlerbehebung](../../hilfe/fehlerbehebung/#verbindung-und-anmeldung).
+
+Legt ein Server ein Zertifikat vor, das dein System nicht kennt, öffnet Franko den [Zertifikatsdialog](../../sicherheit/anmeldung-und-zertifikate/#zertifikatswarnungen).
+
+**Fertig** speichert das Konto. Fehlt noch etwas, nennt Franko es unter dem Formular. Die Passwörter landen im Schlüsselbund deines Systems, die übrigen Angaben in der Einstellungsdatei.
+
 :::caution[Unverschlüsselt]
-Die Option **Keine Verschlüsselung** ist nur für Sonderfälle gedacht, etwa eine lokale Bridge auf deinem eigenen Rechner. Franko warnt dich, bevor es so eine Verbindung speichert.
+Die Option **Keine Verschlüsselung** ist nur für Sonderfälle gedacht, etwa eine lokale Bridge auf deinem eigenen Rechner. Franko zeigt dann eine Warnung. Erst wenn du **Ich habe die Warnung verstanden** ankreuzt, testet oder speichert Franko so eine Verbindung.
 :::
 
 ## App-Passwörter

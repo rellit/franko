@@ -27,5 +27,5 @@ Allgemein · Darstellung · Konten · Sonderordner · Aktionsleiste · Lesen · 
 
 - [ ] winget-ID `rellit.Franko`, AUR-Paket `franko-bin`, Dateinamen `Franko-<Version>-x86_64.AppImage`, `Franko-<Version>.dmg`.
 - [x] Datenpfade wie in `erste-schritte/installation.md` (Windows `%APPDATA%\Franko`, `%LOCALAPPDATA%\Franko`; Linux `~/.config/franko`, `~/.local/share/franko`, `~/.cache/franko`; macOS `~/Library/Application Support/Franko`, `~/Library/Caches/Franko`). M00: umgesetzt in `franko-app/src/paths.rs`; macOS-Daten (Cache-Datenbank) liegen in *Application Support*, die Hilfe ist angepasst (ADR 0004).
-- [ ] Schlüsselbund-Einträge beginnen mit „franko“.
+- [x] Schlüsselbund-Einträge beginnen mit „franko“. M02: Dienst `franko`, Benutzer `<Konto-ID>:imap|smtp`, Bezeichnung „franko: <Konto> (IMAP)“ (`franko-secrets`).
 - [ ] Systemvoraussetzungen (Windows 10+, die zwei aktuellen macOS-Hauptversionen) nach M01 bestätigen.

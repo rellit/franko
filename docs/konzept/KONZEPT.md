@@ -430,8 +430,9 @@ Aktionen gehen von der Oberfläche an die Sync-Engine, die Server und Cache abgl
 | HTML bereinigen / zu Text | `ammonia`, `html2text` | MIT/Apache-2.0, MIT | Vor jeder Darstellung bzw. für Zitate |
 | IMAP | eigene Sitzungsschicht in `franko-imap`, Parser `imap-proto` | MIT oder Apache-2.0 | Eigene Rahmung überspringt unbekannte Antworten; NOTIFY, QRESYNC und SASL als eigener Code (ADR 0003) |
 | Mail parsen | `mail-parser` | Apache-2.0 oder MIT | Inkl. UTF-7, ISO-2022-JP, RFC 6532 |
-| Mail bauen und senden | `lettre` | MIT | SMTP-Submission, TLS, SASL |
-| TLS | `rustls` + `rustls-platform-verifier` | Apache-2.0/ISC/MIT | Prüfung gegen den OS-Trust-Store |
+| Mail bauen | `lettre` | MIT | Nur das Bauen der Nachricht |
+| SMTP-Submission | eigener Client in `franko-smtp` auf `franko-net` | – | TLS/STARTTLS, SASL inkl. SCRAM, Zertifikats-Pinning wie bei IMAP (ADR 0010) |
+| TLS | `rustls` (ring) + `rustls-platform-verifier` | Apache-2.0/ISC/MIT | Prüfung gegen den OS-Trust-Store, gepinnte Zertifikate je Konto (ADR 0010) |
 | HTTP (Autoconfig, Bilder, OAuth) | `reqwest` (rustls) | MIT/Apache-2.0 | Ohne Cookies für externe Inhalte |
 | DNS (MX, SRV) | `hickory-resolver` | MIT/Apache-2.0 | Für Autodiscovery |
 | OAuth2 | `oauth2` | MIT/Apache-2.0 | PKCE, Loopback-Redirect |

@@ -1,6 +1,8 @@
 //! Ansichten der Fenster.
 
+pub mod account_window;
 pub mod main_window;
+pub mod passwords_window;
 pub mod settings_window;
 pub mod style;
 

@@ -20,13 +20,13 @@ Autodiscovery, OAuth2, Client-Zertifikate (M13); Ordner und Mails (M03).
 
 ## Abnahmekriterien
 
-- [ ] Konto anlegen, App neu starten: Konto ist da, Passwort kommt aus dem Schlüsselbund, nicht aus der Einstellungsdatei (Test prüft Datei-Inhalt).
-- [ ] Verbindungstest gegen Dovecot erfolgreich mit implizitem TLS und mit STARTTLS.
-- [ ] Server ohne STARTTLS bei gewähltem STARTTLS → Abbruch mit verständlicher Meldung, keine Klartext-Anmeldung (Test).
-- [ ] Selbstsigniertes Zertifikat → Dialog mit Fingerprint; nach „Vertrauen“ klappt die Verbindung; anderes Zertifikat → erneuter Dialog (Test mit Test-CA).
-- [ ] SCRAM wird gewählt, wenn angeboten; PLAIN sonst (Test über Dovecot-Konfiguration).
-- [ ] Falsches Passwort → Meldung „Anmeldung abgelehnt“, kein Absturz, kein Passwort im Log (Log-Test).
-- [ ] SMTP-Verbindungstest gegen Mailpit erfolgreich.
+- [x] Konto anlegen, App neu starten: Konto ist da, Passwort kommt aus dem Schlüsselbund, nicht aus der Einstellungsdatei (Test prüft Datei-Inhalt). – `franko-app/tests/account_wizard.rs` (`wizard_creates_account_after_certificate_trust_and_survives_restart`): Datei enthält `[[account]]` und den gepinnten Fingerprint, aber nicht das Passwort; nach Neustart kommt das Passwort aus dem Speicher. Im Test ist das `MemoryStore`. Für den echten Schlüsselbund gibt es `franko-secrets` `real_keyring_roundtrip` (`--ignored`, schreibt in den Schlüsselbund der Sitzung; siehe Offene Punkte).
+- [ ] Verbindungstest gegen Dovecot erfolgreich mit implizitem TLS und mit STARTTLS. – Tests geschrieben (`franko-imap/tests/dovecot.rs`, CI-Job `integration`), aber noch nie gelaufen: lokal gibt es kein Docker, und das GitHub-Repo fehlt. Gegen den Mock-Server grün (`implicit_tls_prefers_scram_sha256`, `starttls_upgrades_and_then_offers_mechanisms`).
+- [x] Server ohne STARTTLS bei gewähltem STARTTLS → Abbruch mit verständlicher Meldung, keine Klartext-Anmeldung (Test). – `missing_starttls_aborts_before_any_login` (IMAP), `missing_starttls_aborts_without_auth` (SMTP), dazu Injection nach STARTTLS (`data_injected_after_starttls_is_refused`, `injected_data_after_starttls_is_refused`); Dovecot-Variante in `basic_server_plain_and_missing_starttls`.
+- [x] Selbstsigniertes Zertifikat → Dialog mit Fingerprint; nach „Vertrauen“ klappt die Verbindung; anderes Zertifikat → erneuter Dialog (Test mit Test-CA). – Protokoll: `certificate_dialog_pinning_and_other_certificate` (IMAP), `untrusted_certificate_and_pinning` (SMTP); UI: `account_wizard.rs` findet Dialog und Fingerprint, klickt „Diesem Zertifikat vertrauen“, beide Tests danach grün.
+- [x] SCRAM wird gewählt, wenn angeboten; PLAIN sonst (Test über Dovecot-Konfiguration). – Auswahl-Logik in `franko-core::sasl` (Unit-Tests), Mock-Server: `implicit_tls_prefers_scram_sha256`, `scram_plus_is_used_with_tls13_channel_binding`, `plain_when_no_scram_and_without_sasl_ir`. Die Dovecot-Variante (`full.conf` mit SCRAM, `basic.conf` nur PLAIN) wartet auf den ersten CI-Lauf.
+- [x] Falsches Passwort → Meldung „Anmeldung abgelehnt“, kein Absturz, kein Passwort im Log (Log-Test). – `franko-imap/tests/log_redaction.rs` (globaler Subscriber auf TRACE, weder Passwort noch Adresse im Log); UI: `wrong_password_and_missing_fields_are_reported`.
+- [ ] SMTP-Verbindungstest gegen Mailpit erfolgreich. – Tests geschrieben (`franko-smtp/tests/mailpit.rs`, STARTTLS und implizites TLS), aber wie bei Dovecot noch nie gelaufen. Gegen den Mock-Server grün (`implicit_tls_with_scram`, `starttls_then_plain_login_and_cram`).
 
 ## Tests
 
@@ -41,3 +41,8 @@ Unit: SASL-Mechanismen gegen RFC-Testvektoren (SCRAM RFC 5802/7677), Auswahl-Log
 Echte Konten bei mindestens zwei Anbietern mit App-Passwort.
 
 ## Offene Punkte
+
+- **Für Tim – Integrationstests:** GitHub-Repo anlegen bzw. lokal Docker installieren und `docker compose -f tests/docker-compose.yml up -d --wait && cargo test -p franko-imap -p franko-smtp --features it -- --ignored` ausführen. Danach die zwei offenen Kriterien abhaken.
+- **Für Tim – manuelle Prüfung:** zwei echte Konten mit App-Passwort über den Assistenten anlegen (Verbindungstest, Neustart, Schlüsselbund-Eintrag „franko: <Name> (IMAP)“ prüfen); vorher einmal `cargo test -p franko-secrets -- --ignored` (legt einen Testeintrag an und löscht ihn wieder).
+- **Für Tim – Post-Quanten-TLS:** rustls läuft mit ring, das noch keinen X25519MLKEM768 kann (ADR 0010). Bleibt das bis auf Weiteres so?
+- Die Kontoverwaltung in den Einstellungen (Farbe, Name, Server ändern, gemerkte Zertifikate, Konto entfernen) ist Teil von M14; in M02 gibt es nur den Assistenten.

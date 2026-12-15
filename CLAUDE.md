@@ -56,7 +56,8 @@ crates/
   franko-core       # Domänenmodell ohne I/O: Konten, Rollen, Aktionen, Threads, Undo
   franko-store      # SQLite-Cache, Migrationen, FTS5, Blob-Ablage
   franko-imap       # Sync-Engine je Konto, Verbindungen, IDLE/NOTIFY, Offline-Queue
-  franko-smtp       # Versand, Postausgang
+  franko-smtp       # Versand, Postausgang (eigener SMTP-Client, ADR 0010)
+  franko-net        # TCP, TLS (rustls), Zertifikats-Pinning, gemeinsam für IMAP und SMTP
   franko-mime       # Parsen, Bauen, Sanitizing, Markdown → multipart/alternative, Zitate
   franko-html       # Trait für die HTML-Engine + Adapter
   franko-crypto     # OpenPGP, S/MIME, Schlüsselverwaltung

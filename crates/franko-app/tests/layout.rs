@@ -19,6 +19,7 @@ fn franko(scheme: ColorScheme) -> Franko {
         settings_path: None,
         started: Instant::now(),
         startup_probe: false,
+        secrets: None,
     })
     .unwrap()
 }

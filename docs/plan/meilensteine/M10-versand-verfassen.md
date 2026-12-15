@@ -12,7 +12,7 @@
 - Anhänge per Knopf, Drag & Drop von Dateien (nicht unter Wayland, ADR 0006) und Einfügen; Warnung bei Überschreitung des SMTP-`SIZE`-Limits.
 - Prüfungen vor dem Senden: leerer Betreff; Wörter wie „Anhang“/„attached“ ohne Anhang.
 - Entwürfe: automatische Sicherung lokal und in die Rolle Entwürfe (Default-Ziel); Entwurf wieder öffnen.
-- Versand über `lettre` (SMTP mit TLS/STARTTLS, SASL wie M02); Postausgang mit Wiederholung; Kopie in Gesendet-Default (abschaltbar für Server, die selbst ablegen).
+- Versand über `franko-smtp` (eigener Client aus M02, ADR 0010; `lettre` baut nur die Nachricht); Postausgang mit Wiederholung; Kopie in Gesendet-Default (abschaltbar für Server, die selbst ablegen).
 - Optional *Senden verzögern* um wenige Sekunden mit Rückgängig-Knopf (Standard: aus).
 - Flags `\Answered` / `$Forwarded` setzen.
 

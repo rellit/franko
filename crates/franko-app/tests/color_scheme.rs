@@ -23,6 +23,7 @@ fn franko(settings: Settings, path: Option<std::path::PathBuf>) -> Franko {
         settings_path: path,
         started: Instant::now(),
         startup_probe: false,
+        secrets: None,
     })
     .unwrap()
 }

@@ -13,11 +13,11 @@ Franko verbindet sich mit deinem Mailserver standardmäßig verschlüsselt. Es g
 | --- | --- | --- |
 | **TLS** (empfohlen) | IMAP 993, SMTP 465 | Die Verbindung ist von der ersten Sekunde an verschlüsselt |
 | **STARTTLS** | IMAP 143, SMTP 587 | Die Verbindung beginnt unverschlüsselt und wird sofort umgeschaltet. Bietet der Server das nicht an, **bricht Franko ab**, statt unverschlüsselt weiterzumachen |
-| **Keine Verschlüsselung** | IMAP 143, SMTP 587 | Nur nach ausdrücklicher Warnung, z. B. für eine lokale Bridge |
+| **Keine Verschlüsselung** | IMAP 143, SMTP 587 | Nur nach ausdrücklicher Warnung, z. B. für eine lokale Bridge. Im Assistenten bestätigst du sie mit **Ich habe die Warnung verstanden** |
 
 ## Anmeldeverfahren
 
-Mit der Einstellung **Automatisch** wählt Franko das sicherste Verfahren, das dein Server anbietet. Unter **Einstellungen → Konten →** Konto **→ Server → Anmeldung** kannst du ein Verfahren fest einstellen, falls ein Server Probleme macht.
+Mit der Einstellung **Automatisch** (Feld **Anmeldung** im Assistenten) wählt Franko das sicherste Verfahren, das dein Server anbietet, in dieser Reihenfolge: SCRAM-SHA-256-PLUS, SCRAM-SHA-256, SCRAM-SHA-1-PLUS, SCRAM-SHA-1, PLAIN, LOGIN. Lehnt der Server die Bindung an die TLS-Verbindung ab, die „-PLUS“ ausmacht, meldet sich Franko einmal mit demselben SCRAM-Verfahren ohne „-PLUS“ an. Unter **Einstellungen → Konten →** Konto **→ Server → Anmeldung** kannst du ein Verfahren fest einstellen, falls ein Server Probleme macht.
 
 | Verfahren | Kurz erklärt |
 | --- | --- |
@@ -41,16 +41,24 @@ Passwörter und Zugangsschlüssel speichert Franko ausschließlich im Schlüssel
 - **macOS:** Schlüsselbund
 - **Linux:** Secret Service (GNOME Keyring, KWallet)
 
-Franko schreibt Passwörter nie in eine Datei und nie ins Protokoll. Gibt es keinen Schlüsselbund, fragt Franko beim Start nach dem Passwort und behält es nur im Arbeitsspeicher.
+Die Einträge heißen „franko: <Kontoname> (IMAP)“ bzw. „(SMTP)“.
+
+Franko schreibt Passwörter nie in eine Datei und nie ins Protokoll. Gibt es keinen Schlüsselbund, öffnet Franko beim Start das Fenster **Kein Schlüsselbund verfügbar**. Dort gibst du die Passwörter deiner Konten ein und klickst auf **Übernehmen**. Franko behält sie dann nur im Arbeitsspeicher, bis du es beendest. Unten in der Ordnerleiste steht in dieser Zeit „Kein Schlüsselbund – Passwörter gelten nur bis zum Beenden.“
 
 ## Zertifikatswarnungen
 
 Beim Verbinden prüft Franko das Zertifikat des Servers gegen die vertrauenswürdigen Zertifizierungsstellen deines Systems – Firmenzertifikate, die deine IT installiert hat, funktionieren also ohne Zusatzschritt.
 
-Schlägt die Prüfung fehl, zeigt Franko einen Dialog mit dem Grund (z. B. abgelaufen, falscher Name, unbekannter Aussteller), dem Aussteller, der Gültigkeit und dem **SHA-256-Fingerabdruck**.
+Schlägt die Prüfung fehl, zeigt Franko den Dialog **Zertifikat nicht vertrauenswürdig**. Er nennt:
+
+- den Server,
+- das Problem, etwa „abgelaufen“, „ausgestellt für einen anderen Servernamen“, „selbstsigniert“ oder „unbekannter Aussteller“,
+- für wen und von wem das Zertifikat ausgestellt ist,
+- die Gültigkeit,
+- den **SHA-256-Fingerabdruck**.
 
 - **Abbrechen** ist die sichere Wahl, wenn du nicht weißt, warum das passiert.
-- **Diesem Zertifikat vertrauen** merkt sich genau dieses Zertifikat für genau dieses Konto. Tu das nur, wenn du den Fingerabdruck mit einer vertrauenswürdigen Quelle verglichen hast, etwa mit den Angaben deines Administrators.
+- **Diesem Zertifikat vertrauen** merkt sich genau dieses Zertifikat für genau dieses Konto, für jeden seiner Server, der es vorlegt. Danach testet Franko die Verbindung erneut. Tu das nur, wenn du den Fingerabdruck mit einer vertrauenswürdigen Quelle verglichen hast, etwa mit den Angaben deines Administrators.
 
 Ändert sich ein so gemerktes Zertifikat später, fragt Franko erneut. Gemerkte Zertifikate entfernst du unter **Einstellungen → Konten →** Konto **→ Server → Vertrauenswürdige Zertifikate**.
 

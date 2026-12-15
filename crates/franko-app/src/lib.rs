@@ -10,6 +10,7 @@ pub mod paths;
 pub mod settings_file;
 pub mod theme;
 pub mod ui;
+pub mod wizard;
 
 use std::time::Instant;
 
@@ -53,6 +54,7 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
         settings_path: loaded.writable.then_some(settings_path),
         started,
         startup_probe: std::env::var_os("FRANKO_STARTUP_PROBE").is_some(),
+        secrets: None,
     };
     // Prüft die Tokens einmal vorab, damit der Boot unten nicht scheitern kann.
     app::Franko::new(config.clone()).context("Theme aus Tokens erzeugen")?;

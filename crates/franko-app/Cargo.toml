@@ -15,6 +15,10 @@ path = "src/main.rs"
 
 [dependencies]
 franko-core.workspace = true
+franko-net.workspace = true
+franko-imap.workspace = true
+franko-smtp.workspace = true
+franko-secrets.workspace = true
 iced = { workspace = true, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "linux-theme-detection", "x11", "wayland", "svg", "tokio", "advanced"] }
 anyhow.workspace = true
 thiserror.workspace = true
@@ -25,9 +29,19 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
 etcetera = "0.11"
+rand.workspace = true
+zeroize.workspace = true
+tokio = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
 iced_test.workspace = true
+# Tasks in Tests ausführen (iced_runtime::task::into_stream).
+iced_runtime = "=0.14.0"
+futures = "0.3"
+franko-imap = { workspace = true, features = ["testing"] }
+franko-smtp = { workspace = true, features = ["testing"] }
+franko-net = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 png = "0.18"
 
 [lints]

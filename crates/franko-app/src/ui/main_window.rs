@@ -1,9 +1,10 @@
 //! Hauptfenster: Ordnerleiste, Aktionsleiste, Liste, Vorschau.
 //!
-//! Stand M00: statisches Layout mit Platzhaltern nach
-//! `docs/design/screens/franko-hauptfenster-hell.png`. Die Bereiche tragen feste Widget-IDs, damit
-//! Tests sie finden.
+//! Stand M02: Layout nach `docs/design/screens/franko-hauptfenster-hell.png`, Konten in der
+//! Ordnerleiste; Ordner und Mails folgen in M03. Die Bereiche tragen feste Widget-IDs, damit Tests
+//! sie finden.
 
+use franko_core::account::Account;
 use iced::widget::{Space, button, column, container, row, scrollable};
 use iced::{Alignment, Element, Length};
 
@@ -22,19 +23,39 @@ pub mod ids {
     pub const PREVIEW: &str = "vorschau";
 }
 
+/// Beschriftung des Knopfs „Konto hinzufügen“ (Tooltip, Tests).
+pub const ADD_ACCOUNT: &str = "Konto hinzufügen";
+
+/// Was das Hauptfenster anzeigt.
+#[derive(Clone, Copy)]
+pub struct MainData<'a> {
+    pub accounts: &'a [Account],
+    /// Hinweis unten in der Ordnerleiste, z. B. „Kein Schlüsselbund“.
+    pub note: Option<&'a str>,
+}
+
 /// Das ganze Hauptfenster.
-pub fn view<'a>(ui: Ui<'a>) -> Element<'a, Message> {
+pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     let right = column![
         toolbar(ui),
         ui.hline(),
         row![list(ui), ui.vline(), preview(ui)].height(Length::Fill),
     ];
-    row![folder_pane(ui), ui.vline(), right]
+    row![folder_pane(ui, data), ui.vline(), right]
         .height(Length::Fill)
         .into()
 }
 
-fn folder_pane<'a>(ui: Ui<'a>) -> Element<'a, Message> {
+/// Kontofarbe aus den Tokens (nur als Punkt, nie als Fläche).
+pub fn account_color(ui: Ui<'_>, index: usize) -> iced::Color {
+    let colors = &ui.t.color.accounts;
+    colors
+        .get(index % colors.len().max(1))
+        .and_then(|c| crate::theme::parse_hex("color.accounts", &c.value).ok())
+        .unwrap_or(ui.p.text_tertiary)
+}
+
+fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -86,9 +107,58 @@ fn folder_pane<'a>(ui: Ui<'a>) -> Element<'a, Message> {
     ]
     .spacing(2);
 
-    let no_account =
+    let accounts: Element<'a, Message> = if data.accounts.is_empty() {
         container(ui.text("Noch kein Konto eingerichtet.", scale.meta, p.text_tertiary))
-            .padding([ui.gap(2), ui.gap(2)]);
+            .padding([ui.gap(2), ui.gap(2)])
+            .into()
+    } else {
+        let mut col = column![
+            container(ui.text("KONTEN", scale.label, p.text_tertiary))
+                .padding([ui.gap(1), ui.gap(2)])
+        ]
+        .spacing(2);
+        for account in data.accounts {
+            let dot = container(Space::new())
+                .width(8)
+                .height(8)
+                .style(style::card(
+                    account_color(ui, account.color),
+                    account_color(ui, account.color),
+                    4.0,
+                ));
+            col = col.push(
+                container(
+                    row![
+                        dot,
+                        ui.text(account.display_name.as_str(), scale.list, p.text)
+                    ]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::Center),
+                )
+                .center_y(t.size.folder_row)
+                .padding([0.0, ui.gap(2)]),
+            );
+        }
+        container(col).padding([ui.gap(2), 0.0]).into()
+    };
+    let note: Element<'a, Message> = match data.note {
+        Some(text) => container(
+            row![
+                ui.icon(Icon::KeyRound, t.size.icon_small, p.warning_text),
+                ui.text(text, scale.meta, p.warning_text)
+                    .width(Length::Fill),
+            ]
+            .spacing(ui.gap(1)),
+        )
+        .padding(ui.gap(2))
+        .style(style::card(
+            p.warning_background,
+            p.warning_background,
+            t.radius.medium,
+        ))
+        .into(),
+        None => Space::new().height(0).into(),
+    };
 
     let footer = row![
         ui.tip(
@@ -99,10 +169,11 @@ fn folder_pane<'a>(ui: Ui<'a>) -> Element<'a, Message> {
             "Einstellungen",
         ),
         ui.tip(
-            button(ui.icon(Icon::Plus, t.size.icon_regular, p.text_tertiary))
+            button(ui.icon(Icon::Plus, t.size.icon_regular, p.text_secondary))
                 .padding(ui.gap(1) + 2.0)
+                .on_press(Message::OpenAccountWizard)
                 .style(style::flat_button(p, t.radius.small)),
-            "Konto hinzufügen",
+            ADD_ACCOUNT,
         ),
     ]
     .spacing(ui.gap(1));
@@ -110,8 +181,9 @@ fn folder_pane<'a>(ui: Ui<'a>) -> Element<'a, Message> {
     let content = column![
         container(brand).padding([ui.gap(3), ui.gap(1)]),
         shared,
-        no_account,
+        accounts,
         Space::new().height(Length::Fill),
+        note,
         ui.hline(),
         container(footer).padding([ui.gap(2), 0.0]),
     ]
