@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use franko_core::account::{Account, AccountId};
+use franko_core::i18n::{tr, trf};
 use franko_imap::sync::Activity;
 use franko_store::FolderId;
 
@@ -54,20 +55,22 @@ pub fn entries(
             .get(&account.id)
             .and_then(|a| activity_text(a, folder_name));
         let entry = match status.get(&account.id) {
-            Some(SyncStatus::Connecting) => Some(Entry::busy("Verbinde …".into())),
+            Some(SyncStatus::Connecting) => Some(Entry::busy(tr("Verbinde …").into())),
             Some(SyncStatus::Syncing) => Some(Entry::busy(
-                doing.unwrap_or_else(|| "Synchronisiere …".into()),
+                doing.unwrap_or_else(|| tr("Synchronisiere …").into()),
             )),
             Some(SyncStatus::Online(_)) => doing.map(Entry::busy),
-            Some(SyncStatus::Offline { .. }) => {
-                Some(Entry::problem("Offline – Franko versucht es weiter".into()))
+            Some(SyncStatus::Offline { .. }) => Some(Entry::problem(
+                tr("Offline – Franko versucht es weiter").into(),
+            )),
+            Some(SyncStatus::AuthRejected) => {
+                Some(Entry::problem(tr("Anmeldung abgelehnt").into()))
             }
-            Some(SyncStatus::AuthRejected) => Some(Entry::problem("Anmeldung abgelehnt".into())),
-            Some(SyncStatus::Untrusted) => {
-                Some(Entry::problem("Zertifikat nicht vertrauenswürdig".into()))
-            }
+            Some(SyncStatus::Untrusted) => Some(Entry::problem(
+                tr("Zertifikat nicht vertrauenswürdig").into(),
+            )),
             Some(SyncStatus::NoPassword) => {
-                Some(Entry::problem("Kein Passwort gespeichert".into()))
+                Some(Entry::problem(tr("Kein Passwort gespeichert").into()))
             }
             None => None,
         };
@@ -78,9 +81,12 @@ pub fn entries(
     }
     if sending > 0 {
         out.push(Entry::busy(if sending == 1 {
-            "Postausgang: 1 Mail wird gesendet …".into()
+            tr("Postausgang: 1 Mail wird gesendet …").into()
         } else {
-            format!("Postausgang: {sending} Mails werden gesendet …")
+            trf(
+                "Postausgang: {n} Mails werden gesendet …",
+                &[("n", &sending)],
+            )
         }));
     }
     out
@@ -91,56 +97,55 @@ pub fn activity_text(
     activity: &Activity,
     folder_name: &dyn Fn(FolderId) -> Option<String>,
 ) -> Option<String> {
-    let name = |f: &FolderId| folder_name(*f).unwrap_or_else(|| "Ordner".into());
+    let name = |f: &FolderId| folder_name(*f).unwrap_or_else(|| tr("Ordner").into());
     Some(match activity {
         Activity::Waiting => return None,
-        Activity::Queue => "Änderungen werden zum Server übertragen …".into(),
+        Activity::Queue => tr("Änderungen werden zum Server übertragen …").into(),
         Activity::Folder {
             folder, expected, ..
-        } if *expected == 0 => format!("{} wird abgeglichen …", name(folder)),
+        } if *expected == 0 => trf("{folder} wird abgeglichen …", &[("folder", &name(folder))]),
         Activity::Folder {
             folder,
             fetched,
             expected,
-        } => format!(
-            "{}: {} von {} neuen Mails",
-            name(folder),
-            grouped(*fetched),
-            grouped(*expected)
+        } => trf(
+            "{folder}: {n} von {total} neuen Mails",
+            &[
+                ("folder", &name(folder)),
+                ("n", &grouped(*fetched)),
+                ("total", &grouped(*expected)),
+            ],
         ),
         Activity::Prefetch {
             folder,
             done,
             total,
-        } => format!(
-            "{}: Inhalte {} von {} werden geladen",
-            name(folder),
-            grouped(*done),
-            grouped(*total)
+        } => trf(
+            "{folder}: Inhalte {n} von {total} werden geladen",
+            &[
+                ("folder", &name(folder)),
+                ("n", &grouped(*done)),
+                ("total", &grouped(*total)),
+            ],
         ),
-        Activity::Body(folder) => format!("{}: Mail wird geladen …", name(folder)),
+        Activity::Body(folder) => trf(
+            "{folder}: Mail wird geladen …",
+            &[("folder", &name(folder))],
+        ),
     })
 }
 
 /// Text, wenn nichts läuft, mit der Uhrzeit des letzten Abgleichs.
 pub fn idle_text(last_sync: Option<&str>) -> String {
     match last_sync {
-        Some(time) => format!("{IDLE} · Stand {time}"),
-        None => IDLE.to_owned(),
+        Some(time) => trf("Alles aktuell · Stand {time}", &[("time", &time)]),
+        None => tr(IDLE).to_owned(),
     }
 }
 
-/// Zahl mit Tausenderpunkten: 12.345.
+/// Zahl mit Tausendertrennzeichen der Sprache: 12.345 bzw. 12,345.
 pub fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push('.');
-        }
-        out.push(c);
-    }
-    out
+    franko_core::i18n::number(n as u64)
 }
 
 #[cfg(test)]

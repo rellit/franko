@@ -150,6 +150,7 @@ pub fn app(account: &Account, secrets: &Arc<MemoryStore>, cache: CacheLocation) 
         settings_path: None,
         started: Instant::now(),
         startup_probe: false,
+        locale: Some("de-DE".into()),
         secrets: Some(secrets.clone()),
         cache,
     })

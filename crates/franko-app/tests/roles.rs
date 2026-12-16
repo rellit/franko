@@ -431,6 +431,7 @@ fn shared_inbox_spans_accounts_sorted_by_date() {
         settings_path: None,
         started: Instant::now(),
         startup_probe: false,
+        locale: Some("de-DE".into()),
         secrets: Some(Arc::<franko_secrets::MemoryStore>::clone(&secrets)),
         cache: CacheLocation::Memory,
     })

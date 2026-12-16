@@ -1,0 +1,371 @@
+//! Englische Oberfläche (ADR 0013): Jedes Fenster und jede Seite einmal auf Englisch zeichnen.
+//! Kein Text darf im Katalog fehlen (`i18n::missing`), und kein sichtbarer Text darf deutsch
+//! aussehen. Die Testdaten (Konto, Ordner, Mails) sind deshalb englisch.
+//!
+//! Eigene Test-Binary: Die Sprache gilt für den ganzen Prozess.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use common::{Harness, PASSWORD, now, secrets_with};
+use franko_app::app::{ActionMsg, BootConfig, Franko, Message, Pane, ReaderMsg, WindowKind};
+use franko_app::reader::Source;
+use franko_app::sync::CacheLocation;
+use franko_app::theme::Tokens;
+use franko_app::ui::settings_window::Page;
+use franko_core::i18n;
+use franko_core::settings::Settings;
+use franko_imap::testing::{MockConfig, MockServer, sample_mail};
+use iced::window;
+use iced_test::Simulator;
+use iced_test::selector::Candidate;
+
+/// Wörter, die nur in deutschen Texten vorkommen (ganze Wörter, Groß-/Kleinschreibung egal).
+const GERMAN: &[&str] = &[
+    "und",
+    "oder",
+    "der",
+    "die",
+    "das",
+    "den",
+    "dem",
+    "des",
+    "ein",
+    "eine",
+    "einen",
+    "nicht",
+    "nie",
+    "wird",
+    "werden",
+    "wurde",
+    "ist",
+    "sind",
+    "mit",
+    "für",
+    "von",
+    "vom",
+    "zum",
+    "zur",
+    "auf",
+    "aus",
+    "bei",
+    "nach",
+    "noch",
+    "schon",
+    "alle",
+    "alles",
+    "keine",
+    "kein",
+    "neu",
+    "neue",
+    "neuen",
+    "ordner",
+    "mails",
+    "nachricht",
+    "nachrichten",
+    "einstellungen",
+    "konto",
+    "konten",
+    "antworten",
+    "weiterleiten",
+    "löschen",
+    "gelesen",
+    "ungelesen",
+    "markieren",
+    "markiert",
+    "suche",
+    "suchen",
+    "posteingang",
+    "entwürfe",
+    "gesendet",
+    "papierkorb",
+    "archivieren",
+    "betreff",
+    "absender",
+    "datum",
+    "größe",
+    "anhang",
+    "anhänge",
+    "schließen",
+    "abbrechen",
+    "speichern",
+    "darstellung",
+    "lesen",
+    "schreiben",
+    "sprache",
+    "hell",
+    "dunkel",
+    "senden",
+    "öffnen",
+    "anzeigen",
+    "ausblenden",
+    "fenster",
+    "verbinde",
+    "zuordnen",
+    "knopf",
+    "knöpfe",
+    "verschieben",
+    "sekunden",
+    "aus",
+    "an",
+    "heute",
+    "gestern",
+    "aktuell",
+    "stand",
+    "mo",
+    "di",
+    "mi",
+    "do",
+    "fr",
+    "sa",
+    "so",
+];
+
+/// Sichtbare Texte, die deutsch aussehen.
+fn german_looking(texts: &[String]) -> Vec<String> {
+    texts
+        .iter()
+        .filter(|t| {
+            t.chars().any(|c| "äöüÄÖÜß".contains(c))
+                || t.split(|c: char| !c.is_alphanumeric())
+                    .any(|w| GERMAN.contains(&w.to_lowercase().as_str()))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Alle sichtbaren Texte eines Fensters.
+fn texts(app: &Franko, window: window::Id, size: (f32, f32)) -> Vec<String> {
+    let tokens = Tokens::bundled().unwrap();
+    let mut ui = Simulator::with_size(franko_app::iced_settings(&tokens), size, app.view(window));
+    let mut out = Vec::new();
+    let _ = ui.find(|c: Candidate<'_>| {
+        if let Candidate::Text { content, .. } = c
+            && !content.trim().is_empty()
+        {
+            out.push(content.to_owned());
+        }
+        None::<()>
+    });
+    if let Some(dir) = std::env::var_os("FRANKO_SNAPSHOT_DIR") {
+        let snapshot = ui.snapshot(&app.ui().p.iced_theme()).unwrap();
+        let name = format!("en-{}", app.title(window).replace([' ', '/', '–'], "_"));
+        let _ = snapshot.matches_image(std::path::Path::new(&dir).join(format!("{name}.png")));
+    }
+    out
+}
+
+struct Check {
+    seen: Vec<(String, Vec<String>)>,
+}
+
+impl Check {
+    fn screen(&mut self, name: &str, app: &Franko, window: window::Id, size: (f32, f32)) {
+        self.seen.push((name.to_owned(), texts(app, window, size)));
+    }
+
+    fn finish(self) {
+        let missing = i18n::missing();
+        let mut problems = Vec::new();
+        for (name, texts) in &self.seen {
+            for t in german_looking(texts) {
+                problems.push(format!("{name}: {t}"));
+            }
+        }
+        assert!(
+            missing.is_empty() && problems.is_empty(),
+            "Im Katalog fehlt ({}):\n{}\n\nDeutsch aussehende Texte ({}):\n{}",
+            missing.len(),
+            missing.join("\n"),
+            problems.len(),
+            problems.join("\n")
+        );
+    }
+}
+
+fn english_server(rt: &tokio::runtime::Runtime) -> MockServer {
+    let server = rt.block_on(MockServer::start(MockConfig::default()));
+    server.create_folder("Projects", None, true);
+    let t = now();
+    for (folder, subject, from, flags) in [
+        (
+            "INBOX",
+            "Quarterly report",
+            "Anna Smith <anna@example.org>",
+            &["\\Seen"][..],
+        ),
+        (
+            "INBOX",
+            "Lunch on Friday?",
+            "Bob Jones <bob@example.org>",
+            &[],
+        ),
+        (
+            "INBOX",
+            "Re: Lunch on Friday?",
+            "Carol White <carol@example.org>",
+            &["\\Flagged"],
+        ),
+        (
+            "Projects",
+            "Kickoff notes",
+            "Dave Brown <dave@example.org>",
+            &[],
+        ),
+    ] {
+        server.append(
+            folder,
+            &sample_mail(subject, from, "Hello, see attached."),
+            flags,
+            t,
+        );
+    }
+    server
+}
+
+fn english_app(
+    account: &franko_core::account::Account,
+    secrets: &Arc<franko_secrets::MemoryStore>,
+) -> Franko {
+    let mut settings = Settings::default();
+    settings.upsert_account(account.clone());
+    Franko::new(BootConfig {
+        tokens: Tokens::bundled().unwrap(),
+        settings,
+        settings_path: None,
+        started: Instant::now(),
+        startup_probe: false,
+        locale: Some("en-GB".into()),
+        secrets: Some(secrets.clone()),
+        cache: CacheLocation::Memory,
+    })
+    .unwrap()
+}
+
+#[test]
+fn every_window_speaks_english() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let server = english_server(&rt);
+    let mut account = common::account(server.port);
+    account.display_name = "Work".into();
+    let secrets = secrets_with(&account, PASSWORD);
+    let app = english_app(&account, &secrets);
+    assert_eq!(i18n::current(), i18n::Lang::En, "System en-GB → Englisch");
+    let mut h = Harness::boot(app, rt);
+    let id = account.id.clone();
+    h.until("synchronisiert", |app| {
+        app.folders
+            .get(&id)
+            .is_some_and(|f| f.iter().any(|f| f.info.name == "Projects"))
+            && !app.list.ids.is_empty()
+    });
+    let mut check = Check { seen: Vec::new() };
+    let main = window::Id::unique();
+    h.send(Message::WindowOpened(main, WindowKind::Main));
+
+    // Hauptfenster mit Liste, Vorschau, Statusleiste und dem „…“-Menü im Mailkopf.
+    h.until("Liste geladen", |app| {
+        app.list.ids.iter().any(|id| {
+            app.list
+                .rows
+                .get(id)
+                .is_some_and(|r| r.subject_text == "Quarterly report")
+        })
+    });
+    let first = h
+        .app
+        .list
+        .ids
+        .iter()
+        .copied()
+        .find(|id| {
+            h.app
+                .list
+                .rows
+                .get(id)
+                .is_some_and(|r| r.subject_text == "Quarterly report")
+        })
+        .unwrap();
+    h.send(Message::SelectMessage(first));
+    h.until("Vorschau geladen", |app| {
+        app.reader(Pane::Preview)
+            .is_some_and(|r| r.loaded().is_some())
+    });
+    check.screen("Hauptfenster", &h.app, main, (1440.0, 900.0));
+    h.send(Message::Reader(Pane::Preview, ReaderMsg::Menu(true)));
+    check.screen("Mailkopf-Menü", &h.app, main, (1440.0, 900.0));
+    h.send(Message::Reader(Pane::Preview, ReaderMsg::Menu(false)));
+    h.send(Message::Action(ActionMsg::RowMenu(Some(first))));
+    check.screen("Zeilenmenü", &h.app, main, (1440.0, 900.0));
+    h.send(Message::Action(ActionMsg::RowMenu(None)));
+    h.send(Message::Action(ActionMsg::Overflow(true)));
+    check.screen("Menü „…“ der Aktionsleiste", &h.app, main, (800.0, 900.0));
+    h.send(Message::Action(ActionMsg::Overflow(false)));
+    h.send(Message::Thread(franko_app::app::ThreadMsg::Menu(Some(
+        Source::Role(0, franko_app::folders::Role::Inbox),
+    ))));
+    check.screen("Ordnermenü", &h.app, main, (1440.0, 900.0));
+    h.send(Message::Thread(franko_app::app::ThreadMsg::Menu(None)));
+    h.send(Message::Search(franko_app::app::SearchMsg::Input(
+        "report".into(),
+    )));
+    check.screen("Suche", &h.app, main, (1440.0, 900.0));
+    h.send(Message::Search(franko_app::app::SearchMsg::Clear));
+
+    // Mail im eigenen Fenster.
+    h.send(Message::OpenWindow(first));
+    let mail = *h.app.mail_windows.keys().next().expect("Mail-Fenster");
+    h.send(Message::WindowOpened(mail, WindowKind::Mail));
+    h.until("Fenster geladen", |app| {
+        app.reader(Pane::Window(mail))
+            .is_some_and(|r| r.loaded().is_some())
+    });
+    check.screen("Mail-Fenster", &h.app, mail, (900.0, 800.0));
+
+    // Einstellungen, jede Seite.
+    let settings = window::Id::unique();
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    for page in [
+        Page::Appearance,
+        Page::Reading,
+        Page::Writing,
+        Page::Toolbar,
+        Page::Account(0),
+        Page::Folders(0),
+    ] {
+        h.send(Message::SettingsPage(page));
+        check.screen(
+            &format!("Einstellungen {page:?}"),
+            &h.app,
+            settings,
+            (900.0, 900.0),
+        );
+    }
+
+    // Konto hinzufügen.
+    h.send(Message::OpenAccountWizard);
+    let wizard = window::Id::unique();
+    h.send(Message::WindowOpened(wizard, WindowKind::AccountWizard));
+    check.screen("Konto hinzufügen", &h.app, wizard, (760.0, 1400.0));
+
+    // Verfassen.
+    h.send(Message::NewMail);
+    let compose = *h.app.composers.keys().next().expect("Verfassen-Fenster");
+    h.send(Message::WindowOpened(compose, WindowKind::Compose));
+    check.screen("Verfassen", &h.app, compose, (900.0, 800.0));
+
+    check.finish();
+    drop(server);
+}
+
+/// Auf Deutsch bleibt alles beim Alten, und „Wie das System“ folgt dem System.
+#[test]
+fn language_setting() {
+    use franko_core::i18n::{Lang, Language};
+    assert_eq!(Language::System.resolve(Some("de-AT")), Lang::De);
+    assert_eq!(Language::System.resolve(Some("en-US")), Lang::En);
+    assert_eq!(Language::System.resolve(Some("fr-FR")), Lang::En);
+}

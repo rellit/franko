@@ -67,6 +67,10 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
             data: paths.data_dir.clone(),
             cache: paths.cache_dir.clone(),
         },
+        locale: std::env::var("FRANKO_LANG")
+            .ok()
+            .filter(|l| !l.is_empty())
+            .or_else(sys_locale::get_locale),
     };
     // Prüft die Tokens einmal vorab, damit der Boot unten nicht scheitern kann.
     app::Franko::new(config.clone()).context("Theme aus Tokens erzeugen")?;

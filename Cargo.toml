@@ -27,6 +27,8 @@ franko-html = { path = "crates/franko-html" }
 # UI – Iced bewusst exakt gepinnt (Upgrades als eigener Schritt)
 iced = { version = "=0.14.0", default-features = false }
 iced_test = "=0.14.0"
+# Sprache des Systems für die Oberflächensprache (ADR 0013)
+sys-locale = "0.3"
 
 # Allgemein
 anyhow = "1"

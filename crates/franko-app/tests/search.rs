@@ -122,6 +122,7 @@ fn setup() -> Setup {
         settings_path: None,
         started: Instant::now(),
         startup_probe: false,
+        locale: Some("de-DE".into()),
         secrets: Some(Arc::<franko_secrets::MemoryStore>::clone(&secrets)),
         cache: CacheLocation::Memory,
     })

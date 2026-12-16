@@ -579,6 +579,7 @@ fn reading_settings_page() {
         settings_path: None,
         started: std::time::Instant::now(),
         startup_probe: false,
+        locale: Some("de-DE".into()),
         secrets: None,
         cache: CacheLocation::Off,
     })

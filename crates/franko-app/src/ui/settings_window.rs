@@ -3,6 +3,7 @@
 //! Einstellungen kommen in M14.
 
 use franko_core::external::ExternalContent;
+use franko_core::i18n::Language;
 use franko_core::settings::{ColorScheme, MarkRead, Preferred, Settings};
 use iced::widget::{button, column, container, row, scrollable};
 use iced::{Alignment, Element, Length};
@@ -276,16 +277,30 @@ pub fn view<'a>(
             });
             super::toolbar_page::view(ui, settings, ctx)
         }
-        Page::Appearance => column![
-            ui.text("Darstellung", scale.preview_subject, p.text),
+        Page::Appearance => {
+            let language = settings.appearance.language;
+            let speak = move |label: &'a str, value: Language| {
+                option(label, value == language, Message::LanguageSelected(value))
+            };
             column![
-                ui.text("FARBSCHEMA", scale.label, p.text_tertiary),
-                choice("Wie das System", ColorScheme::System),
-                choice("Hell", ColorScheme::Light),
-                choice("Dunkel", ColorScheme::Dark),
+                ui.text("Darstellung", scale.preview_subject, p.text),
+                column![
+                    ui.text("FARBSCHEMA", scale.label, p.text_tertiary),
+                    choice("Wie das System", ColorScheme::System),
+                    choice("Hell", ColorScheme::Light),
+                    choice("Dunkel", ColorScheme::Dark),
+                ]
+                .spacing(ui.gap(2)),
+                column![
+                    ui.text("SPRACHE", scale.label, p.text_tertiary),
+                    speak("Wie das System", Language::System),
+                    // Sprachnamen in ihrer eigenen Sprache, nicht übersetzt.
+                    speak("Deutsch", Language::German),
+                    speak("English", Language::English),
+                ]
+                .spacing(ui.gap(2)),
             ]
-            .spacing(ui.gap(2)),
-        ],
+        }
         Page::Reading => {
             let mut marks = column![ui.text("ALS GELESEN MARKIEREN", scale.label, p.text_tertiary)]
                 .spacing(ui.gap(2));

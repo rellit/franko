@@ -41,6 +41,7 @@ fn franko(settings: Settings, path: std::path::PathBuf, store: Arc<MemoryStore>)
         settings_path: Some(path),
         started: Instant::now(),
         startup_probe: false,
+        locale: Some("de-DE".into()),
         secrets: Some(store),
         cache: franko_app::sync::CacheLocation::Off,
     })

@@ -1,0 +1,57 @@
+# Einheitliche Begriffe. Hier stehen Wörter, die an vielen Stellen vorkommen.
+Posteingang
+= Inbox
+
+Entwürfe
+= Drafts
+
+Gesendet
+= Sent
+
+Archiv
+= Archive
+
+Spam
+= Spam
+
+Papierkorb
+= Trash
+
+Postausgang
+= Outbox
+
+Gemeinsam
+= Unified
+
+GEMEINSAM
+= UNIFIED
+
+Einstellungen
+= Settings
+
+Konto
+= Account
+
+Konten
+= Accounts
+
+Abbrechen
+= Cancel
+
+Speichern
+= Save
+
+Löschen
+= Delete
+
+Schließen
+= Close
+
+Rückgängig
+= Undo
+
+Ordner
+= Folder
+
+Alles aktuell
+= All up to date

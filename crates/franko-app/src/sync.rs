@@ -47,12 +47,18 @@ impl SyncStatus {
     pub fn note(&self) -> Option<(&'static str, bool)> {
         match self {
             Self::Online(_) => None,
-            Self::Connecting => Some(("Verbinde …", false)),
-            Self::Syncing => Some(("Synchronisiere …", false)),
-            Self::Offline { .. } => Some(("Offline – Franko versucht es weiter", true)),
-            Self::AuthRejected => Some(("Anmeldung abgelehnt", true)),
-            Self::Untrusted => Some(("Zertifikat nicht vertrauenswürdig", true)),
-            Self::NoPassword => Some(("Kein Passwort gespeichert", true)),
+            Self::Connecting => Some((franko_core::i18n::tr("Verbinde …"), false)),
+            Self::Syncing => Some((franko_core::i18n::tr("Synchronisiere …"), false)),
+            Self::Offline { .. } => Some((
+                franko_core::i18n::tr("Offline – Franko versucht es weiter"),
+                true,
+            )),
+            Self::AuthRejected => Some((franko_core::i18n::tr("Anmeldung abgelehnt"), true)),
+            Self::Untrusted => Some((
+                franko_core::i18n::tr("Zertifikat nicht vertrauenswürdig"),
+                true,
+            )),
+            Self::NoPassword => Some((franko_core::i18n::tr("Kein Passwort gespeichert"), true)),
         }
     }
 

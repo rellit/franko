@@ -101,6 +101,7 @@ fn setup(buttons: Vec<MoveButton>, settings_path: Option<std::path::PathBuf>) ->
         settings_path,
         started: Instant::now(),
         startup_probe: false,
+        locale: Some("de-DE".into()),
         secrets: Some(Arc::<franko_secrets::MemoryStore>::clone(&secrets)),
         cache: CacheLocation::Memory,
     })
@@ -420,6 +421,7 @@ fn default_shortcuts_work_and_rebinding_survives_restart() {
         settings_path: Some(path),
         started: Instant::now(),
         startup_probe: false,
+        locale: Some("de-DE".into()),
         secrets: None,
         cache: CacheLocation::Off,
     })

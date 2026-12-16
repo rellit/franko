@@ -127,6 +127,8 @@ pub enum Message {
     WindowClosed(window::Id),
     OpenSettings,
     ColorSchemeSelected(ColorScheme),
+    /// Einstellung „Sprache“ (wirkt sofort).
+    LanguageSelected(franko_core::i18n::Language),
     /// Schlüsselbund geöffnet (oder Ausweichen auf den Arbeitsspeicher).
     SecretsReady(SecretsReady),
     OpenAccountWizard,
@@ -246,11 +248,16 @@ pub struct BootConfig {
     pub secrets: Option<Arc<dyn SecretStore>>,
     /// Wo der Cache liegt (oder: kein Abgleich).
     pub cache: CacheLocation,
+    /// Sprache des Systems (`de-DE`, `en_US.UTF-8` …) für die Einstellung „Wie das System“;
+    /// `FRANKO_LANG` überschreibt sie (Screenshots).
+    pub locale: Option<String>,
 }
 
 /// Der Anwendungszustand.
 pub struct Franko {
     tokens: Tokens,
+    /// Sprache des Systems (siehe [`BootConfig::locale`]).
+    locale: Option<String>,
     palettes: Palettes,
     themes: (Theme, Theme),
     pub settings: Settings,
@@ -370,6 +377,13 @@ impl Franko {
         let palettes = Palettes::from_tokens(&config.tokens)?;
         let themes = (palettes.light.iced_theme(), palettes.dark.iced_theme());
         let settings_keys = config.settings.keys.clone();
+        franko_core::i18n::set(
+            config
+                .settings
+                .appearance
+                .language
+                .resolve(config.locale.as_deref()),
+        );
         Ok(Self {
             tokens: config.tokens,
             palettes,
@@ -381,6 +395,7 @@ impl Franko {
             started: config.started,
             first_frame_seen: false,
             startup_probe: config.startup_probe,
+            locale: config.locale,
             secrets: config.secrets,
             secrets_note: None,
             wizard: None,
@@ -662,6 +677,12 @@ impl Franko {
             }
             Message::ColorSchemeSelected(scheme) => {
                 self.settings.appearance.color_scheme = scheme;
+                self.save_settings();
+                Task::none()
+            }
+            Message::LanguageSelected(language) => {
+                self.settings.appearance.language = language;
+                franko_core::i18n::set(language.resolve(self.locale.as_deref()));
                 self.save_settings();
                 Task::none()
             }

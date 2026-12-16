@@ -23,6 +23,7 @@ fn franko(settings: Settings, path: Option<std::path::PathBuf>) -> Franko {
         settings_path: path,
         started: Instant::now(),
         startup_probe: false,
+        locale: Some("de-DE".into()),
         secrets: None,
         cache: franko_app::sync::CacheLocation::Off,
     })

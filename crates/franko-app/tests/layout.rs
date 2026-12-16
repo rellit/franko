@@ -23,6 +23,7 @@ fn franko(scheme: ColorScheme) -> Franko {
         settings_path: None,
         started: Instant::now(),
         startup_probe: false,
+        locale: Some("de-DE".into()),
         secrets: None,
         cache: franko_app::sync::CacheLocation::Off,
     })
@@ -63,11 +64,21 @@ fn main_window_has_the_three_areas_in_place() {
     assert_eq!(folders.x, 0.0);
     assert_eq!(folders.width, tokens.size.sidebar_width);
     let status_top = 900.0 - tokens.size.status_bar_height;
-    assert_eq!(folders.height, status_top - 1.0, "Trennlinie über der Statusleiste");
+    assert_eq!(
+        folders.height,
+        status_top - 1.0,
+        "Trennlinie über der Statusleiste"
+    );
 
     // Statusleiste unten über die ganze Breite; ohne Konten läuft nichts.
-    let idle = ui.find(franko_app::status::IDLE).expect("Statusleiste").bounds();
-    assert!(idle.y >= status_top && idle.y + idle.height <= 900.0, "{idle:?}");
+    let idle = ui
+        .find(franko_app::status::IDLE)
+        .expect("Statusleiste")
+        .bounds();
+    assert!(
+        idle.y >= status_top && idle.y + idle.height <= 900.0,
+        "{idle:?}"
+    );
 
     // Aktionsleiste über Liste und Vorschau, rechts der Ordnerleiste.
     assert!(toolbar.x > folders.x + folders.width - 1.0);

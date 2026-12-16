@@ -127,6 +127,8 @@ impl Settings {
 pub struct Appearance {
     /// Farbschema: wie das System, hell oder dunkel.
     pub color_scheme: ColorScheme,
+    /// Sprache der Oberfläche: wie das System, Deutsch oder Englisch.
+    pub language: crate::i18n::Language,
 }
 
 /// Einstellungsseite „Lesen“.
