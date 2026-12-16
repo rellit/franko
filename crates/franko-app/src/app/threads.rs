@@ -182,7 +182,7 @@ impl Franko {
 
     /// Zeigt den Verlauf einer Konversation in der Vorschau.
     pub(super) fn select_thread(&mut self, key: i64) -> Task<Message> {
-        self.list.selected = Some(key);
+        self.list.select_single(key);
         self.preview = None;
         if self.conversation.as_ref().is_some_and(|c| c.key() == key) {
             return Task::none();

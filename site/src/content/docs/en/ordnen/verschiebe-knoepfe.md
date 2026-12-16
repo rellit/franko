@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-If you regularly sort emails into the same folders—“Invoices”, “Later”, “Project X”—create your own buttons for them. They sit in the action bar next to **Archiv** (*Archive*), **Spam** and **Löschen** (*Delete*) and get keyboard shortcuts automatically.
+If you regularly sort emails into the same folders—“Invoices”, “Later”, “Project X”—create your own buttons for them. They sit in the action bar after **Archivieren** (*Archive*), **Spam** and **Löschen** (*Delete*) and get keyboard shortcuts automatically.
 
 ## Creating a button
 
@@ -15,15 +15,16 @@ If you regularly sort emails into the same folders—“Invoices”, “Later”
 
 | Field | Meaning |
 | --- | --- |
-| **Bezeichnung** (*Label*) | Shown as a tooltip; optionally also as text next to the icon |
-| **Icon** | Pick one from the built-in icon collection, with search |
-| **Ziel** (*Destination*) | A **role** (e.g. Archive) or a **specific folder** of an account |
-| **Aktion** (*Action*) | **Verschieben** (*Move*) (default) or **Kopieren** (*Copy*) |
-| **Als gelesen markieren** (*Mark as read*) | Also marks the emails as read |
+| **Bezeichnung** (*Label*) | Shown as a tooltip |
+| **Ziel** (*Destination*) | A **role** (e.g. Rolle Archiv, *Archive role*) or a **specific folder** of an account |
+| **Icon** | Pick one from the built-in icon collection; the search field filters by name (e.g. “clock”) |
+| **Kopieren statt verschieben** (*Copy instead of move*) | The email stays where it is; the destination gets a copy |
+| **Zusätzlich als gelesen markieren** (*Also mark as read*) | Marks the emails as read when moving them |
+| **Bezeichnung neben dem Icon zeigen** (*Show label next to the icon*) | Shows the text in the bar as well |
 
-4. Drag the buttons in the list into the order you want. The first nine get the shortcuts **Alt+1** to **Alt+9**.
+4. Use the **↑** and **↓** arrows to put the buttons in order. The first nine visible buttons get the shortcuts **Alt+1** to **Alt+9**.
 
-Click the eye icon to hide a button without deleting it.
+The gear opens a button for editing, **×** removes it. Click the eye icon to hide a button without deleting it—the shortcuts then move up.
 
 ## Role or specific folder?
 

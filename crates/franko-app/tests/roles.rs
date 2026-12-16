@@ -282,6 +282,7 @@ fn settings_ui(app: &Franko) -> iced_test::Simulator<'_, Message> {
         folders: app.folders.values().next().map(Vec::as_slice),
         mark_supported: app.features.values().next().map(|f| f.mark_special_use),
         assign: Some(&app.assign),
+        ..roles_page::Context::default()
     };
     iced_test::Simulator::with_size(
         franko_app::iced_settings(&tokens),

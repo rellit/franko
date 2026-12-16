@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 
 use franko_core::account::{AccountId, Protocol};
 use franko_core::action::Action;
+use franko_core::keys::Keymap;
 use franko_core::secret::Secret;
 use franko_core::settings::{ColorScheme, MarkRead, Mode, Settings};
+use franko_core::undo::UndoStack;
 use franko_imap::sync::{Attention, EngineCommand, EngineConfig, EngineHandle, Event};
 use franko_secrets::{MemoryStore, SecretKey, SecretStore, StoreKind};
 use franko_store::{Folder, FolderId, MessageSummary, SortKey, Store};
@@ -31,9 +33,14 @@ use crate::ui::{self, Ui};
 use crate::ui::{mail_view, main_window, virtual_list};
 use crate::wizard::{self, Wizard, WizardMessage};
 
+mod actions;
 mod html;
 mod roles;
 mod threads;
+pub use actions::{
+    ActionMsg, Applied, CANCEL, CONFIRM_DELETE, CONFIRM_MOVE, Confirm, DragMsg, FolderForm,
+    FolderVerb, Origin, TOAST_SECS, Toast, UNDO, shortcut_of,
+};
 pub use html::{HtmlMsg, Release};
 pub use roles::{AssignForm, RoleMsg};
 pub use threads::ThreadMsg;
@@ -170,6 +177,14 @@ pub enum Message {
     SettingsPage(ui::settings_window::Page),
     /// Taste in einem Fenster (nicht von einem Widget verbraucht).
     Key(window::Id, Key, Modifiers),
+    /// Umschalttasten geändert (Strg/Shift-Klick, Kopieren beim Ablegen).
+    Modifiers(Modifiers),
+    /// Fenstergröße geändert.
+    Resized(window::Id, Size),
+    /// Aktionen (M08): Leiste, Tastatur, Kontextmenüs, Drag & Drop, Rückgängig.
+    Action(ActionMsg),
+    /// Zeile einer angezeigten Mail neu gelesen (Flags nach einer Aktion).
+    SummaryRefreshed(Pane, Box<MessageSummary>),
     /// Erstes gezeichnetes Bild (für die Startzeit-Messung).
     Frame,
     Noop,
@@ -254,6 +269,31 @@ pub struct Franko {
     scale: f32,
     /// Breite der HTML-Ansicht je Anzeige, wie das Widget sie gemeldet hat.
     html_width: HashMap<Pane, f32>,
+    /// Rückgängig-Stapel (M08).
+    pub undo: UndoStack<crate::actions::Op>,
+    /// Hinweisleiste unten.
+    pub toast: Option<Toast>,
+    toast_serial: u64,
+    /// Offene Rückfrage (endgültig löschen, zwischen Konten verschieben).
+    pub confirm: Option<Confirm>,
+    /// Tastenbelegung aus den Einstellungen.
+    pub keymap: Keymap,
+    /// Gedrückte Umschalttasten.
+    modifiers: Modifiers,
+    /// Offenes Kontextmenü einer Zeile der Liste.
+    pub row_menu: Option<i64>,
+    /// Breite des Hauptfensters (Überlauf der Aktionsleiste).
+    pub main_width: f32,
+    /// Formular „Neuer Unterordner“ bzw. „Umbenennen“.
+    pub folder_form: Option<FolderForm>,
+    /// „…“-Menü der Aktionsleiste offen.
+    pub overflow: bool,
+    pub drag: crate::drag::Drag,
+    /// Übertragungen in ein anderes Konto, die auf den Inhalt warten.
+    waiting: Vec<(crate::actions::Op, FolderId, u32)>,
+    /// Einstellungen → Aktionsleiste: aufgeklappter Knopf und Icon-Suche.
+    pub toolbar_open: Option<usize>,
+    pub icon_search: String,
 }
 
 impl Franko {
@@ -261,6 +301,7 @@ impl Franko {
     pub fn new(config: BootConfig) -> Result<Self, crate::theme::TokenError> {
         let palettes = Palettes::from_tokens(&config.tokens)?;
         let themes = (palettes.light.iced_theme(), palettes.dark.iced_theme());
+        let settings_keys = config.settings.keys.clone();
         Ok(Self {
             tokens: config.tokens,
             palettes,
@@ -306,6 +347,20 @@ impl Franko {
                 .ok(),
             scale: 1.0,
             html_width: HashMap::new(),
+            undo: UndoStack::default(),
+            toast: None,
+            toast_serial: 0,
+            confirm: None,
+            keymap: Keymap::new(&settings_keys),
+            modifiers: Modifiers::empty(),
+            row_menu: None,
+            main_width: main_window_settings().size.width,
+            folder_form: None,
+            overflow: false,
+            drag: crate::drag::Drag::default(),
+            waiting: Vec::new(),
+            toolbar_open: None,
+            icon_search: String::new(),
         })
     }
 
@@ -698,6 +753,25 @@ impl Franko {
                 Task::none()
             }
             Message::Key(window, key, modifiers) => self.key(window, key, modifiers),
+            Message::Modifiers(m) => {
+                self.modifiers = m;
+                Task::none()
+            }
+            Message::Resized(window, size) => {
+                if self.windows.get(&window) == Some(&WindowKind::Main) {
+                    self.main_width = size.width;
+                }
+                Task::none()
+            }
+            Message::Action(msg) => self.action_update(msg),
+            Message::SummaryRefreshed(pane, summary) => {
+                if let Some(r) = self.reader_mut(pane)
+                    && r.id == summary.id
+                {
+                    r.summary = Some(*summary);
+                }
+                Task::none()
+            }
             Message::Noop => Task::none(),
         }
     }
@@ -757,6 +831,8 @@ impl Franko {
         self.focus = Area::Folders;
         self.list.source = source;
         self.list.selected = None;
+        self.list.marked.clear();
+        self.list.anchor = None;
         self.preview = None;
         self.conversation = None;
         self.folder_menu = None;
@@ -843,6 +919,7 @@ impl Franko {
                 let row_height = self.tokens.size.list_row_two_line;
                 self.list
                     .set_page(&page, row_height, self.tokens.size.list_row_one_line);
+                self.list.prune_selection();
                 self.list.rows.clear();
                 self.list.add_rows(page.rows, row_height);
                 self.list.loaded = true;
@@ -893,7 +970,7 @@ impl Franko {
             return self.select_thread(id);
         }
         self.conversation = None;
-        self.list.selected = Some(id);
+        self.list.select_single(id);
         if self.preview.as_ref().is_some_and(|r| r.id == id) {
             return Task::none();
         }
@@ -1043,7 +1120,10 @@ impl Franko {
 
     /// Die Engine hat einen angeforderten Inhalt geholt (oder nicht).
     fn body_arrived(&mut self, folder: FolderId, uid: u32, found: bool) -> Task<Message> {
-        let mut tasks = vec![self.conversation_body_arrived(folder, uid, found)];
+        let mut tasks = vec![
+            self.conversation_body_arrived(folder, uid, found),
+            self.transfers_body_arrived(folder, uid, found),
+        ];
         for pane in self.panes() {
             let Some(r) = self.reader_mut(pane) else {
                 continue;
@@ -1324,12 +1404,59 @@ impl Franko {
         if modifiers.command() && !modifiers.shift() && key.as_ref() == Key::Character(",") {
             return self.update(Message::OpenSettings);
         }
-        if modifiers.command() || modifiers.alt() {
-            return Task::none();
+        // Rückfrage, Menüs und Ziehen gehen vor.
+        if let Some(_confirm) = &self.confirm {
+            return match key.as_ref() {
+                Key::Named(Named::Escape) => self.action_update(ActionMsg::Confirm(false)),
+                Key::Named(Named::Enter) => self.action_update(ActionMsg::Confirm(true)),
+                _ => Task::none(),
+            };
+        }
+        if key.as_ref() == Key::Named(Named::Escape) {
+            if self.drag.active {
+                self.drag.cancel();
+                return Task::none();
+            }
+            if self.row_menu.is_some() || self.overflow || self.folder_form.is_some() {
+                self.row_menu = None;
+                self.overflow = false;
+                self.folder_form = None;
+                return Task::none();
+            }
         }
         match self.windows.get(&window) {
-            Some(WindowKind::Mail) => self.mail_window_key(window, key),
-            Some(WindowKind::Main) => self.main_key(key, modifiers),
+            Some(WindowKind::Mail) => {
+                if let Some(command) = self.command_for(&key, modifiers) {
+                    return self.window_command(window, command);
+                }
+                if modifiers.command() || modifiers.alt() {
+                    return Task::none();
+                }
+                self.mail_window_key(window, key)
+            }
+            Some(WindowKind::Main) => {
+                let arrow = matches!(key.as_ref(), Key::Named(Named::ArrowDown | Named::ArrowUp));
+                if arrow
+                    && modifiers.shift()
+                    && !modifiers.command()
+                    && !modifiers.alt()
+                    && self.focus == Area::List
+                {
+                    let delta = if key.as_ref() == Key::Named(Named::ArrowDown) {
+                        1
+                    } else {
+                        -1
+                    };
+                    return self.extend_selection(delta);
+                }
+                if let Some(command) = self.command_for(&key, modifiers) {
+                    return self.run_command(command);
+                }
+                if modifiers.command() || modifiers.alt() {
+                    return Task::none();
+                }
+                self.main_key(key, modifiers)
+            }
             _ => Task::none(),
         }
     }
@@ -1389,7 +1516,6 @@ impl Franko {
                 Some(id) => self.open_mail_window(id),
                 None => Task::none(),
             },
-            Key::Character(c) if c.eq_ignore_ascii_case("m") => self.update(Message::ToggleSeen),
             Key::Named(Named::ArrowRight) if self.focus == Area::List => match self.list.selected {
                 Some(key) if reader::is_thread(key) => self.toggle_thread(key, Some(true)),
                 _ => Task::none(),
@@ -1422,12 +1548,6 @@ impl Franko {
             Key::Named(Named::ArrowDown) => self.window_step(window, 1),
             Key::Named(Named::ArrowUp) => self.window_step(window, -1),
             Key::Named(Named::Escape) => window::close(window),
-            Key::Character(c) if c.eq_ignore_ascii_case("m") => {
-                match self.mail_windows.get(&window).map(|w| w.reader.id) {
-                    Some(id) => self.toggle_seen(id),
-                    None => Task::none(),
-                }
-            }
             _ => Task::none(),
         }
     }
@@ -1794,12 +1914,47 @@ impl Franko {
                 folder_account: &self.folder_account,
                 now: self.now(),
                 monospace: self.settings.reading.monospace,
+                buttons: self
+                    .settings
+                    .toolbar
+                    .visible()
+                    .map(|(i, b)| (i, b, self.button_state(b)))
+                    .collect(),
+                junk: self.viewing_junk(),
+                keymap: &self.keymap,
+                toast: self.toast.as_ref(),
+                confirm: self.confirm.as_ref(),
+                row_menu: self.row_menu,
+                folder_form: self.folder_form.as_ref(),
+                overflow: self.overflow,
+                drag: &self.drag,
+                selected_count: self.selected_count(),
+                width: self.main_width,
             },
         )
     }
 
+    /// Zahl der ausgewählten Mails (Konversationen zählen mit ihren Mails).
+    pub fn selected_count(&self) -> usize {
+        let keys = self.list.selection();
+        if keys.len() <= 1 {
+            return keys.len();
+        }
+        self.list.mails_of(&keys).len()
+    }
+
     /// Was die Einstellungsseite „Sonderordner“ des gewählten Kontos braucht.
     fn roles_context(&self) -> ui::roles_page::Context<'_> {
+        if self.settings_page == ui::settings_window::Page::Toolbar {
+            return ui::roles_page::Context {
+                toolbar: Some(ui::toolbar_page::Context {
+                    folders: &self.folders,
+                    open: self.toolbar_open,
+                    icon_search: &self.icon_search,
+                }),
+                ..ui::roles_page::Context::default()
+            };
+        }
         let ui::settings_window::Page::Folders(i) = self.settings_page else {
             return ui::roles_page::Context::default();
         };
@@ -1811,6 +1966,7 @@ impl Franko {
             folders: self.folders.get(&account.id).map(Vec::as_slice),
             mark_supported: self.features.get(&account.id).map(|f| f.mark_special_use),
             assign: Some(&self.assign),
+            toolbar: None,
         }
     }
 
@@ -1833,17 +1989,32 @@ impl Franko {
                 )
             });
         let nav = (w.neighbour(-1).is_some(), w.neighbour(1).is_some());
-        iced::widget::container(mail_view::view(
-            ui,
-            &w.reader,
-            mail_view::MailCtx {
-                account,
-                now: self.now(),
-                nav: Some(nav),
-                monospace: self.settings.reading.monospace,
-            },
-            Pane::Window(window),
-        ))
+        let junk = w
+            .reader
+            .summary
+            .as_ref()
+            .and_then(|s| self.folder_by_id(s.shown_folder()))
+            .is_some_and(|(a, f)| {
+                self.roles
+                    .get(a)
+                    .is_some_and(|r| r.role_of(f) == Role::Junk)
+            });
+        let bar = main_window::window_bar(ui, &self.keymap, window, w.reader.id, junk);
+        iced::widget::container(iced::widget::column![
+            bar,
+            ui.hline(),
+            mail_view::view(
+                ui,
+                &w.reader,
+                mail_view::MailCtx {
+                    account,
+                    now: self.now(),
+                    nav: Some(nav),
+                    monospace: self.settings.reading.monospace,
+                },
+                Pane::Window(window),
+            )
+        ])
         .style(ui::style::surface(ui.p.background, ui.p.text))
         .into()
     }
@@ -1895,6 +2066,9 @@ impl Franko {
         if !self.first_frame_seen {
             subs.push(window::frames().map(|_| Message::Frame));
         }
+        if self.drag.pressed().is_some() {
+            subs.push(iced::event::listen_with(pointer_event));
+        }
         Subscription::batch(subs)
     }
 }
@@ -1913,6 +2087,33 @@ fn key_event(
         (iced::Event::Window(window::Event::Rescaled(scale)), _) => {
             Some(Message::ScaleFactor(scale))
         }
+        (iced::Event::Window(window::Event::Resized(size)), _) => {
+            Some(Message::Resized(window, size))
+        }
+        (iced::Event::Keyboard(keyboard::Event::ModifiersChanged(m)), _) => {
+            Some(Message::Modifiers(m))
+        }
+        // Gedrückt/losgelassen auch über Knöpfen (Ordner im Baum ziehen, Ablegen).
+        (iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)), _) => {
+            Some(Message::Action(ActionMsg::Drag(DragMsg::Pressed)))
+        }
+        (iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)), _) => {
+            Some(Message::Action(ActionMsg::Drag(DragMsg::Released)))
+        }
+        _ => None,
+    }
+}
+
+/// Zeigerbewegung, solange gedrückt ist (Drag & Drop).
+fn pointer_event(
+    event: iced::Event,
+    _status: iced::event::Status,
+    _window: window::Id,
+) -> Option<Message> {
+    match event {
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Message::Action(
+            ActionMsg::Drag(DragMsg::Moved(position.x, position.y)),
+        )),
         _ => None,
     }
 }

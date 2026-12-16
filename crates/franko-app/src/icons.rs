@@ -166,6 +166,65 @@ impl Icon {
         }
     }
 
+    /// Name wie in Lucide (`folder`, `trash-2`): so steht das Icon eines Verschiebe-Knopfs in den
+    /// Einstellungen.
+    pub fn name(self) -> &'static str {
+        match self {
+            Icon::Archive => "archive",
+            Icon::Check => "check",
+            Icon::ChevronDown => "chevron-down",
+            Icon::ChevronRight => "chevron-right",
+            Icon::CircleCheck => "circle-check",
+            Icon::Clock => "clock",
+            Icon::Ellipsis => "ellipsis",
+            Icon::ExternalLink => "external-link",
+            Icon::Eye => "eye",
+            Icon::EyeOff => "eye-off",
+            Icon::FilePenLine => "file-pen-line",
+            Icon::Folder => "folder",
+            Icon::FolderOpen => "folder-open",
+            Icon::Forward => "forward",
+            Icon::Inbox => "inbox",
+            Icon::KeyRound => "key-round",
+            Icon::Layers => "layers",
+            Icon::Lock => "lock",
+            Icon::Mail => "mail",
+            Icon::MailOpen => "mail-open",
+            Icon::Monitor => "monitor",
+            Icon::Moon => "moon",
+            Icon::Paperclip => "paperclip",
+            Icon::Plus => "plus",
+            Icon::ReceiptText => "receipt-text",
+            Icon::RefreshCw => "refresh-cw",
+            Icon::Reply => "reply",
+            Icon::ReplyAll => "reply-all",
+            Icon::Search => "search",
+            Icon::Send => "send",
+            Icon::Server => "server",
+            Icon::Settings => "settings",
+            Icon::ShieldAlert => "shield-alert",
+            Icon::ShieldCheck => "shield-check",
+            Icon::SquarePen => "square-pen",
+            Icon::Star => "star",
+            Icon::Sun => "sun",
+            Icon::Trash2 => "trash-2",
+            Icon::TriangleAlert => "triangle-alert",
+            Icon::User => "user",
+            Icon::WifiOff => "wifi-off",
+            Icon::ArrowUpDown => "arrow-up-down",
+            Icon::ChevronLeft => "chevron-left",
+            Icon::ChevronUp => "chevron-up",
+            Icon::Code => "code",
+            Icon::Download => "download",
+            Icon::List => "list",
+            Icon::X => "x",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Icon> {
+        Icon::ALL.into_iter().find(|i| i.name() == name)
+    }
+
     /// Iced-Handle, einmal pro Icon erzeugt, damit der Renderer-Cache greift.
     pub fn handle(self) -> svg::Handle {
         static HANDLES: OnceLock<Vec<svg::Handle>> = OnceLock::new();
@@ -183,6 +242,15 @@ impl Icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_round_trip() {
+        for icon in Icon::ALL {
+            assert_eq!(Icon::from_name(icon.name()), Some(icon));
+        }
+        assert_eq!(Icon::Trash2.name(), "trash-2");
+        assert_eq!(Icon::from_name("gibt-es-nicht"), None);
+    }
 
     #[test]
     fn all_icons_are_svg_with_design_stroke() {

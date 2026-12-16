@@ -43,7 +43,12 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// Spielt alle Aktionen eines Kontos ab.
+/// Wie oft eine Runde neu eingereihte Aktionen nachholt, bevor der nächste Anlass sie bringt.
+const PASSES: usize = 8;
+
+/// Spielt alle Aktionen eines Kontos ab. Während des Abspielens eingereihte Aktionen (der Nutzer
+/// handelt weiter) laufen in derselben Runde mit; gestrichene oder geänderte Einträge werden
+/// unmittelbar vor der Ausführung neu gelesen.
 pub(crate) async fn replay(
     s: &mut Session,
     store: &Store,
@@ -51,7 +56,36 @@ pub(crate) async fn replay(
     caps: Caps,
 ) -> Result<Replayed, SyncError> {
     let mut out = Replayed::default();
-    for entry in store.queued(account)? {
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..PASSES {
+        let fresh: Vec<i64> = store
+            .queued(account)?
+            .into_iter()
+            .map(|e| e.id)
+            .filter(|id| seen.insert(*id))
+            .collect();
+        if fresh.is_empty() {
+            break;
+        }
+        for id in fresh {
+            let Some(entry) = store.queued_entry(id)? else {
+                continue;
+            };
+            replay_one(s, store, account, caps, entry, &mut out).await?;
+        }
+    }
+    Ok(out)
+}
+
+async fn replay_one(
+    s: &mut Session,
+    store: &Store,
+    account: &AccountId,
+    caps: Caps,
+    entry: franko_store::QueuedAction,
+    out: &mut Replayed,
+) -> Result<(), SyncError> {
+    {
         let mut new_uid = None;
         let result = match &entry.action {
             Action::SetFlags {
@@ -157,7 +191,7 @@ pub(crate) async fn replay(
             Err(e) => return Err(e.into()),
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 /// `SETMETADATA <ordner> (/private/specialuse "\Sent")`. Ohne METADATA oder bei Ablehnung

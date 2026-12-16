@@ -722,6 +722,79 @@ fn undo_while_the_engine_moves_is_caught_up() {
 }
 
 #[test]
+fn actions_queued_while_the_engine_moves_follow_the_mail() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    let junk = s.folder_id(&a, "Junk").unwrap().unwrap();
+    // Spam, die Engine verschiebt gerade; „Kein Spam“ streicht und meldet die Flags.
+    let id = ids[0];
+    s.queue_move(&a, id, junk, &["$Junk".into()], &[], 1)
+        .unwrap();
+    let q = s.queued(&a).unwrap().remove(0);
+    assert_eq!(
+        s.queue_move(&a, id, inbox, &["$NotJunk".into()], &["$Junk".into()], 2)
+            .unwrap(),
+        Moved::Cancelled
+    );
+    s.finish_move(&a, q.id, &q.action, Some(60), 3).unwrap();
+    let queue = s.queued(&a).unwrap();
+    let steps: Vec<(&str, &str, u32)> = queue
+        .iter()
+        .map(|q| match &q.action {
+            Action::SetFlags { folder, uid, .. } => ("flags", folder.as_str(), *uid),
+            Action::Move { folder, uid, .. } => ("move", folder.as_str(), *uid),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [("flags", "Junk", 60), ("move", "Junk", 60)],
+        "Flags am neuen Platz, dann zurück"
+    );
+
+    // Gestrichen und gleich woandershin: der neue Eintrag führt, kein Zurück.
+    for q in queue {
+        s.dequeue(q.id).unwrap();
+    }
+    let id = ids[1];
+    s.queue_move(&a, id, junk, &[], &[], 4).unwrap();
+    let q = s.queued(&a).unwrap().remove(0);
+    s.queue_move(&a, id, inbox, &[], &[], 5).unwrap();
+    s.queue_move(&a, id, archive, &[], &[], 6).unwrap();
+    s.finish_move(&a, q.id, &q.action, Some(61), 7).unwrap();
+    let queue = s.queued(&a).unwrap();
+    assert_eq!(queue.len(), 1);
+    let Action::Move {
+        folder,
+        uid,
+        target,
+        ..
+    } = &queue[0].action
+    else {
+        panic!("{queue:?}")
+    };
+    assert_eq!(
+        (folder.as_str(), *uid, target.as_str()),
+        ("Junk", 61, "Archiv")
+    );
+    let m = s.summary(id).unwrap().unwrap();
+    assert_eq!((m.folder, m.uid, m.moving_to), (junk, 61, Some(archive)));
+
+    // … und wieder zurück ans Ziel der Engine: wird zum bloßen Abgleich, nichts mehr unterwegs.
+    for q in queue {
+        s.dequeue(q.id).unwrap();
+    }
+    let id = ids[2];
+    s.queue_move(&a, id, junk, &[], &[], 8).unwrap();
+    let q = s.queued(&a).unwrap().remove(0);
+    s.queue_move(&a, id, inbox, &[], &[], 9).unwrap();
+    s.queue_move(&a, id, junk, &[], &[], 10).unwrap();
+    s.finish_move(&a, q.id, &q.action, Some(62), 11).unwrap();
+    assert!(s.queued(&a).unwrap().is_empty());
+    let m = s.summary(id).unwrap().unwrap();
+    assert_eq!((m.folder, m.uid, m.moving_to), (junk, 62, None));
+}
+
+#[test]
 fn copy_expunge_and_folder_actions() {
     let (s, a, inbox, archive, ids) = moving_setup();
     assert!(s.queue_copy(&a, ids[0], archive, 1).unwrap());
@@ -766,4 +839,43 @@ fn move_without_new_uid_drops_the_row_until_the_target_syncs() {
     s.abandon_move(&a, &q.action).unwrap();
     s.dequeue(q.id).unwrap();
     assert_eq!(shown(&s, inbox), 2);
+}
+
+#[test]
+fn transfer_appends_in_the_other_account_and_keeps_the_content() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    let b = AccountId::from_random([5; 8]);
+    s.sync_folder_list(&b, &[folder("INBOX"), folder("Projekte")])
+        .unwrap();
+    let projekte = s.folder_id(&b, "Projekte").unwrap().unwrap();
+    let uid = s.summary(ids[0]).unwrap().unwrap().uid;
+    assert!(
+        !s.queue_transfer(&b, ids[0], projekte, &[], 1).unwrap(),
+        "ohne Inhalt im Cache nicht"
+    );
+    s.set_body(inbox, uid, b"Subject: x\r\n\r\nInhalt").unwrap();
+    assert!(
+        s.queue_transfer(&b, ids[0], projekte, &["\\Seen".into()], 2)
+            .unwrap()
+    );
+    let q = s.queued(&b).unwrap().remove(0);
+    let Action::Append {
+        folder: name,
+        blob,
+        flags,
+        ..
+    } = &q.action
+    else {
+        panic!("{:?}", q.action)
+    };
+    assert_eq!(
+        (name.as_str(), flags.as_slice()),
+        ("Projekte", &["\\Seen".to_owned()][..])
+    );
+    // Das Original verschwindet (Papierkorb ohne neue UID): der Inhalt bleibt für das Anhängen.
+    s.queue_move(&a, ids[0], archive, &[], &[], 3).unwrap();
+    let m = s.queued(&a).unwrap().remove(0);
+    s.finish_move(&a, m.id, &m.action, None, 4).unwrap();
+    assert!(s.summary(ids[0]).unwrap().is_none());
+    assert!(s.blob(blob).unwrap().is_some());
 }

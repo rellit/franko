@@ -9,6 +9,7 @@ pub mod passwords_window;
 pub mod roles_page;
 pub mod settings_window;
 pub mod style;
+pub mod toolbar_page;
 pub mod virtual_list;
 
 use iced::widget::{Container, Svg, container, svg, text, tooltip};
@@ -84,7 +85,7 @@ impl Ui<'_> {
     pub fn tip<'b, M: 'b>(
         &self,
         content: impl Into<Element<'b, M>>,
-        label: &'b str,
+        label: impl iced::widget::text::IntoFragment<'b>,
     ) -> Element<'b, M> {
         tooltip(
             content,

@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-Wenn du Mails regelmäßig in dieselben Ordner sortierst – „Rechnungen“, „Später“, „Projekt X“ –, lege dir dafür eigene Knöpfe an. Sie stehen in der Aktionsleiste neben **Archiv**, **Spam** und **Löschen** und haben automatisch Tastenkürzel.
+Wenn du Mails regelmäßig in dieselben Ordner sortierst – „Rechnungen“, „Später“, „Projekt X“ –, lege dir dafür eigene Knöpfe an. Sie stehen in der Aktionsleiste nach **Archivieren**, **Spam** und **Löschen** und haben automatisch Tastenkürzel.
 
 ## Einen Knopf anlegen
 
@@ -15,15 +15,16 @@ Wenn du Mails regelmäßig in dieselben Ordner sortierst – „Rechnungen“, �
 
 | Feld | Bedeutung |
 | --- | --- |
-| **Bezeichnung** | Erscheint als Tooltip; auf Wunsch auch als Text neben dem Icon |
-| **Icon** | Auswahl aus der eingebauten Icon-Sammlung, mit Suche |
-| **Ziel** | Eine **Rolle** (z. B. Archiv) oder ein **bestimmter Ordner** eines Kontos |
-| **Aktion** | **Verschieben** (Standard) oder **Kopieren** |
-| **Als gelesen markieren** | Markiert die Mails zusätzlich als gelesen |
+| **Bezeichnung** | Erscheint als Tooltip |
+| **Ziel** | Eine **Rolle** (z. B. Rolle Archiv) oder ein **bestimmter Ordner** eines Kontos |
+| **Icon** | Auswahl aus der eingebauten Icon-Sammlung; das Suchfeld filtert nach Namen (z. B. „clock“) |
+| **Kopieren statt verschieben** | Die Mail bleibt, wo sie ist; im Ziel liegt eine Kopie |
+| **Zusätzlich als gelesen markieren** | Markiert die Mails beim Verschieben als gelesen |
+| **Bezeichnung neben dem Icon zeigen** | Zeigt den Text auch in der Leiste |
 
-4. Ziehe die Knöpfe in der Liste in die gewünschte Reihenfolge. Die ersten neun bekommen die Kürzel **Alt+1** bis **Alt+9**.
+4. Mit den Pfeilen **↑** und **↓** ordnest du die Knöpfe. Die ersten neun sichtbaren bekommen die Kürzel **Alt+1** bis **Alt+9**.
 
-Über das Auge-Symbol blendest du einen Knopf aus, ohne ihn zu löschen.
+Das Zahnrad öffnet einen Knopf zum Bearbeiten, **×** entfernt ihn. Über das Auge-Symbol blendest du einen Knopf aus, ohne ihn zu löschen – die Kürzel rücken dann nach.
 
 ## Rolle oder bestimmter Ordner?
 

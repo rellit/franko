@@ -40,6 +40,8 @@ pub struct Context<'a> {
     /// Kann der Server Sonderordner setzen? `None`: noch nicht verbunden.
     pub mark_supported: Option<bool>,
     pub assign: Option<&'a AssignForm>,
+    /// Für die Seite „Aktionsleiste“.
+    pub toolbar: Option<super::toolbar_page::Context<'a>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

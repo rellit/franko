@@ -686,6 +686,25 @@ impl Store {
 
     /// Wartende Aktionen eines Kontos in Reihenfolge. Unlesbare Einträge (z. B. aus einer neueren
     /// Version) bleiben liegen und werden übersprungen.
+    /// Ein Eintrag der Warteschlange in seinem aktuellen Stand (`None`: gestrichen).
+    pub fn queued_entry(&self, id: i64) -> Result<Option<QueuedAction>> {
+        let conn = self.conn();
+        let row: Option<(String, u32)> = conn
+            .query_row(
+                "SELECT action, attempts FROM queue WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.and_then(|(text, attempts)| {
+            serde_json::from_str(&text).ok().map(|action| QueuedAction {
+                id,
+                action,
+                attempts,
+            })
+        }))
+    }
+
     pub fn queued(&self, account: &AccountId) -> Result<Vec<QueuedAction>> {
         let conn = self.conn();
         let mut q = conn.prepare_cached(
@@ -750,8 +769,10 @@ impl Store {
     /// Löscht Inhalts-Dateien, auf die keine Mail mehr verweist.
     fn collect_garbage(&self, hashes: &[String]) -> Result<()> {
         for h in hashes {
+            // Auch ein wartendes `Append` (Übertragen in ein anderes Konto) braucht den Inhalt.
             let used: bool = self.conn().query_row(
-                "SELECT EXISTS(SELECT 1 FROM messages WHERE body = ?1)",
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE body = ?1)
+                     OR EXISTS(SELECT 1 FROM queue WHERE instr(action, ?1) > 0)",
                 [h],
                 |r| r.get(0),
             )?;

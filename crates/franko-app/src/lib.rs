@@ -3,8 +3,10 @@
 //! Die Binary `franko` ruft nur [`run`] auf; alles andere liegt in dieser Bibliothek, damit
 //! Headless-Tests die Ansichten prüfen können.
 
+pub mod actions;
 pub mod app;
 pub mod dates;
+pub mod drag;
 pub mod folders;
 pub mod icons;
 pub mod logging;

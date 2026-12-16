@@ -81,11 +81,26 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN references_ TEXT;
     ",
     // 4 – M08: Verschieben, bevor der Server es getan hat. Die Zeile bleibt im echten Ordner,
-    // erscheint aber im Ziel; `moving_entry` ist ihr Eintrag in der Warteschlange.
+    // erscheint aber im Ziel; `moving_entry` ist ihr Eintrag in der Warteschlange. Nummern der
+    // Warteschlange werden nie wiederverwendet (`AUTOINCREMENT`): Die Engine meldet einen
+    // Eintrag als erledigt, der inzwischen gestrichen sein kann – seine Nummer darf dann
+    // keinem neueren gehören.
     r"
     ALTER TABLE messages ADD COLUMN moving_to INTEGER;
     ALTER TABLE messages ADD COLUMN moving_entry INTEGER;
     CREATE INDEX messages_moving ON messages (moving_to) WHERE moving_to IS NOT NULL;
+    CREATE TABLE queue_new (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        account    TEXT    NOT NULL,
+        action     TEXT    NOT NULL,
+        created_at INTEGER NOT NULL,
+        attempts   INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT
+    );
+    INSERT INTO queue_new (id, account, action, created_at, attempts, last_error)
+        SELECT id, account, action, created_at, attempts, last_error FROM queue;
+    DROP TABLE queue;
+    ALTER TABLE queue_new RENAME TO queue;
     ",
 ];
 

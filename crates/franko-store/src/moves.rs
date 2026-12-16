@@ -94,6 +94,103 @@ fn rewrite(tx: &Transaction<'_>, entry: i64, action: &Action) -> Result<()> {
     Ok(())
 }
 
+/// Einträge, die noch auf den alten Platz einer verschobenen Mail zeigen (während der Ausführung
+/// eingereiht), auf den neuen umschreiben. Ein Verschieben, das damit schon am Ziel ist, wird zum
+/// Flag-Setzen.
+fn repoint(
+    tx: &Transaction<'_>,
+    account: &str,
+    (from, uid): (&str, u32),
+    (to, validity, new_uid): (&str, u32, u32),
+    executed: i64,
+) -> Result<()> {
+    let entries: Vec<(i64, String)> = {
+        let mut q =
+            tx.prepare_cached("SELECT id, action FROM queue WHERE account = ?1 AND id != ?2")?;
+        q.query_map(params![account, executed], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?
+    };
+    let here = |f: &String, u: &u32| f == from && *u == uid;
+    for (entry, text) in entries {
+        let Ok(action) = serde_json::from_str::<Action>(&text) else {
+            continue;
+        };
+        let moved = match action {
+            Action::SetFlags {
+                folder,
+                uid: u,
+                add,
+                remove,
+                ..
+            } if here(&folder, &u) => Some(Action::SetFlags {
+                folder: to.to_owned(),
+                uidvalidity: validity,
+                uid: new_uid,
+                add,
+                remove,
+            }),
+            Action::Copy {
+                folder,
+                uid: u,
+                target,
+                ..
+            } if here(&folder, &u) => Some(Action::Copy {
+                folder: to.to_owned(),
+                uidvalidity: validity,
+                uid: new_uid,
+                target,
+            }),
+            Action::Expunge { folder, uid: u, .. } if here(&folder, &u) => Some(Action::Expunge {
+                folder: to.to_owned(),
+                uidvalidity: validity,
+                uid: new_uid,
+            }),
+            Action::Move {
+                folder,
+                uid: u,
+                target,
+                add,
+                remove,
+                ..
+            } if here(&folder, &u) => {
+                if target == to {
+                    tx.execute(
+                        "UPDATE messages SET moving_to = NULL, moving_entry = NULL \
+                         WHERE moving_entry = ?1",
+                        [entry],
+                    )?;
+                    if add.is_empty() && remove.is_empty() {
+                        tx.execute("DELETE FROM queue WHERE id = ?1", [entry])?;
+                        None
+                    } else {
+                        Some(Action::SetFlags {
+                            folder: to.to_owned(),
+                            uidvalidity: validity,
+                            uid: new_uid,
+                            add,
+                            remove,
+                        })
+                    }
+                } else {
+                    Some(Action::Move {
+                        folder: to.to_owned(),
+                        uidvalidity: validity,
+                        uid: new_uid,
+                        target,
+                        add,
+                        remove,
+                    })
+                }
+            }
+            _ => None,
+        };
+        if let Some(action) = moved {
+            rewrite(tx, entry, &action)?;
+        }
+    }
+    Ok(())
+}
+
 /// Flags einer Zeile ändern (mit den abgeleiteten Spalten).
 fn apply_flags(tx: &Transaction<'_>, id: i64, flags: &[String]) -> Result<()> {
     tx.execute(
@@ -444,16 +541,24 @@ impl Store {
             ) else {
                 return Ok(Vec::new());
             };
-            let Some((id, moving_to)) = tx
+            let Some((id, moving_to, moving_entry)) = tx
                 .query_row(
-                    "SELECT id, moving_to FROM messages WHERE folder = ?1 AND uid = ?2",
+                    "SELECT id, moving_to, moving_entry FROM messages WHERE folder = ?1 AND uid = ?2",
                     params![from_id.0, uid],
-                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)),
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, Option<i64>>(1)?,
+                            r.get::<_, Option<i64>>(2)?,
+                        ))
+                    },
                 )
                 .optional()?
             else {
                 return Ok(Vec::new());
             };
+            // Während der Ausführung gestrichen und neu verschoben: Der neue Eintrag führt.
+            let newer = moving_entry.filter(|e| *e != entry);
             // Wohin will der Nutzer die Mail jetzt? Gestrichen = nach Hause.
             let wanted = match &current {
                 Some(Action::Move { .. }) => moving_to.map_or(from_id, FolderId),
@@ -486,12 +591,29 @@ impl Store {
                 "DELETE FROM messages WHERE folder = ?1 AND uid = ?2",
                 params![target_id.0, new_uid],
             )?;
-            tx.execute(
-                "UPDATE messages SET folder = ?2, uid = ?3, moving_to = NULL, moving_entry = NULL \
-                 WHERE id = ?1",
-                params![id, target_id.0, new_uid],
-            )?;
-            if wanted != target_id
+            if newer.is_some() {
+                tx.execute(
+                    "UPDATE messages SET folder = ?2, uid = ?3 WHERE id = ?1",
+                    params![id, target_id.0, new_uid],
+                )?;
+            } else {
+                tx.execute(
+                    "UPDATE messages SET folder = ?2, uid = ?3, moving_to = NULL, \
+                     moving_entry = NULL WHERE id = ?1",
+                    params![id, target_id.0, new_uid],
+                )?;
+            }
+            if let Some((target_folder, Some(validity))) = folder(tx, target_id)? {
+                repoint(
+                    tx,
+                    account.as_str(),
+                    (from, *uid),
+                    (&target_folder, validity, new_uid),
+                    entry,
+                )?;
+            }
+            if newer.is_none()
+                && wanted != target_id
                 && let Some((target_folder, Some(validity))) = folder(tx, target_id)?
                 && let Some((wanted_name, _)) = folder(tx, wanted)?
             {
@@ -540,6 +662,44 @@ impl Store {
                 )?;
             }
             Ok(())
+        })
+    }
+
+    /// Überträgt eine Mail in ein anderes Konto (Drag & Drop): reiht dort `Append` mit ihrem
+    /// Inhalt ein. `false`, wenn der Inhalt (noch) nicht im Cache liegt oder das Ziel fehlt. Die
+    /// Inhalts-Datei bleibt erhalten, bis das Anhängen gelaufen ist.
+    pub fn queue_transfer(
+        &self,
+        to: &AccountId,
+        id: i64,
+        target: FolderId,
+        flags: &[String],
+        now: i64,
+    ) -> Result<bool> {
+        self.tx(|tx| {
+            let found: Option<(Option<String>, Option<i64>)> = tx
+                .query_row(
+                    "SELECT body, internal_date FROM messages WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let (Some((Some(blob), internal_date)), Some((name, _))) = (found, folder(tx, target)?)
+            else {
+                return Ok(false);
+            };
+            enqueue(
+                tx,
+                to.as_str(),
+                &Action::Append {
+                    folder: name,
+                    blob,
+                    flags: flags.to_vec(),
+                    internal_date,
+                },
+                now,
+            )?;
+            Ok(true)
         })
     }
 

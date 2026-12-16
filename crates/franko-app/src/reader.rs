@@ -120,6 +120,11 @@ pub struct ListState {
     pub offset: f32,
     pub height: f32,
     pub selected: Option<i64>,
+    /// Mehrfachauswahl (M08): Zeilen zusätzlich zur `selected` (Strg+Klick, Shift+Klick, Strg+A).
+    /// Leer heißt: nur `selected`.
+    pub marked: std::collections::BTreeSet<i64>,
+    /// Ausgangspunkt für Shift+Klick und Shift+Pfeil.
+    pub anchor: Option<i64>,
     /// Zählt Neuladungen hoch; ältere Ergebnisse werden verworfen.
     pub generation: u64,
     /// Zählt angekommene Ladevorgänge (eine lokale Änderung, die währenddessen geschrieben wurde,
@@ -235,6 +240,111 @@ impl ListState {
 
     pub fn index_of(&self, id: i64) -> Option<usize> {
         self.ids.iter().position(|i| *i == id)
+    }
+
+    /// Ausgewählte Zeilen in Listenreihenfolge (Mails und Konversationen).
+    pub fn selection(&self) -> Vec<i64> {
+        if self.marked.is_empty() {
+            return self.selected.into_iter().collect();
+        }
+        self.ids
+            .iter()
+            .copied()
+            .filter(|id| self.marked.contains(id))
+            .collect()
+    }
+
+    pub fn is_selected(&self, key: i64) -> bool {
+        self.selected == Some(key) || self.marked.contains(&key)
+    }
+
+    /// Mehr als eine Zeile ausgewählt?
+    pub fn multiple(&self) -> bool {
+        self.marked.len() > 1
+    }
+
+    /// Eine Zeile allein auswählen.
+    pub fn select_single(&mut self, key: i64) {
+        self.selected = Some(key);
+        self.marked.clear();
+        self.anchor = Some(key);
+    }
+
+    /// Strg+Klick: Zeile dazu oder weg. Die zuletzt dazugenommene Zeile steht in der Vorschau.
+    pub fn toggle_marked(&mut self, key: i64) {
+        let mut set: std::collections::BTreeSet<i64> = if self.marked.is_empty() {
+            self.selected.into_iter().collect()
+        } else {
+            std::mem::take(&mut self.marked)
+        };
+        if set.remove(&key) {
+            if self.selected == Some(key) {
+                self.selected = self.ids.iter().rev().find(|id| set.contains(id)).copied();
+            }
+        } else {
+            set.insert(key);
+            self.selected = Some(key);
+        }
+        self.anchor = Some(key);
+        if set.len() > 1 {
+            self.marked = set;
+        } else {
+            self.selected = set.first().copied();
+        }
+    }
+
+    /// Shift+Klick bzw. Shift+Pfeil: Bereich vom Ausgangspunkt bis `key`.
+    pub fn select_range(&mut self, key: i64) {
+        let anchor = self.anchor.or(self.selected).unwrap_or(key);
+        let (Some(a), Some(b)) = (self.index_of(anchor), self.index_of(key)) else {
+            self.select_single(key);
+            return;
+        };
+        let (from, to) = if a <= b { (a, b) } else { (b, a) };
+        self.marked = self.ids[from..=to].iter().copied().collect();
+        self.selected = Some(key);
+        self.anchor = Some(anchor);
+        if self.marked.len() <= 1 {
+            self.marked.clear();
+        }
+    }
+
+    /// Strg+A: alles.
+    pub fn select_all(&mut self) {
+        self.marked = self.ids.iter().copied().collect();
+        if self.selected.is_none() {
+            self.selected = self.ids.first().copied();
+        }
+        if self.marked.len() <= 1 {
+            self.marked.clear();
+        }
+    }
+
+    /// Nach dem Neuladen: verschwundene Zeilen aus der Auswahl nehmen.
+    pub fn prune_selection(&mut self) {
+        let ids: std::collections::HashSet<i64> = self.ids.iter().copied().collect();
+        self.marked.retain(|k| ids.contains(k));
+        if self.marked.len() <= 1 {
+            self.marked.clear();
+        }
+    }
+
+    /// Mail-IDs hinter einer Auswahl: Konversationen stehen für ihre Mails in dieser Ansicht
+    /// (ohne eigene Antworten aus Gesendet); doppelte fallen weg.
+    pub fn mails_of(&self, keys: &[i64]) -> Vec<i64> {
+        let mut out = Vec::new();
+        for key in keys {
+            if is_thread(*key) {
+                if let Some(entry) = self.threads.entries.get(key) {
+                    out.extend(entry.targets());
+                }
+            } else {
+                out.push(*key);
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|id| seen.insert(*id));
+        out
     }
 
     /// Nachbar der Auswahl (`delta` Zeilen weiter), am Rand begrenzt; ohne Auswahl die erste
@@ -975,6 +1085,41 @@ mod tests {
                 .replace("\r\n", "\n")
                 .into_bytes()
         }
+    }
+
+    #[test]
+    fn multi_selection_with_ctrl_shift_and_all() {
+        let mut l = ListState {
+            ids: Arc::new(vec![10, 20, 30, 40, 50]),
+            ..ListState::default()
+        };
+        l.select_single(20);
+        assert_eq!(l.selection(), [20]);
+        assert!(!l.multiple());
+        // Strg+Klick nimmt dazu und wieder weg.
+        l.toggle_marked(40);
+        assert_eq!(l.selection(), [20, 40]);
+        assert_eq!(l.selected, Some(40));
+        l.toggle_marked(40);
+        assert_eq!(l.selection(), [20]);
+        assert_eq!(l.selected, Some(20));
+        // Shift+Klick: Bereich vom Ausgangspunkt (zuletzt geklickt) bis hier.
+        l.select_single(20);
+        l.select_range(40);
+        assert_eq!(l.selection(), [20, 30, 40]);
+        l.select_range(10);
+        assert_eq!(l.selection(), [10, 20]);
+        assert!(l.is_selected(10) && !l.is_selected(30));
+        // Strg+A und danach ein einfacher Klick.
+        l.select_all();
+        assert_eq!(l.selection().len(), 5);
+        l.select_single(30);
+        assert_eq!(l.selection(), [30]);
+        // Verschwundene Zeilen fallen aus der Auswahl.
+        l.select_all();
+        l.ids = Arc::new(vec![30]);
+        l.prune_selection();
+        assert_eq!(l.selection(), [30]);
     }
 
     #[test]
