@@ -527,7 +527,7 @@ fn list_100k() {
 
     let id = store.message_ids(&[folder], ListQuery::default()).unwrap()[49_999];
     let start = Instant::now();
-    let fetched = franko_app::reader::fetch(&store, id).unwrap();
+    let fetched = franko_app::reader::fetch(&store, id, &[]).unwrap();
     let show = start.elapsed();
     println!("Mail anzeigen: {show:?}");
     assert!(fetched.mail.is_some());

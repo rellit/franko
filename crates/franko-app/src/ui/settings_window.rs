@@ -1,8 +1,10 @@
 //! Einstellungsfenster (vorläufig): Seiten „Darstellung“ (Farbschema, M00) und „Lesen“
-//! (als gelesen markieren, M04). Die vollständigen Einstellungen kommen in M14.
+//! (als gelesen markieren, M04; Fassung und externe Inhalte, M05). Die vollständigen
+//! Einstellungen kommen in M14.
 
-use franko_core::settings::{ColorScheme, MarkRead, Settings};
-use iced::widget::{button, column, container, row};
+use franko_core::external::ExternalContent;
+use franko_core::settings::{ColorScheme, MarkRead, Preferred, Settings};
+use iced::widget::{button, column, container, row, scrollable};
 use iced::{Alignment, Element, Length};
 
 use super::{Ui, style};
@@ -24,6 +26,24 @@ pub const MARK_READ_OPTIONS: [(&str, MarkRead); 4] = [
     ("Nach 5 Sekunden", MarkRead::AfterSeconds(5)),
     ("Nie automatisch", MarkRead::Never),
 ];
+
+/// Beschriftungen „Bevorzugte Fassung“.
+pub const PREFER_OPTIONS: [(&str, Preferred); 2] =
+    [("HTML", Preferred::Html), ("Nur Text", Preferred::Text)];
+
+/// Beschriftungen „Externe Inhalte“.
+pub const EXTERNAL_OPTIONS: [(&str, ExternalContent); 3] = [
+    ("Nie automatisch", ExternalContent::Never),
+    (
+        "Vertrauenswürdige Absender",
+        ExternalContent::TrustedSenders,
+    ),
+    ("Immer", ExternalContent::Always),
+];
+
+/// Hinweis, wenn nichts freigegeben ist.
+pub const NO_APPROVALS: &str =
+    "Noch keine Freigaben – sie entstehen über die Leiste in einer Mail.";
 
 /// Inhalt des Einstellungsfensters.
 pub fn view<'a>(ui: Ui<'a>, settings: &Settings, page: Page) -> Element<'a, Message> {
@@ -143,7 +163,71 @@ pub fn view<'a>(ui: Ui<'a>, settings: &Settings, page: Page) -> Element<'a, Mess
                 ),
             ]
             .spacing(ui.gap(2));
-            column![ui.text("Lesen", scale.preview_subject, p.text), marks, font]
+            let mut prefer = column![ui.text("BEVORZUGTE FASSUNG", scale.label, p.text_tertiary)]
+                .spacing(ui.gap(2));
+            for (label, value) in PREFER_OPTIONS {
+                prefer = prefer.push(option(
+                    label,
+                    settings.reading.prefer == value,
+                    Message::PreferSelected(value),
+                ));
+            }
+            let mut external = column![ui.text("EXTERNE INHALTE", scale.label, p.text_tertiary)]
+                .spacing(ui.gap(2));
+            for (label, value) in EXTERNAL_OPTIONS {
+                external = external.push(option(
+                    label,
+                    settings.reading.external == value,
+                    Message::ExternalSelected(value),
+                ));
+            }
+            external = external.push(ui.text(
+                "Im Spam lädt Franko nie automatisch.",
+                scale.meta,
+                p.text_tertiary,
+            ));
+            let approved = &settings.reading.approved;
+            let mut list = column![ui.text("FREIGEGEBENE ABSENDER", scale.label, p.text_tertiary)]
+                .spacing(ui.gap(1));
+            let entries = approved
+                .senders
+                .iter()
+                .map(|s| (s.clone(), s.clone()))
+                .chain(
+                    approved
+                        .domains
+                        .iter()
+                        .map(|d| (format!("@{d}"), d.clone())),
+                );
+            let mut any = false;
+            for (label, entry) in entries {
+                any = true;
+                list = list.push(
+                    row![
+                        ui.text(label, scale.mail_body, p.text).width(Length::Fill),
+                        ui.tip(
+                            button(ui.icon(Icon::X, t.size.icon_small, p.text_secondary))
+                                .padding(ui.gap(1))
+                                .on_press(Message::ApprovalRemoved(entry))
+                                .style(style::flat_button(p, t.radius.small)),
+                            "Freigabe entfernen",
+                        ),
+                    ]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::Center),
+                );
+            }
+            if !any {
+                list = list.push(ui.text(NO_APPROVALS, scale.meta, p.text_tertiary));
+            }
+            column![
+                ui.text("Lesen", scale.preview_subject, p.text),
+                marks,
+                prefer,
+                font,
+                external,
+                list
+            ]
         }
     };
     let page = content
@@ -161,7 +245,7 @@ pub fn view<'a>(ui: Ui<'a>, settings: &Settings, page: Page) -> Element<'a, Mess
             .height(Length::Fill)
             .style(style::surface(p.sidebar, p.text)),
         ui.vline(),
-        container(page)
+        container(scrollable(page).height(Length::Fill))
             .width(Length::Fill)
             .height(Length::Fill)
             .style(style::surface(p.background, p.text)),

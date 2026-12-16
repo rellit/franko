@@ -24,6 +24,8 @@ type Span<'a> = text::Span<'a, String, Font>;
 /// Ein Textblock aus Stücken, von denen manche Links sind.
 pub struct LinkText<'a, Message> {
     spans: Vec<Span<'a>>,
+    /// Der ganze Text (für Widget-Operationen: Tests, Barrierefreiheit).
+    plain: String,
     hash: u64,
     size: f32,
     font: Font,
@@ -59,6 +61,7 @@ impl<'a, Message> LinkText<'a, Message> {
             .collect();
         Self {
             spans,
+            plain: pieces.iter().map(|(text, _)| text.as_str()).collect(),
             hash: hasher.finish(),
             size,
             font,
@@ -94,6 +97,16 @@ impl<Message> Widget<Message, Theme, Renderer> for LinkText<'_, Message> {
 
     fn state(&self) -> tree::State {
         tree::State::new(State::default())
+    }
+
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        operation.text(None, layout.bounds(), &self.plain);
     }
 
     fn layout(

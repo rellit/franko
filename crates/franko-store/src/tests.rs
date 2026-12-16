@@ -465,3 +465,44 @@ fn old_cache_gets_texts_backfilled() {
     drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn wrote_to_finds_recipients_in_sent_folders() {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    s.sync_folder_list(&a, &[folder("INBOX"), folder("Sent")])
+        .unwrap();
+    let inbox = s.folder_id(&a, "INBOX").unwrap().unwrap();
+    let sent = s.folder_id(&a, "Sent").unwrap().unwrap();
+    let mut out = header(1, &["\\Seen"], 10);
+    out.envelope.to = vec![Address {
+        name: Some("Bob".into()),
+        mailbox: Some("Bob".into()),
+        host: Some("Example.ORG".into()),
+    }];
+    out.envelope.cc = vec![Address {
+        name: None,
+        mailbox: Some("carla".into()),
+        host: Some("example.org".into()),
+    }];
+    s.upsert_headers(sent, &[out]).unwrap();
+    let mut incoming = header(1, &[], 10);
+    incoming.envelope.to = vec![Address {
+        name: None,
+        mailbox: Some("dora".into()),
+        host: Some("example.org".into()),
+    }];
+    s.upsert_headers(inbox, &[incoming]).unwrap();
+    assert!(s.wrote_to(&[sent], "bob@example.org").unwrap());
+    assert!(s.wrote_to(&[sent], "CARLA@example.org").unwrap());
+    assert!(
+        !s.wrote_to(&[sent], "dora@example.org").unwrap(),
+        "nur Gesendet zählt"
+    );
+    assert!(
+        !s.wrote_to(&[sent], "ob@example.org").unwrap(),
+        "ganze Adresse"
+    );
+    assert!(!s.wrote_to(&[], "bob@example.org").unwrap());
+    assert!(!s.wrote_to(&[sent], "kein-at").unwrap());
+}

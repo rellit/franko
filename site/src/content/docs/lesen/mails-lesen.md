@@ -19,9 +19,13 @@ Ein zweiter Klick auf **Details** oder **Quelltext** führt zurück zum Text.
 
 ## HTML oder Text
 
-Viele Mails enthalten zwei Fassungen: eine formatierte (HTML) und eine reine Textfassung. Franko zeigt standardmäßig die HTML-Fassung. Mit dem Umschalter **HTML / Text** im Mailkopf wechselst du für diese Mail; die Vorgabe änderst du unter **Einstellungen → Lesen**.
+Viele Mails enthalten zwei Fassungen: eine formatierte (HTML) und eine reine Textfassung. Franko zeigt standardmäßig die HTML-Fassung. Mit dem Umschalter **HTML / Text** im Mailkopf wechselst du für diese Mail; die Vorgabe änderst du unter **Einstellungen → Lesen → Bevorzugte Fassung** (*HTML* oder *Nur Text*). Den Umschalter gibt es nur bei Mails, die überhaupt eine HTML-Fassung haben.
 
-HTML-Mails zeigt Franko immer **ohne Skripte, Formulare und eingebettete Seiten**. Bilder und andere Inhalte aus dem Internet lädt es erst nach deiner Freigabe – siehe [Bilder und Datenschutz](../bilder-und-datenschutz/).
+HTML-Mails zeigt Franko immer **ohne Skripte, Formulare und eingebettete Seiten**, auf weißem Grund – so, wie die meisten Absender sie gestaltet haben. Bilder und andere Inhalte aus dem Internet lädt es erst nach deiner Freigabe – siehe [Bilder und Datenschutz](../bilder-und-datenschutz/). Bilder, die in der Mail selbst stecken (etwa ein Logo), erscheinen an ihrer Stelle im Text und nicht noch einmal in der Anhangleiste; in der Textfassung stehen sie dort als normale Anhänge.
+
+Text aus der HTML-Fassung lässt sich noch nicht markieren. Zum Kopieren auf **Text** umschalten.
+
+Lässt sich eine HTML-Mail ausnahmsweise nicht darstellen, zeigt Franko mit einem kurzen Hinweis die Textfassung.
 
 Reine Textmails zeigt Franko in einer Proportionalschrift oder, wenn du das unter **Einstellungen → Lesen** einstellst, in einer Schrift mit fester Zeichenbreite. Zitierte Passagen (Zeilen mit `>`) sind je nach Ebene farbig abgesetzt, Links sind anklickbar.
 

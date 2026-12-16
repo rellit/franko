@@ -16,12 +16,12 @@
 
 ## Abnahmekriterien
 
-- [ ] Korpus von HTML-Mails rendert ohne Absturz; Snapshot-Vergleich für 20 Referenz-Mails.
-- [ ] Bei Regel „Nie“ erreicht kein einziger Request den Test-HTTP-Server (Test zählt Requests).
-- [ ] „Einmal laden“ lädt nur für diese Mail; „Immer für diesen Absender“ wirkt auf die nächste Mail desselben Absenders (Test).
-- [ ] `<script>`, `onload=`, `<form>`, `<iframe>` werden entfernt (Unit-Tests mit Angriffs-Fixtures).
-- [ ] `cid:`-Bilder erscheinen ohne Netz.
-- [ ] Requests tragen weder Cookies noch Referrer (Test-Server prüft Header).
+- [x] Korpus von HTML-Mails rendert ohne Absturz; Snapshot-Vergleich für 20 Referenz-Mails. — `franko-html/tests/engine.rs::corpus_renders_and_matches_snapshots` (Korpus `tests/fixtures/html/01–20`, Vergleich als Graustufen-Miniatur mit Toleranz), dazu `hidpi_tiles_cover_the_document`, `renderer_thread_serves_layout_tiles_and_links`.
+- [x] Bei Regel „Nie“ erreicht kein einziger Request den Test-HTTP-Server (Test zählt Requests). — `franko-app/tests/html.rs::rule_never_sends_no_request`; Spam: `spam_never_loads_automatically`.
+- [x] „Einmal laden“ lädt nur für diese Mail; „Immer für diesen Absender“ wirkt auf die nächste Mail desselben Absenders (Test). — `html.rs::load_once_and_always_for_sender`; Domain und Entfernen: `always_for_domain_and_removal`; „Vertrauenswürdige Absender“: `trusted_senders_include_people_you_wrote_to`; Regellogik: `franko-core/src/external.rs` (Unit-Tests).
+- [x] `<script>`, `onload=`, `<form>`, `<iframe>` werden entfernt (Unit-Tests mit Angriffs-Fixtures). — `franko-html/src/sanitize.rs` (Unit-Tests), `engine.rs::scripts_never_reach_the_engine_and_links_resolve`, Fixture `07-angriff-skripte.html`.
+- [x] `cid:`-Bilder erscheinen ohne Netz. — `engine.rs::cid_images_appear_without_network` (Pixel geprüft), `html.rs::cid_images_without_network` (App: keine Leiste, kein Request, nicht doppelt als Anhang).
+- [x] Requests tragen weder Cookies noch Referrer (Test-Server prüft Header). — `franko-net/src/http.rs::no_cookies_no_referrer_no_agent` (Server setzt Cookie, Weiterleitung), `html.rs::load_once_and_always_for_sender` (Kopfzeilen der App-Requests); Limits: `limits_and_errors`.
 
 ## Tests
 
@@ -32,3 +32,11 @@ Sanitizer-Unit-Tests, Snapshot-Tests der Engine, lokaler Test-HTTP-Server.
 `lesen/mails-lesen.md` (HTML/Text), `lesen/bilder-und-datenschutz.md`.
 
 ## Offene Punkte
+
+- **Engine:** Blitz 0.3.0-beta.7 (ADR 0002, angenommen); MPL-2.0 nur für die Stylo-Familie freigegeben (`deny.toml`, `about.toml`). Der Praxistest mit echten Mails des Maintainers steht noch aus (ADR 0002).
+- **„Nie automatisch“:** Ausdrücklich freigegebene Absender/Domains laden auch bei „Nie“ – sonst wären „Immer für diesen Absender/diese Domain“ bei der Standardregel wirkungslos. In Hilfe und HILFE-ANNAHMEN so beschrieben.
+- **Regel pro Konto:** wirkt (`[account] images`, Standard „wie global“), die Einstellungsseite dafür kommt mit M14.
+- **Netz:** kein System-Proxy, keine Sperre für Adressen im lokalen Netz; Zeitlimit 20 s, 8 MB je Inhalt, höchstens 64 Adressen und 3 Abrufrunden je Mail.
+- **Bereinigung:** `<link rel=stylesheet>` wird entfernt (nur `<style>` und Inline-Stile wirken); externe Schriften per `@font-face` gelten als externer Inhalt.
+- **Darstellung:** Text in der HTML-Fassung ist nicht markierbar (Hinweis in der Hilfe: auf „Text“ umschalten). Skalierung folgt dem Hauptfenster; Mail-Fenster auf einem Bildschirm mit anderer Skalierung werden mit der des Hauptfensters gerendert. Kacheln 512 px hoch, Dokumente höchstens 60 000 px.
+- **Lokal:** Docker-Integrationstests liefen hier nicht (Kernelmodule nach Update); in CI grün.

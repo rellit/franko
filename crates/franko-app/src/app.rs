@@ -31,6 +31,9 @@ use crate::ui::{self, Ui};
 use crate::ui::{mail_view, main_window, virtual_list};
 use crate::wizard::{self, Wizard, WizardMessage};
 
+mod html;
+pub use html::{HtmlMsg, Release};
+
 /// Welche Art Fenster eine Fenster-ID ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowKind {
@@ -43,7 +46,7 @@ pub enum WindowKind {
 }
 
 /// Wo eine Mail angezeigt wird.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Pane {
     Preview,
     Window(window::Id),
@@ -133,6 +136,10 @@ pub enum Message {
     OpenWindow(i64),
     MailLoaded(Pane, i64, Result<Fetched, String>),
     Reader(Pane, ReaderMsg),
+    /// HTML-Fassung einer Mail (Layout, Kacheln, externe Inhalte).
+    Html(Pane, HtmlMsg),
+    /// Skalierung des Bildschirms (beim Öffnen und bei Änderung).
+    ScaleFactor(f32),
     /// Link aus einer Mail im Browser öffnen.
     OpenLink(String),
     /// Anhang bzw. Rohmail nach `path` schreiben (nach dem Dateidialog; Tests direkt).
@@ -145,6 +152,12 @@ pub enum Message {
     FlagsWritten(AccountId, Result<(), String>),
     MarkReadSelected(MarkRead),
     MonospaceSelected(bool),
+    /// Einstellungen → Lesen → Bevorzugte Fassung.
+    PreferSelected(franko_core::settings::Preferred),
+    /// Einstellungen → Lesen → Externe Inhalte (global).
+    ExternalSelected(franko_core::external::ExternalContent),
+    /// Freigabe (Absender oder Domain) entfernen.
+    ApprovalRemoved(String),
     SettingsPage(ui::settings_window::Page),
     /// Taste in einem Fenster (nicht von einem Widget verbraucht).
     Key(window::Id, Key, Modifiers),
@@ -210,6 +223,14 @@ pub struct Franko {
     pub settings_page: ui::settings_window::Page,
     /// Feste Uhrzeit für Tests und Screenshots; sonst die Systemzeit.
     clock: Option<ZonedDateTime>,
+    /// Render-Thread für HTML-Mails.
+    html: franko_html::Renderer,
+    /// HTTP-Client für externe Inhalte (ohne Cookies, Referrer, User-Agent).
+    fetcher: Option<franko_net::http::Fetcher>,
+    /// Skalierung des Hauptfensters (Gerätepixel je logischem Pixel).
+    scale: f32,
+    /// Breite der HTML-Ansicht je Anzeige, wie das Widget sie gemeldet hat.
+    html_width: HashMap<Pane, f32>,
 }
 
 impl Franko {
@@ -249,6 +270,12 @@ impl Franko {
             focus: Area::default(),
             settings_page: ui::settings_window::Page::default(),
             clock: None,
+            html: franko_html::Renderer::spawn(franko_html::BlitzEngine::with_system_fonts),
+            fetcher: franko_net::http::Fetcher::new(Duration::from_secs(20))
+                .inspect_err(|e| tracing::warn!(error = %e, "HTTP-Client nicht verfügbar"))
+                .ok(),
+            scale: 1.0,
+            html_width: HashMap::new(),
         })
     }
 
@@ -347,7 +374,11 @@ impl Franko {
             }
             Message::WindowOpened(id, kind) => {
                 self.windows.insert(id, kind);
-                Task::none()
+                if kind == WindowKind::Main {
+                    window::scale_factor(id).map(Message::ScaleFactor)
+                } else {
+                    Task::none()
+                }
             }
             Message::WindowClosed(id) => match self.windows.remove(&id) {
                 // Das Hauptfenster schließen beendet Franko.
@@ -362,6 +393,7 @@ impl Franko {
                 }
                 Some(WindowKind::Mail) => {
                     self.mail_windows.remove(&id);
+                    self.html_width.remove(&Pane::Window(id));
                     Task::none()
                 }
                 _ => Task::none(),
@@ -527,6 +559,14 @@ impl Franko {
             Message::OpenWindow(id) => self.open_mail_window(id),
             Message::MailLoaded(pane, id, result) => self.mail_loaded(pane, id, result),
             Message::Reader(pane, msg) => self.reader_update(pane, msg),
+            Message::Html(pane, msg) => self.html_update(pane, msg),
+            Message::ScaleFactor(scale) => {
+                if (scale - self.scale).abs() < 0.01 || !(0.5..=4.0).contains(&scale) {
+                    return Task::none();
+                }
+                self.scale = scale;
+                Task::batch(self.panes().into_iter().map(|p| self.html_layout(p)))
+            }
             Message::OpenLink(url) => {
                 let lower = url.to_ascii_lowercase();
                 if !["https://", "http://", "mailto:"]
@@ -589,6 +629,21 @@ impl Franko {
             }
             Message::MonospaceSelected(value) => {
                 self.settings.reading.monospace = value;
+                self.save_settings();
+                Task::none()
+            }
+            Message::PreferSelected(value) => {
+                self.settings.reading.prefer = value;
+                self.save_settings();
+                Task::none()
+            }
+            Message::ExternalSelected(value) => {
+                self.settings.reading.external = value;
+                self.save_settings();
+                Task::none()
+            }
+            Message::ApprovalRemoved(entry) => {
+                self.settings.reading.approved.remove(&entry);
                 self.save_settings();
                 Task::none()
             }
@@ -837,8 +892,9 @@ impl Franko {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
+        let sent = self.source_folders(Source::Shared(Role::Sent));
         Task::perform(
-            engines::blocking(move || reader::fetch(&store, id)),
+            engines::blocking(move || reader::fetch(&store, id, &sent)),
             move |r| Message::MailLoaded(pane, id, r),
         )
     }
@@ -867,7 +923,10 @@ impl Franko {
                 match fetched.mail {
                     Some(mail) => {
                         r.state = MailState::Ready(mail);
-                        self.schedule_mark_read(pane, id)
+                        Task::batch([
+                            self.html_prepare(pane, fetched.wrote_to_sender),
+                            self.schedule_mark_read(pane, id),
+                        ])
                     }
                     None => match r.location() {
                         Some((folder, uid)) => {
@@ -1681,6 +1740,9 @@ fn key_event(
             iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
             iced::event::Status::Ignored,
         ) => Some(Message::Key(window, key, modifiers)),
+        (iced::Event::Window(window::Event::Rescaled(scale)), _) => {
+            Some(Message::ScaleFactor(scale))
+        }
         _ => None,
     }
 }

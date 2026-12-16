@@ -542,6 +542,37 @@ impl Store {
         Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
     }
 
+    /// Gibt es in diesen Ordnern (Gesendet) eine Mail an diese Adresse (An, Cc oder Bcc)?
+    /// Für die Bilder-Regel „Vertrauenswürdige Absender“.
+    pub fn wrote_to(&self, folders: &[FolderId], address: &str) -> Result<bool> {
+        let Some((mailbox, host)) = address.trim().rsplit_once('@') else {
+            return Ok(false);
+        };
+        if folders.is_empty() {
+            return Ok(false);
+        }
+        // Gespeichert als JSON wie `{"mailbox":"anna","host":"example.org"}`.
+        let probe = json(&Address {
+            name: None,
+            mailbox: Some(mailbox.to_lowercase()),
+            host: Some(host.to_lowercase()),
+        });
+        let probe = probe
+            .trim_start_matches('{')
+            .trim_end_matches('}')
+            .to_owned();
+        let ids = folders
+            .iter()
+            .map(|f| f.0.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let sql = format!(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE folder IN ({ids}) AND \
+             (instr(lower(to_), ?1) > 0 OR instr(lower(cc), ?1) > 0 OR instr(lower(bcc), ?1) > 0))"
+        );
+        Ok(self.conn().query_row(&sql, params![probe], |r| r.get(0))?)
+    }
+
     /// Eine Zeile.
     pub fn summary(&self, id: i64) -> Result<Option<MessageSummary>> {
         Ok(self.summaries(&[id])?.pop())
