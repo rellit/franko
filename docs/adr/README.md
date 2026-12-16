@@ -15,3 +15,4 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0009](0009-krypto.md) | OpenPGP mit rPGP, S/MIME mit `cms` | angenommen – offene Punkte: bzip2-Lizenz, RSA-Advisory |
 | [0010](0010-verbindungsschicht.md) | Verbindungsschicht: `franko-net`, eigener SMTP-Client, rustls mit ring | angenommen – offener Punkt: Post-Quanten-Schlüsselaustausch |
 | [0011](0011-sync-engine.md) | Sync-Engine und Cache: Arbeits- und Push-Verbindung, Abgleich mit QRESYNC/CONDSTORE/UID-Vergleich, Cache-Ablage | angenommen |
+| [0012](0012-statusleiste-und-schlanker-mailkopf.md) | Statusleiste, Vorrang für geöffnete Mails, schlanker Mailkopf mit „…“-Menü | angenommen |

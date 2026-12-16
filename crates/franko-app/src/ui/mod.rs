@@ -2,11 +2,13 @@
 
 pub mod account_window;
 pub mod compose_window;
+pub mod focus;
 pub mod html_view;
 pub mod link_text;
 pub mod mail_view;
 pub mod main_window;
 pub mod markdown;
+pub mod menu_button;
 pub mod passwords_window;
 pub mod roles_page;
 pub mod settings_window;

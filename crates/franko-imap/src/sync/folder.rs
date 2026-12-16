@@ -14,7 +14,7 @@ use crate::session::Session;
 /// So viele Kopfdaten schreibt der Abgleich je Transaktion.
 const BATCH: usize = 500;
 /// So viele Inhalte holt ein FETCH beim Vorabladen.
-const BODY_BATCH: usize = 20;
+pub(crate) const BODY_BATCH: usize = 20;
 /// Größere Mails (meist mit Anhängen) lädt Franko erst bei Bedarf.
 pub const PREFETCH_MAX_SIZE: u32 = 1024 * 1024;
 
@@ -87,12 +87,15 @@ pub(crate) struct Report {
 /// Gleicht einen Ordner ab: UIDVALIDITY prüfen, Änderungen und Löschungen übernehmen, neue Mails
 /// holen. Mit QRESYNC kommt alles in der Antwort auf EXAMINE, mit CONDSTORE nur die seit dem
 /// letzten Mal geänderten Flags, sonst vergleicht Franko alle UIDs und Flags.
+///
+/// `progress(geholt, erwartet)` meldet neue Kopfdaten, während sie ankommen.
 pub(crate) async fn sync_folder(
     s: &mut Session,
     store: &Store,
     folder: &Folder,
     caps: Caps,
     now: i64,
+    progress: &mut (dyn FnMut(usize, usize) + Send),
 ) -> Result<Report, SyncError> {
     let id = folder.id;
     let mut state = store.folder_state(id)?;
@@ -212,7 +215,12 @@ pub(crate) async fn sync_folder(
         .map_or(after_cache, |next| next.min(after_cache));
     let maybe_new = info.exists > 0 && info.uidnext.is_none_or(|next| start < next);
     if maybe_new {
-        report.new += fetch_headers(s, store, folder, start, caps.condstore).await?;
+        // Grob: was der Server mehr hat als der Cache (nach neuem UIDVALIDITY alles).
+        let local = if report.reset { 0 } else { folder.total };
+        let expected = info.exists.saturating_sub(local) as usize;
+        progress(0, expected);
+        let mut on_batch = |n: usize| progress(n, expected.max(n));
+        report.new += fetch_headers(s, store, folder, start, caps.condstore, &mut on_batch).await?;
     }
 
     // 3. Stand merken.
@@ -250,6 +258,7 @@ async fn fetch_headers(
     folder: &Folder,
     start: u32,
     condstore: bool,
+    progress: &mut (dyn FnMut(usize) + Send),
 ) -> Result<usize, SyncError> {
     let items = if condstore {
         "(UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE MODSEQ \
@@ -273,7 +282,10 @@ async fn fetch_headers(
         batch.push(h);
         if batch.len() >= BATCH && store_error.is_none() {
             match store.upsert_headers(folder.id, &batch) {
-                Ok(()) => written += batch.len(),
+                Ok(()) => {
+                    written += batch.len();
+                    progress(written);
+                }
                 Err(e) => store_error = Some(e),
             }
             batch.clear();
@@ -284,7 +296,9 @@ async fn fetch_headers(
         return Err(e.into());
     }
     store.upsert_headers(folder.id, &batch)?;
-    Ok(written + batch.len())
+    written += batch.len();
+    progress(written);
+    Ok(written)
 }
 
 /// Entfernt Mails, die der Server nicht mehr kennt (UID SEARCH).
@@ -352,42 +366,50 @@ async fn compare_all(
     Ok((changed, removed))
 }
 
-/// Lädt Inhalte jüngerer Mails vorab (bis [`PREFETCH_MAX_SIZE`]).
-pub(crate) async fn prefetch(
+/// Mails ab `since` ohne Inhalt im Cache, die vorab geladen werden (bis
+/// [`PREFETCH_MAX_SIZE`]).
+pub(crate) fn prefetch_uids(
+    store: &Store,
+    folder: &Folder,
+    since: i64,
+) -> Result<Vec<u32>, SyncError> {
+    Ok(store.uids_without_body(folder.id, since, PREFETCH_MAX_SIZE)?)
+}
+
+/// Lädt die Inhalte eines Pakets (höchstens [`BODY_BATCH`] UIDs). `examine`: den Ordner vorher
+/// öffnen (beim ersten Paket und wenn dazwischen ein anderer Ordner offen war).
+pub(crate) async fn fetch_bodies(
     s: &mut Session,
     store: &Store,
-    folders: &[Folder],
-    since: i64,
+    folder: &Folder,
+    uids: &mut [u32],
+    examine: bool,
 ) -> Result<usize, SyncError> {
-    let mut total = 0;
-    for folder in folders {
-        let mut uids = store.uids_without_body(folder.id, since, PREFETCH_MAX_SIZE)?;
-        if uids.is_empty() {
-            continue;
-        }
+    if uids.is_empty() {
+        return Ok(0);
+    }
+    if examine {
         s.run_ok(Command::new("EXAMINE").astring(&folder.info.name))
             .await?;
-        for chunk in uids.chunks_mut(BODY_BATCH) {
-            chunk.sort_unstable();
-            let mut store_error = None;
-            let cmd =
-                Command::new("UID FETCH").raw(&format!("{} (UID BODY.PEEK[])", uid_set(chunk)));
-            s.run_each_ok(cmd, |r| {
-                if let Some(f) = proto::fetch(&r)
-                    && let (Some(uid), Some(body)) = (f.uid, f.body)
-                    && store_error.is_none()
-                {
-                    match store.set_body(folder.id, uid, &body) {
-                        Ok(()) => total += 1,
-                        Err(e) => store_error = Some(e),
-                    }
-                }
-            })
-            .await?;
-            if let Some(e) = store_error {
-                return Err(e.into());
+    }
+    uids.sort_unstable();
+    let mut total = 0;
+    let mut store_error = None;
+    let cmd = Command::new("UID FETCH").raw(&format!("{} (UID BODY.PEEK[])", uid_set(uids)));
+    s.run_each_ok(cmd, |r| {
+        if let Some(f) = proto::fetch(&r)
+            && let (Some(uid), Some(body)) = (f.uid, f.body)
+            && store_error.is_none()
+        {
+            match store.set_body(folder.id, uid, &body) {
+                Ok(()) => total += 1,
+                Err(e) => store_error = Some(e),
             }
         }
+    })
+    .await?;
+    if let Some(e) = store_error {
+        return Err(e.into());
     }
     Ok(total)
 }

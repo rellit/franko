@@ -776,11 +776,7 @@ impl Franko {
                 } else {
                     c.commit_inputs();
                 }
-                let next = if modifiers.shift() {
-                    operation::focus_previous()
-                } else {
-                    operation::focus_next()
-                };
+                let next = crate::ui::focus::cycle(window, !modifiers.shift());
                 Task::batch([next, self.after_change(window)])
             }
             _ => Task::none(),

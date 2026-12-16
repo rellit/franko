@@ -8,7 +8,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{Harness, PASSWORD, account, app, now, secrets_with};
-use franko_app::app::{Franko, HtmlMsg, Message, Pane, Release};
+use franko_app::app::{Franko, HtmlMsg, Message, Pane, ReaderMsg, Release, WindowKind};
 use franko_app::folders::Role;
 use franko_app::reader::{Format, MailState, Source};
 use franko_app::sync::CacheLocation;
@@ -418,8 +418,8 @@ fn cid_images_without_network() {
     assert_eq!(http.count(), 0);
 }
 
-/// Umschalter „HTML / Text“ im Mailkopf; Vorgabe in den Einstellungen; Linkziel in der
-/// Statuszeile.
+/// „Als Text anzeigen“ im „…“-Menü des Mailkopfs; Vorgabe in den Einstellungen; Linkziel in
+/// der Statuszeile.
 #[test]
 fn html_text_toggle_preference_and_link_target() {
     let Setup {
@@ -441,14 +441,61 @@ fn html_text_toggle_preference_and_link_target() {
     {
         let mut ui = h.main_ui();
         ui.find("https://example.org/ziel").expect("Statuszeile");
-        ui.find(mail_view::HTML).expect("Umschalter HTML");
-        ui.find(mail_view::TEXT).expect("Umschalter Text");
+        // Im Kopf stehen keine Umschalter mehr, nur das unauffällige „…“.
+        assert!(ui.find(mail_view::SHOW_TEXT).is_err(), "Menü zu");
     }
     h.send(Message::Html(Pane::Preview, HtmlMsg::Pointer(None)));
     assert_eq!(h.app.reader(Pane::Preview).unwrap().hover, None);
 
-    h.send(Message::Html(Pane::Preview, HtmlMsg::Format(Format::Text)));
-    assert_eq!(h.app.reader(Pane::Preview).unwrap().format, Format::Text);
+    // Ein Klick auf „…“ öffnet das Menü.
+    let menu = iced::widget::Id::from(mail_view::menu_id(Pane::Preview));
+    let messages: Vec<Message> = {
+        let mut ui = h.main_ui();
+        ui.click(menu.clone()).expect("„…“ im Kopf");
+        ui.into_messages().collect()
+    };
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Reader(Pane::Preview, ReaderMsg::Menu(true))]
+        ),
+        "{messages:?}"
+    );
+    for m in messages {
+        h.send(m);
+    }
+    assert!(h.app.reader(Pane::Preview).unwrap().menu);
+    let messages: Vec<Message> = {
+        let mut ui = h.main_ui();
+        ui.find(mail_view::SHOW_DETAILS).expect("Details");
+        ui.find(mail_view::SHOW_SOURCE).expect("Quelltext");
+        ui.find(mail_view::OPEN_IN_WINDOW).expect("Eigenes Fenster");
+        ui.click(mail_view::SHOW_TEXT).expect("Als Text anzeigen");
+        ui.into_messages().collect()
+    };
+    for m in messages {
+        h.send(m);
+    }
+    let r = h.app.reader(Pane::Preview).unwrap();
+    assert_eq!(r.format, Format::Text);
+    assert!(!r.menu, "die Wahl schließt das Menü");
+
+    // Esc schließt es auch, ohne sonst etwas zu tun.
+    let main = iced::window::Id::unique();
+    h.send(Message::WindowOpened(main, WindowKind::Main));
+    h.send(Message::Reader(Pane::Preview, ReaderMsg::Menu(true)));
+    {
+        let mut ui = h.main_ui();
+        ui.find(mail_view::SHOW_HTML)
+            .expect("jetzt „Als HTML anzeigen“");
+    }
+    h.send(Message::Key(
+        main,
+        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+        iced::keyboard::Modifiers::empty(),
+    ));
+    assert!(!h.app.reader(Pane::Preview).unwrap().menu);
+    assert!(h.app.list.selected.is_some(), "Auswahl bleibt");
     {
         let mut ui = h.main_ui();
         ui.find("Textfassung Newsletter 1").expect("Textfassung");

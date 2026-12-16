@@ -136,6 +136,7 @@ pub struct Sizes {
     pub folder_row: f32,
     pub account_stripe: f32,
     pub toolbar_height: f32,
+    pub status_bar_height: f32,
     pub sidebar_width: f32,
     pub list_width: f32,
     pub icon_small: f32,

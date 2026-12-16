@@ -11,7 +11,7 @@ use franko_core::keys::Keymap;
 use franko_core::secret::Secret;
 use franko_core::settings::{ColorScheme, MarkRead, Mode, Settings};
 use franko_core::undo::UndoStack;
-use franko_imap::sync::{Attention, EngineCommand, EngineConfig, EngineHandle, Event};
+use franko_imap::sync::{Activity, Attention, EngineCommand, EngineConfig, EngineHandle, Event};
 use franko_secrets::{MemoryStore, SecretKey, SecretStore, StoreKind};
 use franko_store::{Folder, FolderId, MessageSummary, SortKey, Store};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
@@ -86,6 +86,8 @@ pub enum Area {
 #[derive(Debug, Clone)]
 pub enum ReaderMsg {
     View(ReadView),
+    /// „…“-Menü im Kopf öffnen bzw. schließen.
+    Menu(bool),
     ToggleEmbedded(usize),
     /// Linkziel unter dem Mauszeiger.
     Hover(Option<String>),
@@ -271,6 +273,10 @@ pub struct Franko {
     /// Konten, deren Engine gerade startet (Passwort wird gelesen).
     starting: BTreeSet<AccountId>,
     pub sync_status: BTreeMap<AccountId, SyncStatus>,
+    /// Was die Engine eines Kontos gerade tut (Statusleiste).
+    pub activity: BTreeMap<AccountId, Activity>,
+    /// Uhrzeit des letzten fertigen Abgleichs („Stand 15:49“).
+    last_synced: Option<String>,
     /// Ordner je Konto, wie zuletzt aus dem Cache gelesen.
     pub folders: BTreeMap<AccountId, Vec<Folder>>,
     folders_loading: BTreeSet<AccountId>,
@@ -385,6 +391,8 @@ impl Franko {
             engines: BTreeMap::new(),
             starting: BTreeSet::new(),
             sync_status: BTreeMap::new(),
+            activity: BTreeMap::new(),
+            last_synced: None,
             folders: BTreeMap::new(),
             folders_loading: BTreeSet::new(),
             folders_stale: BTreeSet::new(),
@@ -734,6 +742,9 @@ impl Franko {
                 self.select_message(id)
             }
             Message::OpenWindow(id) => {
+                if let Some(r) = self.preview.as_mut() {
+                    r.menu = false;
+                }
                 if self.viewing_role(Role::Drafts) {
                     let Some(store) = self.store.clone() else {
                         return Task::none();
@@ -1532,6 +1543,11 @@ impl Franko {
         match msg {
             ReaderMsg::View(view) => {
                 r.view = view;
+                r.menu = false;
+                Task::none()
+            }
+            ReaderMsg::Menu(open) => {
+                r.menu = open;
                 Task::none()
             }
             ReaderMsg::ToggleEmbedded(i) => {
@@ -1658,6 +1674,17 @@ impl Franko {
                 self.drag.cancel();
                 return Task::none();
             }
+            let pane = match self.windows.get(&window) {
+                Some(WindowKind::Main) => Some(Pane::Preview),
+                Some(WindowKind::Mail) => Some(Pane::Window(window)),
+                _ => None,
+            };
+            if let Some(r) = pane.and_then(|pane| self.reader_mut(pane))
+                && r.menu
+            {
+                r.menu = false;
+                return Task::none();
+            }
             if self.row_menu.is_some() || self.overflow || self.folder_form.is_some() {
                 self.row_menu = None;
                 self.overflow = false;
@@ -1667,6 +1694,14 @@ impl Franko {
             if self.search.active() && self.windows.get(&window) == Some(&WindowKind::Main) {
                 return self.search_update(SearchMsg::Clear);
             }
+        }
+        // Tab wechselt die Eingabefelder (im Hauptfenster: die Bereiche, siehe `main_key`).
+        if key.as_ref() == Key::Named(Named::Tab)
+            && !modifiers.command()
+            && !modifiers.alt()
+            && !matches!(self.windows.get(&window), Some(WindowKind::Main) | None)
+        {
+            return ui::focus::cycle(window, !modifiers.shift());
         }
         match self.windows.get(&window) {
             Some(WindowKind::Mail) => {
@@ -1976,7 +2011,29 @@ impl Franko {
                 Task::none()
             }
             SyncUpdate::Event(event) => {
+                if matches!(
+                    event,
+                    Event::Idle
+                        | Event::Connecting
+                        | Event::Offline { .. }
+                        | Event::NeedsAttention(_)
+                ) {
+                    // Fertig oder neue Verbindung: was vorher lief, ist vorbei.
+                    self.activity.remove(&account);
+                }
                 let status = match event {
+                    Event::Activity(activity) => {
+                        if self.sync_status.get(&account) == Some(&SyncStatus::Connecting) {
+                            self.sync_status
+                                .insert(account.clone(), SyncStatus::Syncing);
+                        }
+                        if activity == Activity::Waiting {
+                            self.activity.remove(&account);
+                        } else {
+                            self.activity.insert(account, activity);
+                        }
+                        return Task::none();
+                    }
                     Event::Connecting => SyncStatus::Connecting,
                     Event::Online(mode) => {
                         let wake = self.outbox_online(account.clone());
@@ -1989,6 +2046,7 @@ impl Franko {
                     Event::NeedsAttention(Attention::Untrusted(_)) => SyncStatus::Untrusted,
                     Event::FoldersChanged => return self.load_folders(account),
                     Event::Idle => {
+                        self.last_synced = Some(self.now().strftime("%H:%M").to_string());
                         return Task::batch([self.load_folders(account), self.start_indexing()]);
                     }
                     Event::Features(features) => {
@@ -2124,6 +2182,10 @@ impl Franko {
     }
 
     pub fn view(&self, window: window::Id) -> Element<'_, Message> {
+        ui::focus::root(window, self.window_view(window))
+    }
+
+    fn window_view(&self, window: window::Id) -> Element<'_, Message> {
         if let Some(c) = self.composers.get(&window) {
             return self.compose_view(window, c);
         }
@@ -2193,7 +2255,28 @@ impl Franko {
                 search: &self.search,
                 outbox: &self.outbox,
                 show_outbox: self.show_outbox,
+                status_bar: self.status_entries(),
+                status_idle: crate::status::idle_text(self.last_synced.as_deref()),
             },
+        )
+    }
+
+    /// Einträge der Statusleiste.
+    pub fn status_entries(&self) -> Vec<crate::status::Entry> {
+        let folder_name = |id: FolderId| {
+            self.folders
+                .values()
+                .flatten()
+                .find(|f| f.id == id)
+                .map(Folder::display_name)
+        };
+        let sending = self.outbox.iter().filter(|o| o.sending).count();
+        crate::status::entries(
+            &self.settings.accounts,
+            &self.sync_status,
+            &self.activity,
+            &folder_name,
+            sending,
         )
     }
 

@@ -1020,6 +1020,8 @@ pub struct Reader {
     /// HTML- oder Textfassung.
     pub format: Format,
     pub html: HtmlState,
+    /// Ist das „…“-Menü im Kopf offen?
+    pub menu: bool,
 }
 
 impl Reader {
@@ -1034,6 +1036,7 @@ impl Reader {
             note: None,
             format: Format::Text,
             html: HtmlState::default(),
+            menu: false,
         }
     }
 

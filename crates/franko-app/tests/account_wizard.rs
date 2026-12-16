@@ -377,3 +377,98 @@ fn without_keyring_passwords_are_asked_at_start() {
     ui.find("Kein Schlüsselbund – Passwörter gelten nur bis zum Beenden.")
         .unwrap();
 }
+
+/// Tab und Umschalt+Tab wechseln die Eingabefelder (hier im Assistenten, ebenso in den
+/// Einstellungen und anderen Fenstern): das Feld verschluckt die Taste nicht, und die App macht
+/// daraus einen Fokuswechsel im selben Fenster – vorwärts, rückwärts und ringsum.
+#[test]
+fn tab_moves_between_fields() {
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::widget::operation::{self, Operation, Outcome, focusable};
+    use iced::keyboard::{Key, Modifiers, key::Named};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    let mut h = Harness::new("tab");
+    h.send(Message::OpenAccountWizard);
+    let window = iced::window::Id::unique();
+    h.send(Message::WindowOpened(
+        window,
+        franko_app::app::WindowKind::AccountWizard,
+    ));
+
+    // Das Feld nimmt Tab nicht an; die Taste kommt bei der App an.
+    let messages = h.wizard_ui(|ui| {
+        ui.click(selector::id(account_window::ids::NAME)).unwrap();
+        let status = ui.tap_key(Key::Named(Named::Tab));
+        assert_eq!(status, iced::event::Status::Ignored);
+    });
+    assert!(messages.is_empty(), "kein Tabulator im Feld: {messages:?}");
+
+    // Die Fokuswechsel der App am echten Widget-Baum des Fensters ausführen.
+    let tokens = Tokens::bundled().unwrap();
+    let settings = franko_app::iced_settings(&tokens);
+    let backend = std::env::var("ICED_TEST_BACKEND").ok();
+    let mut renderer = futures::executor::block_on(<iced::Renderer as Headless>::new(
+        settings.default_font,
+        settings.default_text_size,
+        backend.as_deref(),
+    ))
+    .unwrap();
+    let size = iced::Size::new(760.0, 1400.0);
+    let mut cache = Cache::default();
+    let mut press = |h: &mut Harness, shift: bool| -> (Option<usize>, usize) {
+        let modifiers = if shift {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::empty()
+        };
+        let task = h
+            .app
+            .update(Message::Key(window, Key::Named(Named::Tab), modifiers));
+        // Nur die erste Aktion: der Kanal der Operation bleibt offen, solange sie lebt.
+        let mut stream = iced_runtime::task::into_stream(task).expect("Fokuswechsel");
+        let actions: Vec<_> = h.rt.block_on(stream.next()).into_iter().collect();
+        let mut ui = UserInterface::build(
+            h.app.view(window),
+            size,
+            std::mem::take(&mut cache),
+            &mut renderer,
+        );
+        for action in actions {
+            let iced_runtime::Action::Widget(mut op) = action else {
+                continue;
+            };
+            loop {
+                ui.operate(&renderer, op.as_mut());
+                match op.finish() {
+                    Outcome::Chain(next) => op = next,
+                    _ => break,
+                }
+            }
+        }
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let sink = seen.clone();
+        let mut count = operation::map(focusable::count(), move |c| {
+            *sink.lock().unwrap() = Some((c.focused, c.total));
+        });
+        ui.operate(&renderer, &mut count);
+        let _ = count.finish();
+        cache = ui.into_cache();
+        seen.lock().unwrap().expect("Zählung")
+    };
+    let (first, total) = press(&mut h, false);
+    assert!(total >= 8, "Felder im Assistenten: {total}");
+    assert_eq!(first, Some(0), "Tab: erstes Feld");
+    assert_eq!(press(&mut h, false).0, Some(1), "Tab: nächstes Feld");
+    assert_eq!(press(&mut h, true).0, Some(0), "Umschalt+Tab: zurück");
+    assert_eq!(
+        press(&mut h, true).0,
+        Some(total - 1),
+        "Umschalt+Tab am Anfang: letztes Feld"
+    );
+    assert_eq!(
+        press(&mut h, false).0,
+        Some(0),
+        "Tab am Ende: wieder das erste"
+    );
+}

@@ -190,6 +190,9 @@ pub struct MainData<'a> {
     /// Postausgang (M10); die Liste zeigt ihn statt eines Ordners.
     pub outbox: &'a [franko_store::OutboxSummary],
     pub show_outbox: bool,
+    /// Statusleiste: was gerade läuft; leer = nichts, dann `status_idle`.
+    pub status_bar: Vec<crate::status::Entry>,
+    pub status_idle: String,
 }
 
 impl<'a> MainData<'a> {
@@ -249,9 +252,12 @@ pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
             .into()
     };
     let right = column![bar, ui.hline(), content];
-    let base: Element<'a, Message> = row![folder_pane(ui, &data), ui.vline(), right]
-        .height(Length::Fill)
-        .into();
+    let base: Element<'a, Message> = column![
+        row![folder_pane(ui, &data), ui.vline(), right].height(Length::Fill),
+        ui.hline(),
+        status_bar(ui, &data),
+    ]
+    .into();
     let mut layers = vec![base];
     if data.overflow {
         layers.push(click_catcher());
@@ -324,7 +330,47 @@ fn toast_bar<'a>(ui: Ui<'a>, toast: &'a Toast) -> Element<'a, Message> {
         .height(Length::Fill)
         .align_x(Alignment::Center)
         .align_y(Alignment::End)
-        .padding(ui.gap(4))
+        .padding(iced::Padding {
+            bottom: ui.gap(4) + t.size.status_bar_height,
+            ..iced::Padding::new(ui.gap(4))
+        })
+        .into()
+}
+
+/// Statusleiste unten: was gerade läuft – je Konto mit Ordner und Fortschritt.
+fn status_bar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let mut line = row![].spacing(ui.gap(5)).align_y(Alignment::Center);
+    if data.status_bar.is_empty() {
+        line = line.push(
+            ui.text(data.status_idle.clone(), scale.meta, p.text_tertiary)
+                .wrapping(iced::widget::text::Wrapping::None),
+        );
+    }
+    for entry in &data.status_bar {
+        let (icon, color) = if entry.problem {
+            (Icon::TriangleAlert, p.warning_text)
+        } else {
+            (Icon::RefreshCw, p.text_secondary)
+        };
+        line = line.push(
+            row![
+                ui.icon(icon, t.size.icon_small, color),
+                ui.text(entry.text.clone(), scale.meta, color)
+                    .wrapping(iced::widget::text::Wrapping::None),
+            ]
+            .spacing(ui.gap(1))
+            .align_y(Alignment::Center),
+        );
+    }
+    container(line)
+        .padding([0.0, ui.gap(3)])
+        .width(Length::Fill)
+        .center_y(t.size.status_bar_height)
+        .clip(true)
+        .style(style::surface(p.sidebar, p.text))
         .into()
 }
 
@@ -1386,8 +1432,17 @@ fn overflow_menu<'a>(
         .into()
 }
 
+/// Füllt den Rest einer Zeile und schneidet überlangen Text ab, damit er nicht in die Icons
+/// dahinter läuft.
+pub(super) fn clipped<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content).width(Length::Fill).clip(true).into()
+}
+
 /// Menü als Karte aus Einträgen (Icon, Text, Nachricht; ohne Nachricht ausgegraut).
-fn menu_card<'a>(ui: Ui<'a>, items: Vec<(Icon, String, Option<Message>)>) -> Element<'a, Message> {
+pub(super) fn menu_card<'a>(
+    ui: Ui<'a>,
+    items: Vec<(Icon, String, Option<Message>)>,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -1789,9 +1844,10 @@ fn list_row<'a>(
     };
     let lines = column![
         row![
-            ui.marked(from, needles, weight, p.text)
-                .width(Length::Fill)
-                .wrapping(iced::widget::text::Wrapping::None),
+            clipped(
+                ui.marked(from, needles, weight, p.text)
+                    .wrapping(iced::widget::text::Wrapping::None)
+            ),
             ui.text(
                 date,
                 scale.meta,
@@ -1805,14 +1861,15 @@ fn list_row<'a>(
         .spacing(ui.gap(2))
         .align_y(Alignment::Center),
         row![
-            ui.marked(
-                subject,
-                needles,
-                scale.list,
-                if unread { p.text } else { p.text_secondary }
-            )
-            .width(Length::Fill)
-            .wrapping(iced::widget::text::Wrapping::None),
+            clipped(
+                ui.marked(
+                    subject,
+                    needles,
+                    scale.list,
+                    if unread { p.text } else { p.text_secondary }
+                )
+                .wrapping(iced::widget::text::Wrapping::None)
+            ),
             icons,
         ]
         .spacing(ui.gap(2))
@@ -1944,11 +2001,17 @@ fn thread_row<'a>(
     let lines = column![
         row![
             chevron,
-            ui.text(names, weight, p.text)
-                .wrapping(iced::widget::text::Wrapping::None),
-            badge,
-            fresh,
-            Space::new().width(Length::Fill),
+            // Viele Beteiligte: abschneiden, das Datum bleibt sichtbar.
+            clipped(
+                row![
+                    ui.text(names, weight, p.text)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                    badge,
+                    fresh,
+                ]
+                .spacing(ui.gap(1))
+                .align_y(Alignment::Center)
+            ),
             ui.text(
                 date,
                 scale.meta,
@@ -1962,13 +2025,14 @@ fn thread_row<'a>(
         .spacing(ui.gap(1))
         .align_y(Alignment::Center),
         row![
-            ui.text(
-                subject,
-                scale.list,
-                if unread { p.text } else { p.text_secondary }
-            )
-            .width(Length::Fill)
-            .wrapping(iced::widget::text::Wrapping::None),
+            clipped(
+                ui.text(
+                    subject,
+                    scale.list,
+                    if unread { p.text } else { p.text_secondary }
+                )
+                .wrapping(iced::widget::text::Wrapping::None)
+            ),
             icons,
         ]
         .spacing(ui.gap(2))
@@ -2052,13 +2116,9 @@ fn member_row<'a>(
         Space::new().width(indent),
         container(dot).center_y(Length::Fill),
         container(
-            row![
-                who,
-                Space::new().width(Length::Fill),
-                ui.text(date, scale.meta, p.text_tertiary)
-            ]
-            .spacing(ui.gap(2))
-            .align_y(Alignment::Center)
+            row![clipped(who), ui.text(date, scale.meta, p.text_tertiary)]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center)
         )
         .center_y(Length::Fill)
         .padding(iced::Padding {

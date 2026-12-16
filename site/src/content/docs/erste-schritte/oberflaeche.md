@@ -19,6 +19,8 @@ Franko besteht aus einem Fenster mit drei Bereichen und genau einer Aktionsleist
 
 **Vorschau.** Zeigt die ausgewählte Mail mit Absender, Empfängern, Datum und Betreff. Hast du mehrere Mails ausgewählt, steht hier „12 Nachrichten ausgewählt“ mit den passenden Aktionen.
 
+**Statusleiste.** Ganz unten steht, was Franko gerade tut – je Konto und Ordner, zum Beispiel „Privat: Posteingang: 1.500 von 4.200 neuen Mails“ beim ersten Abgleich oder „Privat: Archiv: Inhalte 20 von 50 werden geladen“, während Franko Mails für die Offline-Nutzung vorlädt. Öffnest du währenddessen eine Mail, deren Inhalt noch fehlt, holt Franko sie zuerst („Mail wird geladen …“). Läuft nichts, steht dort **Alles aktuell** mit der Uhrzeit des letzten Abgleichs. Probleme wie „Offline – Franko versucht es weiter“ oder „Anmeldung abgelehnt“ erscheinen dort ebenfalls, mit einem Warnsymbol.
+
 **Rückgängig-Leiste.** Nach jeder Aktion erscheint unten kurz eine Leiste wie „3 Nachrichten nach Archiv verschoben – Rückgängig“. Mehr dazu unter [Aktionen und Rückgängig](../../ordnen/aktionen/).
 
 ## Layout anpassen
@@ -45,4 +47,4 @@ Ein **Doppelklick** oder **Enter** öffnet die ausgewählte Mail in einem eigene
 
 ## Tastatur
 
-Mit **Tab** wechselst du zwischen Ordnerleiste, Liste und Vorschau. In Liste und Baum bewegst du dich mit den Pfeiltasten. Alle Kürzel stehen unter [Tastenkürzel](../../referenz/tastenkuerzel/).
+Mit **Tab** wechselst du zwischen Ordnerleiste, Liste und Vorschau. In Liste und Baum bewegst du dich mit den Pfeiltasten. In Fenstern mit Eingabefeldern – **Einstellungen**, **Konto hinzufügen**, Verfassen – springt **Tab** zum nächsten Feld und **Shift+Tab** zum vorigen; nach dem letzten Feld geht es wieder beim ersten los. Alle Kürzel stehen unter [Tastenkürzel](../../referenz/tastenkuerzel/).

@@ -21,6 +21,8 @@ Franko's interface is currently available in German only, so this guide names me
 
 **Preview pane.** Shows the selected message with sender, recipients, date and subject. If you've selected several messages, it shows "12 Nachrichten ausgewählt" (*12 messages selected*) along with the matching actions.
 
+**Status bar.** At the very bottom, Franko shows what it is doing right now – per account and folder, for example "Privat: Posteingang: 1.500 von 4.200 neuen Mails" (*Inbox: 1,500 of 4,200 new emails*) during the first sync, or "Privat: Archiv: Inhalte 20 von 50 werden geladen" (*Archive: loading contents 20 of 50*) while Franko downloads emails in advance for offline use. If you open an email whose content is still missing in the meantime, Franko fetches it first ("Mail wird geladen …", *Loading email …*). When nothing is running, it says **Alles aktuell** (*All up to date*) with the time of the last sync. Problems such as "Offline – Franko versucht es weiter" (*Offline – Franko keeps trying*) or "Anmeldung abgelehnt" (*Sign-in rejected*) appear there too, with a warning icon.
+
 **Undo bar.** After every action, a bar briefly appears at the bottom, such as "3 Nachrichten nach Archiv verschoben – Rückgängig" (*3 messages moved to Archive – Undo*). There's more on this under [Actions and undo](../../ordnen/aktionen/).
 
 ## Customizing the layout
@@ -47,4 +49,4 @@ A **double-click** or **Enter** opens the selected message in its own window —
 
 ## Keyboard
 
-Use **Tab** to move between the folder pane, the list and the preview pane. In the list and the folder tree, you move with the arrow keys. All shortcuts are listed under [Keyboard shortcuts](../../referenz/tastenkuerzel/).
+Use **Tab** to move between the folder pane, the list and the preview pane. In the list and the folder tree, you move with the arrow keys. In windows with input fields – **Einstellungen** (*Settings*), **Konto hinzufügen** (*Add account*), composing – **Tab** jumps to the next field and **Shift+Tab** to the previous one; after the last field it starts again at the first. All shortcuts are listed under [Keyboard shortcuts](../../referenz/tastenkuerzel/).

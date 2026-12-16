@@ -5,6 +5,9 @@
 //! - **Ablauf:** verbinden, Warteschlange abspielen, Ordnerliste und alle abonnierten Ordner
 //!   abgleichen, Inhalte jüngerer Mails vorab laden; danach auf Push, Befehle oder das
 //!   Abfrageintervall warten.
+//! - **Vorrang:** Den Inhalt einer Mail, die der Nutzer öffnet, holt die Engine zwischen zwei
+//!   Ordnern bzw. zwei Paketen des Vorabladens; andere Befehle warten, bis der Abgleich fertig ist.
+//! - **Fortschritt:** [`Event::Activity`] meldet, was gerade läuft (Statusleiste).
 //! - **Fehler:** Netzfehler führen zu „offline“ und einem neuen Versuch mit wachsender Pause.
 //!   Abgelehnte Anmeldung oder ein unbekanntes Zertifikat brauchen den Nutzer; die Engine wartet
 //!   dann auf einen Befehl.
@@ -16,7 +19,7 @@ mod push;
 mod queue;
 mod search;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -116,6 +119,32 @@ pub enum Event {
     Idle,
     /// Fähigkeiten des Servers (nach jeder Anmeldung).
     Features(Features),
+    /// Was die Engine gerade tut.
+    Activity(Activity),
+}
+
+/// Was die Engine gerade tut (für die Statusleiste).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Activity {
+    /// Nichts: wartet auf Push, Befehle oder das nächste Abfragen.
+    Waiting,
+    /// Änderungen aus der Warteschlange zum Server bringen.
+    Queue,
+    /// Einen Ordner abgleichen. `fetched` von etwa `expected` neuen Mails sind da
+    /// (`expected` 0: nur Flags und Löschungen).
+    Folder {
+        folder: FolderId,
+        fetched: usize,
+        expected: usize,
+    },
+    /// Inhalte jüngerer Mails vorab laden: `done` von `total`.
+    Prefetch {
+        folder: FolderId,
+        done: usize,
+        total: usize,
+    },
+    /// Den Inhalt einer geöffneten Mail holen.
+    Body(FolderId),
 }
 
 /// Befehle an die Engine.
@@ -227,12 +256,7 @@ enum Wait {
 }
 
 /// Wartet bis `limit` oder bis ein Befehl kommt.
-async fn wait(
-    limit: Option<Duration>,
-    commands: &mut UnboundedReceiver<EngineCommand>,
-    cfg: &mut EngineConfig,
-    wanted: &mut BTreeSet<(FolderId, u32)>,
-) -> Wait {
+async fn wait(limit: Option<Duration>, pending: &mut Pending<'_>, cfg: &mut EngineConfig) -> Wait {
     let sleep = async {
         match limit {
             Some(d) => tokio::time::sleep(d).await,
@@ -241,23 +265,27 @@ async fn wait(
     };
     tokio::pin!(sleep);
     loop {
-        tokio::select! {
-            () = &mut sleep => return Wait::Retry,
-            cmd = commands.recv() => match cmd {
-                None | Some(EngineCommand::Shutdown) => return Wait::Shutdown,
-                Some(EngineCommand::SetPassword(p)) => {
-                    cfg.password = p;
-                    return Wait::Retry;
-                }
-                Some(EngineCommand::SyncNow) => return Wait::Retry,
-                Some(EngineCommand::QueueChanged) => {}
-                Some(EngineCommand::FetchBody(folder, uid)) => {
-                    wanted.insert((folder, uid));
-                }
-                Some(EngineCommand::Search { reply, .. }) => {
-                    let _ = reply.send(Err("offline".into()));
-                }
+        let cmd = match pending.deferred.pop_front() {
+            Some(cmd) => Some(cmd),
+            None => tokio::select! {
+                () = &mut sleep => return Wait::Retry,
+                cmd = pending.commands.recv() => cmd,
             },
+        };
+        match cmd {
+            None | Some(EngineCommand::Shutdown) => return Wait::Shutdown,
+            Some(EngineCommand::SetPassword(p)) => {
+                cfg.password = p;
+                return Wait::Retry;
+            }
+            Some(EngineCommand::SyncNow) => return Wait::Retry,
+            Some(EngineCommand::QueueChanged) => {}
+            Some(EngineCommand::FetchBody(folder, uid)) => {
+                pending.wanted.insert((folder, uid));
+            }
+            Some(EngineCommand::Search { reply, .. }) => {
+                let _ = reply.send(Err("offline".into()));
+            }
         }
     }
 }
@@ -269,11 +297,17 @@ pub async fn run(
     events: UnboundedSender<Event>,
 ) {
     let mut delay = cfg.retry.0;
-    // Inhalte, die die Oberfläche offline angefordert hat.
+    // Inhalte, die die Oberfläche angefordert hat, und Befehle, die während eines Abgleichs kamen.
     let mut wanted = BTreeSet::new();
+    let mut deferred = VecDeque::new();
     loop {
         let _ = events.send(Event::Connecting);
-        let result = online(&mut cfg, &mut commands, &events, &mut delay, &mut wanted).await;
+        let mut pending = Pending {
+            commands: &mut commands,
+            deferred: &mut deferred,
+            wanted: &mut wanted,
+        };
+        let result = online(&mut cfg, &mut pending, &events, &mut delay).await;
         let limit = match result {
             Ok(()) => return,
             Err(SyncError::Imap(ImapError::AuthRejected(text))) => {
@@ -297,19 +331,71 @@ pub async fn run(
                 Some(d)
             }
         };
-        if let Wait::Shutdown = wait(limit, &mut commands, &mut cfg, &mut wanted).await {
+        let mut pending = Pending {
+            commands: &mut commands,
+            deferred: &mut deferred,
+            wanted: &mut wanted,
+        };
+        if let Wait::Shutdown = wait(limit, &mut pending, &mut cfg).await {
             return;
         }
     }
 }
 
+/// Befehle während einer Verbindung: angeforderte Inhalte (`wanted`) gehen vor, alles andere
+/// (`deferred`) wartet, bis ein laufender Abgleich fertig ist.
+struct Pending<'a> {
+    commands: &'a mut UnboundedReceiver<EngineCommand>,
+    deferred: &'a mut VecDeque<EngineCommand>,
+    wanted: &'a mut BTreeSet<(FolderId, u32)>,
+}
+
+impl Pending<'_> {
+    /// Holt angekommene Befehle ab, ohne zu warten.
+    fn collect(&mut self) {
+        while let Ok(cmd) = self.commands.try_recv() {
+            match cmd {
+                EngineCommand::FetchBody(folder, uid) => {
+                    self.wanted.insert((folder, uid));
+                }
+                other => self.deferred.push_back(other),
+            }
+        }
+    }
+}
+
+/// Holt angeforderte Inhalte sofort (zwischen zwei Schritten eines Abgleichs). `true`, wenn
+/// dabei ein anderer Ordner geöffnet wurde.
+async fn serve_wanted(
+    s: &mut Session,
+    store: &Store,
+    cfg: &EngineConfig,
+    events: &UnboundedSender<Event>,
+    pending: &mut Pending<'_>,
+) -> Result<bool, SyncError> {
+    pending.collect();
+    let mut opened = false;
+    while let Some((folder, uid)) = pending.wanted.first().copied() {
+        opened |= fetch_wanted(s, store, cfg, events, folder, uid).await?;
+        pending.wanted.remove(&(folder, uid));
+        pending.collect();
+    }
+    Ok(opened)
+}
+
+/// Worauf die Arbeitsverbindung gewartet hat.
+enum Wake {
+    Command(Option<EngineCommand>),
+    Push(Option<Trigger>),
+    Timer,
+}
+
 /// Eine Verbindungsphase. `Ok(())` heißt: beenden.
 async fn online(
     cfg: &mut EngineConfig,
-    commands: &mut UnboundedReceiver<EngineCommand>,
+    pending: &mut Pending<'_>,
     events: &UnboundedSender<Event>,
     delay: &mut Duration,
-    wanted: &mut BTreeSet<(FolderId, u32)>,
 ) -> Result<(), SyncError> {
     let store = cfg.store.clone();
     let (mut work, caps) = connect(&cfg.imap, &cfg.password).await?;
@@ -327,16 +413,13 @@ async fn online(
     let _ = events.send(Event::Features(Features {
         mark_special_use: caps.metadata,
     }));
-    let replayed = queue::replay(&mut work, &store, &cfg.account, caps).await?;
+    let replayed = replay(&mut work, &store, cfg, caps, events).await?;
     if replayed.folders && folder::sync_list(&mut work, &store, &cfg.account, caps).await? {
         let _ = events.send(Event::FoldersChanged);
     }
     // Wer gerade auf eine Mail wartet, bekommt sie vor dem Abgleich.
-    while let Some((folder, uid)) = wanted.first().copied() {
-        fetch_wanted(&mut work, &store, cfg, events, folder, uid).await?;
-        wanted.remove(&(folder, uid));
-    }
-    full_sync(&mut work, &store, cfg, caps, events).await?;
+    serve_wanted(&mut work, &store, cfg, events, pending).await?;
+    full_sync(&mut work, &store, cfg, caps, events, pending).await?;
     *delay = cfg.retry.0;
 
     // Push starten.
@@ -356,64 +439,71 @@ async fn online(
         None
     };
     let _ = events.send(Event::Online(mode));
-    prefetch(&mut work, &store, cfg).await?;
+    prefetch(&mut work, &store, cfg, events, pending).await?;
     let _ = events.send(Event::Idle);
 
     let poll = Duration::from_secs(u64::from(cfg.scope.poll_interval_secs.max(1)));
     let mut last_poll = Instant::now();
     let mut last_command = Instant::now();
     loop {
-        let next_poll = last_poll + poll;
-        let next_keepalive = last_command + cfg.keepalive;
-        let wake = if mode == PushMode::Notify {
-            next_keepalive
-        } else {
-            next_poll.min(next_keepalive)
-        };
-        tokio::select! {
-            cmd = commands.recv() => {
-                last_command = Instant::now();
-                match cmd {
-                    None | Some(EngineCommand::Shutdown) => {
-                        drop(push);
-                        work.logout().await;
-                        return Ok(());
-                    }
-                    Some(EngineCommand::SyncNow) => {
-                        full_sync(&mut work, &store, cfg, caps, events).await?;
-                        prefetch(&mut work, &store, cfg).await?;
-                        last_poll = Instant::now();
-                        let _ = events.send(Event::Idle);
-                    }
-                    Some(EngineCommand::QueueChanged) => {
-                        let replayed = queue::replay(&mut work, &store, &cfg.account, caps).await?;
-                        after_replay(&mut work, &store, cfg, caps, events, replayed).await?;
-                    }
-                    Some(EngineCommand::SetPassword(p)) => cfg.password = p,
-                    Some(EngineCommand::FetchBody(folder, uid)) => {
-                        wanted.insert((folder, uid));
-                        fetch_wanted(&mut work, &store, cfg, events, folder, uid).await?;
-                        wanted.remove(&(folder, uid));
-                    }
-                    Some(EngineCommand::Search { folder, criteria, reply }) => {
-                        match search::search(&mut work, &folder, &criteria, caps).await {
-                            Ok(uids) => {
-                                let _ = reply.send(Ok(uids));
-                            }
-                            // Der Server lehnt ab (z. B. Zeichensatz): nur diese Suche scheitert.
-                            Err(ImapError::Command { text, .. }) => {
-                                let _ = reply.send(Err(text));
-                            }
-                            Err(e) => {
-                                let _ = reply.send(Err(e.to_string()));
-                                return Err(e.into());
-                            }
-                        }
-                    }
+        serve_wanted(&mut work, &store, cfg, events, pending).await?;
+        let wake = match pending.deferred.pop_front() {
+            Some(cmd) => Wake::Command(Some(cmd)),
+            None => {
+                let _ = events.send(Event::Activity(Activity::Waiting));
+                let next_poll = last_poll + poll;
+                let next_keepalive = last_command + cfg.keepalive;
+                let at = if mode == PushMode::Notify {
+                    next_keepalive
+                } else {
+                    next_poll.min(next_keepalive)
+                };
+                tokio::select! {
+                    cmd = pending.commands.recv() => Wake::Command(cmd),
+                    trigger = push_rx.recv(), if push.is_some() => Wake::Push(trigger),
+                    () = tokio::time::sleep_until(at) => Wake::Timer,
                 }
             }
-            trigger = push_rx.recv(), if push.is_some() => {
-                last_command = Instant::now();
+        };
+        last_command = Instant::now();
+        match wake {
+            Wake::Command(None | Some(EngineCommand::Shutdown)) => {
+                drop(push);
+                work.logout().await;
+                return Ok(());
+            }
+            Wake::Command(Some(EngineCommand::SyncNow)) => {
+                full_sync(&mut work, &store, cfg, caps, events, pending).await?;
+                prefetch(&mut work, &store, cfg, events, pending).await?;
+                last_poll = Instant::now();
+                let _ = events.send(Event::Idle);
+            }
+            Wake::Command(Some(EngineCommand::QueueChanged)) => {
+                let replayed = replay(&mut work, &store, cfg, caps, events).await?;
+                after_replay(&mut work, &store, cfg, caps, events, pending, replayed).await?;
+            }
+            Wake::Command(Some(EngineCommand::SetPassword(p))) => cfg.password = p,
+            Wake::Command(Some(EngineCommand::FetchBody(folder, uid))) => {
+                pending.wanted.insert((folder, uid));
+            }
+            Wake::Command(Some(EngineCommand::Search {
+                folder,
+                criteria,
+                reply,
+            })) => match search::search(&mut work, &folder, &criteria, caps).await {
+                Ok(uids) => {
+                    let _ = reply.send(Ok(uids));
+                }
+                // Der Server lehnt ab (z. B. Zeichensatz): nur diese Suche scheitert.
+                Err(ImapError::Command { text, .. }) => {
+                    let _ = reply.send(Err(text));
+                }
+                Err(e) => {
+                    let _ = reply.send(Err(e.to_string()));
+                    return Err(e.into());
+                }
+            },
+            Wake::Push(trigger) => {
                 let mut folders = Vec::new();
                 let mut list = false;
                 let mut next = trigger;
@@ -428,7 +518,9 @@ async fn online(
                         Some(Trigger::FolderList) => list = true,
                         Some(Trigger::NotifyActive) => mode = PushMode::Notify,
                         Some(Trigger::Watching(info)) => {
-                            if inbox_differs(&store, &cfg.account, &info)? && !folders.iter().any(|f| franko_core::mailbox::is_inbox(f)) {
+                            if inbox_differs(&store, &cfg.account, &info)?
+                                && !folders.iter().any(|f| franko_core::mailbox::is_inbox(f))
+                            {
                                 folders.push("INBOX".into());
                             }
                         }
@@ -444,14 +536,13 @@ async fn online(
                     let _ = events.send(Event::FoldersChanged);
                 }
                 for name in folders {
-                    sync_named(&mut work, &store, cfg, caps, events, &name).await?;
+                    sync_named(&mut work, &store, cfg, caps, events, pending, &name).await?;
                 }
             }
-            () = tokio::time::sleep_until(wake) => {
-                last_command = Instant::now();
-                if mode != PushMode::Notify && Instant::now() >= next_poll {
+            Wake::Timer => {
+                if mode != PushMode::Notify && Instant::now() >= last_poll + poll {
                     last_poll = Instant::now();
-                    poll_folders(&mut work, &store, cfg, caps, events, mode).await?;
+                    poll_folders(&mut work, &store, cfg, caps, events, pending, mode).await?;
                 } else {
                     work.run_ok(Command::new("NOOP")).await?;
                 }
@@ -460,7 +551,22 @@ async fn online(
     }
 }
 
-/// Holt einen angeforderten Inhalt und meldet das Ergebnis.
+/// Spielt die Warteschlange ab (und meldet das, wenn etwas zu tun ist).
+async fn replay(
+    s: &mut Session,
+    store: &Store,
+    cfg: &EngineConfig,
+    caps: Caps,
+    events: &UnboundedSender<Event>,
+) -> Result<queue::Replayed, SyncError> {
+    if !store.queued(&cfg.account)?.is_empty() {
+        let _ = events.send(Event::Activity(Activity::Queue));
+    }
+    queue::replay(s, store, &cfg.account, caps).await
+}
+
+/// Holt einen angeforderten Inhalt und meldet das Ergebnis. `true`, wenn dafür ein Ordner
+/// geöffnet wurde.
 async fn fetch_wanted(
     s: &mut Session,
     store: &Store,
@@ -468,18 +574,19 @@ async fn fetch_wanted(
     events: &UnboundedSender<Event>,
     folder: FolderId,
     uid: u32,
-) -> Result<(), SyncError> {
+) -> Result<bool, SyncError> {
     if store.body(folder, uid)?.is_some() {
         let _ = events.send(Event::BodyLoaded(folder, uid));
-        return Ok(());
+        return Ok(false);
     }
     let Some(f) = folder::synced_folders(store, &cfg.account)?
         .into_iter()
         .find(|f| f.id == folder)
     else {
         let _ = events.send(Event::BodyMissing(folder, uid));
-        return Ok(());
+        return Ok(false);
     };
+    let _ = events.send(Event::Activity(Activity::Body(folder)));
     let found = match folder::fetch_body(s, store, &f, uid).await {
         Ok(found) => found,
         // Ordner lässt sich gerade nicht öffnen: wie „nicht da“ behandeln.
@@ -491,7 +598,7 @@ async fn fetch_wanted(
     } else {
         Event::BodyMissing(folder, uid)
     });
-    Ok(())
+    Ok(true)
 }
 
 /// Bricht einen Task ab, sobald der Griff fällt.
@@ -528,11 +635,13 @@ async fn full_sync(
     cfg: &EngineConfig,
     caps: Caps,
     events: &UnboundedSender<Event>,
+    pending: &mut Pending<'_>,
 ) -> Result<(), SyncError> {
     if folder::sync_list(s, store, &cfg.account, caps).await? {
         let _ = events.send(Event::FoldersChanged);
     }
     for f in folder::synced_folders(store, &cfg.account)? {
+        serve_wanted(s, store, cfg, events, pending).await?;
         sync_one(s, store, caps, events, &f).await?;
     }
     Ok(())
@@ -545,7 +654,17 @@ async fn sync_one(
     events: &UnboundedSender<Event>,
     f: &franko_store::Folder,
 ) -> Result<(), SyncError> {
-    match folder::sync_folder(s, store, f, caps, now()).await {
+    let folder = f.id;
+    let progress = |fetched, expected| {
+        let _ = events.send(Event::Activity(Activity::Folder {
+            folder,
+            fetched,
+            expected,
+        }));
+    };
+    progress(0, 0);
+    let mut report = progress;
+    match folder::sync_folder(s, store, f, caps, now(), &mut report).await {
         Ok(_) => {
             let _ = events.send(Event::FolderSynced(f.id));
             Ok(())
@@ -567,13 +686,14 @@ async fn after_replay(
     cfg: &EngineConfig,
     caps: Caps,
     events: &UnboundedSender<Event>,
+    pending: &mut Pending<'_>,
     replayed: queue::Replayed,
 ) -> Result<(), SyncError> {
     if replayed.folders && folder::sync_list(s, store, &cfg.account, caps).await? {
         let _ = events.send(Event::FoldersChanged);
     }
     for name in &replayed.touched {
-        sync_named(s, store, cfg, caps, events, name).await?;
+        sync_named(s, store, cfg, caps, events, pending, name).await?;
     }
     if replayed.done > 0 || !replayed.touched.is_empty() {
         let _ = events.send(Event::Idle);
@@ -587,6 +707,7 @@ async fn sync_named(
     cfg: &EngineConfig,
     caps: Caps,
     events: &UnboundedSender<Event>,
+    pending: &mut Pending<'_>,
     name: &str,
 ) -> Result<(), SyncError> {
     let find = |store: &Store| -> Result<Option<franko_store::Folder>, SyncError> {
@@ -611,7 +732,7 @@ async fn sync_named(
         }
     };
     sync_one(s, store, caps, events, &f).await?;
-    prefetch(s, store, cfg).await?;
+    prefetch(s, store, cfg, events, pending).await?;
     Ok(())
 }
 
@@ -621,6 +742,7 @@ async fn poll_folders(
     cfg: &EngineConfig,
     caps: Caps,
     events: &UnboundedSender<Event>,
+    pending: &mut Pending<'_>,
     mode: PushMode,
 ) -> Result<(), SyncError> {
     if folder::sync_list(s, store, &cfg.account, caps).await? {
@@ -631,18 +753,44 @@ async fn poll_folders(
         if mode == PushMode::Idle && franko_core::mailbox::is_inbox(&f.info.name) {
             continue;
         }
+        serve_wanted(s, store, cfg, events, pending).await?;
         sync_one(s, store, caps, events, &f).await?;
     }
-    prefetch(s, store, cfg).await?;
+    prefetch(s, store, cfg, events, pending).await?;
     Ok(())
 }
 
-async fn prefetch(s: &mut Session, store: &Store, cfg: &EngineConfig) -> Result<(), SyncError> {
+/// Lädt Inhalte jüngerer Mails vorab, paketweise; zwischen zwei Paketen kommen angeforderte
+/// Inhalte dran.
+async fn prefetch(
+    s: &mut Session,
+    store: &Store,
+    cfg: &EngineConfig,
+    events: &UnboundedSender<Event>,
+    pending: &mut Pending<'_>,
+) -> Result<(), SyncError> {
     if cfg.scope.prefetch_days == 0 {
         return Ok(());
     }
     let since = now() - i64::from(cfg.scope.prefetch_days) * 86_400;
-    let folders = folder::synced_folders(store, &cfg.account)?;
-    folder::prefetch(s, store, &folders, since).await?;
+    for f in folder::synced_folders(store, &cfg.account)? {
+        let mut uids = folder::prefetch_uids(store, &f, since)?;
+        let total = uids.len();
+        let mut done = 0;
+        let mut examine = true;
+        for chunk in uids.chunks_mut(folder::BODY_BATCH) {
+            if serve_wanted(s, store, cfg, events, pending).await? {
+                examine = true;
+            }
+            let _ = events.send(Event::Activity(Activity::Prefetch {
+                folder: f.id,
+                done,
+                total,
+            }));
+            folder::fetch_bodies(s, store, &f, chunk, examine).await?;
+            examine = false;
+            done += chunk.len();
+        }
+    }
     Ok(())
 }

@@ -32,6 +32,8 @@ Alle Namen, Adressen und Inhalte in den Mockups sind erfunden.
 7. **Keine Bestätigungsdialoge** für umkehrbare Aktionen; stattdessen Rückgängig-Leiste unten mittig (8 s).
 8. **Titelleiste:** die des Betriebssystems (Snap-Layouts unter Windows, Tiling unter Linux).
 9. **Hell/Dunkel** folgt dem System, manuell umschaltbar. Dichte: komfortabel (Default) / kompakt.
+10. **Statusleiste** unten über die ganze Breite (28 px, Hintergrund wie die Ordnerleiste, Meta-Schrift): was gerade läuft, je Konto und Ordner mit Fortschritt; Probleme mit Warnsymbol; sonst „Alles aktuell · Stand HH:MM“ in Tertiärfarbe. Die Rückgängig-Leiste schwebt darüber (ADR 0012).
+11. **Schlank vor vollständig:** Selten gebrauchte Funktionen gehören in ein unauffälliges „…“-Menü statt in Knopfreihen (z. B. Mailkopf: HTML/Text, Details, Quelltext, eigenes Fenster). Überlange Texte werden abgeschnitten, nie über Icons oder Knöpfe gezeichnet.
 
 ## Umsetzung in Iced
 

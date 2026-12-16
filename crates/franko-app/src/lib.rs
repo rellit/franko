@@ -14,6 +14,7 @@ pub mod logging;
 pub mod paths;
 pub mod reader;
 pub mod settings_file;
+pub mod status;
 pub mod sync;
 pub mod theme;
 pub mod ui;

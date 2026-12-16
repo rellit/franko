@@ -68,7 +68,7 @@ Manche Anbieter begrenzen die Zahl gleichzeitiger Verbindungen pro Postfach – 
 
 ### Eine HTML-Mail sieht falsch aus
 
-Franko zeigt HTML ohne Skripte und mit einer eigenen, schlanken Darstellung. Bei aufwendigen Newslettern weicht das manchmal von einem Browser ab. Versuche den Umschalter **Text** im Mailkopf oder öffne die Mail über **Quelltext**. Hilft dir ein Beispiel, das wir verbessern können? [Melde es](https://github.com/rellit/franko/issues) – ohne persönliche Daten.
+Franko zeigt HTML ohne Skripte und mit einer eigenen, schlanken Darstellung. Bei aufwendigen Newslettern weicht das manchmal von einem Browser ab. Versuche **Als Text anzeigen** im Menü **…** des Mailkopfs oder sieh dir die Mail mit **Quelltext anzeigen** an. Hilft dir ein Beispiel, das wir verbessern können? [Melde es](https://github.com/rellit/franko/issues) – ohne persönliche Daten.
 
 ### Bilder fehlen
 

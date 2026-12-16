@@ -11,19 +11,22 @@ Klicke eine Mail in der Liste an, und die Vorschau zeigt sie sofort – Franko l
 
 Oben stehen **Von**, **An**, **Cc**, **Datum** und **Betreff**, dazu ein Chip mit dem Konto. Bei signierten oder verschlüsselten Mails zeigt ein Siegel bzw. Schloss das Ergebnis der Prüfung (siehe [Verschlüsselung und Signaturen](../../sicherheit/verschluesselung/)).
 
-- **Details** klappt alle Kopfzeilen der Mail auf (z. B. `Received`, `Message-ID`).
-- **Quelltext** zeigt die Mail genau so, wie sie auf dem Server liegt. Praktisch, um Zustellprobleme oder verdächtige Mails zu untersuchen. **Als Datei speichern** legt die Rohmail unverändert als `.eml`-Datei ab; bei sehr großen Mails (über 1 MB) zeigt die Ansicht nur den Anfang.
-- Das Symbol rechts daneben öffnet die Mail in einem eigenen Fenster.
+Rechts im Kopf sitzt ein unauffälliges **…** (**Weitere Ansichten**). Ein Klick öffnet ein kleines Menü:
 
-Ein zweiter Klick auf **Details** oder **Quelltext** führt zurück zum Text.
+- **Als Text anzeigen** bzw. **Als HTML anzeigen** wechselt die Fassung dieser Mail (nur bei Mails mit HTML-Fassung, siehe unten).
+- **Details anzeigen** klappt alle Kopfzeilen der Mail auf (z. B. `Received`, `Message-ID`).
+- **Quelltext anzeigen** zeigt die Mail genau so, wie sie auf dem Server liegt. Praktisch, um Zustellprobleme oder verdächtige Mails zu untersuchen. **Als Datei speichern** legt die Rohmail unverändert als `.eml`-Datei ab; bei sehr großen Mails (über 1 MB) zeigt die Ansicht nur den Anfang.
+- **Im eigenen Fenster öffnen** (nur in der Vorschau).
+
+**Details ausblenden** bzw. **Quelltext ausblenden** im selben Menü führt zurück zum Text. Ein Klick daneben oder **Esc** schließt das Menü. Sehr lange Namen und Adressen schneidet Franko im Kopf ab.
 
 ## HTML oder Text
 
-Viele Mails enthalten zwei Fassungen: eine formatierte (HTML) und eine reine Textfassung. Franko zeigt standardmäßig die HTML-Fassung. Mit dem Umschalter **HTML / Text** im Mailkopf wechselst du für diese Mail; die Vorgabe änderst du unter **Einstellungen → Lesen → Bevorzugte Fassung** (*HTML* oder *Nur Text*). Den Umschalter gibt es nur bei Mails, die überhaupt eine HTML-Fassung haben.
+Viele Mails enthalten zwei Fassungen: eine formatierte (HTML) und eine reine Textfassung. Franko zeigt standardmäßig die HTML-Fassung. Mit **Als Text anzeigen** bzw. **Als HTML anzeigen** im Menü **…** des Mailkopfs wechselst du für diese Mail; die Vorgabe änderst du unter **Einstellungen → Lesen → Bevorzugte Fassung** (*HTML* oder *Nur Text*). Den Eintrag gibt es nur bei Mails, die überhaupt eine HTML-Fassung haben.
 
 HTML-Mails zeigt Franko immer **ohne Skripte, Formulare und eingebettete Seiten**, auf weißem Grund – so, wie die meisten Absender sie gestaltet haben. Bilder und andere Inhalte aus dem Internet lädt es erst nach deiner Freigabe – siehe [Bilder und Datenschutz](../bilder-und-datenschutz/). Bilder, die in der Mail selbst stecken (etwa ein Logo), erscheinen an ihrer Stelle im Text und nicht noch einmal in der Anhangleiste; in der Textfassung stehen sie dort als normale Anhänge.
 
-Text aus der HTML-Fassung lässt sich noch nicht markieren. Zum Kopieren auf **Text** umschalten.
+Text aus der HTML-Fassung lässt sich noch nicht markieren. Zum Kopieren **Als Text anzeigen** wählen.
 
 Lässt sich eine HTML-Mail ausnahmsweise nicht darstellen, zeigt Franko mit einem kurzen Hinweis die Textfassung.
 

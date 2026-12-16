@@ -37,6 +37,7 @@ Die Pfeiltasten wirken in dem Bereich, den du zuletzt angeklickt oder mit **Tab*
 | Konversation aufklappen / zuklappen | → / ← |
 | Mail im eigenen Fenster öffnen | Enter |
 | Zwischen Ordnerleiste, Liste und Vorschau wechseln | Tab / Shift+Tab |
+| Nächstes / voriges Eingabefeld (Einstellungen, Konto hinzufügen, Verfassen) | Tab / Shift+Tab |
 | Mail-Fenster schließen | Esc |
 | Suchen | Strg+F |
 | Suche beenden | Esc |

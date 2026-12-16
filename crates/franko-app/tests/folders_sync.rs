@@ -215,3 +215,75 @@ fn restart_without_network_shows_cached_folders_at_once() {
     drop(h);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Statusleiste: was gerade läuft, je Konto mit Ordner und Fortschritt; das Konto heißt
+/// „Synchronisiere …“, solange der erste Abgleich läuft; danach „Alles aktuell · Stand …“.
+#[test]
+fn status_bar_shows_what_runs_per_folder() {
+    use franko_app::sync::SyncUpdate;
+    use franko_imap::sync::{Activity, Event, PushMode};
+    use iced_test::selector::Candidate;
+
+    let (mut h, _server, account, _) = setup(PASSWORD);
+    let id = account.id.clone();
+    h.until("online und fertig", |app| {
+        inbox_unseen(app, &id) == Some(2)
+            && matches!(app.sync_status.get(&id), Some(SyncStatus::Online(_)))
+            && app.activity.is_empty()
+    });
+    let inbox = h.app.folders[&id]
+        .iter()
+        .find(|f| f.info.name == "INBOX")
+        .unwrap()
+        .id;
+    let event = |e: Event| Message::Sync(id.clone(), SyncUpdate::Event(e));
+
+    // Neue Verbindung, dann holt die Engine Köpfe im Posteingang.
+    h.send(event(Event::Connecting));
+    h.send(event(Event::Activity(Activity::Folder {
+        folder: inbox,
+        fetched: 1500,
+        expected: 4200,
+    })));
+    assert_eq!(h.app.sync_status.get(&id), Some(&SyncStatus::Syncing));
+    {
+        let mut ui = h.main_ui();
+        ui.find("Synchronisiere …").expect("Kontozeile");
+        assert!(ui.find("Verbinde …").is_err());
+        ui.find("Privat: Posteingang: 1.500 von 4.200 neuen Mails")
+            .expect("Statusleiste");
+        save_snapshot(&h.app, &mut ui, "statusleiste-sync");
+    }
+
+    // Eine geöffnete Mail geht vor, danach lädt die Engine Inhalte vor.
+    h.send(event(Event::Activity(Activity::Body(inbox))));
+    {
+        let mut ui = h.main_ui();
+        ui.find("Privat: Posteingang: Mail wird geladen …").unwrap();
+    }
+    h.send(event(Event::Online(PushMode::Idle)));
+    h.send(event(Event::Activity(Activity::Prefetch {
+        folder: inbox,
+        done: 20,
+        total: 50,
+    })));
+    {
+        let mut ui = h.main_ui();
+        assert!(ui.find("Synchronisiere …").is_err(), "online");
+        ui.find("Privat: Posteingang: Inhalte 20 von 50 werden geladen")
+            .unwrap();
+    }
+
+    // Fertig: nichts läuft mehr.
+    h.send(event(Event::Idle));
+    h.send(event(Event::Activity(Activity::Waiting)));
+    let mut ui = h.main_ui();
+    ui.find(|c: Candidate<'_>| match c {
+        Candidate::Text { content, .. } if content.starts_with("Alles aktuell · Stand ") => {
+            Some(())
+        }
+        _ => None,
+    })
+    .expect("Alles aktuell · Stand …");
+    save_snapshot(&h.app, &mut ui, "statusleiste-ruhig");
+}

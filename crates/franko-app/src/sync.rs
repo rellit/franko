@@ -30,8 +30,13 @@ pub enum CacheLocation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncStatus {
     Connecting,
+    /// Angemeldet, der erste Abgleich läuft noch.
+    Syncing,
     Online(PushMode),
-    Offline { reason: String, retry_in: Duration },
+    Offline {
+        reason: String,
+        retry_in: Duration,
+    },
     AuthRejected,
     Untrusted,
     NoPassword,
@@ -43,6 +48,7 @@ impl SyncStatus {
         match self {
             Self::Online(_) => None,
             Self::Connecting => Some(("Verbinde …", false)),
+            Self::Syncing => Some(("Synchronisiere …", false)),
             Self::Offline { .. } => Some(("Offline – Franko versucht es weiter", true)),
             Self::AuthRejected => Some(("Anmeldung abgelehnt", true)),
             Self::Untrusted => Some(("Zertifikat nicht vertrauenswürdig", true)),
@@ -169,5 +175,9 @@ mod tests {
         );
         assert!(SyncStatus::AuthRejected.wants_password());
         assert!(!SyncStatus::Connecting.wants_password());
+        assert_eq!(
+            SyncStatus::Syncing.note(),
+            Some(("Synchronisiere …", false))
+        );
     }
 }

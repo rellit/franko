@@ -11,19 +11,22 @@ Click an email in the list and the preview pane shows it right away—Franko loa
 
 At the top you see **Von** (*From*), **An** (*To*), **Cc**, **Datum** (*Date*) and **Betreff** (*Subject*), plus a chip showing the account. For signed or encrypted emails, a seal or a lock shows the result of the check (see [Encryption and signatures](../../sicherheit/verschluesselung/)).
 
-- **Details** expands all header lines of the email (e.g. `Received`, `Message-ID`).
-- **Quelltext** (*Source*) shows the email exactly as it is stored on the server. Handy for looking into delivery problems or suspicious emails. **Als Datei speichern** (*Save as file*) saves the raw email unchanged as an `.eml` file; for very large emails (over 1 MB) the view shows only the beginning.
-- The icon to the right of these opens the email in its own window.
+On the right of the header sits an unobtrusive **…** (**Weitere Ansichten**, *More views*). Clicking it opens a small menu:
 
-Clicking **Details** or **Quelltext** a second time takes you back to the text.
+- **Als Text anzeigen** / **Als HTML anzeigen** (*Show as text* / *Show as HTML*) switches the version of this email (only for emails with an HTML version, see below).
+- **Details anzeigen** (*Show details*) expands all header lines of the email (e.g. `Received`, `Message-ID`).
+- **Quelltext anzeigen** (*Show source*) shows the email exactly as it is stored on the server. Handy for looking into delivery problems or suspicious emails. **Als Datei speichern** (*Save as file*) saves the raw email unchanged as an `.eml` file; for very large emails (over 1 MB) the view shows only the beginning.
+- **Im eigenen Fenster öffnen** (*Open in its own window*, only in the preview pane).
+
+**Details ausblenden** / **Quelltext ausblenden** (*Hide details* / *Hide source*) in the same menu takes you back to the text. Clicking elsewhere or pressing **Esc** closes the menu. Franko cuts off very long names and addresses in the header.
 
 ## HTML or text
 
-Many emails contain two versions: a formatted one (HTML) and a plain-text one. Franko shows the HTML version by default. Use the **HTML / Text** toggle in the message header to switch for the current email; you change the default under **Einstellungen → Lesen → Bevorzugte Fassung** (*Settings → Reading → Preferred version*): **HTML** or **Nur Text** (*Plain text*). The toggle only appears for emails that have an HTML version at all.
+Many emails contain two versions: a formatted one (HTML) and a plain-text one. Franko shows the HTML version by default. Use **Als Text anzeigen** / **Als HTML anzeigen** in the **…** menu of the message header to switch for the current email; you change the default under **Einstellungen → Lesen → Bevorzugte Fassung** (*Settings → Reading → Preferred version*): **HTML** or **Nur Text** (*Plain text*). The entry only appears for emails that have an HTML version at all.
 
 Franko always shows HTML emails **without scripts, forms or embedded pages**, on a white background—the way most senders designed them. Images and other content from the internet are only loaded once you allow them—see [Images and privacy](../bilder-und-datenschutz/). Images that are part of the email itself (such as a logo) appear in place in the text and not a second time in the attachment bar; in the text version they appear there as normal attachments.
 
-Text in the HTML version can't be selected yet. To copy text, switch to **Text**.
+Text in the HTML version can't be selected yet. To copy text, choose **Als Text anzeigen**.
 
 If an HTML email can't be displayed for some reason, Franko shows the text version along with a short note.
 

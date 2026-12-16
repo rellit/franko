@@ -68,7 +68,7 @@ Some providers limit the number of simultaneous connections per mailbox – even
 
 ### An HTML mail looks wrong
 
-Franko displays HTML without scripts, using its own lean renderer. With elaborate newsletters, the result sometimes differs from a browser. Try the **Text** toggle in the message header, or open the mail via **Quelltext** (*Source*). Do you have an example that would help us improve? [Report it](https://github.com/rellit/franko/issues) – without personal data.
+Franko displays HTML without scripts, using its own lean renderer. With elaborate newsletters, the result sometimes differs from a browser. Try **Als Text anzeigen** (*Show as text*) in the **…** menu of the message header, or look at the email with **Quelltext anzeigen** (*Show source*). Do you have an example that would help us improve? [Report it](https://github.com/rellit/franko/issues) – without personal data.
 
 ### Images are missing
 

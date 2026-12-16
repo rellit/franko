@@ -7,6 +7,7 @@ use jiff::ZonedDateTime;
 
 use super::html_view::HtmlView;
 use super::link_text::LinkText;
+use super::menu_button::MenuButton;
 use super::{Ui, style};
 use crate::app::{HtmlMsg, Message, Pane, ReaderMsg, Release};
 use crate::dates;
@@ -14,8 +15,13 @@ use crate::icons::Icon;
 use crate::reader::{Block, Format, Loaded, MailState, ReadView, Reader, human_size};
 
 /// Texte (auch für Tests).
-pub const DETAILS: &str = "Details";
-pub const SOURCE: &str = "Quelltext";
+pub const MORE: &str = "Weitere Ansichten";
+pub const SHOW_DETAILS: &str = "Details anzeigen";
+pub const HIDE_DETAILS: &str = "Details ausblenden";
+pub const SHOW_SOURCE: &str = "Quelltext anzeigen";
+pub const HIDE_SOURCE: &str = "Quelltext ausblenden";
+pub const SHOW_HTML: &str = "Als HTML anzeigen";
+pub const SHOW_TEXT: &str = "Als Text anzeigen";
 pub const SAVE_SOURCE: &str = "Als Datei speichern";
 pub const SAVE_ALL: &str = "Alle speichern";
 pub const PREVIOUS: &str = "Vorherige Mail";
@@ -23,8 +29,6 @@ pub const NEXT: &str = "Nächste Mail";
 pub const OPEN_IN_WINDOW: &str = "Im eigenen Fenster öffnen";
 pub const FETCHING: &str = "Inhalt wird vom Server geladen …";
 pub const MISSING: &str = "Diese Mail gibt es auf dem Server nicht mehr.";
-pub const HTML: &str = "HTML";
-pub const TEXT: &str = "Text";
 pub const BLOCKED: &str = "Externe Inhalte wurden blockiert.";
 pub const LOAD_ONCE: &str = "Einmal laden";
 pub const ALWAYS_SENDER: &str = "Immer für diesen Absender";
@@ -196,7 +200,63 @@ pub fn view<'a>(
     outer.height(Length::Fill).into()
 }
 
-/// Kopf: Absender, Empfänger, Datum; Umschalter „Details“ und „Quelltext“.
+/// Id des „…“-Knopfs im Kopf (Tests).
+pub fn menu_id(pane: Pane) -> String {
+    match pane {
+        Pane::Preview => "vorschau-menue".to_owned(),
+        Pane::Window(id) => format!("fenster-menue-{id:?}"),
+    }
+}
+
+/// Einträge des „…“-Menüs: HTML/Text, Details, Quelltext, im eigenen Fenster öffnen. Jeder
+/// Eintrag schaltet um; die Beschriftung sagt, was ein Klick bewirkt.
+pub fn menu_items(reader: &Reader, pane: Pane) -> Vec<(Icon, &'static str, Message)> {
+    let mut items = Vec::new();
+    if reader.loaded().is_some_and(|l| l.mail.html.is_some()) {
+        items.push(match reader.format {
+            Format::Html => (
+                Icon::List,
+                SHOW_TEXT,
+                Message::Html(pane, HtmlMsg::Format(Format::Text)),
+            ),
+            Format::Text => (
+                Icon::Eye,
+                SHOW_HTML,
+                Message::Html(pane, HtmlMsg::Format(Format::Html)),
+            ),
+        });
+    }
+    let toggle = |view: ReadView| {
+        let target = if reader.view == view {
+            ReadView::Text
+        } else {
+            view
+        };
+        Message::Reader(pane, ReaderMsg::View(target))
+    };
+    let details = if reader.view == ReadView::Details {
+        HIDE_DETAILS
+    } else {
+        SHOW_DETAILS
+    };
+    items.push((Icon::ReceiptText, details, toggle(ReadView::Details)));
+    let source = if reader.view == ReadView::Source {
+        HIDE_SOURCE
+    } else {
+        SHOW_SOURCE
+    };
+    items.push((Icon::Code, source, toggle(ReadView::Source)));
+    if pane == Pane::Preview {
+        items.push((
+            Icon::ExternalLink,
+            OPEN_IN_WINDOW,
+            Message::OpenWindow(reader.id),
+        ));
+    }
+    items
+}
+
+/// Kopf: Absender, Empfänger, Datum; dahinter ein unauffälliges „…“ mit den Ansichten.
 fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
@@ -212,11 +272,17 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
             None,
         ),
     };
-    let mut from = row![ui.text(from_name, scale.list_unread, p.text)]
-        .spacing(ui.gap(1))
-        .align_y(Alignment::Center);
+    let mut from = row![
+        ui.text(from_name, scale.list_unread, p.text)
+            .wrapping(text::Wrapping::None)
+    ]
+    .spacing(ui.gap(1))
+    .align_y(Alignment::Center);
     if let Some(addr) = from_addr {
-        from = from.push(ui.text(format!("<{addr}>"), scale.list, p.text_tertiary));
+        from = from.push(
+            ui.text(format!("<{addr}>"), scale.list, p.text_tertiary)
+                .wrapping(text::Wrapping::None),
+        );
     }
 
     let mut meta = Vec::new();
@@ -235,74 +301,36 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
         meta.push(dates::full_date(d, &ctx.now));
     }
 
-    let toggle = move |label: &'a str, view: ReadView| {
-        let active = reader.view == view;
-        let target = if active { ReadView::Text } else { view };
-        button(ui.text(
-            label,
-            scale.meta,
-            if active {
-                p.accent_text
-            } else {
-                p.text_secondary
-            },
-        ))
-        .padding([ui.gap(0), ui.gap(2)])
-        .on_press(msg(ReaderMsg::View(target)))
-        .style(style::toggle_button(p, active, t.radius.small))
-    };
-    let mut tools = row![].spacing(ui.gap(1)).align_y(Alignment::Center);
-    if loaded.is_some_and(|l| l.mail.html.is_some()) {
-        let format = move |label: &'a str, format: Format| {
-            let active = reader.format == format;
-            button(ui.text(
-                label,
-                scale.meta,
-                if active {
-                    p.accent_text
-                } else {
-                    p.text_secondary
-                },
-            ))
-            .padding([ui.gap(0), ui.gap(2)])
-            .on_press(Message::Html(pane, HtmlMsg::Format(format)))
-            .style(style::toggle_button(p, active, t.radius.small))
-        };
-        tools = tools.push(
-            container(row![format(HTML, Format::Html), format(TEXT, Format::Text)].spacing(2))
-                .padding(2)
-                .style(style::card(p.background, p.border_soft, t.radius.small)),
-        );
-    }
-    tools = tools.push(toggle(DETAILS, ReadView::Details));
-    tools = tools.push(toggle(SOURCE, ReadView::Source));
-    if pane == Pane::Preview {
-        tools = tools.push(
-            ui.tip(
-                button(ui.icon(Icon::ExternalLink, t.size.icon_regular, p.text_secondary))
-                    .padding(ui.gap(1))
-                    .on_press(Message::OpenWindow(reader.id))
-                    .style(style::flat_button(p, t.radius.small)),
-                OPEN_IN_WINDOW,
-            ),
-        );
-    }
+    let items = menu_items(reader, pane)
+        .into_iter()
+        .map(|(icon, label, message)| (icon, label.to_owned(), Some(message)))
+        .collect();
+    let more = MenuButton::new(
+        ui.tip(
+            container(ui.icon(Icon::Ellipsis, t.size.icon_regular, p.text_tertiary))
+                .padding(ui.gap(1)),
+            MORE,
+        ),
+        super::main_window::menu_card(ui, items),
+        reader.menu,
+        move |open| msg(ReaderMsg::Menu(open)),
+    )
+    .width(240.0)
+    .hover(p.field, t.radius.small)
+    .id(menu_id(pane));
 
     let who = column![
-        from,
+        // Lange Namen und Adressen werden abgeschnitten, statt in das „…“ zu laufen.
+        super::main_window::clipped(from),
         ui.text(meta.join(" · "), scale.meta, p.text_secondary),
     ]
     .spacing(ui.gap(0))
     .width(Length::Fill);
-    container(
-        row![who, tools]
-            .spacing(ui.gap(2))
-            .align_y(Alignment::Start),
-    )
-    .padding([ui.gap(3), ui.gap(4)])
-    .width(Length::Fill)
-    .style(style::card(p.background, p.border, t.radius.large))
-    .into()
+    container(row![who, more].spacing(ui.gap(2)).align_y(Alignment::Start))
+        .padding([ui.gap(3), ui.gap(4)])
+        .width(Length::Fill)
+        .style(style::card(p.background, p.border, t.radius.large))
+        .into()
 }
 
 /// Wird die HTML-Fassung gezeigt (gewählt, vorhanden, nicht gescheitert)?
@@ -774,7 +802,7 @@ pub fn conversation<'a>(
             let head = row![
                 mouse_area(
                     column![
-                        head_line,
+                        super::main_window::clipped(head_line),
                         row![
                             Space::new().width(32.0 + ui.gap(2)),
                             ui.text(meta.join(" · "), scale.meta, p.text_secondary)
@@ -823,9 +851,10 @@ pub fn conversation<'a>(
                 container(
                     row![
                         who,
-                        ui.text(snippet, scale.list, p.text_secondary)
-                            .width(Length::Fill)
-                            .wrapping(iced::widget::text::Wrapping::None),
+                        super::main_window::clipped(
+                            ui.text(snippet, scale.list, p.text_secondary)
+                                .wrapping(iced::widget::text::Wrapping::None)
+                        ),
                         ui.text(date, scale.meta, p.text_tertiary),
                     ]
                     .spacing(ui.gap(3))

@@ -11,7 +11,7 @@ use common::{Engine, PW, account, eventually, find_folder, folder, now, scope, s
 use franko_core::account::{AuthMethod, Security, SyncScope};
 use franko_core::action::Action;
 use franko_core::secret::Secret;
-use franko_imap::sync::{Attention, EngineCommand, Event, PushMode};
+use franko_imap::sync::{Activity, Attention, EngineCommand, Event, PushMode};
 use franko_imap::testing::{MockConfig, MockServer, sample_mail};
 use franko_imap::{Command, ImapConfig, Session};
 use franko_net::Timeouts;
@@ -775,6 +775,86 @@ async fn bodies_are_fetched_on_demand() {
         )
         .await;
     assert!(store.body(inbox, older).unwrap().is_some());
+    engine.stop().await;
+}
+
+/// Eine geöffnete Mail kommt vor dem Rest eines laufenden Abgleichs (nicht erst danach); die
+/// Engine meldet, was sie tut: Ordner mit Zahl der neuen Mails, Vorabladen paketweise, Warten.
+#[tokio::test]
+async fn opened_mail_jumps_the_sync_and_progress_is_reported() {
+    let server = MockServer::start(MockConfig::default()).await;
+    let old = server.append(
+        "INBOX",
+        &sample_mail("Alt", "a@example.org", "Alter Inhalt"),
+        &[],
+        now() - 400 * 86_400,
+    );
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(1, 300));
+    engine.synced().await;
+    let inbox = folder(&store, "INBOX").id;
+    let archive = folder(&store, "Archiv").id;
+    for i in 0..50 {
+        server.append(
+            "Archiv",
+            &sample_mail(&format!("Neu {i}"), "b@example.org", "Text"),
+            &[],
+            now(),
+        );
+    }
+
+    engine.handle.send(EngineCommand::SyncNow);
+    engine.handle.send(EngineCommand::FetchBody(inbox, old));
+    let mut seen = Vec::new();
+    loop {
+        let e = engine.until(10, |_| true).await;
+        let idle = matches!(e, Event::Idle);
+        seen.push(e);
+        if idle {
+            break;
+        }
+    }
+    let body = seen
+        .iter()
+        .position(|e| matches!(e, Event::BodyLoaded(f, u) if *f == inbox && *u == old))
+        .expect("Inhalt im selben Durchgang geholt");
+    let first_prefetch = seen
+        .iter()
+        .position(|e| matches!(e, Event::Activity(Activity::Prefetch { .. })))
+        .expect("Vorabladen gemeldet");
+    assert!(
+        body < first_prefetch,
+        "geöffnete Mail vor dem Vorabladen: {seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, Event::Activity(Activity::Body(f)) if *f == inbox)),
+        "Holen gemeldet"
+    );
+    assert!(
+        seen.iter().any(|e| matches!(
+            e,
+            Event::Activity(Activity::Folder { folder, fetched: 50, expected: 50 })
+                if *folder == archive
+        )),
+        "Ordner mit Fortschritt: {seen:?}"
+    );
+    let packets: Vec<(usize, usize)> = seen
+        .iter()
+        .filter_map(|e| match e {
+            Event::Activity(Activity::Prefetch {
+                folder,
+                done,
+                total,
+            }) if *folder == archive => Some((*done, *total)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(packets, [(0, 50), (20, 50), (40, 50)]);
+    assert_eq!(subjects(&store, "Archiv").len(), 50);
+    engine
+        .until(5, |e| matches!(e, Event::Activity(Activity::Waiting)))
+        .await;
     engine.stop().await;
 }
 

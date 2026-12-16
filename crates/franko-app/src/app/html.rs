@@ -242,6 +242,7 @@ impl Franko {
                 let Some(r) = self.reader_mut(pane) else {
                     return Task::none();
                 };
+                r.menu = false;
                 if r.format == format {
                     return Task::none();
                 }
