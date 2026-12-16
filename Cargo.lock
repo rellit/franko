@@ -1273,6 +1273,7 @@ dependencies = [
  "mail-parser",
  "serde",
  "toml",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1326,6 +1327,7 @@ name = "franko-store"
 version = "0.1.0"
 dependencies = [
  "franko-core",
+ "franko-mime",
  "rusqlite",
  "serde",
  "serde_json",

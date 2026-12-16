@@ -166,8 +166,9 @@ pub fn find_links(text: &str) -> Vec<Range<usize>> {
             let tail = text[start..end].chars().next_back();
             match tail {
                 Some('.' | ',' | ';' | ':' | '!' | '?' | '\'' | ']' | '}') => end -= 1,
-                Some(')') if text[start..end].matches('(').count()
-                    < text[start..end].matches(')').count() =>
+                Some(')')
+                    if text[start..end].matches('(').count()
+                        < text[start..end].matches(')').count() =>
                 {
                     end -= 1;
                 }
@@ -226,10 +227,7 @@ mod tests {
     #[test]
     fn flowed_delsp_removes_the_space() {
         let text = "Donau\r\ndampf \r\nschiff\r\n";
-        assert_eq!(
-            unflow(text, true),
-            vec![l(0, "Donau"), l(0, "dampfschiff")]
-        );
+        assert_eq!(unflow(text, true), vec![l(0, "Donau"), l(0, "dampfschiff")]);
     }
 
     #[test]

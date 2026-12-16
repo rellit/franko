@@ -221,7 +221,11 @@ pub fn sanitize_file_name(name: &str) -> String {
     let trimmed = cleaned.trim().trim_matches('.').trim();
     let mut out: String = trimmed.chars().take(120).collect();
     // Reservierte Namen unter Windows.
-    let stem = out.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let stem = out
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
     if matches!(
         stem.as_str(),
         "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "LPT1" | "LPT2" | "LPT3"
@@ -246,14 +250,23 @@ mod tests {
         assert_eq!(m.to[0].short(), "bob@example.org");
         assert_eq!(m.date, Some(1_637_446_921));
         assert_eq!(m.message_id.as_deref(), Some("1@example.org"));
-        assert_eq!(m.text, vec![Line::new(0, "Hallo Bob,"), Line::new(1, "Zitat")]);
+        assert_eq!(
+            m.text,
+            vec![Line::new(0, "Hallo Bob,"), Line::new(1, "Zitat")]
+        );
         assert_eq!(m.headers.len(), 5);
         assert!(m.attachments.is_empty());
     }
 
     #[test]
     fn garbage_does_not_panic() {
-        for raw in [&b""[..], b"\r\n\r\n", b"kein Kopf", b"From:\r\n\r\n", &[0xff; 64]] {
+        for raw in [
+            &b""[..],
+            b"\r\n\r\n",
+            b"kein Kopf",
+            b"From:\r\n\r\n",
+            &[0xff; 64],
+        ] {
             let _ = parse(raw);
         }
     }

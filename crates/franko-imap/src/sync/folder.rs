@@ -383,3 +383,35 @@ pub(crate) async fn prefetch(
     }
     Ok(total)
 }
+
+/// Holt den Inhalt einer Mail sofort (beim Öffnen einer Mail, deren Inhalt noch nicht im Cache
+/// liegt). `false`, wenn es die Mail am Server nicht mehr gibt.
+pub(crate) async fn fetch_body(
+    s: &mut Session,
+    store: &Store,
+    folder: &Folder,
+    uid: u32,
+) -> Result<bool, SyncError> {
+    s.run_ok(Command::new("EXAMINE").astring(&folder.info.name))
+        .await?;
+    let mut found = false;
+    let mut store_error = None;
+    let cmd = Command::new("UID FETCH").raw(&format!("{uid} (UID BODY.PEEK[])"));
+    s.run_each_ok(cmd, |r| {
+        if let Some(f) = proto::fetch(&r)
+            && let (Some(u), Some(body)) = (f.uid, f.body)
+            && u == uid
+            && store_error.is_none()
+        {
+            match store.set_body(folder.id, uid, &body) {
+                Ok(()) => found = true,
+                Err(e) => store_error = Some(e),
+            }
+        }
+    })
+    .await?;
+    if let Some(e) = store_error {
+        return Err(e.into());
+    }
+    Ok(found)
+}

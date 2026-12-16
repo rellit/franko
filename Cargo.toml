@@ -52,6 +52,7 @@ keyring-core = "1.1"
 # Lesen (M04): MIME-Parser (Apache-2.0/MIT), Zeitzonen (MIT/Unlicense), Öffnen mit dem System, Dateidialoge
 mail-parser = { version = "1.0", features = ["full_encoding"] }
 jiff = "1.1"
+unicode-normalization = "0.1"
 opener = "0.9"
 rfd = "0.18"
 

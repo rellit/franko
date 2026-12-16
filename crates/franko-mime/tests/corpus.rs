@@ -63,7 +63,10 @@ fn every_fixture_matches_its_expectation() {
             .collect::<Vec<_>>()
             .join("\n");
         for needle in &expected.text_contains {
-            assert!(text.contains(needle), "{name}: Text ohne {needle:?}:\n{text}");
+            assert!(
+                text.contains(needle),
+                "{name}: Text ohne {needle:?}:\n{text}"
+            );
         }
         for needle in &expected.html_contains {
             let html = mail.html.as_deref().unwrap_or_default();

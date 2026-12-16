@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 mail-parser.workspace = true
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 toml.workspace = true
