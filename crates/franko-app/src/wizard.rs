@@ -8,6 +8,7 @@ use std::sync::Arc;
 use franko_core::account::{
     Account, AccountId, AuthMethod, CertFingerprint, Identity, Protocol, Security, ServerConfig,
 };
+use franko_core::i18n::{tr, trf};
 use franko_core::secret::Secret;
 use franko_net::{CertInfo, NetError};
 use franko_secrets::{SecretKey, SecretStore};
@@ -104,9 +105,9 @@ impl ServerDraft {
             .ok()
             .filter(|p| *p > 0)
             .ok_or_else(|| {
-                format!(
-                    "{}: Port muss eine Zahl zwischen 1 und 65535 sein",
-                    label(protocol)
+                trf(
+                    "{server}: Port muss eine Zahl zwischen 1 und 65535 sein",
+                    &[("server", &label(protocol))],
                 )
             })?;
         Ok(ServerConfig {
@@ -121,10 +122,10 @@ impl ServerDraft {
 }
 
 fn label(protocol: Protocol) -> &'static str {
-    match protocol {
+    tr(match protocol {
         Protocol::Imap => "Posteingang (IMAP)",
         Protocol::Smtp => "Postausgang (SMTP)",
-    }
+    })
 }
 
 /// Der Assistent.
@@ -313,14 +314,15 @@ impl Wizard {
             Err(p) => p,
         };
         if self.password.is_empty() {
-            problems.push("Bitte gib dein Passwort ein.".into());
+            problems.push(tr("Bitte gib dein Passwort ein.").into());
         }
         if !self.smtp_same_password && self.smtp_password.is_empty() {
-            problems.push("Bitte gib das Passwort für den Postausgang ein.".into());
+            problems.push(tr("Bitte gib das Passwort für den Postausgang ein.").into());
         }
         if self.plaintext_chosen() && !self.plaintext_ack {
-            problems
-                .push("Bitte bestätige die Warnung zur Verbindung ohne Verschlüsselung.".into());
+            problems.push(
+                tr("Bitte bestätige die Warnung zur Verbindung ohne Verschlüsselung.").into(),
+            );
         }
         problems
     }
@@ -346,7 +348,10 @@ impl Wizard {
             TestOutcome::Ok(summary) => TestStatus::Ok(summary),
             TestOutcome::Failed(message) => TestStatus::Failed(message),
             TestOutcome::Untrusted(info) => {
-                let text = format!("Zertifikat nicht vertrauenswürdig: {}", info.problem);
+                let text = trf(
+                    "Zertifikat nicht vertrauenswürdig: {problem}",
+                    &[("problem", &info.problem)],
+                );
                 self.pending_certs.retain(|(p, _)| *p != protocol);
                 self.pending_certs.push((protocol, info));
                 TestStatus::Failed(text)
@@ -425,10 +430,13 @@ pub async fn run_test(protocol: Protocol, server: ServerConfig, password: Secret
 }
 
 fn summary(tls: Option<&'static str>, mechanism: Option<&'static str>) -> String {
-    let tls = tls.unwrap_or("ohne Verschlüsselung");
+    let tls = tls.unwrap_or_else(|| tr("ohne Verschlüsselung"));
     match mechanism {
-        Some(m) => format!("Verbunden · {tls} · Anmeldung mit {m}"),
-        None => format!("Verbunden · {tls} · ohne Anmeldung"),
+        Some(m) => trf(
+            "Verbunden · {tls} · Anmeldung mit {mechanism}",
+            &[("tls", &tls), ("mechanism", &m)],
+        ),
+        None => trf("Verbunden · {tls} · ohne Anmeldung", &[("tls", &tls)]),
     }
 }
 

@@ -2,6 +2,7 @@
 //! (die Passwörter gelten dann nur bis zum Beenden), und wenn der Server eine Anmeldung ablehnt.
 
 use franko_core::account::AccountId;
+use franko_core::i18n::tr;
 use iced::widget::{Space, button, column, container, row, scrollable, text_input};
 use iced::{Alignment, Element, Length};
 use zeroize::Zeroize;
@@ -57,7 +58,7 @@ pub fn view<'a>(ui: Ui<'a>, prompt: &'a PasswordPrompt) -> Element<'a, Message> 
         fields = fields.push(
             column![
                 ui.text(entry.label.as_str(), scale.meta, p.text_secondary),
-                text_input("Passwort", &entry.value)
+                text_input(tr("Passwort"), &entry.value)
                     .id(format!("passwort-{i}"))
                     .secure(true)
                     .on_input(move |v| Message::PasswordEdited(i, v))
@@ -86,6 +87,7 @@ pub fn view<'a>(ui: Ui<'a>, prompt: &'a PasswordPrompt) -> Element<'a, Message> 
              Franko behält es bis zum Beenden und verbindet sich neu.",
         ),
     };
+    let (title, explanation) = (tr(title), tr(explanation));
     let body = column![
         row![
             ui.icon(Icon::KeyRound, t.size.icon_regular + 4.0, p.warning_text),
@@ -101,7 +103,7 @@ pub fn view<'a>(ui: Ui<'a>, prompt: &'a PasswordPrompt) -> Element<'a, Message> 
     .padding(ui.gap(5));
     let footer = row![
         Space::new().width(Length::Fill),
-        button(ui.text(SUBMIT_BUTTON, scale.section, p.on_accent))
+        button(ui.text(tr(SUBMIT_BUTTON), scale.section, p.on_accent))
             .padding([ui.gap(1) + 2.0, ui.gap(4)])
             .on_press(Message::PasswordsSubmit)
             .style(style::primary_button(p, t.radius.medium)),

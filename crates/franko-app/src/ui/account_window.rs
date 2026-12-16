@@ -1,6 +1,7 @@
 //! Fenster „Konto hinzufügen“ (M02: manuelle Einrichtung) mit Zertifikatsdialog.
 
 use franko_core::account::{AuthMethod, Protocol, Security};
+use franko_core::i18n::{tr, trf};
 use iced::widget::{
     Space, button, center, column, container, opaque, pick_list, row, scrollable, stack, text_input,
 };
@@ -74,20 +75,20 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
     let section = move |title: &'a str| ui.text(title, scale.label, p.text_tertiary);
 
     let sender = column![
-        section("ABSENDER"),
+        section(tr("ABSENDER")),
         row![
             field(
                 "Name",
                 ids::NAME,
-                "So sehen dich Empfänger",
+                tr("So sehen dich Empfänger"),
                 &w.name,
                 Field::Name,
                 false
             ),
             field(
-                "E-Mail-Adresse",
+                tr("E-Mail-Adresse"),
                 ids::ADDRESS,
-                "name@beispiel.de",
+                tr("name@beispiel.de"),
                 &w.address,
                 Field::Address,
                 false
@@ -95,9 +96,9 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
         ]
         .spacing(ui.gap(3)),
         field(
-            "Passwort",
+            tr("Passwort"),
             ids::PASSWORD,
-            "Passwort oder App-Passwort",
+            tr("Passwort oder App-Passwort"),
             &w.password,
             Field::Password,
             true
@@ -109,18 +110,18 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
         let s = w.server(protocol);
         let (title, host_id, port_id, user_id, placeholder) = match protocol {
             Protocol::Imap => (
-                "POSTEINGANG (IMAP)",
+                tr("POSTEINGANG (IMAP)"),
                 ids::IMAP_HOST,
                 ids::IMAP_PORT,
                 ids::IMAP_USER,
-                "imap.beispiel.de",
+                tr("imap.beispiel.de"),
             ),
             Protocol::Smtp => (
-                "POSTAUSGANG (SMTP)",
+                tr("POSTAUSGANG (SMTP)"),
                 ids::SMTP_HOST,
                 ids::SMTP_PORT,
                 ids::SMTP_USER,
-                "smtp.beispiel.de",
+                tr("smtp.beispiel.de"),
             ),
         };
         let security = move |label: &'a str, value: Security| {
@@ -176,25 +177,25 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
             ]
             .spacing(ui.gap(3)),
             column![
-                ui.text("Verschlüsselung", scale.meta, p.text_secondary),
+                ui.text(tr("Verschlüsselung"), scale.meta, p.text_secondary),
                 row![
                     security("TLS", Security::Tls),
                     security("STARTTLS", Security::StartTls),
-                    security("Keine Verschlüsselung", Security::None),
+                    security(tr("Keine Verschlüsselung"), Security::None),
                 ]
                 .spacing(ui.gap(1)),
             ]
             .spacing(ui.gap(0)),
             row![
                 field(
-                    "Benutzername",
+                    tr("Benutzername"),
                     user_id,
-                    "meist die E-Mail-Adresse",
+                    tr("meist die E-Mail-Adresse"),
                     &s.username,
                     Field::Username(protocol),
                     false
                 ),
-                column![ui.text("Anmeldung", scale.meta, p.text_secondary), auth]
+                column![ui.text(tr("Anmeldung"), scale.meta, p.text_secondary), auth]
                     .spacing(ui.gap(0))
                     .width(220),
             ]
@@ -206,13 +207,13 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
         if protocol == Protocol::Smtp {
             col = col.push(check(
                 ui,
-                "Gleiches Passwort wie für den Posteingang",
+                tr("Gleiches Passwort wie für den Posteingang"),
                 w.smtp_same_password,
                 msg(WizardMessage::SmtpSamePassword(!w.smtp_same_password)),
             ));
             if !w.smtp_same_password {
                 col = col.push(field(
-                    "Passwort für den Postausgang",
+                    tr("Passwort für den Postausgang"),
                     ids::SMTP_PASSWORD,
                     "",
                     &w.smtp_password,
@@ -225,9 +226,9 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
     };
 
     let mut body = column![
-        ui.text("Konto hinzufügen", scale.preview_subject, p.text),
+        ui.text(tr("Konto hinzufügen"), scale.preview_subject, p.text),
         ui.text(
-            "Trage die Angaben deines Anbieters ein. Du findest sie in dessen Hilfe.",
+            tr("Trage die Angaben deines Anbieters ein. Du findest sie in dessen Hilfe."),
             scale.meta,
             p.text_secondary
         ),
@@ -247,19 +248,19 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
                     column![
                     row![
                         ui.icon(Icon::TriangleAlert, t.size.icon_regular, p.warning_text),
-                        ui.text("Verbindung ohne Verschlüsselung", scale.section, p.warning_text),
+                        ui.text(tr("Verbindung ohne Verschlüsselung"), scale.section, p.warning_text),
                     ]
                     .spacing(ui.gap(2))
                     .align_y(Alignment::Center),
                     ui.text(
-                        "Passwort und Mails gehen lesbar über das Netz. Nutze das nur für einen \
-                         Server auf deinem eigenen Rechner, etwa eine lokale Bridge.",
+                        tr("Passwort und Mails gehen lesbar über das Netz. Nutze das nur für einen \
+                         Server auf deinem eigenen Rechner, etwa eine lokale Bridge."),
                         scale.meta,
                         p.warning_text
                     ),
                     check(
                         ui,
-                        PLAINTEXT_ACK,
+                        tr(PLAINTEXT_ACK),
                         w.plaintext_ack,
                         msg(WizardMessage::PlaintextAck(!w.plaintext_ack))
                     ),
@@ -285,16 +286,16 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
 
     let testing = w.imap.status == TestStatus::Running || w.smtp.status == TestStatus::Running;
     let footer = row![
-        button(ui.text("Abbrechen", scale.list, p.text))
+        button(ui.text(tr("Abbrechen"), scale.list, p.text))
             .padding([ui.gap(1) + 2.0, ui.gap(3)])
             .on_press(msg(WizardMessage::Cancel))
             .style(style::secondary_button(p, t.radius.medium)),
         Space::new().width(Length::Fill),
-        button(ui.text(TEST_BUTTON, scale.list, p.text))
+        button(ui.text(tr(TEST_BUTTON), scale.list, p.text))
             .padding([ui.gap(1) + 2.0, ui.gap(3)])
             .on_press_maybe((!testing && !w.saving).then_some(msg(WizardMessage::Test)))
             .style(style::secondary_button(p, t.radius.medium)),
-        button(ui.text(FINISH_BUTTON, scale.section, p.on_accent))
+        button(ui.text(tr(FINISH_BUTTON), scale.section, p.on_accent))
             .padding([ui.gap(1) + 2.0, ui.gap(4)])
             .on_press_maybe((!w.saving).then_some(msg(WizardMessage::Finish)))
             .style(style::primary_button(p, t.radius.medium)),
@@ -391,7 +392,7 @@ fn status<'a>(ui: Ui<'a>, status: &'a TestStatus) -> Element<'a, Message> {
     let scale = &t.typography.scale;
     let (icon, color, text) = match status {
         TestStatus::Idle => return Space::new().height(0).into(),
-        TestStatus::Running => (Icon::RefreshCw, p.text_secondary, "Verbinde …"),
+        TestStatus::Running => (Icon::RefreshCw, p.text_secondary, tr("Verbinde …")),
         TestStatus::Ok(s) => (Icon::CircleCheck, p.success, s.as_str()),
         TestStatus::Failed(s) => (Icon::TriangleAlert, p.danger, s.as_str()),
     };
@@ -420,41 +421,46 @@ fn certificate_dialog<'a>(
         .spacing(ui.gap(2))
     };
     let validity = if info.not_before.is_empty() {
-        "unbekannt".to_owned()
+        tr("unbekannt").to_owned()
     } else {
-        format!("{} bis {}", info.not_before, info.not_after)
+        trf(
+            "{from} bis {until}",
+            &[("from", &info.not_before), ("until", &info.not_after)],
+        )
     };
     let content = column![
         row![
             ui.icon(Icon::ShieldAlert, t.size.icon_regular + 4.0, p.danger),
-            ui.text(CERT_TITLE, scale.preview_subject, p.text),
+            ui.text(tr(CERT_TITLE), scale.preview_subject, p.text),
         ]
         .spacing(ui.gap(2))
         .align_y(Alignment::Center),
         column![
             line("Server", server.to_owned()),
             line("Problem", info.problem.to_string()),
-            line("Ausgestellt für", info.subject.clone()),
-            line("Aussteller", info.issuer.clone()),
-            line("Gültig", validity),
+            line(tr("Ausgestellt für"), info.subject.clone()),
+            line(tr("Aussteller"), info.issuer.clone()),
+            line(tr("Gültig"), validity),
             line("SHA-256", fingerprint_lines(&info.fingerprint.grouped())),
         ]
         .spacing(ui.gap(1)),
         ui.text(
-            "Vertraue diesem Zertifikat nur, wenn du den Fingerabdruck mit einer \
+            tr(
+                "Vertraue diesem Zertifikat nur, wenn du den Fingerabdruck mit einer \
              vertrauenswürdigen Quelle verglichen hast, etwa mit den Angaben deines \
              Administrators. Franko merkt es sich nur für dieses Konto und fragt erneut, \
-             wenn sich das Zertifikat ändert.",
+             wenn sich das Zertifikat ändert."
+            ),
             scale.meta,
             p.text_secondary
         ),
         row![
             Space::new().width(Length::Fill),
-            button(ui.text(TRUST_BUTTON, scale.list, p.text))
+            button(ui.text(tr(TRUST_BUTTON), scale.list, p.text))
                 .padding([ui.gap(1) + 2.0, ui.gap(3)])
                 .on_press(msg(WizardMessage::TrustCertificate))
                 .style(style::secondary_button(p, t.radius.medium)),
-            button(ui.text("Abbrechen", scale.section, p.on_accent))
+            button(ui.text(tr("Abbrechen"), scale.section, p.on_accent))
                 .padding([ui.gap(1) + 2.0, ui.gap(4)])
                 .on_press(msg(WizardMessage::RejectCertificate))
                 .style(style::primary_button(p, t.radius.medium)),

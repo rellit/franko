@@ -7,6 +7,7 @@ use std::fmt;
 
 use franko_core::account::{Account, AccountId};
 use franko_core::buttons::{ButtonTarget, MoveButton};
+use franko_core::i18n::{tr, trf};
 use franko_core::mailbox::decode_mutf7;
 use franko_core::roles::SpecialRole;
 use franko_core::settings::Settings;
@@ -76,8 +77,10 @@ pub struct Context<'a> {
 /// Beschriftung eines Ziels: „Rolle Archiv“ bzw. „Privat · Projekte/Franko“.
 pub fn target_label(target: &ButtonTarget, accounts: &[Account]) -> String {
     match target {
-        ButtonTarget::Inbox => format!("Rolle {}", role_title(Role::Inbox)),
-        ButtonTarget::Role { role } => format!("Rolle {}", role_title((*role).into())),
+        ButtonTarget::Inbox => trf("Rolle {role}", &[("role", &role_title(Role::Inbox))]),
+        ButtonTarget::Role { role } => {
+            trf("Rolle {role}", &[("role", &role_title((*role).into()))])
+        }
         ButtonTarget::Folder { account, folder } => {
             let name = accounts
                 .iter()
@@ -169,7 +172,7 @@ pub fn view<'a>(
     let buttons = &settings.toolbar.buttons;
     let mut list = column![].spacing(ui.gap(1));
     if buttons.is_empty() {
-        list = list.push(ui.text(EMPTY, scale.list, p.text_tertiary));
+        list = list.push(ui.text(tr(EMPTY), scale.list, p.text_tertiary));
     }
     // Alt+n zählt nur sichtbare Knöpfe.
     let mut shortcut = 0;
@@ -190,7 +193,7 @@ pub fn view<'a>(
         let head = row![
             small(
                 if b.hidden { Icon::EyeOff } else { Icon::Eye },
-                if b.hidden { SHOW } else { HIDE },
+                tr(if b.hidden { SHOW } else { HIDE }),
                 Some(msg(ToolbarMsg::Hidden(i, !b.hidden))),
             ),
             ui.icon(icon, t.size.icon_regular, text_color),
@@ -205,20 +208,20 @@ pub fn view<'a>(
             ui.text(key, scale.meta, p.text_tertiary).width(56),
             small(
                 Icon::ChevronUp,
-                "Nach oben",
+                tr("Nach oben"),
                 (i > 0).then(|| msg(ToolbarMsg::Up(i)))
             ),
             small(
                 Icon::ChevronDown,
-                "Nach unten",
+                tr("Nach unten"),
                 (i + 1 < buttons.len()).then(|| msg(ToolbarMsg::Down(i))),
             ),
             small(
                 Icon::Settings,
-                EDIT,
+                tr(EDIT),
                 Some(msg(ToolbarMsg::Open(if open { None } else { Some(i) }))),
             ),
-            small(Icon::X, REMOVE, Some(msg(ToolbarMsg::Remove(i)))),
+            small(Icon::X, tr(REMOVE), Some(msg(ToolbarMsg::Remove(i)))),
         ]
         .spacing(ui.gap(2))
         .align_y(Alignment::Center);
@@ -237,7 +240,7 @@ pub fn view<'a>(
     let add = button(
         row![
             ui.icon(Icon::Plus, t.size.icon_small, p.text),
-            ui.text(ADD, scale.list, p.text),
+            ui.text(tr(ADD), scale.list, p.text),
         ]
         .spacing(ui.gap(1))
         .align_y(Alignment::Center),
@@ -247,8 +250,8 @@ pub fn view<'a>(
     .style(style::secondary_button(p, t.radius.medium));
 
     column![
-        ui.text(TITLE, scale.preview_subject, p.text),
-        ui.text(INTRO, scale.list, p.text_secondary),
+        ui.text(tr(TITLE), scale.preview_subject, p.text),
+        ui.text(tr(INTRO), scale.list, p.text_secondary),
         list,
         add,
     ]
@@ -275,7 +278,7 @@ fn editor<'a>(
         .spacing(ui.gap(2))
         .align_y(Alignment::Center)
     };
-    let label = text_input(LABEL, &b.label)
+    let label = text_input(tr(LABEL), &b.label)
         .on_input(move |s| msg(ToolbarMsg::Label(i, s)))
         .padding([ui.gap(1), ui.gap(2)])
         .style(style::input(p, t.radius.small));
@@ -288,7 +291,7 @@ fn editor<'a>(
     .padding([ui.gap(1), ui.gap(2)])
     .style(style::select(p, t.radius.small));
 
-    let search = text_input(ICON_SEARCH, ctx.icon_search)
+    let search = text_input(tr(ICON_SEARCH), ctx.icon_search)
         .on_input(|s| msg(ToolbarMsg::IconSearch(s)))
         .padding([ui.gap(1), ui.gap(2)])
         .width(220)
@@ -334,17 +337,17 @@ fn editor<'a>(
     grid = grid.push(line);
 
     column![
-        field(LABEL, label.into()),
-        field(TARGET, target.into()),
+        field(tr(LABEL), label.into()),
+        field(tr(TARGET), target.into()),
         field("Icon", column![search, grid].spacing(ui.gap(1)).into()),
-        check(COPY, b.copy, msg(ToolbarMsg::Copy(i, !b.copy))),
+        check(tr(COPY), b.copy, msg(ToolbarMsg::Copy(i, !b.copy))),
         check(
-            MARK_READ,
+            tr(MARK_READ),
             b.mark_read,
             msg(ToolbarMsg::MarkRead(i, !b.mark_read))
         ),
         check(
-            SHOW_LABEL,
+            tr(SHOW_LABEL),
             b.show_label,
             msg(ToolbarMsg::ShowLabel(i, !b.show_label))
         ),
