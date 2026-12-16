@@ -1,0 +1,359 @@
+# Hauptfenster und Anwendungskern (crates/franko-app: ui/main_window.rs, app.rs, app/*.rs,
+# actions.rs, reader.rs)
+
+# Fenstertitel
+Neue Mail – Franko
+= New email – Franko
+
+Einstellungen – Franko
+= Settings – Franko
+
+Konto hinzufügen – Franko
+= Add account – Franko
+
+Passwort – Franko
+= Password – Franko
+
+# Ordnerleiste
+KONTEN
+= ACCOUNTS
+
+Noch kein Konto eingerichtet.
+= No account set up yet.
+
+Konto hinzufügen
+= Add account
+
+Passwort eingeben
+= Enter password
+
+Mehrere Ordner
+= Several folders
+
+Sonderordner …
+= Special folders …
+
+Alle Ordner anzeigen
+= Show all folders
+
+Als Konversationen anzeigen
+= Show as conversations
+
+Alle als gelesen markieren
+= Mark all as read
+
+Leeren …
+= Empty …
+
+Neuer Unterordner …
+= New subfolder …
+
+Umbenennen …
+= Rename …
+
+Abonnieren
+= Subscribe
+
+Abbestellen
+= Unsubscribe
+
+Ordner löschen …
+= Delete folder …
+
+Name des Ordners
+= Folder name
+
+Anlegen
+= Create
+
+Umbenennen
+= Rename
+
+Kein Schlüsselbund – Passwörter gelten nur bis zum Beenden.
+= No keyring – passwords only last until you quit.
+
+Cache nicht verfügbar: {error}
+= Cache not available: {error}
+
+# Aktionsleiste und Menüs
+Neu
+= New
+
+Antworten
+= Reply
+
+Allen antworten
+= Reply all
+
+Weiterleiten
+= Forward
+
+Archivieren
+= Archive
+
+Kein Spam
+= Not spam
+
+Endgültig löschen
+= Delete permanently
+
+Gelesen umschalten
+= Toggle read
+
+Markieren
+= Flag
+
+Weitere Aktionen
+= More actions
+
+Suchen
+= Search
+
+Suche beenden (Esc)
+= End search (Esc)
+
+Dieser Ordner
+= This folder
+
+Dieses Konto
+= This account
+
+Alle Konten
+= All accounts
+
+# Liste
+Alle
+= All
+
+Ungelesen
+= Unread
+
+Markiert
+= Flagged
+
+Anhang
+= Attachment
+
+Mit Anhang
+= With attachment
+
+Jederzeit
+= Any time
+
+Letzte 7 Tage
+= Last 7 days
+
+Letzte 30 Tage
+= Last 30 days
+
+Letztes Jahr
+= Last 12 months
+
+Datum
+= Date
+
+Absender
+= Sender
+
+Betreff
+= Subject
+
+Größe
+= Size
+
+Reihenfolge umkehren
+= Reverse order
+
+Suchergebnisse
+= Search results
+
+Keine Treffer
+= No results
+
+1 Treffer
+= 1 result
+
+{n} Treffer
+= {n} results
+
+{n} vom Server
+= {n} from the server
+
+Vom Server gefunden
+= Found on the server
+
+Server wird durchsucht …
+= Searching the server …
+
+Keine Nachrichten
+= No messages
+
+Wird geladen …
+= Loading …
+
+Sobald ein Konto eingerichtet ist, erscheinen hier die Mails.
+= Emails appear here once your account is set up.
+
+(unbekannt)
+= (unknown)
+
+(kein Betreff)
+= (no subject)
+
+{n} neu
+= {n} new
+
+Ich
+= Me
+
+ich
+= me
+
+# Vorschau
+Keine Nachricht ausgewählt
+= No message selected
+
+{count} ausgewählt
+= {count} selected
+
+Aktionen der Leiste wirken auf alle ausgewählten Nachrichten.
+= Actions in the bar apply to all selected messages.
+
+# Postausgang
+Jetzt senden
+= Send now
+
+Bearbeiten
+= Edit
+
+Wird gesendet …
+= Sending …
+
+Nicht gesendet: {error}
+= Not sent: {error}
+
+Neuer Versuch um {time} – {error}
+= Retrying at {time} – {error}
+
+Wird um {time} gesendet
+= Sending at {time}
+
+Wartet auf den Versand
+= Waiting to be sent
+
+# Hinweisleiste und Rückfragen (Aktionen auf die Auswahl)
+1 Nachricht
+= 1 message
+
+{n} Nachrichten
+= {n} messages
+
+{count} als gelesen markiert
+= {count} marked as read
+
+{count} als ungelesen markiert
+= {count} marked as unread
+
+{count} markiert
+= {count} flagged
+
+Markierung von {count} entfernt
+= Flag removed from {count}
+
+{count} als „Kein Spam“ in den Posteingang
+= {count} moved to Inbox as “Not spam”
+
+{count} nach {folder} verschoben
+= {count} moved to {folder}
+
+{count} nach {folder} kopiert
+= {count} copied to {folder}
+
+Kein Ordner für {folder} – nichts verschoben
+= No folder for {folder} – nothing moved
+
+{count} gelöscht
+= {count} deleted
+
+{count} endgültig gelöscht
+= {count} permanently deleted
+
+{count} endgültig löschen? Das lässt sich nicht rückgängig machen.
+= Delete {count} permanently? This can't be undone.
+
+{count} in ein anderes Konto verschieben? Die Originale kommen dort in den Papierkorb.
+= Move {count} to another account? The originals go to the Trash there.
+
+Verschieben
+= Move
+
+Rückgängig: {action}
+= Undone: {action}
+
+Ziel von „{button}“ fehlt
+= No destination for “{button}”
+
+einem anderen Konto
+= another account
+
+Wirkt nur auf Mails von {account}
+= Only works on emails from {account}
+
+Zielordner gibt es nicht mehr
+= Destination folder no longer exists
+
+Nicht ausgeführt: {error}
+= Failed: {error}
+
+Inhalt nicht verfügbar – nicht in das andere Konto übertragen
+= Content not available – not transferred to the other account
+
+„{subject}“ wurde noch nicht gesendet. Endgültig löschen?
+= “{subject}” hasn't been sent yet. Delete permanently?
+
+Ordner „{folder}“ mit allen Mails und Unterordnern löschen? Das lässt sich nicht rückgängig machen.
+= Delete folder “{folder}” with all its emails and subfolders? This can't be undone.
+
+Ordner löschen
+= Delete folder
+
+Alle Mails in „{folder}“ endgültig löschen? Das lässt sich nicht rückgängig machen.
+= Permanently delete all emails in “{folder}”? This can't be undone.
+
+Leeren
+= Empty
+
+Die Mail ist noch nicht geladen – gleich noch einmal versuchen.
+= The email hasn't loaded yet – try again in a moment.
+
+Nicht möglich: {error}
+= Not possible: {error}
+
+# Anhänge und Speichern
+Anhang fehlt
+= Attachment missing
+
+Geöffnet: {name}
+= Opened: {name}
+
+Gespeichert: {path}
+= Saved: {path}
+
+1 Anhang gespeichert in {path}
+= 1 attachment saved to {path}
+
+{n} Anhänge gespeichert in {path}
+= {n} attachments saved to {path}
+
+Nicht gespeichert: {error}
+= Not saved: {error}
+
+Nachricht
+= Message
+
+# Konto hinzufügen und Passwörter
+Der Schlüsselbund wird noch geöffnet – bitte versuche es gleich noch einmal.
+= The keyring is still opening – please try again in a moment.
+
+Passwort nicht gespeichert: {error}
+= Password not saved: {error}
