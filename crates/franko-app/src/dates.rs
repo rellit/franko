@@ -1,9 +1,12 @@
-//! Datumsangaben für Liste und Mailkopf, in der Zeitzone des Systems.
+//! Datumsangaben für Liste und Mailkopf, in der Zeitzone des Systems und der Sprache der
+//! Oberfläche.
 //!
 //! Liste: heute die Uhrzeit, gestern „Gestern“, in den letzten sechs Tagen der Wochentag, im
 //! laufenden Jahr Tag und Monat, sonst das volle Datum. Mailkopf: „Heute, 09:15“,
-//! „Gestern, 16:40“, sonst „Mo, 12.03.2025, 09:15“.
+//! „Gestern, 16:40“, sonst „Mo, 12.03.2025, 09:15“. Englisch entsprechend „Yesterday“, „Mon“,
+//! „12 Mar“, „12 Mar 25“ bzw. „Today, 09:15“, „Mon, 12 Mar 2025, 09:15“ (24-Stunden-Uhr).
 
+use franko_core::i18n::{Lang, current};
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
@@ -19,15 +22,43 @@ fn zoned(ts: i64, now: &ZonedDateTime) -> Option<ZonedDateTime> {
         .map(|t| t.to_zoned_datetime(now.time_zone().clone()))
 }
 
-fn weekday(day: Weekday) -> &'static str {
-    match day {
-        Weekday::Monday => "Mo",
-        Weekday::Tuesday => "Di",
-        Weekday::Wednesday => "Mi",
-        Weekday::Thursday => "Do",
-        Weekday::Friday => "Fr",
-        Weekday::Saturday => "Sa",
-        Weekday::Sunday => "So",
+/// Kurzer Wochentag: „Mo“ bzw. „Mon“.
+pub fn weekday(lang: Lang, day: Weekday) -> &'static str {
+    match (lang, day) {
+        (Lang::De, Weekday::Monday) => "Mo",
+        (Lang::De, Weekday::Tuesday) => "Di",
+        (Lang::De, Weekday::Wednesday) => "Mi",
+        (Lang::De, Weekday::Thursday) => "Do",
+        (Lang::De, Weekday::Friday) => "Fr",
+        (Lang::De, Weekday::Saturday) => "Sa",
+        (Lang::De, Weekday::Sunday) => "So",
+        (Lang::En, Weekday::Monday) => "Mon",
+        (Lang::En, Weekday::Tuesday) => "Tue",
+        (Lang::En, Weekday::Wednesday) => "Wed",
+        (Lang::En, Weekday::Thursday) => "Thu",
+        (Lang::En, Weekday::Friday) => "Fri",
+        (Lang::En, Weekday::Saturday) => "Sat",
+        (Lang::En, Weekday::Sunday) => "Sun",
+    }
+}
+
+/// Kurzer englischer Monatsname („Mar“).
+pub fn month_en(month: i8) -> &'static str {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    usize::try_from(month - 1)
+        .ok()
+        .and_then(|i| MONTHS.get(i))
+        .copied()
+        .unwrap_or("")
+}
+
+/// Tag mit Monat und Jahr: „12.03.2025“ bzw. „12 Mar 2025“.
+pub fn day_month_year(lang: Lang, at: &ZonedDateTime) -> String {
+    match lang {
+        Lang::De => format!("{:02}.{:02}.{}", at.day(), at.month(), at.year()),
+        Lang::En => format!("{} {} {}", at.day(), month_en(at.month()), at.year()),
     }
 }
 
@@ -41,21 +72,33 @@ fn days_between(earlier: Date, later: Date) -> i64 {
 
 /// Kurzform für die Liste.
 pub fn list_date(ts: i64, now: &ZonedDateTime) -> String {
+    list_date_in(current(), ts, now)
+}
+
+/// Wie [`list_date`], in einer bestimmten Sprache.
+pub fn list_date_in(lang: Lang, ts: i64, now: &ZonedDateTime) -> String {
     let Some(at) = zoned(ts, now) else {
         return String::new();
     };
     let days = days_between(at.date(), now.date());
-    match days {
-        0 => format!("{:02}:{:02}", at.hour(), at.minute()),
-        1 => "Gestern".to_owned(),
-        2..=6 => weekday(at.weekday()).to_owned(),
-        _ if at.year() == now.year() && days > 0 => {
-            format!("{:02}.{:02}.", at.day(), at.month())
-        }
-        _ => format!(
+    let this_year = at.year() == now.year() && days > 0;
+    match (lang, days) {
+        (_, 0) => format!("{:02}:{:02}", at.hour(), at.minute()),
+        (Lang::De, 1) => "Gestern".to_owned(),
+        (Lang::En, 1) => "Yesterday".to_owned(),
+        (_, 2..=6) => weekday(lang, at.weekday()).to_owned(),
+        (Lang::De, _) if this_year => format!("{:02}.{:02}.", at.day(), at.month()),
+        (Lang::En, _) if this_year => format!("{} {}", at.day(), month_en(at.month())),
+        (Lang::De, _) => format!(
             "{:02}.{:02}.{:02}",
             at.day(),
             at.month(),
+            at.year().rem_euclid(100)
+        ),
+        (Lang::En, _) => format!(
+            "{} {} {:02}",
+            at.day(),
+            month_en(at.month()),
             at.year().rem_euclid(100)
         ),
     }
@@ -63,19 +106,24 @@ pub fn list_date(ts: i64, now: &ZonedDateTime) -> String {
 
 /// Langform für den Mailkopf.
 pub fn full_date(ts: i64, now: &ZonedDateTime) -> String {
+    full_date_in(current(), ts, now)
+}
+
+/// Wie [`full_date`], in einer bestimmten Sprache.
+pub fn full_date_in(lang: Lang, ts: i64, now: &ZonedDateTime) -> String {
     let Some(at) = zoned(ts, now) else {
         return String::new();
     };
     let time = format!("{:02}:{:02}", at.hour(), at.minute());
-    match days_between(at.date(), now.date()) {
-        0 => format!("Heute, {time}"),
-        1 => format!("Gestern, {time}"),
+    match (lang, days_between(at.date(), now.date())) {
+        (Lang::De, 0) => format!("Heute, {time}"),
+        (Lang::De, 1) => format!("Gestern, {time}"),
+        (Lang::En, 0) => format!("Today, {time}"),
+        (Lang::En, 1) => format!("Yesterday, {time}"),
         _ => format!(
-            "{}, {:02}.{:02}.{}, {time}",
-            weekday(at.weekday()),
-            at.day(),
-            at.month(),
-            at.year()
+            "{}, {}, {time}",
+            weekday(lang, at.weekday()),
+            day_month_year(lang, &at)
         ),
     }
 }
@@ -118,9 +166,46 @@ mod tests {
     }
 
     #[test]
+    fn english_list_dates() {
+        let now = fixed(NOW);
+        let en = |ts| list_date_in(Lang::En, ts, &now);
+        assert_eq!(en(NOW - 45 * 60), "09:15");
+        assert_eq!(en(NOW - 86_400), "Yesterday");
+        assert_eq!(en(NOW - 2 * 86_400), "Mon");
+        assert_eq!(en(NOW - 6 * 86_400), "Thu");
+        assert_eq!(en(NOW - 30 * 86_400), "16 Nov");
+        assert_eq!(en(NOW - 45 * 86_400), "1 Nov");
+        assert_eq!(en(NOW - 400 * 86_400), "11 Nov 25");
+        assert_eq!(en(NOW + 2 * 86_400), "18 Dec 26");
+        // Nachmittags bleibt es bei der 24-Stunden-Uhr.
+        assert_eq!(en(NOW + 6 * 3600), "16:00");
+    }
+
+    #[test]
+    fn english_full_dates() {
+        let now = fixed(NOW);
+        let en = |ts| full_date_in(Lang::En, ts, &now);
+        assert_eq!(en(NOW - 45 * 60), "Today, 09:15");
+        assert_eq!(en(NOW - 86_400 + 3600), "Yesterday, 11:00");
+        assert_eq!(en(NOW - 2 * 86_400), "Mon, 14 Dec 2026, 10:00");
+        assert_eq!(en(NOW - 400 * 86_400), "Tue, 11 Nov 2025, 10:00");
+        assert_eq!(en(NOW + 6 * 3600 + 40 * 60), "Today, 16:40");
+    }
+
+    #[test]
+    fn month_names() {
+        assert_eq!(month_en(1), "Jan");
+        assert_eq!(month_en(12), "Dec");
+        assert_eq!(month_en(0), "");
+        assert_eq!(month_en(13), "");
+    }
+
+    #[test]
     fn out_of_range_is_empty() {
         let now = fixed(NOW);
         assert_eq!(list_date(i64::MAX, &now), "");
         assert_eq!(full_date(i64::MIN, &now), "");
+        assert_eq!(list_date_in(Lang::En, i64::MAX, &now), "");
+        assert_eq!(full_date_in(Lang::En, i64::MIN, &now), "");
     }
 }

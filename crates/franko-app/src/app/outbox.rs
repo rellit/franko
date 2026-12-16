@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use franko_core::account::AccountId;
+use franko_core::i18n::{number, tr, trf};
 use franko_store::{DraftFile, OutboxSummary, Store};
 use iced::Task;
 
@@ -73,16 +74,17 @@ impl Franko {
                         }
                         if let Some(error) = report.permanent.first() {
                             tasks.push(self.show_toast(
-                                format!(
-                                    "Nicht gesendet: {error} – die Mail wartet im Postausgang."
+                                trf(
+                                    "Nicht gesendet: {error} – die Mail wartet im Postausgang.",
+                                    &[("error", error)],
                                 ),
                                 None,
                             ));
                         } else if report.sent > 0 && self.settings.writing.send_delay == 0 {
                             let text = if report.sent == 1 {
-                                "Mail gesendet".to_owned()
+                                tr("Mail gesendet").to_owned()
                             } else {
-                                format!("{} Mails gesendet", report.sent)
+                                trf("{n} Mails gesendet", &[("n", &number(report.sent as u64))])
                             };
                             tasks.push(self.show_toast(text, None));
                         }
@@ -168,11 +170,14 @@ impl Franko {
             }
             OutboxMsg::Taken(Ok(None), _) => Task::batch([
                 self.load_outbox(),
-                self.show_toast("Zu spät – die Mail ist schon unterwegs.".to_owned(), None),
+                self.show_toast(
+                    tr("Zu spät – die Mail ist schon unterwegs.").to_owned(),
+                    None,
+                ),
             ]),
             OutboxMsg::Taken(Err(e), _) => {
                 tracing::error!(error = %e, "Mail nicht aus dem Postausgang genommen");
-                self.show_toast(format!("Nicht möglich: {e}"), None)
+                self.show_toast(trf("Nicht möglich: {error}", &[("error", &e)]), None)
             }
         }
     }
@@ -270,7 +275,7 @@ impl Franko {
         let serial = self.toast_serial;
         self.toast = Some(super::Toast {
             serial,
-            text: "Mail wird gesendet".to_owned(),
+            text: tr("Mail wird gesendet").to_owned(),
             undo: None,
             outbox: Some(id),
         });
@@ -312,10 +317,10 @@ async fn send_due(
                     .map_err(|e| (e.to_string(), e.is_permanent()))
             }
             Ok(None) => Err((
-                "Für den Postausgang ist kein Passwort gespeichert.".to_owned(),
+                tr("Für den Postausgang ist kein Passwort gespeichert.").to_owned(),
                 true,
             )),
-            Err(e) => Err((format!("Schlüsselbund: {e}"), false)),
+            Err(e) => Err((trf("Schlüsselbund: {error}", &[("error", e)]), false)),
         };
         let store = store.clone();
         let id = item.id;

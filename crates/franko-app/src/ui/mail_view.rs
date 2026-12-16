@@ -1,6 +1,7 @@
 //! Eine Mail anzeigen – in der Vorschau und im eigenen Fenster: Kopf, Anhänge, Text mit farbigen
 //! Zitatebenen und Links, eingebettete Mails, „Details“ und „Quelltext“, Statuszeile.
 
+use franko_core::i18n::{tr, trf};
 use iced::widget::{Space, button, column, container, mouse_area, row, scrollable, text};
 use iced::{Alignment, Color, Element, Font, Length};
 use jiff::ZonedDateTime;
@@ -35,6 +36,8 @@ pub const ALWAYS_SENDER: &str = "Immer für diesen Absender";
 pub const ALWAYS_DOMAIN: &str = "Immer für diese Domain";
 pub const LOADING_EXTERNAL: &str = "Externe Inhalte werden geladen …";
 pub const HTML_FAILED: &str = "Die HTML-Fassung lässt sich nicht darstellen; hier die Textfassung.";
+pub const NO_SUBJECT: &str = "(kein Betreff)";
+pub const LOADING: &str = "Wird geladen …";
 
 /// Was die Ansicht außer der Mail braucht.
 pub struct MailCtx<'a> {
@@ -86,7 +89,7 @@ pub fn view<'a>(
         .and_then(|l| l.mail.subject.clone())
         .or_else(|| reader.summary.as_ref().map(|s| s.subject_text.clone()))
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "(kein Betreff)".to_owned());
+        .unwrap_or_else(|| tr(NO_SUBJECT).to_owned());
     let mut title = row![
         ui.marked(&subject, ctx.needles, scale.preview_subject, p.text)
             .width(Length::Fill)
@@ -125,7 +128,8 @@ pub fn view<'a>(
                 ReadView::Text if html => content.push(html_body(ui, reader, pane)),
                 ReadView::Text => {
                     if reader.format == Format::Html && reader.html.error.is_some() {
-                        content = content.push(ui.text(HTML_FAILED, scale.meta, p.text_tertiary));
+                        content =
+                            content.push(ui.text(tr(HTML_FAILED), scale.meta, p.text_tertiary));
                     }
                     content.push(body(ui, l, reader, pane, &ctx))
                 }
@@ -134,31 +138,27 @@ pub fn view<'a>(
             };
         }
         MailState::Loading => {
-            content = content.push(ui.text("Wird geladen …", scale.meta, p.text_tertiary));
+            content = content.push(ui.text(tr(LOADING), scale.meta, p.text_tertiary));
         }
         MailState::Fetching => {
-            content = content.push(ui.text(FETCHING, scale.meta, p.text_tertiary));
+            content = content.push(ui.text(tr(FETCHING), scale.meta, p.text_tertiary));
         }
         MailState::Missing => {
-            content = content.push(ui.text(MISSING, scale.meta, p.warning_text));
+            content = content.push(ui.text(tr(MISSING), scale.meta, p.warning_text));
         }
         MailState::Failed(e) => {
-            content = content.push(ui.text(
-                format!("Mail nicht lesbar: {e}"),
-                scale.meta,
-                p.warning_text,
-            ));
+            content = content.push(ui.text(unreadable(e), scale.meta, p.warning_text));
         }
     }
 
     let mut outer = column![];
     if let Some((has_prev, has_next)) = ctx.nav {
-        let nav = move |icon: Icon, label: &'a str, enabled: bool, m: ReaderMsg| {
+        let nav = move |icon: Icon, label: &'static str, enabled: bool, m: ReaderMsg| {
             let color = if enabled { p.text_secondary } else { p.border };
             let b = button(
                 row![
                     ui.icon(icon, t.size.icon_regular, color),
-                    ui.text(label, scale.list, color)
+                    ui.text(tr(label), scale.list, color)
                 ]
                 .spacing(ui.gap(1))
                 .align_y(Alignment::Center),
@@ -209,7 +209,8 @@ pub fn menu_id(pane: Pane) -> String {
 }
 
 /// Einträge des „…“-Menüs: HTML/Text, Details, Quelltext, im eigenen Fenster öffnen. Jeder
-/// Eintrag schaltet um; die Beschriftung sagt, was ein Klick bewirkt.
+/// Eintrag schaltet um; die Beschriftung sagt, was ein Klick bewirkt (deutsch; übersetzt wird
+/// beim Anzeigen).
 pub fn menu_items(reader: &Reader, pane: Pane) -> Vec<(Icon, &'static str, Message)> {
     let mut items = Vec::new();
     if reader.loaded().is_some_and(|l| l.mail.html.is_some()) {
@@ -288,7 +289,7 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
     let mut meta = Vec::new();
     if let Some(l) = loaded {
         if !l.mail.to.is_empty() {
-            meta.push(format!("an {}", franko_mime::join_full(&l.mail.to)));
+            meta.push(to_line(&l.mail.to));
         }
         if !l.mail.cc.is_empty() {
             meta.push(format!("Cc {}", franko_mime::join_full(&l.mail.cc)));
@@ -303,13 +304,13 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
 
     let items = menu_items(reader, pane)
         .into_iter()
-        .map(|(icon, label, message)| (icon, label.to_owned(), Some(message)))
+        .map(|(icon, label, message)| (icon, tr(label).to_owned(), Some(message)))
         .collect();
     let more = MenuButton::new(
         ui.tip(
             container(ui.icon(Icon::Ellipsis, t.size.icon_regular, p.text_tertiary))
                 .padding(ui.gap(1)),
-            MORE,
+            tr(MORE),
         ),
         super::main_window::menu_card(ui, items),
         reader.menu,
@@ -346,8 +347,8 @@ fn html_body<'a>(ui: Ui<'a>, reader: &'a Reader, pane: Pane) -> Element<'a, Mess
     let html = &reader.html;
     let mut col = column![].spacing(ui.gap(3));
     if html.blocked() {
-        let action = move |label: &'a str, release: Release| {
-            button(ui.text(label, scale.meta, p.accent_text))
+        let action = move |label: &'static str, release: Release| {
+            button(ui.text(tr(label), scale.meta, p.accent_text))
                 .padding([ui.gap(0), ui.gap(2)])
                 .on_press(Message::Html(pane, HtmlMsg::Release(release)))
                 .style(style::flat_button(p, t.radius.small))
@@ -357,7 +358,7 @@ fn html_body<'a>(ui: Ui<'a>, reader: &'a Reader, pane: Pane) -> Element<'a, Mess
                 row![
                     row![
                         ui.icon(Icon::ShieldCheck, t.size.icon_regular, p.text_secondary),
-                        ui.text(BLOCKED, scale.meta, p.text)
+                        ui.text(tr(BLOCKED), scale.meta, p.text)
                             .wrapping(iced::widget::text::Wrapping::None),
                     ]
                     .spacing(ui.gap(2))
@@ -376,7 +377,7 @@ fn html_body<'a>(ui: Ui<'a>, reader: &'a Reader, pane: Pane) -> Element<'a, Mess
             .style(style::card(p.notice, p.border_soft, t.radius.medium)),
         );
     } else if html.fetching {
-        col = col.push(ui.text(LOADING_EXTERNAL, scale.meta, p.text_tertiary));
+        col = col.push(ui.text(tr(LOADING_EXTERNAL), scale.meta, p.text_tertiary));
     }
     let (height, width) = html
         .layout
@@ -426,7 +427,7 @@ fn attachments<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane, html: bool) -> Element
                 .padding(ui.gap(1))
                 .on_press(msg(ReaderMsg::SaveAttachment(i)))
                 .style(style::flat_button(p, t.radius.small)),
-            "Speichern unter …",
+            tr("Speichern unter …"),
         );
         bar = bar.push(row![open, save].spacing(2).align_y(Alignment::Center));
     }
@@ -435,7 +436,7 @@ fn attachments<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane, html: bool) -> Element
             button(
                 row![
                     ui.icon(Icon::Download, t.size.icon_small, p.accent_text),
-                    ui.text(SAVE_ALL, scale.list, p.accent_text),
+                    ui.text(tr(SAVE_ALL), scale.list, p.accent_text),
                 ]
                 .spacing(ui.gap(1))
                 .align_y(Alignment::Center),
@@ -531,10 +532,15 @@ fn body<'a>(
     for (i, embedded) in l.mail.embedded.iter().enumerate() {
         let open = reader.expanded.contains(&i);
         let mail = &embedded.mail;
-        let label = format!(
-            "Weitergeleitete Nachricht: {} · {}",
-            mail.subject.as_deref().unwrap_or("(kein Betreff)"),
-            franko_mime::join_short(&mail.from)
+        let label = trf(
+            "Weitergeleitete Nachricht: {subject} · {from}",
+            &[
+                (
+                    "subject",
+                    &mail.subject.as_deref().unwrap_or(tr(NO_SUBJECT)),
+                ),
+                ("from", &franko_mime::join_short(&mail.from)),
+            ],
         );
         let toggle = button(
             row![
@@ -559,12 +565,21 @@ fn body<'a>(
         let mut card = column![toggle].spacing(ui.gap(2));
         if open {
             let mut head = Vec::new();
-            head.push(format!("Von: {}", franko_mime::join_full(&mail.from)));
+            head.push(trf(
+                "Von: {who}",
+                &[("who", &franko_mime::join_full(&mail.from))],
+            ));
             if !mail.to.is_empty() {
-                head.push(format!("An: {}", franko_mime::join_full(&mail.to)));
+                head.push(trf(
+                    "An: {who}",
+                    &[("who", &franko_mime::join_full(&mail.to))],
+                ));
             }
             if let Some(d) = mail.date {
-                head.push(format!("Datum: {}", dates::full_date(d, &ctx.now)));
+                head.push(trf(
+                    "Datum: {date}",
+                    &[("date", &dates::full_date(d, &ctx.now))],
+                ));
             }
             card = card.push(
                 container(
@@ -619,7 +634,7 @@ fn source<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane) -> Element<'a, Message> {
     let save = button(
         row![
             ui.icon(Icon::Download, t.size.icon_small, p.accent_text),
-            ui.text(SAVE_SOURCE, scale.list, p.accent_text),
+            ui.text(tr(SAVE_SOURCE), scale.list, p.accent_text),
         ]
         .spacing(ui.gap(1))
         .align_y(Alignment::Center),
@@ -630,10 +645,12 @@ fn source<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane) -> Element<'a, Message> {
     let mut col = column![save].spacing(ui.gap(2));
     if l.source_truncated {
         col = col.push(ui.text(
-            format!(
-                "Die Mail ist {} groß; hier stehen nur die ersten {}. Die ganze Rohmail speicherst du als Datei.",
-                human_size(l.raw.len()),
-                human_size(crate::reader::SOURCE_LIMIT)
+            trf(
+                "Die Mail ist {size} groß; hier stehen nur die ersten {limit}. Die ganze Rohmail speicherst du als Datei.",
+                &[
+                    ("size", &human_size(l.raw.len())),
+                    ("limit", &human_size(crate::reader::SOURCE_LIMIT)),
+                ],
             ),
             scale.meta,
             p.warning_text,
@@ -657,10 +674,23 @@ pub const CONVERSATION_SCROLL: &str = "vorschau-verlauf";
 /// Anzahl der Mails im Kopf des Verlaufs.
 pub fn message_count(n: usize) -> String {
     if n == 1 {
-        "1 Nachricht".to_owned()
+        tr("1 Nachricht").to_owned()
     } else {
-        format!("{n} Nachrichten")
+        trf(
+            "{n} Nachrichten",
+            &[("n", &franko_core::i18n::number(n as u64))],
+        )
     }
+}
+
+/// Empfängerzeile im Kopf: „an Anna, Bernd“.
+fn to_line(to: &[franko_mime::Mailbox]) -> String {
+    trf("an {who}", &[("who", &franko_mime::join_full(to))])
+}
+
+/// Meldung, wenn sich eine Mail nicht lesen lässt.
+fn unreadable(error: &str) -> String {
+    trf("Mail nicht lesbar: {error}", &[("error", &error)])
 }
 
 /// Erste Textzeile (für eingeklappte Mails im Verlauf).
@@ -714,7 +744,7 @@ pub fn conversation<'a>(
     let t = ui.t;
     let scale = &t.typography.scale;
     let subject = if c.entry.subject.trim().is_empty() {
-        "(kein Betreff)".to_owned()
+        tr(NO_SUBJECT).to_owned()
     } else {
         c.entry.subject.clone()
     };
@@ -760,9 +790,9 @@ pub fn conversation<'a>(
             .map(|m| m.short().to_owned())
             .or_else(|| mail.summary.as_ref().map(|s| s.from_text.clone()))
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "(unbekannt)".to_owned());
+            .unwrap_or_else(|| tr("(unbekannt)").to_owned());
         let name = if own {
-            super::main_window::ME_TITLE.to_owned()
+            tr(super::main_window::ME_TITLE).to_owned()
         } else {
             sender.clone()
         };
@@ -796,7 +826,7 @@ pub fn conversation<'a>(
             if let Some(l) = loaded
                 && !l.mail.to.is_empty()
             {
-                meta.push(format!("an {}", franko_mime::join_full(&l.mail.to)));
+                meta.push(to_line(&l.mail.to));
             }
             meta.push(date);
             let head = row![
@@ -818,7 +848,7 @@ pub fn conversation<'a>(
                         .padding(ui.gap(1))
                         .on_press(Message::OpenWindow(*id))
                         .style(style::flat_button(p, t.radius.small)),
-                    OPEN_IN_WINDOW,
+                    tr(OPEN_IN_WINDOW),
                 ),
             ]
             .spacing(ui.gap(2))
@@ -827,18 +857,10 @@ pub fn conversation<'a>(
                 MailState::Ready(l) => text_blocks(ui, &l.body, false, &[], |target| {
                     Message::Thread(ThreadMsg::Hover(target))
                 }),
-                MailState::Loading => ui
-                    .text("Wird geladen …", scale.meta, p.text_tertiary)
-                    .into(),
-                MailState::Fetching => ui.text(FETCHING, scale.meta, p.text_tertiary).into(),
-                MailState::Missing => ui.text(MISSING, scale.meta, p.warning_text).into(),
-                MailState::Failed(e) => ui
-                    .text(
-                        format!("Mail nicht lesbar: {e}"),
-                        scale.meta,
-                        p.warning_text,
-                    )
-                    .into(),
+                MailState::Loading => ui.text(tr(LOADING), scale.meta, p.text_tertiary).into(),
+                MailState::Fetching => ui.text(tr(FETCHING), scale.meta, p.text_tertiary).into(),
+                MailState::Missing => ui.text(tr(MISSING), scale.meta, p.warning_text).into(),
+                MailState::Failed(e) => ui.text(unreadable(e), scale.meta, p.warning_text).into(),
             };
             container(column![head, body].spacing(ui.gap(3)))
                 .padding([ui.gap(3), ui.gap(4)])

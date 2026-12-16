@@ -7,6 +7,7 @@
 use std::fmt;
 
 use franko_core::account::{Account, EditorMode};
+use franko_core::i18n::tr;
 use iced::widget::text_editor::{self, Binding, KeyPress};
 use iced::widget::{
     Space, button, center, column, container, opaque, pick_list, row, stack, text_editor as editor,
@@ -99,7 +100,7 @@ pub fn view<'a>(
     let send = button(
         row![
             ui.icon(Icon::Send, t.size.icon_regular, p.on_accent),
-            ui.text(SEND, scale.list_unread, p.on_accent),
+            ui.text(tr(SEND), scale.list_unread, p.on_accent),
         ]
         .spacing(ui.gap(1))
         .align_y(Alignment::Center),
@@ -111,7 +112,7 @@ pub fn view<'a>(
         button(
             row![
                 ui.icon(Icon::Paperclip, t.size.icon_regular, p.text_secondary),
-                ui.text(ATTACH, scale.list, p.text),
+                ui.text(tr(ATTACH), scale.list, p.text),
             ]
             .spacing(ui.gap(1))
             .align_y(Alignment::Center),
@@ -119,16 +120,16 @@ pub fn view<'a>(
         .padding([ui.gap(1) + 2.0, ui.gap(2)])
         .on_press(msg(ComposeMsg::Attach))
         .style(style::flat_button(p, t.radius.small)),
-        "Dateien anhängen (oder auf das Fenster ziehen)",
+        tr("Dateien anhängen (oder auf das Fenster ziehen)"),
     );
     let mut bar = row![send, ui.vline().height(24), attach]
         .spacing(ui.gap(2))
         .align_y(Alignment::Center);
     if let Some(fw) = &c.forwarded {
-        let toggle = |label: &'a str, attached: bool| {
+        let toggle = |label: &'static str, attached: bool| {
             let active = fw.attached == attached;
             button(ui.text(
-                label,
+                tr(label),
                 scale.meta,
                 if active {
                     p.accent_text
@@ -159,8 +160,9 @@ pub fn view<'a>(
 
     // Kopfzeilen.
     let label_width = 72.0;
-    let label =
-        move |s: &'a str| container(ui.text(s, scale.list, p.text_secondary)).width(label_width);
+    let label = move |s: &'static str| {
+        container(ui.text(tr(s), scale.list, p.text_secondary)).width(label_width)
+    };
     let choices = identity_choices(ctx.accounts);
     let selected = compose::identities(ctx.accounts)
         .iter()
@@ -243,10 +245,10 @@ pub fn view<'a>(
 
     // Modus und Formatleiste.
     let formatted = c.draft.mode == EditorMode::Formatted;
-    let mode = |label: &'a str, m: EditorMode| {
+    let mode = |label: &'static str, m: EditorMode| {
         let active = c.draft.mode == m;
         button(ui.text(
-            label,
+            tr(label),
             if active {
                 scale.list_unread
             } else {
@@ -272,13 +274,13 @@ pub fn view<'a>(
     .spacing(ui.gap(1))
     .align_y(Alignment::Center);
     if formatted {
-        let fmt_button = |glyph: &'a str, tip: &'a str, format: Format| {
+        let fmt_button = |glyph: &'a str, tip: &'static str, format: Format| {
             ui.tip(
                 button(container(ui.text(glyph, scale.list_unread, p.text_secondary)).center_x(20))
                     .padding([ui.gap(1), ui.gap(1)])
                     .on_press(msg(ComposeMsg::Format(format)))
                     .style(style::flat_button(p, t.radius.small)),
-                tip,
+                tr(tip),
             )
         };
         tools = tools
@@ -294,12 +296,12 @@ pub fn view<'a>(
                         .padding([ui.gap(1) + 2.0, ui.gap(1) + 2.0])
                         .on_press(msg(ComposeMsg::Format(Format::Link)))
                         .style(style::flat_button(p, t.radius.small)),
-                    "Link (Strg+K)",
+                    tr("Link (Strg+K)"),
                 ),
             );
     }
     tools = tools.push(Space::new().width(Length::Fill)).push(ui.text(
-        if formatted { MARKDOWN_HINT } else { PLAIN_HINT },
+        tr(if formatted { MARKDOWN_HINT } else { PLAIN_HINT }),
         scale.meta,
         p.text_tertiary,
     ));
@@ -338,7 +340,7 @@ pub fn view<'a>(
                             .padding(2)
                             .on_press(msg(ComposeMsg::RemoveFile(file)))
                             .style(style::flat_button(p, t.radius.small)),
-                        "Anhang entfernen",
+                        tr("Anhang entfernen"),
                     ),
                 ]
                 .spacing(ui.gap(2))
@@ -351,7 +353,7 @@ pub fn view<'a>(
     let has_saved = ctx.saved.is_some();
     let saved = ctx
         .saved
-        .map(|at| ui.text(format!("{SAVED} · {at}"), scale.meta, p.text_tertiary));
+        .map(|at| ui.text(format!("{} · {at}", tr(SAVED)), scale.meta, p.text_tertiary));
     let mut foot = row![files.wrap()]
         .spacing(ui.gap(2))
         .align_y(Alignment::Center);
@@ -447,13 +449,13 @@ fn address_row<'a>(
         chips = chips.push(if valid {
             chip
         } else {
-            ui.tip(chip, "Keine gültige Adresse")
+            ui.tip(chip, tr("Keine gültige Adresse"))
         });
     }
     chips = chips.push(
         text_input(
             if c.draft.recipients[field.index()].is_empty() {
-                ADDRESS_PLACEHOLDER
+                tr(ADDRESS_PLACEHOLDER)
             } else {
                 ""
             },
@@ -468,7 +470,7 @@ fn address_row<'a>(
         .style(style::bare_input(p)),
     );
     let mut line = row![
-        container(ui.text(field.label(), scale.list, p.text_secondary)).width(label_width),
+        container(ui.text(tr(field.label()), scale.list, p.text_secondary)).width(label_width),
         container(chips.wrap().vertical_spacing(ui.gap(1))).width(Length::Fill),
     ]
     .spacing(0)
@@ -534,7 +536,7 @@ fn banner<'a>(ui: Ui<'a>, text: String, action: Option<Message>) -> Element<'a, 
     .align_y(Alignment::Center);
     if let Some(action) = action {
         line = line.push(
-            button(ui.text(SEND_ANYWAY, scale.list_unread, p.warning_text))
+            button(ui.text(tr(SEND_ANYWAY), scale.list_unread, p.warning_text))
                 .padding([ui.gap(1), ui.gap(3)])
                 .on_press(action)
                 .style(style::secondary_button(p, t.radius.medium)),
@@ -558,16 +560,16 @@ fn close_dialog<'a>(ui: Ui<'a>, window: window::Id) -> Element<'a, Message> {
     let scale = &t.typography.scale;
     let choice = move |c: CloseChoice| Message::Compose(window, ComposeMsg::Close(c));
     let buttons = row![
-        button(ui.text(DISCARD, scale.list, p.danger))
+        button(ui.text(tr(DISCARD), scale.list, p.danger))
             .padding([ui.gap(1), ui.gap(3)])
             .on_press(choice(CloseChoice::Discard))
             .style(style::flat_button(p, t.radius.medium)),
         Space::new().width(Length::Fill),
-        button(ui.text(CONTINUE, scale.list, p.text))
+        button(ui.text(tr(CONTINUE), scale.list, p.text))
             .padding([ui.gap(1), ui.gap(3)])
             .on_press(choice(CloseChoice::Cancel))
             .style(style::secondary_button(p, t.radius.medium)),
-        button(ui.text(KEEP, scale.list_unread, p.on_accent))
+        button(ui.text(tr(KEEP), scale.list_unread, p.on_accent))
             .padding([ui.gap(1), ui.gap(3)])
             .on_press(choice(CloseChoice::Keep))
             .style(style::primary_button(p, t.radius.medium)),
@@ -576,8 +578,8 @@ fn close_dialog<'a>(ui: Ui<'a>, window: window::Id) -> Element<'a, Message> {
     .align_y(Alignment::Center);
     let dialog = container(
         column![
-            ui.text(CLOSE_TITLE, scale.section, p.text),
-            ui.text(CLOSE_TEXT, scale.list, p.text_secondary),
+            ui.text(tr(CLOSE_TITLE), scale.section, p.text),
+            ui.text(tr(CLOSE_TEXT), scale.list, p.text_secondary),
             buttons,
         ]
         .spacing(ui.gap(3)),
