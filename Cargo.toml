@@ -71,6 +71,11 @@ data-url = "0.3"
 parley = { version = "0.14", default-features = false, features = ["std"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
 
+# Verfassen (M10): Nachricht bauen mit lettre (nur der Builder, kein Transport; MIT/Apache-2.0),
+# Markdown → HTML mit pulldown-cmark (MIT)
+lettre = { version = "0.11", default-features = false, features = ["builder"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+
 # Cache (M03): gebündeltes SQLite (Public Domain), rusqlite MIT
 rusqlite = { version = "0.44", features = ["bundled"] }
 

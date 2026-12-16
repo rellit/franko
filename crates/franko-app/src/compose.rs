@@ -1,0 +1,615 @@
+//! Verfassen (M10) ohne Oberfläche: gesicherter Zustand eines Entwurfs, Adress-Chips,
+//! Vorschläge, Prüfungen vor dem Senden, Antworten und Weiterleiten, Formatieren in Markdown.
+//!
+//! Das Fenster steht in `app/compose.rs` und `ui/compose_window.rs`.
+
+use franko_core::account::{Account, AccountId, EditorMode, Identity};
+use franko_mime::compose::{self as mime, BodyKind, OutAttachment, Outgoing};
+use franko_mime::{Mailbox, ParsedMail, fold};
+use franko_store::{DraftFile, KnownAddress};
+use jiff::Timestamp;
+use jiff::civil::Weekday;
+use jiff::tz::TimeZone;
+use serde::{Deserialize, Serialize};
+
+/// Empfängerfeld.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Field {
+    #[default]
+    To,
+    Cc,
+    Bcc,
+}
+
+impl Field {
+    pub const ALL: [Field; 3] = [Field::To, Field::Cc, Field::Bcc];
+
+    pub fn index(self) -> usize {
+        match self {
+            Field::To => 0,
+            Field::Cc => 1,
+            Field::Bcc => 2,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Field::To => "An",
+            Field::Cc => "Cc",
+            Field::Bcc => "Bcc",
+        }
+    }
+}
+
+/// Worauf sich eine Antwort oder Weiterleitung bezieht: Nach dem Versand bekommt das Original
+/// `flag` (`\Answered` bzw. `$Forwarded`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    pub account: AccountId,
+    pub folder: String,
+    pub uidvalidity: u32,
+    pub uid: u32,
+    pub flag: String,
+}
+
+/// Fassung des Entwurfs auf dem Server (Rolle Entwürfe); sie wird beim nächsten Sichern oder
+/// beim Senden ersetzt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerCopy {
+    pub account: AccountId,
+    pub folder: String,
+    /// Ohne spitze Klammern.
+    pub message_id: String,
+}
+
+/// Eine Datei des Entwurfs; der Inhalt liegt im Cache (`draft_files`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileRef {
+    pub file: i64,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+}
+
+/// Der gesicherte Zustand eines Verfassen-Fensters.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Draft {
+    pub id: String,
+    pub account: Option<AccountId>,
+    /// Index der Identität im Konto.
+    pub identity: usize,
+    /// Chips je Feld (An, Cc, Bcc), wie getippt („Name <a@b>“ oder „a@b“).
+    pub recipients: [Vec<String>; 3],
+    pub show_cc: bool,
+    pub subject: String,
+    pub text: String,
+    pub mode: EditorMode,
+    pub files: Vec<FileRef>,
+    pub next_file: i64,
+    pub in_reply_to: Option<String>,
+    pub references: Vec<String>,
+    pub origin: Option<Origin>,
+    pub server: Option<ServerCopy>,
+    /// Zähler der Fassungen auf dem Server (Teil ihrer Message-ID).
+    pub saves: u32,
+}
+
+impl Draft {
+    pub fn new(id: String, account: Option<AccountId>, identity: usize, mode: EditorMode) -> Self {
+        Self {
+            id,
+            account,
+            identity,
+            mode,
+            next_file: 1,
+            ..Self::default()
+        }
+    }
+
+    /// Nichts eingegeben (dann fragt Schließen nicht nach).
+    pub fn is_empty(&self) -> bool {
+        self.recipients.iter().all(Vec::is_empty)
+            && self.subject.trim().is_empty()
+            && self.text.trim().is_empty()
+            && self.files.is_empty()
+    }
+
+    pub fn total_size(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
+    }
+}
+
+/// Neue zufällige ID (Entwurf, Message-ID).
+pub fn unique() -> String {
+    use rand::RngCore as _;
+    let mut raw = [0u8; 12];
+    rand::thread_rng().fill_bytes(&mut raw);
+    raw.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+// ------------------------------------------------------------------------------------------------
+// Adress-Chips und Vorschläge
+
+/// Teilt Eingabe an Komma und Semikolon (außerhalb von Anführungszeichen und `<…>`): fertige
+/// Chips und der Rest, der noch getippt wird.
+pub fn split_input(input: &str) -> (Vec<String>, String) {
+    let mut chips = Vec::new();
+    let mut current = String::new();
+    let (mut quoted, mut angle) = (false, false);
+    for c in input.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '<' if !quoted => angle = true,
+            '>' if !quoted => angle = false,
+            ',' | ';' if !quoted && !angle => {
+                let chip = current.trim();
+                if !chip.is_empty() {
+                    chips.push(chip.to_owned());
+                }
+                current.clear();
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    (chips, current.trim_start().to_owned())
+}
+
+/// Ist der Chip eine gültige Adresse?
+pub fn is_valid(chip: &str) -> bool {
+    mime::parse_recipient(chip).is_ok()
+}
+
+/// Name (oder Adresse) und Adresse eines Chips zum Anzeigen.
+pub fn chip_parts(chip: &str) -> (String, Option<String>) {
+    match mime::parse_recipient(chip) {
+        Ok(m) => match (m.name, m.email) {
+            (Some(n), Some(e)) => (n, Some(e)),
+            (None, Some(e)) => (e, None),
+            (n, None) => (n.unwrap_or_default(), None),
+        },
+        Err(_) => (chip.to_owned(), None),
+    }
+}
+
+fn chip_email(chip: &str) -> Option<String> {
+    mime::parse_recipient(chip)
+        .ok()
+        .and_then(|m| m.email)
+        .map(|e| e.to_lowercase())
+}
+
+/// Chip-Text für eine bekannte Adresse.
+pub fn known_chip(k: &KnownAddress) -> String {
+    match &k.name {
+        Some(n) if n.contains([',', ';', '<', '>', '"']) => {
+            format!("\"{}\" <{}>", n.replace('"', ""), k.email)
+        }
+        Some(n) => format!("{n} <{}>", k.email),
+        None => k.email.clone(),
+    }
+}
+
+/// Vorschläge zur Eingabe: Adresse oder ein Wort des Namens beginnt mit dem Getippten (ohne
+/// Groß/klein und Akzente); danach Treffer mitten in der Adresse. Schon gewählte fehlen.
+pub fn suggest(
+    known: &[KnownAddress],
+    query: &str,
+    taken: &[String],
+    limit: usize,
+) -> Vec<KnownAddress> {
+    let q = fold(query.trim());
+    if q.chars().count() < 2 {
+        return Vec::new();
+    }
+    let taken: Vec<String> = taken.iter().filter_map(|c| chip_email(c)).collect();
+    let mut first = Vec::new();
+    let mut later = Vec::new();
+    for k in known.iter().filter(|k| !taken.contains(&k.email)) {
+        let email = fold(&k.email);
+        let name = k.name.as_deref().map(fold).unwrap_or_default();
+        if email.starts_with(&q)
+            || name.starts_with(&q)
+            || name.split(' ').any(|w| w.starts_with(&q))
+        {
+            first.push(k.clone());
+        } else if email.contains(&q) {
+            later.push(k.clone());
+        }
+    }
+    first.extend(later);
+    first.truncate(limit);
+    first
+}
+
+// ------------------------------------------------------------------------------------------------
+// Prüfen und Bauen
+
+/// Hinweise vor dem Senden; man kann trotzdem senden.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Warning {
+    EmptySubject,
+    MissingAttachment,
+    TooLarge { size: u64, limit: u64 },
+}
+
+impl Warning {
+    pub fn text(&self) -> String {
+        match self {
+            Warning::EmptySubject => "Der Betreff ist leer.".to_owned(),
+            Warning::MissingAttachment => {
+                "Im Text ist von einem Anhang die Rede, aber es ist keine Datei angehängt."
+                    .to_owned()
+            }
+            Warning::TooLarge { size, limit } => format!(
+                "Die Mail ist mit {} größer, als der Server annimmt ({}).",
+                human_size(*size),
+                human_size(*limit)
+            ),
+        }
+    }
+}
+
+/// Prüft vor dem Senden. `limit` ist das `SIZE`-Limit des Servers, falls bekannt.
+pub fn warnings(draft: &Draft, limit: Option<u64>) -> Vec<Warning> {
+    let mut out = Vec::new();
+    if draft.subject.trim().is_empty() {
+        out.push(Warning::EmptySubject);
+    }
+    if draft.files.is_empty() && mime::mentions_attachment(&draft.text) {
+        out.push(Warning::MissingAttachment);
+    }
+    // Anhänge wachsen beim Versand um gut ein Drittel (Base64).
+    let size = draft.total_size() * 4 / 3 + draft.text.len() as u64 * 2;
+    if let Some(limit) = limit
+        && size > limit
+    {
+        out.push(Warning::TooLarge { size, limit });
+    }
+    out
+}
+
+/// Größe lesbar: „312 KB“, „4,2 MB“.
+pub fn human_size(bytes: u64) -> String {
+    if bytes < 1_000 {
+        format!("{bytes} B")
+    } else if bytes < 1_000_000 {
+        format!("{} KB", bytes.div_ceil(1_000))
+    } else {
+        format!("{:.1} MB", bytes as f64 / 1_000_000.0).replace('.', ",")
+    }
+}
+
+/// Fehler, die das Senden verhindern.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    NoRecipient,
+    Invalid(String),
+    NoIdentity,
+}
+
+impl Problem {
+    pub fn text(&self) -> String {
+        match self {
+            Problem::NoRecipient => "Bitte gib mindestens einen Empfänger an.".to_owned(),
+            Problem::Invalid(a) => format!("„{a}“ ist keine gültige Adresse."),
+            Problem::NoIdentity => {
+                "Es gibt keine Absenderadresse – lege erst ein Konto an.".to_owned()
+            }
+        }
+    }
+}
+
+/// Empfänger eines Felds als Postfächer.
+pub fn mailboxes(chips: &[String]) -> Result<Vec<Mailbox>, Problem> {
+    chips
+        .iter()
+        .map(|c| mime::parse_recipient(c).map_err(|_| Problem::Invalid(c.clone())))
+        .collect()
+}
+
+/// Baut die ausgehende Mail. Für Entwürfe (`draft`) dürfen Empfänger fehlen oder ungültig sein
+/// (sie werden dann weggelassen).
+pub fn outgoing(
+    d: &Draft,
+    identity: &Identity,
+    files: Vec<DraftFile>,
+    now: i64,
+    unique: &str,
+    draft: bool,
+) -> Result<Outgoing, Problem> {
+    if identity.address.trim().is_empty() {
+        return Err(Problem::NoIdentity);
+    }
+    let field = |i: usize| -> Result<Vec<Mailbox>, Problem> {
+        if draft {
+            Ok(d.recipients[i]
+                .iter()
+                .filter_map(|c| mime::parse_recipient(c).ok())
+                .collect())
+        } else {
+            mailboxes(&d.recipients[i])
+        }
+    };
+    let (to, cc, bcc) = (field(0)?, field(1)?, field(2)?);
+    if !draft && to.is_empty() && cc.is_empty() && bcc.is_empty() {
+        return Err(Problem::NoRecipient);
+    }
+    Ok(Outgoing {
+        from: Mailbox::new(Some(&identity.name), Some(&identity.address)),
+        reply_to: identity.reply_to.clone(),
+        to,
+        cc,
+        bcc,
+        subject: d.subject.trim().to_owned(),
+        text: d.text.clone(),
+        kind: match d.mode {
+            EditorMode::Plain => BodyKind::Plain,
+            EditorMode::Formatted => BodyKind::Markdown,
+        },
+        attachments: files
+            .into_iter()
+            .map(|f| OutAttachment {
+                name: f.name,
+                mime: f.mime,
+                data: f.data,
+            })
+            .collect(),
+        message_id: mime::message_id(&identity.address, unique),
+        date: now,
+        in_reply_to: d.in_reply_to.clone(),
+        references: d.references.clone(),
+    })
+}
+
+/// Empfänger zum Anzeigen im Postausgang.
+pub fn recipients_text(d: &Draft) -> String {
+    d.recipients
+        .iter()
+        .flatten()
+        .map(|c| chip_parts(c).0)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+// ------------------------------------------------------------------------------------------------
+// Antworten und Weiterleiten
+
+/// Alle Identitäten aller Konten: (Konto-Index, Identitäts-Index).
+pub fn identities(accounts: &[Account]) -> Vec<(usize, usize)> {
+    accounts
+        .iter()
+        .enumerate()
+        .flat_map(|(a, acc)| (0..acc.identities.len()).map(move |i| (a, i)))
+        .collect()
+}
+
+/// Wie eine Antwort oder Weiterleitung beginnt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Reply,
+    ReplyAll,
+    Forward,
+    /// Weiterleiten als Anhang (Original unverändert).
+    ForwardAttached,
+}
+
+/// Datum für Zitat und Weiterleitung: „Di, 15.12.2026 um 09:00“.
+pub fn quote_date(ts: i64, tz: &TimeZone) -> String {
+    let Ok(t) = Timestamp::from_second(ts) else {
+        return String::new();
+    };
+    let at = t.to_zoned_datetime(tz.clone());
+    let day = match at.weekday() {
+        Weekday::Monday => "Mo",
+        Weekday::Tuesday => "Di",
+        Weekday::Wednesday => "Mi",
+        Weekday::Thursday => "Do",
+        Weekday::Friday => "Fr",
+        Weekday::Saturday => "Sa",
+        Weekday::Sunday => "So",
+    };
+    format!(
+        "{day}, {:02}.{:02}.{} um {:02}:{:02}",
+        at.day(),
+        at.month(),
+        at.year(),
+        at.hour(),
+        at.minute()
+    )
+}
+
+/// Kopfzeile über dem Zitat: „Am Di, 15.12.2026 um 09:00 schrieb Anna <anna@example.org>:“.
+pub fn quote_header(parent: &ParsedMail, tz: &TimeZone) -> String {
+    let who = franko_mime::join_full(&parent.from);
+    let who = if who.is_empty() {
+        "jemand".to_owned()
+    } else {
+        who
+    };
+    match parent.date {
+        Some(d) => format!("Am {} schrieb {who}:", quote_date(d, tz)),
+        None => format!("{who} schrieb:"),
+    }
+}
+
+/// Erste Zeile einer im Text weitergeleiteten Mail.
+pub const FORWARD_MARK: &str = "-------- Weitergeleitete Nachricht --------";
+
+/// Block über einer im Text weitergeleiteten Mail.
+pub fn forward_block(parent: &ParsedMail, tz: &TimeZone) -> String {
+    let mut out = format!("{FORWARD_MARK}\n");
+    out.push_str(&format!(
+        "Betreff: {}\n",
+        parent.subject.as_deref().unwrap_or("")
+    ));
+    if let Some(d) = parent.date {
+        out.push_str(&format!("Datum: {}\n", quote_date(d, tz)));
+    }
+    out.push_str(&format!("Von: {}\n", franko_mime::join_full(&parent.from)));
+    if !parent.to.is_empty() {
+        out.push_str(&format!("An: {}\n", franko_mime::join_full(&parent.to)));
+    }
+    if !parent.cc.is_empty() {
+        out.push_str(&format!("Cc: {}\n", franko_mime::join_full(&parent.cc)));
+    }
+    out.push('\n');
+    out.push_str(&mime::plain_lines(&parent.text));
+    out
+}
+
+fn chip_of(m: &Mailbox) -> Option<String> {
+    let email = m.email.as_deref()?.trim();
+    if email.is_empty() {
+        return None;
+    }
+    Some(
+        match m.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            Some(n) if n.contains([',', ';', '<', '>', '"']) => {
+                format!("\"{}\" <{email}>", n.replace('"', ""))
+            }
+            Some(n) => format!("{n} <{email}>"),
+            None => email.to_owned(),
+        },
+    )
+}
+
+/// Antwort oder Weiterleitung auf `parent`. `own` sind alle eigenen Adressen, `account` und
+/// `identity` die gewählte Identität, `origin` die Fundstelle des Originals.
+pub struct Start<'a> {
+    pub parent: &'a ParsedMail,
+    pub kind: Kind,
+    pub own: &'a [String],
+    pub account: AccountId,
+    pub identity: &'a Identity,
+    pub identity_index: usize,
+    pub origin: Option<Origin>,
+    pub tz: &'a TimeZone,
+}
+
+/// Neuer Entwurf für Antworten/Weiterleiten (ohne Dateien; die legt der Aufrufer ab:
+/// Anhänge des Originals beim Weiterleiten im Text, die Rohmail beim Weiterleiten als Anhang).
+pub fn start(s: &Start<'_>, id: String) -> Draft {
+    let mut d = Draft::new(
+        id,
+        Some(s.account.clone()),
+        s.identity_index,
+        s.identity.editor,
+    );
+    let p = s.parent;
+    match s.kind {
+        Kind::Reply | Kind::ReplyAll => {
+            let (to, cc) = mime::reply_recipients(p, s.own, s.kind == Kind::ReplyAll);
+            d.recipients[0] = to.iter().filter_map(chip_of).collect();
+            d.recipients[1] = cc.iter().filter_map(chip_of).collect();
+            d.show_cc = !d.recipients[1].is_empty();
+            d.subject = mime::reply_subject(p.subject.as_deref());
+            let (in_reply_to, refs) = mime::reply_ids(p);
+            d.in_reply_to = in_reply_to;
+            d.references = refs;
+            let quoted = format!("{}\n{}", quote_header(p, s.tz), mime::quote(&p.text));
+            d.text = if s.identity.reply_below {
+                format!("{quoted}\n")
+            } else {
+                format!("\n\n{quoted}")
+            };
+            d.origin = s.origin.clone().map(|o| Origin {
+                flag: "\\Answered".to_owned(),
+                ..o
+            });
+        }
+        Kind::Forward | Kind::ForwardAttached => {
+            d.subject = mime::forward_subject(p.subject.as_deref());
+            if s.kind == Kind::Forward {
+                d.text = format!("\n\n{}", forward_block(p, s.tz));
+            }
+            d.origin = s.origin.clone().map(|o| Origin {
+                flag: "$Forwarded".to_owned(),
+                ..o
+            });
+        }
+    }
+    d
+}
+
+/// Entwurf aus einer Mail der Rolle Entwürfe (wieder öffnen). Bcc steht dort in den Kopfzeilen.
+pub fn reopen(
+    mail: &ParsedMail,
+    account: AccountId,
+    identity: usize,
+    folder: String,
+    id: String,
+) -> Draft {
+    let mut d = Draft::new(id, Some(account.clone()), identity, EditorMode::Plain);
+    d.recipients[0] = mail.to.iter().filter_map(chip_of).collect();
+    d.recipients[1] = mail.cc.iter().filter_map(chip_of).collect();
+    d.recipients[2] = mail
+        .headers
+        .iter()
+        .filter(|(n, _)| n.eq_ignore_ascii_case("Bcc"))
+        .flat_map(|(_, v)| split_input(&format!("{v},")).0)
+        .collect();
+    d.show_cc = !d.recipients[1].is_empty() || !d.recipients[2].is_empty();
+    d.subject = mail.subject.clone().unwrap_or_default();
+    // Formatierte Entwürfe tragen den Markdown-Text als Textteil.
+    if mail.html.is_some() {
+        d.mode = EditorMode::Formatted;
+    }
+    d.text = mime::plain_lines(&mail.text).trim_end().to_owned();
+    d.in_reply_to = mail.in_reply_to.first().cloned();
+    d.references = mail.references.clone();
+    d.server = mail.message_id.clone().map(|message_id| ServerCopy {
+        account,
+        folder,
+        message_id,
+    });
+    d
+}
+
+// ------------------------------------------------------------------------------------------------
+// Formatieren (Markdown)
+
+/// Formatierung über die Leiste oder per Kürzel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Bold,
+    Italic,
+    Link,
+    Bullets,
+    Numbers,
+    Quote,
+}
+
+/// Text, der die Auswahl ersetzt, und wie viele Zeichen der Cursor danach nach links rückt.
+pub fn apply(format: Format, selection: Option<&str>) -> (String, usize) {
+    let sel = selection.filter(|s| !s.is_empty());
+    match (format, sel) {
+        (Format::Bold, Some(s)) => (format!("**{s}**"), 0),
+        (Format::Bold, None) => ("****".to_owned(), 2),
+        (Format::Italic, Some(s)) => (format!("*{s}*"), 0),
+        (Format::Italic, None) => ("**".to_owned(), 1),
+        (Format::Link, Some(s)) if s.starts_with("http://") || s.starts_with("https://") => {
+            (format!("[]({s})"), s.chars().count() + 3)
+        }
+        (Format::Link, Some(s)) => (format!("[{s}](https://)"), 1),
+        (Format::Link, None) => ("[](https://)".to_owned(), 11),
+        (Format::Bullets | Format::Numbers | Format::Quote, s) => {
+            let lines: Vec<&str> = s.unwrap_or("").split('\n').collect();
+            let out: Vec<String> = lines
+                .iter()
+                .enumerate()
+                .map(|(i, l)| match format {
+                    Format::Bullets => format!("- {l}"),
+                    Format::Numbers => format!("{}. {l}", i + 1),
+                    _ => format!("> {l}"),
+                })
+                .collect();
+            (out.join("\n"), 0)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

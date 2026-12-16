@@ -1,0 +1,319 @@
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+
+fn known(name: Option<&str>, email: &str, count: i64) -> KnownAddress {
+    KnownAddress {
+        name: name.map(str::to_owned),
+        email: email.into(),
+        count,
+    }
+}
+
+fn identity(address: &str) -> Identity {
+    Identity {
+        name: "Tim".into(),
+        address: address.into(),
+        ..Identity::default()
+    }
+}
+
+fn berlin() -> TimeZone {
+    TimeZone::get("Europe/Berlin").unwrap()
+}
+
+#[test]
+fn input_becomes_chips_at_commas_but_not_inside_names() {
+    assert_eq!(
+        split_input("anna@example.org, \"Groß, Bernd\" <b@x.de>; car"),
+        (
+            vec![
+                "anna@example.org".to_owned(),
+                "\"Groß, Bernd\" <b@x.de>".to_owned()
+            ],
+            "car".to_owned()
+        )
+    );
+    assert_eq!(split_input("  "), (Vec::new(), String::new()));
+    assert_eq!(
+        split_input(",,a@b.de,"),
+        (vec!["a@b.de".to_owned()], String::new())
+    );
+    assert!(is_valid("Anna <anna@example.org>"));
+    assert!(!is_valid("anna"));
+    assert_eq!(
+        chip_parts("Anna Groß <anna@example.org>"),
+        ("Anna Groß".to_owned(), Some("anna@example.org".to_owned()))
+    );
+    assert_eq!(chip_parts("a@b.de"), ("a@b.de".to_owned(), None));
+    assert_eq!(chip_parts("kaputt"), ("kaputt".to_owned(), None));
+}
+
+#[test]
+fn suggestions_match_names_and_addresses() {
+    let list = vec![
+        known(Some("Anna Groß"), "anna@example.org", 9),
+        known(Some("Bernd Ängstlich"), "bernd@example.org", 5),
+        known(None, "info@anna-shop.example", 3),
+        known(Some("Carla"), "carla@example.org", 1),
+    ];
+    let emails = |v: Vec<KnownAddress>| v.into_iter().map(|k| k.email).collect::<Vec<_>>();
+    assert_eq!(
+        emails(suggest(&list, "an", &[], 6)),
+        [
+            "anna@example.org",
+            "bernd@example.org",
+            "info@anna-shop.example"
+        ],
+        "Name, Wort im Namen (ohne Umlaut), dann mitten in der Adresse"
+    );
+    assert_eq!(
+        emails(suggest(&list, "GROSS", &[], 6)),
+        ["anna@example.org"]
+    );
+    assert_eq!(
+        emails(suggest(&list, "an", &["Anna <ANNA@example.org>".into()], 6)),
+        ["bernd@example.org", "info@anna-shop.example"]
+    );
+    assert!(
+        suggest(&list, "a", &[], 6).is_empty(),
+        "erst ab zwei Zeichen"
+    );
+    assert_eq!(suggest(&list, "an", &[], 1).len(), 1);
+    assert_eq!(known_chip(&list[0]), "Anna Groß <anna@example.org>");
+    assert_eq!(
+        known_chip(&known(Some("Groß, Anna"), "a@x.de", 1)),
+        "\"Groß, Anna\" <a@x.de>"
+    );
+    assert_eq!(known_chip(&list[2]), "info@anna-shop.example");
+}
+
+#[test]
+fn warnings_before_sending() {
+    let mut d = Draft::new("d".into(), None, 0, EditorMode::Formatted);
+    d.text = "Im Anhang das Angebot.".into();
+    assert_eq!(
+        warnings(&d, None),
+        [Warning::EmptySubject, Warning::MissingAttachment]
+    );
+    d.subject = "Angebot".into();
+    d.files.push(FileRef {
+        file: 1,
+        name: "a.pdf".into(),
+        mime: "application/pdf".into(),
+        size: 9_000_000,
+    });
+    assert_eq!(
+        warnings(&d, Some(10_000_000)),
+        [Warning::TooLarge {
+            size: 12_000_044,
+            limit: 10_000_000
+        }]
+    );
+    assert!(warnings(&d, Some(20_000_000)).is_empty());
+    assert!(warnings(&d, None).is_empty());
+    assert!(
+        Warning::TooLarge {
+            size: 12_000_044,
+            limit: 10_000_000
+        }
+        .text()
+        .contains("12,0 MB")
+    );
+    assert_eq!(human_size(312_000), "312 KB");
+    assert_eq!(human_size(999), "999 B");
+}
+
+#[test]
+fn outgoing_needs_valid_recipients_unless_draft() {
+    let mut d = Draft::new("d".into(), None, 0, EditorMode::Plain);
+    d.subject = " Hallo ".into();
+    d.text = "Text".into();
+    let id = identity("tim@example.org");
+    assert_eq!(
+        outgoing(&d, &id, Vec::new(), 5, "u1", false),
+        Err(Problem::NoRecipient)
+    );
+    d.recipients[0] = vec!["Anna <anna@example.org>".into(), "kaputt".into()];
+    assert_eq!(
+        outgoing(&d, &id, Vec::new(), 5, "u1", false),
+        Err(Problem::Invalid("kaputt".into()))
+    );
+    let draft = outgoing(&d, &id, Vec::new(), 5, "u1", true).unwrap();
+    assert_eq!(draft.to.len(), 1, "ungültige fallen im Entwurf weg");
+    d.recipients[0].pop();
+    d.recipients[2] = vec!["geheim@example.org".into()];
+    let files = vec![DraftFile {
+        file: 1,
+        name: "Übersicht.pdf".into(),
+        mime: "application/pdf".into(),
+        data: b"%PDF".to_vec(),
+    }];
+    let o = outgoing(&d, &id, files, 5, "u1", false).unwrap();
+    assert_eq!(o.subject, "Hallo");
+    assert_eq!(o.kind, BodyKind::Plain);
+    assert_eq!(o.message_id, "<u1@example.org>");
+    assert_eq!(o.bcc[0].email.as_deref(), Some("geheim@example.org"));
+    assert_eq!(o.attachments[0].name, "Übersicht.pdf");
+    assert_eq!(o.from.name.as_deref(), Some("Tim"));
+    assert_eq!(
+        outgoing(&d, &identity(""), Vec::new(), 5, "u1", false),
+        Err(Problem::NoIdentity)
+    );
+    assert_eq!(recipients_text(&d), "Anna, geheim@example.org");
+}
+
+const PARENT: &[u8] = b"From: Anna <anna@example.org>\r\nTo: Tim <tim@example.org>\r\n\
+Cc: Bernd <bernd@example.org>, info@example.org\r\nSubject: Angebot\r\n\
+Date: Tue, 15 Dec 2026 09:00:00 +0100\r\nMessage-ID: <p1@example.org>\r\n\r\n\
+Hallo Tim,\r\n\r\nwie besprochen.\r\n> alte Frage\r\n";
+
+fn starting(kind: Kind, below: bool) -> Draft {
+    let parent = franko_mime::parse(PARENT);
+    let own = vec!["tim@example.org".to_owned(), "info@example.org".to_owned()];
+    let mut ident = identity("tim@example.org");
+    ident.reply_below = below;
+    start(
+        &Start {
+            parent: &parent,
+            kind,
+            own: &own,
+            account: AccountId::new("a1"),
+            identity: &ident,
+            identity_index: 0,
+            origin: Some(Origin {
+                account: AccountId::new("a1"),
+                folder: "INBOX".into(),
+                uidvalidity: 3,
+                uid: 7,
+                flag: String::new(),
+            }),
+            tz: &berlin(),
+        },
+        "d1".into(),
+    )
+}
+
+#[test]
+fn reply_quotes_and_points_to_the_original() {
+    let d = starting(Kind::Reply, false);
+    assert_eq!(d.recipients[0], ["Anna <anna@example.org>"]);
+    assert!(d.recipients[1].is_empty());
+    assert_eq!(d.subject, "Re: Angebot");
+    assert_eq!(d.in_reply_to.as_deref(), Some("p1@example.org"));
+    assert_eq!(d.references, ["p1@example.org"]);
+    assert_eq!(
+        d.text,
+        "\n\nAm Di, 15.12.2026 um 09:00 schrieb Anna <anna@example.org>:\n\
+         > Hallo Tim,\n>\n> wie besprochen.\n>> alte Frage\n"
+    );
+    assert_eq!(d.origin.as_ref().unwrap().flag, "\\Answered");
+    assert_eq!(d.mode, EditorMode::Formatted);
+
+    let below = starting(Kind::Reply, true);
+    assert!(below.text.starts_with("Am Di"));
+    assert!(below.text.ends_with(">> alte Frage\n\n"));
+
+    let all = starting(Kind::ReplyAll, false);
+    assert_eq!(all.recipients[1], ["Bernd <bernd@example.org>"]);
+    assert!(all.show_cc);
+}
+
+#[test]
+fn forward_inline_or_as_attachment() {
+    let d = starting(Kind::Forward, false);
+    assert_eq!(d.subject, "Fwd: Angebot");
+    assert!(d.recipients.iter().all(Vec::is_empty));
+    assert!(
+        d.text
+            .contains("-------- Weitergeleitete Nachricht --------\nBetreff: Angebot\n")
+    );
+    assert!(d.text.contains("Datum: Di, 15.12.2026 um 09:00\n"));
+    assert!(
+        d.text
+            .contains("Von: Anna <anna@example.org>\nAn: Tim <tim@example.org>\n")
+    );
+    assert!(
+        d.text
+            .contains("\nHallo Tim,\n\nwie besprochen.\n> alte Frage\n")
+    );
+    assert_eq!(d.origin.as_ref().unwrap().flag, "$Forwarded");
+    assert!(d.in_reply_to.is_none());
+    let a = starting(Kind::ForwardAttached, false);
+    assert!(a.text.is_empty());
+}
+
+#[test]
+fn reopening_a_server_draft() {
+    let raw = b"From: tim@example.org\r\nTo: Anna <anna@example.org>\r\n\
+Bcc: geheim@example.org, \"B, C\" <bc@example.org>\r\nSubject: Entwurf\r\n\
+Message-ID: <d.1@example.org>\r\nIn-Reply-To: <p@x>\r\nReferences: <o@x> <p@x>\r\n\
+Content-Type: text/plain; charset=utf-8\r\n\r\nNoch nicht fertig\r\n";
+    let mail = franko_mime::parse(raw);
+    let d = reopen(
+        &mail,
+        AccountId::new("a1"),
+        0,
+        "Drafts".into(),
+        "neu".into(),
+    );
+    assert_eq!(d.recipients[0], ["Anna <anna@example.org>"]);
+    assert_eq!(
+        d.recipients[2],
+        ["geheim@example.org", "\"B, C\" <bc@example.org>"]
+    );
+    assert!(d.show_cc);
+    assert_eq!(d.subject, "Entwurf");
+    assert_eq!(d.text, "Noch nicht fertig");
+    assert_eq!(d.mode, EditorMode::Plain);
+    assert_eq!(d.in_reply_to.as_deref(), Some("p@x"));
+    assert_eq!(d.references, ["o@x", "p@x"]);
+    assert_eq!(
+        d.server,
+        Some(ServerCopy {
+            account: AccountId::new("a1"),
+            folder: "Drafts".into(),
+            message_id: "d.1@example.org".into()
+        })
+    );
+}
+
+#[test]
+fn markdown_formatting_from_the_bar() {
+    assert_eq!(apply(Format::Bold, Some("fett")), ("**fett**".into(), 0));
+    assert_eq!(apply(Format::Bold, None), ("****".into(), 2));
+    assert_eq!(apply(Format::Italic, Some("")), ("**".into(), 1));
+    assert_eq!(
+        apply(Format::Link, Some("Seite")),
+        ("[Seite](https://)".into(), 1)
+    );
+    assert_eq!(
+        apply(Format::Link, Some("https://a.de")),
+        ("[](https://a.de)".into(), 15)
+    );
+    assert_eq!(apply(Format::Link, None), ("[](https://)".into(), 11));
+    assert_eq!(
+        apply(Format::Numbers, Some("eins\nzwei")),
+        ("1. eins\n2. zwei".into(), 0)
+    );
+    assert_eq!(apply(Format::Bullets, None), ("- ".into(), 0));
+    assert_eq!(apply(Format::Quote, Some("a\nb")), ("> a\n> b".into(), 0));
+}
+
+#[test]
+fn drafts_round_trip_as_json() {
+    let mut d = starting(Kind::ReplyAll, false);
+    d.files.push(FileRef {
+        file: 1,
+        name: "x.pdf".into(),
+        mime: "application/pdf".into(),
+        size: 3,
+    });
+    let json = serde_json::to_string(&d).unwrap();
+    assert_eq!(serde_json::from_str::<Draft>(&json).unwrap(), d);
+    // Leerer Entwurf (Datei vor dem ersten Sichern) lässt sich lesen.
+    let empty: Draft = serde_json::from_str("{}").unwrap();
+    assert!(empty.is_empty());
+    assert!(!d.is_empty());
+    assert_eq!(identities(&[]), Vec::<(usize, usize)>::new());
+}

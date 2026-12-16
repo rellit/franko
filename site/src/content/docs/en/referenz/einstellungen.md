@@ -64,7 +64,7 @@ Page **Lesen**:
 
 Page **Schreiben**:
 
-- **Senden verzögern** (*Delay sending*): off, or a few seconds.
+- **Senden verzögern** (*Delay sending*): off, 5, 10, 20 or 30 seconds.
 - **Benutzerwörterbuch** (*User dictionary*) for the spell checker.
 - Turn the checks before sending (empty subject, forgotten attachment) on or off.
 

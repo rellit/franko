@@ -66,6 +66,9 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         internal_date: Option<i64>,
     },
+    /// Älteren Entwurf löschen (M10): die Mail mit dieser Message-ID (ohne spitze Klammern) im
+    /// Ordner. Über die Message-ID, weil die UID beim Hochladen oft noch unbekannt ist.
+    RemoveDraft { folder: String, message_id: String },
     /// Alle Mails eines Ordners als gelesen markieren.
     MarkAllSeen { folder: String, uidvalidity: u32 },
     /// Ordner leeren (Spam, Papierkorb): alle Mails endgültig löschen.
@@ -90,6 +93,7 @@ impl Action {
             Action::Copy { .. } => "copy",
             Action::Expunge { .. } => "expunge",
             Action::Append { .. } => "append",
+            Action::RemoveDraft { .. } => "remove-draft",
             Action::MarkAllSeen { .. } => "mark-all-seen",
             Action::Empty { .. } => "empty",
             Action::CreateFolder { .. } => "create-folder",
@@ -119,7 +123,8 @@ impl Action {
             Action::Expunge { folder, .. }
             | Action::MarkAllSeen { folder, .. }
             | Action::Empty { folder, .. }
-            | Action::Append { folder, .. } => vec![folder],
+            | Action::Append { folder, .. }
+            | Action::RemoveDraft { folder, .. } => vec![folder],
             _ => Vec::new(),
         }
     }

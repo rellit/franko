@@ -52,7 +52,7 @@ fn header_value(raw: &[u8], name: &str) -> String {
 enum Key {
     All,
     Uids(Vec<std::ops::RangeInclusive<u32>>),
-    Header(&'static str, String),
+    Header(String, String),
     Text(String),
     Body(String),
     Flag(String, bool),
@@ -91,10 +91,14 @@ fn search_key(args: &mut std::slice::Iter<'_, Vec<u8>>, max: u32) -> Option<Key>
     Some(match word.to_ascii_uppercase().as_str() {
         "ALL" => Key::All,
         "UID" => Key::Uids(parse_set(&value()?, max)),
-        "FROM" => Key::Header("from", value()?),
-        "TO" => Key::Header("to", value()?),
-        "CC" => Key::Header("cc", value()?),
-        "SUBJECT" => Key::Header("subject", value()?),
+        "FROM" => Key::Header("from".into(), value()?),
+        "TO" => Key::Header("to".into(), value()?),
+        "CC" => Key::Header("cc".into(), value()?),
+        "SUBJECT" => Key::Header("subject".into(), value()?),
+        "HEADER" => {
+            let field = value()?;
+            Key::Header(field, value()?)
+        }
         "TEXT" => Key::Text(value()?),
         "BODY" => Key::Body(value()?),
         "UNSEEN" => Key::Flag("\\Seen".into(), false),

@@ -26,7 +26,7 @@ Franko hat kein Adressbuch. Die Vorschläge stammen aus Adressen, die in deinen 
 
 ## Anhänge
 
-Klicke auf **Anhängen** oder ziehe Dateien aus dem Dateimanager ins Fenster. Anhänge stehen in einer Leiste unter dem Text. Ist die Mail größer, als dein Server annimmt, warnt Franko dich vor dem Senden.
+Klicke auf **Anhängen** oder ziehe Dateien aus dem Dateimanager ins Fenster (unter Wayland geht Ziehen nicht – nimm dort den Knopf). Anhänge stehen mit Name und Größe in einer Leiste unter dem Text; das Kreuz entfernt einen. Dateinamen mit Umlauten kommen beim Empfänger unverändert an. Ist die Mail größer, als dein Server annimmt, warnt Franko dich vor dem Senden.
 
 ## Antworten und Weiterleiten
 
@@ -34,7 +34,7 @@ Klicke auf **Anhängen** oder ziehe Dateien aus dem Dateimanager ins Fenster. An
 | --- | --- | --- |
 | **Antworten** | Strg+R | An den Absender (bzw. die Antwortadresse), Original als Zitat |
 | **Allen antworten** | Strg+Shift+R | Zusätzlich an alle Empfänger außer dir selbst |
-| **Weiterleiten** | Strg+L | Original als Zitat im Text; per Auswahl auch **als Anhang** – dann bleibt die Original-Mail unverändert |
+| **Weiterleiten** | Strg+L | Original im Text unter „Weitergeleitete Nachricht“, samt seinen Anhängen; mit dem Umschalter **Im Text / Als Anhang** oben im Fenster auch als Anhang – dann bleibt die Original-Mail unverändert |
 
 Beim Antworten wählt Franko automatisch die Identität, an die die ursprüngliche Mail ging. Ob dein Text über oder unter dem Zitat steht, legst du pro Identität fest.
 
@@ -45,13 +45,17 @@ Franko weist dich auf zwei häufige Versehen hin:
 - Der **Betreff ist leer**.
 - Im Text steht „Anhang“, „angehängt“ oder „attached“, aber es ist **keine Datei angehängt**.
 
-Du kannst in beiden Fällen trotzdem senden.
+Die Hinweise erscheinen über dem Betreff. Mit **Trotzdem senden** schickst du die Mail so ab; änderst du vorher noch etwas, prüft Franko beim nächsten Senden erneut. Fehlt ein Empfänger oder ist eine Adresse ungültig (der Chip ist dann gelb), sendet Franko nicht.
 
 ## Senden
 
 **Senden** (Strg+Enter, macOS: Cmd+Enter) verschickt die Mail und legt eine Kopie in **Gesendet** ab. Ohne Verbindung landet sie im Postausgang und geht automatisch raus, sobald der Server erreichbar ist. Details unter [Entwürfe und Postausgang](../entwuerfe-und-postausgang/).
 
 Wer gern noch einmal nachdenkt: Unter **Einstellungen → Schreiben → Senden verzögern** stellst du ein paar Sekunden Wartezeit ein, in denen du das Senden rückgängig machen kannst.
+
+## Fenster schließen
+
+Schließt du ein Verfassen-Fenster, in dem schon etwas steht, fragt Franko nach: **Entwurf behalten** legt den Entwurf im Ordner Entwürfe ab, **Verwerfen** löscht ihn, **Weiter schreiben** lässt das Fenster offen. Ein leeres Fenster schließt ohne Rückfrage. Esc entspricht dem Schließen.
 
 ## Signieren und verschlüsseln
 

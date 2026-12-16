@@ -5,6 +5,7 @@
 
 pub mod actions;
 pub mod app;
+pub mod compose;
 pub mod dates;
 pub mod drag;
 pub mod folders;

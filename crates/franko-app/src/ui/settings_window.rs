@@ -21,7 +21,14 @@ pub enum Page {
     Toolbar,
     /// Sonderordner eines Kontos (Index).
     Folders(usize),
+    /// Schreiben (M10).
+    Writing,
+    /// Konto: Kopie in Gesendet, Editor-Modus der Identitäten (M10).
+    Account(usize),
 }
+
+/// Beschriftung „Kopie in Gesendet ablegen“ (auch für Tests).
+pub const SAVE_SENT_COPY: &str = "Kopie in Gesendet ablegen";
 
 /// Beschriftungen der Optionen „Als gelesen markieren“ (auch für Tests).
 pub const MARK_READ_OPTIONS: [(&str, MarkRead); 4] = [
@@ -107,6 +114,7 @@ pub fn view<'a>(
             .padding([ui.gap(3), ui.gap(2)]),
         entry(Icon::Monitor, "Darstellung", Page::Appearance),
         entry(Icon::MailOpen, "Lesen", Page::Reading),
+        entry(Icon::SquarePen, "Schreiben", Page::Writing),
         entry(Icon::List, super::toolbar_page::TITLE, Page::Toolbar),
     ]
     .spacing(2)
@@ -125,6 +133,7 @@ pub fn view<'a>(
                 container(ui.text(account.display_name.as_str(), scale.list_unread, p.text))
                     .padding([ui.gap(1), ui.gap(2)]),
             );
+            nav = nav.push(entry(Icon::User, "Konto", Page::Account(i)));
             nav = nav.push(entry(
                 Icon::Folder,
                 super::roles_page::TITLE,
@@ -186,6 +195,75 @@ pub fn view<'a>(
 
     let content = match page {
         Page::Folders(i) => super::roles_page::view(ui, settings, i, folders),
+        Page::Writing => {
+            let mut delay = column![
+                ui.text("SENDEN VERZÖGERN", scale.label, p.text_tertiary),
+                ui.text(
+                    "Solange die Frist läuft, holt „Rückgängig“ die Mail zurück ins Verfassen-Fenster.",
+                    scale.meta,
+                    p.text_tertiary,
+                ),
+            ]
+            .spacing(ui.gap(2));
+            for seconds in franko_core::settings::SEND_DELAYS {
+                // `option` braucht eine Beschriftung, die so lange lebt wie die Seite.
+                let label: &'a str = match seconds {
+                    0 => "Aus",
+                    5 => "5 Sekunden",
+                    10 => "10 Sekunden",
+                    20 => "20 Sekunden",
+                    _ => "30 Sekunden",
+                };
+                delay = delay.push(option(
+                    label,
+                    settings.writing.send_delay == seconds,
+                    Message::SendDelaySelected(seconds),
+                ));
+            }
+            column![ui.text("Schreiben", scale.preview_subject, p.text), delay]
+        }
+        Page::Account(i) => match settings.accounts.get(i) {
+            None => column![],
+            Some(account) => {
+                let id = account.id.clone();
+                let sent = column![
+                    ui.text("GESENDET", scale.label, p.text_tertiary),
+                    check(
+                        SAVE_SENT_COPY,
+                        account.save_sent_copy,
+                        Message::SaveSentCopy(id.clone(), !account.save_sent_copy),
+                    ),
+                    ui.text(
+                        "Abschalten, wenn der Server selbst eine Kopie ablegt – sonst liegt jede Mail doppelt in Gesendet.",
+                        scale.meta,
+                        p.text_tertiary,
+                    ),
+                ]
+                .spacing(ui.gap(2));
+                let mut modes =
+                    column![ui.text("EDITOR-MODUS NEUER MAILS", scale.label, p.text_tertiary)]
+                        .spacing(ui.gap(2));
+                for (n, identity) in account.identities.iter().enumerate() {
+                    modes =
+                        modes.push(ui.text(identity.address.as_str(), scale.list_unread, p.text));
+                    for (label, mode) in [
+                        ("Nur Text", franko_core::account::EditorMode::Plain),
+                        ("Formatiert", franko_core::account::EditorMode::Formatted),
+                    ] {
+                        modes = modes.push(option(
+                            label,
+                            identity.editor == mode,
+                            Message::IdentityEditor(id.clone(), n, mode),
+                        ));
+                    }
+                }
+                column![
+                    ui.text(account.display_name.as_str(), scale.preview_subject, p.text),
+                    sent,
+                    modes
+                ]
+            }
+        },
         Page::Toolbar => {
             static NO_FOLDERS: std::collections::BTreeMap<
                 franko_core::account::AccountId,

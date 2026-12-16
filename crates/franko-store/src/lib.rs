@@ -8,6 +8,7 @@
 mod blob;
 mod model;
 mod moves;
+mod outbox;
 mod schema;
 pub mod search;
 
@@ -20,6 +21,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 pub use model::*;
 pub use moves::Moved;
+pub use outbox::{DraftFile, INTERRUPTED, KnownAddress, NewOutgoing, OutboxItem, OutboxSummary};
 
 use blob::Blobs;
 use model::has_flag;
@@ -752,7 +754,7 @@ impl Store {
     pub fn dequeue(&self, id: i64) -> Result<()> {
         self.conn()
             .execute("DELETE FROM queue WHERE id = ?1", [id])?;
-        Ok(())
+        self.release_held()
     }
 
     /// Fehlversuch merken (die Aktion bleibt in der Warteschlange).

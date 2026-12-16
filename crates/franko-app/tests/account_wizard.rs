@@ -334,6 +334,7 @@ fn without_keyring_passwords_are_asked_at_start() {
         name: "Tim".into(),
         address: ADDRESS.into(),
         reply_to: None,
+        ..Default::default()
     });
     settings.upsert_account(account.clone());
     let store = Arc::new(MemoryStore::default());

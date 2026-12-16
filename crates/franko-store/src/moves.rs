@@ -76,6 +76,15 @@ fn queued(tx: &Transaction<'_>, entry: i64) -> Result<Option<Action>> {
     Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
 }
 
+pub(crate) fn enqueue_in(
+    tx: &Transaction<'_>,
+    account: &str,
+    action: &Action,
+    now: i64,
+) -> Result<i64> {
+    enqueue(tx, account, action, now)
+}
+
 fn enqueue(tx: &Transaction<'_>, account: &str, action: &Action, now: i64) -> Result<i64> {
     let text = serde_json::to_string(action).map_err(|_| crate::StoreError::BadAction)?;
     tx.execute(
@@ -714,8 +723,11 @@ impl Store {
             .flatten())
     }
 
-    /// Inhalts-Datei zu einem Schlüssel.
+    /// Inhalts-Datei zu einem Schlüssel (auch Inhalte, die ein `Append` in der Datenbank hält).
     pub fn blob(&self, key: &str) -> Result<Option<Vec<u8>>> {
+        if key.starts_with("held-") {
+            return self.held(key);
+        }
         self.blobs.get(key)
     }
 }

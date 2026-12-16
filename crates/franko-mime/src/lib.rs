@@ -1,8 +1,10 @@
 //! Parsen, Bauen, Sanitizing, Markdown, Zitate.
 //!
 //! M04: Mails für die Anzeige zerlegen ([`parse`]), Kopfzeilen dekodieren, Text mit Zitatebenen,
-//! `format=flowed` und Links. Bauen, Bereinigen und Markdown folgen in M05 und M10. Keine I/O.
+//! `format=flowed` und Links. M10: ausgehende Mails bauen ([`compose`]), Markdown → HTML,
+//! Antworten und Weiterleiten. Keine I/O.
 
+pub mod compose;
 mod header;
 mod parse;
 mod text;

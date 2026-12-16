@@ -18,6 +18,11 @@ impl AccountId {
         Self(bytes.iter().map(|b| format!("{b:02x}")).collect())
     }
 
+    /// ID aus gespeichertem Text (Cache, Einstellungen).
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -211,6 +216,21 @@ pub struct Identity {
     pub address: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<String>,
+    /// Modus des Editors bei neuen Mails (M10).
+    pub editor: EditorMode,
+    /// Beim Antworten steht der eigene Text unter dem Zitat (Standard: darüber).
+    pub reply_below: bool,
+}
+
+/// Modus des Editors im Verfassen-Fenster.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EditorMode {
+    /// Reiner Text, versendet als `format=flowed`.
+    Plain,
+    /// Markdown, versendet als Text und HTML.
+    #[default]
+    Formatted,
 }
 
 /// Regel für externe Inhalte (Konzept, „Bilder und externe Inhalte“), pro Konto überschreibbar.
@@ -404,6 +424,7 @@ mod tests {
                 name: "Erika Beispiel".into(),
                 address: "erika@example.org".into(),
                 reply_to: None,
+                ..Identity::default()
             }],
             ..Account::default()
         };

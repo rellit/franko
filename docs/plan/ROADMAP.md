@@ -40,7 +40,7 @@ flowchart LR
 | [M07](meilensteine/M07-sonderordner.md) | Sonderordner-Rollen | Rollen mit mehreren Quellordnern und Default, gemeinsamer Posteingang, Einstellungsseite | fertig |
 | [M08](meilensteine/M08-aktionen.md) | Aktionen | Verschieben, Löschen, Spam, eigene Knöpfe, Drag & Drop, Mehrfachauswahl, Tastenkürzel, Rückgängig | fertig |
 | [M09](meilensteine/M09-suche.md) | Suche | Volltextsuche lokal und am Server, Filter-Chips | fertig |
-| [M10](meilensteine/M10-versand-verfassen.md) | Versand & Verfassen | Schreiben, Antworten, Weiterleiten, Markdown, Entwürfe, Postausgang | offen |
+| [M10](meilensteine/M10-versand-verfassen.md) | Versand & Verfassen | Schreiben, Antworten, Weiterleiten, Markdown, Entwürfe, Postausgang | fertig |
 | [M11](meilensteine/M11-signaturen-rechtschreibung.md) | Signaturen & Rechtschreibung | Identitäten mit Signaturen, Rechtschreibprüfung auf allen Plattformen | offen |
 | [M12](meilensteine/M12-smime-openpgp.md) | S/MIME & OpenPGP | Signaturen prüfen, entschlüsseln, signieren, verschlüsseln, Schlüssel verwalten | offen |
 | [M13](meilensteine/M13-einrichten-komfort.md) | Einrichten-Komfort | Autodiscovery, OAuth2, Client-Zertifikate | offen |

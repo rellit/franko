@@ -25,8 +25,10 @@ use super::{Ui, mail_view, style, virtual_list};
 use crate::actions::Verb;
 use crate::app::{
     ALL_ACCOUNTS, AccountChoice, ActionMsg, CANCEL, Confirm, DragMsg, FolderForm, FolderVerb,
-    Message, PERIODS, Pane, RoleMsg, SCOPES, SearchMsg, SearchState, ThreadMsg, Toast, UNDO,
+    Message, OutboxMsg, PERIODS, Pane, RoleMsg, SCOPES, SearchMsg, SearchState, ThreadMsg, Toast,
+    UNDO,
 };
+use crate::compose::Kind;
 use crate::dates;
 use crate::drag::Drag;
 use crate::folders::{self, AccountRoles, Role, TreeItem};
@@ -51,6 +53,10 @@ pub const TOGGLE_SEEN: &str = "Gelesen umschalten";
 pub const TOGGLE_FLAG: &str = "Markieren";
 pub const MORE: &str = "Weitere Aktionen";
 pub const SEARCH: &str = "Suchen";
+pub const OUTBOX: &str = "Postausgang";
+pub const OUTBOX_SEND_NOW: &str = "Jetzt senden";
+pub const OUTBOX_EDIT: &str = "Bearbeiten";
+pub const OUTBOX_DELETE: &str = "Löschen";
 /// Ordner-Kontextmenü.
 pub const MENU_NEW_SUBFOLDER: &str = "Neuer Unterordner …";
 pub const MENU_RENAME: &str = "Umbenennen …";
@@ -181,6 +187,9 @@ pub struct MainData<'a> {
     pub width: f32,
     /// Suche (M09).
     pub search: &'a SearchState,
+    /// Postausgang (M10); die Liste zeigt ihn statt eines Ordners.
+    pub outbox: &'a [franko_store::OutboxSummary],
+    pub show_outbox: bool,
 }
 
 impl<'a> MainData<'a> {
@@ -232,11 +241,14 @@ pub fn role_icon(role: Role) -> Icon {
 /// Das ganze Hauptfenster.
 pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     let (bar, overflowed) = toolbar(ui, &data);
-    let right = column![
-        bar,
-        ui.hline(),
-        row![list(ui, &data), ui.vline(), preview(ui, &data)].height(Length::Fill),
-    ];
+    let content: Element<'a, Message> = if data.show_outbox {
+        outbox_view(ui, &data)
+    } else {
+        row![list(ui, &data), ui.vline(), preview(ui, &data)]
+            .height(Length::Fill)
+            .into()
+    };
+    let right = column![bar, ui.hline(), content];
     let base: Element<'a, Message> = row![folder_pane(ui, &data), ui.vline(), right]
         .height(Length::Fill)
         .into();
@@ -281,11 +293,16 @@ fn toast_bar<'a>(ui: Ui<'a>, toast: &'a Toast) -> Element<'a, Message> {
     let mut line = row![ui.text(toast.text.as_str(), scale.list, p.toast_text)]
         .spacing(ui.gap(3))
         .align_y(Alignment::Center);
-    if let Some(step) = toast.undo {
+    let undo = match (toast.undo, toast.outbox) {
+        (Some(step), _) => Some(Message::Action(ActionMsg::Undo(Some(step)))),
+        (None, Some(id)) => Some(Message::Outbox(OutboxMsg::Edit(id))),
+        (None, None) => None,
+    };
+    if let Some(undo) = undo {
         line = line.push(
             button(ui.text(UNDO, scale.list_unread, p.toast_text))
                 .padding([ui.gap(0), ui.gap(1)])
-                .on_press(Message::Action(ActionMsg::Undo(Some(step))))
+                .on_press(undo)
                 .style(style::flat_button(p, t.radius.small)),
         );
     }
@@ -432,7 +449,8 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         .style(style::nav_item(p, selected, t.radius.medium))
     };
 
-    let current = data.list.source;
+    // Im Postausgang ist keine Ansicht gewählt.
+    let current = (!data.show_outbox).then_some(data.list.source);
     // Rollen summieren über alle Quellordner aller Konten.
     let role_unseen = |role: Role| -> u32 {
         data.accounts
@@ -470,11 +488,51 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                 role_icon(role),
                 role_title(role),
                 source,
-                current == source,
+                current == Some(source),
                 unread,
             )
             .into(),
         ));
+    }
+    // Postausgang nur, solange etwas darin liegt.
+    if !data.outbox.is_empty() {
+        let selected = data.show_outbox;
+        let failed = data.outbox.iter().any(|m| m.permanent);
+        let color = if selected {
+            p.accent_text
+        } else if failed {
+            p.danger
+        } else {
+            p.text_secondary
+        };
+        shared = shared.push(
+            button(
+                container(
+                    row![
+                        ui.icon(Icon::Send, t.size.icon_regular, color),
+                        ui.text(
+                            OUTBOX,
+                            if selected {
+                                scale.list_unread
+                            } else {
+                                scale.list
+                            },
+                            if selected { p.accent_text } else { p.text }
+                        )
+                        .width(Length::Fill),
+                        ui.text(data.outbox.len().to_string(), scale.list_unread, color),
+                    ]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::Center),
+                )
+                .center_y(Length::Fill),
+            )
+            .width(Length::Fill)
+            .height(t.size.folder_row)
+            .padding([0.0, ui.gap(2)])
+            .on_press(Message::Outbox(OutboxMsg::Show))
+            .style(style::nav_item(p, selected, t.radius.medium)),
+        );
     }
 
     let accounts: Element<'a, Message> = if data.accounts.is_empty() {
@@ -726,7 +784,7 @@ fn account_section<'a>(
             Space::new().width(0).into()
         };
         let indent = ui.gap(3) * depth as f32;
-        let selected = data.list.source == source;
+        let selected = !data.show_outbox && data.list.source == source;
         let label_color = if selected { p.accent_text } else { name_color };
         let entry = button(
             container(
@@ -984,17 +1042,22 @@ fn tools(data: &MainData<'_>) -> Vec<Tool> {
     let keys = data.keymap;
     let any = data.selected_count > 0;
     let run = |verb: Verb| any.then(|| Message::Action(ActionMsg::Run(verb)));
+    let respond = |kind: Kind| any.then_some(Message::Respond(kind, Pane::Preview));
     let mut out = vec![
-        Tool::new(Icon::Reply, with_key(REPLY, keys, Command::Reply), None),
+        Tool::new(
+            Icon::Reply,
+            with_key(REPLY, keys, Command::Reply),
+            respond(Kind::Reply),
+        ),
         Tool::new(
             Icon::ReplyAll,
             with_key(REPLY_ALL, keys, Command::ReplyAll),
-            None,
+            respond(Kind::ReplyAll),
         ),
         Tool::new(
             Icon::Forward,
             with_key(FORWARD, keys, Command::Forward),
-            None,
+            respond(Kind::Forward),
         ),
         Tool::new(
             Icon::Archive,
@@ -1114,6 +1177,7 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
         .align_y(Alignment::Center),
     )
     .padding([ui.gap(1) + 2.0, ui.gap(3)])
+    .on_press(Message::NewMail)
     .style(style::primary_button(p, t.radius.medium));
 
     // Suchfeld (M09) mit Bereich daneben.
@@ -2193,5 +2257,99 @@ fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         .width(Length::Fill)
         .height(Length::Fill)
         .style(style::surface(p.background, p.text))
+        .into()
+}
+
+/// Postausgang (M10): wartende und fehlgeschlagene Mails mit „Jetzt senden“, „Bearbeiten“ und
+/// „Löschen“.
+fn outbox_view<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let tz = data.now.time_zone().clone();
+    let now = data.now.timestamp().as_second();
+    let at = move |ts: i64| {
+        jiff::Timestamp::from_second(ts)
+            .map(|t| {
+                t.to_zoned_datetime(tz.clone())
+                    .strftime("%H:%M")
+                    .to_string()
+            })
+            .unwrap_or_default()
+    };
+    let mut col =
+        column![container(ui.text(OUTBOX, scale.section, p.text)).padding([ui.gap(2), 0.0]),]
+            .spacing(ui.gap(2));
+    for m in data.outbox {
+        let (status, color) = if m.sending {
+            ("Wird gesendet …".to_owned(), p.text_secondary)
+        } else if m.permanent {
+            (
+                format!("Nicht gesendet: {}", m.error.as_deref().unwrap_or("")),
+                p.danger,
+            )
+        } else if let Some(error) = &m.error {
+            (
+                format!("Neuer Versuch um {} – {error}", at(m.not_before)),
+                p.warning_text,
+            )
+        } else if m.not_before > now {
+            (
+                format!("Wird um {} gesendet", at(m.not_before)),
+                p.text_secondary,
+            )
+        } else {
+            ("Wartet auf den Versand".to_owned(), p.text_secondary)
+        };
+        let subject = if m.subject.trim().is_empty() {
+            "(kein Betreff)"
+        } else {
+            m.subject.as_str()
+        };
+        let mut buttons = row![].spacing(ui.gap(1)).align_y(Alignment::Center);
+        if !m.sending {
+            let id = m.id;
+            buttons = buttons
+                .push(
+                    button(ui.text(OUTBOX_SEND_NOW, scale.list_unread, p.on_accent))
+                        .padding([ui.gap(1), ui.gap(3)])
+                        .on_press(Message::Outbox(OutboxMsg::SendNow(id)))
+                        .style(style::primary_button(p, t.radius.medium)),
+                )
+                .push(
+                    button(ui.text(OUTBOX_EDIT, scale.list, p.text))
+                        .padding([ui.gap(1), ui.gap(3)])
+                        .on_press(Message::Outbox(OutboxMsg::Edit(id)))
+                        .style(style::secondary_button(p, t.radius.medium)),
+                )
+                .push(
+                    button(ui.text(OUTBOX_DELETE, scale.list, p.danger))
+                        .padding([ui.gap(1), ui.gap(3)])
+                        .on_press(Message::Outbox(OutboxMsg::Delete(id)))
+                        .style(style::flat_button(p, t.radius.medium)),
+                );
+        }
+        let card = column![
+            row![
+                ui.text(subject, scale.list_unread, p.text)
+                    .width(Length::Fill),
+                buttons,
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+            ui.text(m.recipients_text.as_str(), scale.meta, p.text_secondary),
+            ui.text(status, scale.meta, color),
+        ]
+        .spacing(ui.gap(1));
+        col = col.push(
+            container(card)
+                .padding(ui.gap(3))
+                .width(Length::Fill)
+                .style(style::card(p.background, p.border, t.radius.medium)),
+        );
+    }
+    scrollable(container(col).padding([ui.gap(2), ui.gap(4)]))
+        .height(Length::Fill)
+        .width(Length::Fill)
         .into()
 }

@@ -125,6 +125,7 @@ pub fn account(port: u16) -> Account {
         name: "Tim".into(),
         address: "tim@example.org".into(),
         reply_to: None,
+        ..Identity::default()
     });
     a
 }
