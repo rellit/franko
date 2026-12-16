@@ -21,6 +21,10 @@ use tokio::sync::mpsc;
 
 pub const PASSWORD: &str = "franko-test";
 
+/// Höchstwartezeit von [`Harness::until`] und [`Harness::eventually`]. Großzügig, weil die
+/// Windows-Runner der CI zeitweise sehr langsam sind; ein Hänger schlägt trotzdem fehl.
+const DEADLINE: Duration = Duration::from_secs(30);
+
 /// Führt Tasks nebenläufig aus (Engines liefern endlos Ereignisse) und reicht ihre Nachrichten
 /// an die App weiter.
 pub struct Harness {
@@ -60,7 +64,7 @@ impl Harness {
 
     /// Arbeitet Nachrichten ab, bis `done` stimmt.
     pub fn until(&mut self, what: &str, done: impl Fn(&Franko) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + DEADLINE;
         while !done(&self.app) {
             let left = deadline.saturating_duration_since(Instant::now());
             let rx = &mut self.rx;
@@ -76,7 +80,7 @@ impl Harness {
     /// Wie [`Harness::until`], prüft aber auch ohne neue Nachrichten regelmäßig (für Zustände
     /// außerhalb der App, z. B. Flags am Server).
     pub fn eventually(&mut self, what: &str, done: impl Fn(&Franko) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + DEADLINE;
         while !done(&self.app) {
             assert!(Instant::now() < deadline, "Zeitüberschreitung: {what}");
             let rx = &mut self.rx;
