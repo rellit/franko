@@ -78,8 +78,14 @@ jobs:
       - name: Testserver starten
         run: docker compose -f tests/docker-compose.yml up -d --wait
       - name: Integrationstests
-        # Die 100k-Messung läuft nur von Hand (Release-Build, siehe M03).
-        run: cargo test -p franko-imap -p franko-smtp --features it -- --ignored --skip header_sync_100k
+        # Die 100k-Messung läuft nur von Hand (Release-Build, siehe M03). Fehlschläge wie oben
+        # zusätzlich als Annotationen (ohne Anmeldung lesbar).
+        shell: bash
+        run: |
+          if ! cargo test -p franko-imap -p franko-smtp --features it --no-fail-fast -- --ignored --skip header_sync_100k 2>&1 | tee it.log; then
+            perl tools/ci-annotate-failures.pl it.log
+            exit 1
+          fi
       - name: Server-Logs bei Fehlern
         if: failure()
         run: docker compose -f tests/docker-compose.yml logs

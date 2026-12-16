@@ -120,6 +120,9 @@ pub struct ListState {
     pub selected: Option<i64>,
     /// Zählt Neuladungen hoch; ältere Ergebnisse werden verworfen.
     pub generation: u64,
+    /// Zählt angekommene Ladevorgänge (eine lokale Änderung, die währenddessen geschrieben wurde,
+    /// braucht danach einen frischen Stand).
+    pub loads: u64,
     /// IDs sind geladen (sonst „wird geladen“ statt „Keine Nachrichten“).
     pub loaded: bool,
     pub loading: bool,

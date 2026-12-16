@@ -153,7 +153,8 @@ pub enum Message {
     ToggleSeen,
     /// Verzögerung für „als gelesen markieren“ abgelaufen.
     MarkReadDue(Pane, i64),
-    FlagsWritten(AccountId, Result<(), String>),
+    /// Gelesen-Status im Cache geschrieben; dazu der Ladezähler der Liste beim Ändern.
+    FlagsWritten(AccountId, u64, Result<(), String>),
     MarkReadSelected(MarkRead),
     MonospaceSelected(bool),
     /// Einstellungen → Lesen → Bevorzugte Fassung.
@@ -631,7 +632,7 @@ impl Franko {
                     Task::none()
                 }
             }
-            Message::FlagsWritten(account, result) => {
+            Message::FlagsWritten(account, loads, result) => {
                 if let Err(e) = result {
                     tracing::error!(error = %e, "Gelesen-Status nicht gespeichert");
                     return Task::none();
@@ -639,7 +640,13 @@ impl Franko {
                 if let Some(engine) = self.engines.get(&account) {
                     engine.send(EngineCommand::QueueChanged);
                 }
-                self.load_folders(account)
+                // Kam inzwischen eine Liste an (oder lädt sie noch), kann sie den alten Stand
+                // gelesen haben und die lokale Änderung überschreiben: frisch laden.
+                let mut tasks = vec![self.load_folders(account)];
+                if self.list.loads != loads || self.list.loading {
+                    tasks.push(self.reload_list(false));
+                }
+                Task::batch(tasks)
             }
             Message::MarkReadSelected(value) => {
                 self.settings.reading.mark_read = value;
@@ -802,6 +809,7 @@ impl Franko {
     }
 
     fn list_loaded(&mut self, generation: u64, result: Result<ListPage, String>) -> Task<Message> {
+        self.list.loads += 1;
         if generation != self.list.generation {
             return Task::none();
         }
@@ -1113,6 +1121,7 @@ impl Franko {
             (Vec::new(), flag)
         };
         let job_account = account.clone();
+        let loads = self.list.loads;
         Task::perform(
             engines::blocking(move || {
                 store
@@ -1132,7 +1141,7 @@ impl Franko {
                 }
                 Ok(())
             }),
-            move |r| Message::FlagsWritten(account.clone(), r),
+            move |r| Message::FlagsWritten(account.clone(), loads, r),
         )
     }
 

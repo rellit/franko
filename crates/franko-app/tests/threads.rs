@@ -246,7 +246,9 @@ fn preview_shows_the_history() {
         server_seen(&server, "INBOX", uids.first) && server_seen(&server, "INBOX", uids.reply)
     });
     assert!(!server_seen(&server, "Gesendet", uids.sent));
-    assert_eq!(thread(&h.app).unwrap().unread, 0);
+    h.until("keine ungelesenen", |app| {
+        thread(app).is_some_and(|e| e.unread == 0)
+    });
 
     // Eingeklappte Mail aufklappen und wieder zu.
     h.send(Message::Thread(ThreadMsg::ToggleMail(members[1])));
@@ -280,7 +282,11 @@ fn seen_on_collapsed_thread_spares_sent() {
     h.eventually("gelesen am Server", |_| {
         server_seen(&server, "INBOX", uids.first) && server_seen(&server, "INBOX", uids.reply)
     });
-    assert_eq!(thread(&h.app).unwrap().unread, 0);
+    // Eine Liste, die vor dem Schreiben in den Cache geladen wurde, darf den Stand nicht
+    // dauerhaft überschreiben.
+    h.until("keine ungelesenen", |app| {
+        thread(app).is_some_and(|e| e.unread == 0)
+    });
     assert!(
         !server_seen(&server, "Gesendet", uids.sent),
         "Gesendet unberührt"
@@ -291,7 +297,9 @@ fn seen_on_collapsed_thread_spares_sent() {
     h.eventually("ungelesen am Server", |_| {
         !server_seen(&server, "INBOX", uids.first) && !server_seen(&server, "INBOX", uids.reply)
     });
-    assert_eq!(thread(&h.app).unwrap().unread, 2);
+    h.until("zwei ungelesene", |app| {
+        thread(app).is_some_and(|e| e.unread == 2)
+    });
     assert!(!server_seen(&server, "Gesendet", uids.sent));
 }
 
