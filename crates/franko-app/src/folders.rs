@@ -42,6 +42,21 @@ impl Role {
     }
 }
 
+/// Name einer gemeinsamen Ansicht.
+pub fn role_title(role: Role) -> &'static str {
+    match role {
+        Role::Inbox => "Posteingang",
+        Role::Drafts => "Entwürfe",
+        Role::Sent => "Gesendet",
+        Role::Archive => "Archiv",
+        Role::Junk => "Spam",
+        Role::Trash => "Papierkorb",
+        Role::All => "Alle Nachrichten",
+        Role::Flagged => "Markiert",
+        Role::Other => "Ordner",
+    }
+}
+
 impl From<SpecialRole> for Role {
     fn from(r: SpecialRole) -> Self {
         match r {

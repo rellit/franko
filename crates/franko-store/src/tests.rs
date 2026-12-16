@@ -533,3 +533,349 @@ fn references_are_stored_for_threads() {
     assert!(rows[1].has_attachments);
     assert!(s.thread_rows(&[]).unwrap().is_empty());
 }
+
+/// Zwei Ordner mit UIDVALIDITY, drei Mails im Posteingang.
+fn moving_setup() -> (Store, AccountId, FolderId, FolderId, Vec<i64>) {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    s.sync_folder_list(&a, &[folder("INBOX"), folder("Archiv"), folder("Junk")])
+        .unwrap();
+    let inbox = s.folder_id(&a, "INBOX").unwrap().unwrap();
+    let archive = s.folder_id(&a, "Archiv").unwrap().unwrap();
+    for f in [inbox, archive, s.folder_id(&a, "Junk").unwrap().unwrap()] {
+        s.set_folder_state(
+            f,
+            FolderState {
+                uidvalidity: Some(7),
+                uidnext: Some(10),
+                highestmodseq: None,
+            },
+            0,
+        )
+        .unwrap();
+    }
+    s.upsert_headers(
+        inbox,
+        &[
+            header(1, &[], 100),
+            header(2, &[], 200),
+            header(3, &["$NotJunk"], 300),
+        ],
+    )
+    .unwrap();
+    let ids = s.message_ids(&[inbox], ListQuery::default()).unwrap();
+    (s, a, inbox, archive, ids)
+}
+
+fn shown(s: &Store, f: FolderId) -> usize {
+    s.message_ids(&[f], ListQuery::default()).unwrap().len()
+}
+
+fn counts(s: &Store, a: &AccountId, name: &str) -> (u32, u32) {
+    let f = s
+        .folders(a)
+        .unwrap()
+        .into_iter()
+        .find(|f| f.info.name == name)
+        .unwrap();
+    (f.total, f.unseen)
+}
+
+#[test]
+fn move_shows_in_target_until_the_server_did_it() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    let id = ids[0];
+    assert_eq!(
+        s.queue_move(&a, id, archive, &[], &[], 1).unwrap(),
+        Moved::Queued
+    );
+    assert_eq!((shown(&s, inbox), shown(&s, archive)), (2, 1));
+    assert_eq!(counts(&s, &a, "Archiv"), (1, 1));
+    assert_eq!(counts(&s, &a, "INBOX"), (2, 2));
+    let m = s.summary(id).unwrap().unwrap();
+    assert_eq!((m.folder, m.shown_folder()), (inbox, archive));
+    // Die echte UID bleibt: ein Abgleich des Posteingangs holt die Mail nicht erneut.
+    assert!(s.uids(inbox).unwrap().contains(&m.uid));
+
+    let queue = s.queued(&a).unwrap();
+    assert_eq!(queue.len(), 1);
+    let Action::Move { target, uid, .. } = &queue[0].action else {
+        panic!("{queue:?}")
+    };
+    assert_eq!((target.as_str(), *uid), ("Archiv", m.uid));
+    let old_uid = m.uid;
+
+    // Server meldet COPYUID 42: die Zeile wandert mit neuer UID ins Archiv.
+    s.finish_move(&a, queue[0].id, &queue[0].action, Some(42), 2)
+        .unwrap();
+    assert!(s.queued(&a).unwrap().is_empty());
+    let m = s.summary(id).unwrap().unwrap();
+    assert_eq!((m.folder, m.uid, m.moving_to), (archive, 42, None));
+    assert!(!s.uids(inbox).unwrap().contains(&old_uid));
+}
+
+#[test]
+fn undo_before_replay_cancels_and_after_replay_moves_back() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    let junk = s.folder_id(&a, "Junk").unwrap().unwrap();
+    // Spam: Flags wandern mit.
+    let id = ids[0];
+    let spam = |s: &Store| {
+        s.queue_move(&a, id, junk, &["$Junk".into()], &["$NotJunk".into()], 1)
+            .unwrap()
+    };
+    assert_eq!(spam(&s), Moved::Queued);
+    assert!(
+        s.summary(id)
+            .unwrap()
+            .unwrap()
+            .flags
+            .contains(&"$Junk".into())
+    );
+    // Rückgängig, bevor der Server es tat: Eintrag weg, Flags zurück an den Server gemeldet.
+    assert_eq!(
+        s.queue_move(&a, id, inbox, &[], &["$Junk".into()], 2)
+            .unwrap(),
+        Moved::Cancelled
+    );
+    assert_eq!((shown(&s, inbox), shown(&s, junk)), (3, 0));
+    let m = s.summary(id).unwrap().unwrap();
+    assert!(m.moving_to.is_none() && !m.flags.contains(&"$Junk".into()));
+    assert!(
+        s.queued(&a)
+            .unwrap()
+            .iter()
+            .all(|q| !matches!(q.action, Action::Move { .. })),
+        "kein Verschieben mehr"
+    );
+    for q in s.queued(&a).unwrap() {
+        s.dequeue(q.id).unwrap();
+    }
+
+    // Verschieben, Server führt aus, dann Rückgängig: neuer Eintrag aus dem Archiv zurück.
+    s.queue_move(&a, id, archive, &[], &[], 3).unwrap();
+    let q = s.queued(&a).unwrap().remove(0);
+    s.finish_move(&a, q.id, &q.action, Some(42), 4).unwrap();
+    assert_eq!(
+        s.queue_move(&a, id, inbox, &[], &[], 5).unwrap(),
+        Moved::Queued
+    );
+    let q = s.queued(&a).unwrap().remove(0);
+    let Action::Move {
+        folder,
+        uid,
+        target,
+        ..
+    } = &q.action
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (folder.as_str(), *uid, target.as_str()),
+        ("Archiv", 42, "INBOX")
+    );
+    assert_eq!((shown(&s, inbox), shown(&s, archive)), (3, 0));
+}
+
+#[test]
+fn undo_while_the_engine_moves_is_caught_up() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    let id = ids[1];
+    s.queue_move(&a, id, archive, &[], &[], 1).unwrap();
+    // Engine hat den Eintrag gelesen und verschiebt gerade …
+    let q = s.queued(&a).unwrap().remove(0);
+    // … da macht der Nutzer es rückgängig.
+    assert_eq!(
+        s.queue_move(&a, id, inbox, &[], &[], 2).unwrap(),
+        Moved::Cancelled
+    );
+    // Engine meldet Erfolg: Mail liegt am Server im Archiv – also zurück in den Posteingang.
+    s.finish_move(&a, q.id, &q.action, Some(50), 3).unwrap();
+    let back = s.queued(&a).unwrap();
+    assert_eq!(back.len(), 1);
+    let Action::Move {
+        folder,
+        uid,
+        target,
+        ..
+    } = &back[0].action
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (folder.as_str(), *uid, target.as_str()),
+        ("Archiv", 50, "INBOX")
+    );
+    assert_eq!(
+        (shown(&s, inbox), shown(&s, archive)),
+        (3, 0),
+        "zeigt den Wunsch"
+    );
+
+    // Umziehen, während unterwegs: Eintrag zeigt aufs neue Ziel.
+    let other = ids[2];
+    let junk = s.folder_id(&a, "Junk").unwrap().unwrap();
+    s.queue_move(&a, other, archive, &[], &[], 4).unwrap();
+    s.queue_move(&a, other, junk, &[], &[], 5).unwrap();
+    assert_eq!(s.queued(&a).unwrap().len(), 2, "kein zweiter Eintrag");
+    assert_eq!((shown(&s, archive), shown(&s, junk)), (0, 1));
+}
+
+#[test]
+fn actions_queued_while_the_engine_moves_follow_the_mail() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    let junk = s.folder_id(&a, "Junk").unwrap().unwrap();
+    // Spam, die Engine verschiebt gerade; „Kein Spam“ streicht und meldet die Flags.
+    let id = ids[0];
+    s.queue_move(&a, id, junk, &["$Junk".into()], &[], 1)
+        .unwrap();
+    let q = s.queued(&a).unwrap().remove(0);
+    assert_eq!(
+        s.queue_move(&a, id, inbox, &["$NotJunk".into()], &["$Junk".into()], 2)
+            .unwrap(),
+        Moved::Cancelled
+    );
+    s.finish_move(&a, q.id, &q.action, Some(60), 3).unwrap();
+    let queue = s.queued(&a).unwrap();
+    let steps: Vec<(&str, &str, u32)> = queue
+        .iter()
+        .map(|q| match &q.action {
+            Action::SetFlags { folder, uid, .. } => ("flags", folder.as_str(), *uid),
+            Action::Move { folder, uid, .. } => ("move", folder.as_str(), *uid),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [("flags", "Junk", 60), ("move", "Junk", 60)],
+        "Flags am neuen Platz, dann zurück"
+    );
+
+    // Gestrichen und gleich woandershin: der neue Eintrag führt, kein Zurück.
+    for q in queue {
+        s.dequeue(q.id).unwrap();
+    }
+    let id = ids[1];
+    s.queue_move(&a, id, junk, &[], &[], 4).unwrap();
+    let q = s.queued(&a).unwrap().remove(0);
+    s.queue_move(&a, id, inbox, &[], &[], 5).unwrap();
+    s.queue_move(&a, id, archive, &[], &[], 6).unwrap();
+    s.finish_move(&a, q.id, &q.action, Some(61), 7).unwrap();
+    let queue = s.queued(&a).unwrap();
+    assert_eq!(queue.len(), 1);
+    let Action::Move {
+        folder,
+        uid,
+        target,
+        ..
+    } = &queue[0].action
+    else {
+        panic!("{queue:?}")
+    };
+    assert_eq!(
+        (folder.as_str(), *uid, target.as_str()),
+        ("Junk", 61, "Archiv")
+    );
+    let m = s.summary(id).unwrap().unwrap();
+    assert_eq!((m.folder, m.uid, m.moving_to), (junk, 61, Some(archive)));
+
+    // … und wieder zurück ans Ziel der Engine: wird zum bloßen Abgleich, nichts mehr unterwegs.
+    for q in queue {
+        s.dequeue(q.id).unwrap();
+    }
+    let id = ids[2];
+    s.queue_move(&a, id, junk, &[], &[], 8).unwrap();
+    let q = s.queued(&a).unwrap().remove(0);
+    s.queue_move(&a, id, inbox, &[], &[], 9).unwrap();
+    s.queue_move(&a, id, junk, &[], &[], 10).unwrap();
+    s.finish_move(&a, q.id, &q.action, Some(62), 11).unwrap();
+    assert!(s.queued(&a).unwrap().is_empty());
+    let m = s.summary(id).unwrap().unwrap();
+    assert_eq!((m.folder, m.uid, m.moving_to), (junk, 62, None));
+}
+
+#[test]
+fn copy_expunge_and_folder_actions() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    assert!(s.queue_copy(&a, ids[0], archive, 1).unwrap());
+    assert_eq!(shown(&s, archive), 0, "Kopie erst nach dem Abgleich");
+    assert!(!s.queue_copy(&a, ids[0], inbox, 1).unwrap(), "schon dort");
+
+    s.queue_move(&a, ids[1], archive, &[], &[], 2).unwrap();
+    assert!(s.queue_expunge(&a, ids[1], 3).unwrap());
+    assert_eq!((shown(&s, inbox), shown(&s, archive)), (2, 0));
+    let kinds: Vec<&str> = s
+        .queued(&a)
+        .unwrap()
+        .iter()
+        .map(|q| q.action.label())
+        .collect();
+    assert_eq!(kinds, ["copy", "expunge"], "Verschieben gestrichen");
+
+    assert!(s.queue_mark_all_seen(&a, inbox, 4).unwrap());
+    assert_eq!(counts(&s, &a, "INBOX"), (2, 0));
+    assert!(s.queue_empty(&a, inbox, 5).unwrap());
+    assert_eq!(shown(&s, inbox), 0);
+    let kinds: Vec<&str> = s
+        .queued(&a)
+        .unwrap()
+        .iter()
+        .map(|q| q.action.label())
+        .collect();
+    assert_eq!(kinds, ["copy", "expunge", "mark-all-seen", "empty"]);
+}
+
+#[test]
+fn move_without_new_uid_drops_the_row_until_the_target_syncs() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    s.queue_move(&a, ids[0], archive, &[], &[], 1).unwrap();
+    let q = s.queued(&a).unwrap().remove(0);
+    s.finish_move(&a, q.id, &q.action, None, 2).unwrap();
+    assert_eq!((shown(&s, inbox), shown(&s, archive)), (2, 0));
+    assert!(s.summary(ids[0]).unwrap().is_none());
+    // Mail am Server weg: Verschieben aufgegeben, Mail bleibt sichtbar bis zum Abgleich.
+    s.queue_move(&a, ids[1], archive, &[], &[], 3).unwrap();
+    let q = s.queued(&a).unwrap().remove(0);
+    s.abandon_move(&a, &q.action).unwrap();
+    s.dequeue(q.id).unwrap();
+    assert_eq!(shown(&s, inbox), 2);
+}
+
+#[test]
+fn transfer_appends_in_the_other_account_and_keeps_the_content() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    let b = AccountId::from_random([5; 8]);
+    s.sync_folder_list(&b, &[folder("INBOX"), folder("Projekte")])
+        .unwrap();
+    let projekte = s.folder_id(&b, "Projekte").unwrap().unwrap();
+    let uid = s.summary(ids[0]).unwrap().unwrap().uid;
+    assert!(
+        !s.queue_transfer(&b, ids[0], projekte, &[], 1).unwrap(),
+        "ohne Inhalt im Cache nicht"
+    );
+    s.set_body(inbox, uid, b"Subject: x\r\n\r\nInhalt").unwrap();
+    assert!(
+        s.queue_transfer(&b, ids[0], projekte, &["\\Seen".into()], 2)
+            .unwrap()
+    );
+    let q = s.queued(&b).unwrap().remove(0);
+    let Action::Append {
+        folder: name,
+        blob,
+        flags,
+        ..
+    } = &q.action
+    else {
+        panic!("{:?}", q.action)
+    };
+    assert_eq!(
+        (name.as_str(), flags.as_slice()),
+        ("Projekte", &["\\Seen".to_owned()][..])
+    );
+    // Das Original verschwindet (Papierkorb ohne neue UID): der Inhalt bleibt für das Anhängen.
+    s.queue_move(&a, ids[0], archive, &[], &[], 3).unwrap();
+    let m = s.queued(&a).unwrap().remove(0);
+    s.finish_move(&a, m.id, &m.action, None, 4).unwrap();
+    assert!(s.summary(ids[0]).unwrap().is_none());
+    assert!(s.blob(blob).unwrap().is_some());
+}

@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Jede Aktion wirkt auf die gesamte Auswahl – auch, wenn die Mails aus verschiedenen Konten stammen. Jede Aktion gibt es in der Aktionsleiste, im Kontextmenü (Rechtsklick) und per Tastenkürzel.
+Jede Aktion wirkt auf die gesamte Auswahl – auch, wenn die Mails aus verschiedenen Konten stammen. Jede Aktion gibt es in der Aktionsleiste, im Kontextmenü (Rechtsklick auf eine Mail) und per Tastenkürzel. Ein Mail-Fenster hat eine eigene Leiste mit **Archivieren**, **Spam**, **Löschen**, **Gelesen umschalten** und **Markieren**; sie wirkt auf die Mail in diesem Fenster.
 
 ## Auswählen
 
@@ -16,18 +16,18 @@ Jede Aktion wirkt auf die gesamte Auswahl – auch, wenn die Mails aus verschied
 | Einen Bereich | Shift+Klick, oder Shift+Pfeiltasten |
 | Alles in der Liste | Strg+A (macOS: Cmd+A) |
 
-Bei mehreren ausgewählten Mails zeigt die Vorschau „N Nachrichten ausgewählt“ und die passenden Aktionen.
+Bei mehreren ausgewählten Mails zeigt die Vorschau „N Nachrichten ausgewählt“; die Aktionen der Leiste wirken dann auf alle.
 
 ## Die Aktionen
 
 | Aktion | Wirkung | Kürzel |
 | --- | --- | --- |
-| **Archiv** | Verschiebt ins Standardziel der Rolle Archiv des jeweiligen Kontos | A |
+| **Archivieren** | Verschiebt ins Standardziel der Rolle Archiv des jeweiligen Kontos | A |
 | **Spam** | Verschiebt ins Standardziel der Rolle Spam des jeweiligen Kontos und meldet die Mail dem Server als Spam | J |
 | **Kein Spam** | (nur im Spam) zurück in den Posteingang, meldet „kein Spam“ | Shift+J |
 | **Löschen** | Verschiebt in den Papierkorb | Entf |
 | **Endgültig löschen** | Löscht ohne Papierkorb, mit Rückfrage | Shift+Entf |
-| **Gelesen** | Schaltet gelesen/ungelesen um | M |
+| **Gelesen umschalten** | Schaltet gelesen/ungelesen um | M |
 | **Markieren** | Setzt oder entfernt das Fähnchen | S |
 | Eigene Knöpfe | siehe [Verschiebe-Knöpfe](../verschiebe-knoepfe/) | Alt+1 … Alt+9 |
 
@@ -53,9 +53,9 @@ Franko fragt nicht „Wirklich verschieben?“. Stattdessen passiert die Aktion 
 
 > 3 Nachrichten nach Archiv verschoben – **Rückgängig**
 
-Ein Klick auf **Rückgängig** oder **Strg+Z** (macOS: **Cmd+Z**) holt alles zurück. Das funktioniert für Verschieben, Archivieren, Spam, Löschen und Markieren – auch mehrere Schritte hintereinander.
+Ein Klick auf **Rückgängig** oder **Strg+Z** (macOS: **Cmd+Z**) holt alles zurück. Das funktioniert für Verschieben, Archivieren, Spam, Löschen, Gelesen und Markieren – auch mehrere Schritte hintereinander. Eine **Kopie** nimmst du nicht zurück, sondern löschst sie einfach.
 
-Nachgefragt wird nur in zwei Fällen, die sich nicht einfach umkehren lassen: beim **endgültigen Löschen** und beim **Verschieben zwischen Konten**.
+Nachgefragt wird nur, wo sich nichts einfach umkehren lässt: beim **endgültigen Löschen**, beim **Verschieben zwischen Konten** und beim **Löschen** oder **Leeren** eines Ordners. **Enter** bestätigt, **Esc** bricht ab.
 
 ## Offline arbeiten
 

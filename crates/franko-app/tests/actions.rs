@@ -1,0 +1,693 @@
+//! M08 in der Oberfläche: Verschiebe-Knöpfe über Konten hinweg, Tastenkürzel samt Umbelegung,
+//! Drag & Drop auf Rollen und Ordner, Mehrfachauswahl, Rückgängig, Rückfrage, Kontextmenüs und
+//! Ordneraktionen. Gegen zwei Mock-IMAP-Server.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use common::{Harness, PASSWORD, account, now, secrets_with};
+use franko_app::actions::Verb;
+use franko_app::app::{
+    ActionMsg, BootConfig, CONFIRM_DELETE, DragMsg, FolderVerb, Franko, Message, ThreadMsg,
+    WindowKind,
+};
+use franko_app::folders::Role;
+use franko_app::reader::Source;
+use franko_app::settings_file;
+use franko_app::sync::CacheLocation;
+use franko_app::theme::Tokens;
+use franko_app::ui::main_window;
+use franko_core::account::{AccountId, Protocol};
+use franko_core::buttons::{ButtonTarget, MoveButton};
+use franko_core::keys::{Command, Shortcut};
+use franko_core::roles::SpecialRole;
+use franko_core::secret::Secret;
+use franko_core::settings::Settings;
+use franko_imap::testing::{MockConfig, MockServer, sample_mail};
+use franko_secrets::{SecretKey, SecretStore};
+use franko_store::FolderId;
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::window;
+
+struct Setup {
+    h: Harness,
+    a: MockServer,
+    b: MockServer,
+    main: window::Id,
+    first: AccountId,
+}
+
+/// Zwei Konten („Privat“ mit zwei Mails, „Projekte“ mit einer), beide mit Spam-Ordner.
+fn setup(buttons: Vec<MoveButton>, settings_path: Option<std::path::PathBuf>) -> Setup {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let a = rt.block_on(MockServer::start(MockConfig::default()));
+    let b = rt.block_on(MockServer::start(MockConfig::default()));
+    let t = now();
+    for (server, subject, age) in [
+        (&a, "A eins", 300),
+        (&a, "A zwei", 200),
+        (&b, "B eins", 100),
+    ] {
+        server.append(
+            "INBOX",
+            &sample_mail(subject, "x@example.org", "Hallo"),
+            &[],
+            t - age,
+        );
+    }
+    for s in [&a, &b] {
+        s.create_folder("Spam", Some("\\Junk"), true);
+    }
+    a.append(
+        "Spam",
+        &sample_mail("Werbung", "spam@example.com", "x"),
+        &[],
+        t,
+    );
+    let first = account(a.port);
+    let mut second = account(b.port);
+    second.id = AccountId::from_random([4; 8]);
+    second.display_name = "Projekte".into();
+    second.color = 1;
+    let secrets = secrets_with(&first, PASSWORD);
+    secrets
+        .set(
+            &SecretKey::new(second.id.clone(), Protocol::Imap),
+            "Projekte",
+            &Secret::new(PASSWORD),
+        )
+        .unwrap();
+    let mut settings = Settings::default();
+    let first_id = first.id.clone();
+    settings.upsert_account(first);
+    settings.upsert_account(second);
+    settings.toolbar.buttons = buttons;
+    let franko = Franko::new(BootConfig {
+        tokens: Tokens::bundled().unwrap(),
+        settings,
+        settings_path,
+        started: Instant::now(),
+        startup_probe: false,
+        secrets: Some(Arc::<franko_secrets::MemoryStore>::clone(&secrets)),
+        cache: CacheLocation::Memory,
+    })
+    .unwrap();
+    let mut h = Harness::boot(franko, rt);
+    let main = window::Id::unique();
+    h.send(Message::WindowOpened(main, WindowKind::Main));
+    h.until("drei Mails aus zwei Konten, Spam-Rolle", |app| {
+        subjects(app).len() == 3
+            && app
+                .roles
+                .values()
+                .filter(|r| r.target(Role::Junk).is_some())
+                .count()
+                == 2
+    });
+    Setup {
+        h,
+        a,
+        b,
+        main,
+        first: first_id,
+    }
+}
+
+fn subjects(app: &Franko) -> Vec<String> {
+    app.list
+        .ids
+        .iter()
+        .filter_map(|id| app.list.rows.get(id))
+        .map(|r| r.subject_text.clone())
+        .collect()
+}
+
+fn id_of(app: &Franko, subject: &str) -> i64 {
+    app.list
+        .ids
+        .iter()
+        .copied()
+        .find(|id| {
+            app.list
+                .rows
+                .get(id)
+                .is_some_and(|r| r.subject_text == subject)
+        })
+        .unwrap_or_else(|| panic!("{subject} nicht in der Liste"))
+}
+
+fn folder_id(app: &Franko, account: &AccountId, name: &str) -> FolderId {
+    app.folders[account]
+        .iter()
+        .find(|f| f.info.name == name)
+        .unwrap()
+        .id
+}
+
+fn sorted(mut v: Vec<String>) -> Vec<String> {
+    v.sort();
+    v
+}
+
+/// Taste aus einem Kürzel in der Schreibweise der Hilfe.
+fn key_of(text: &str) -> (Key, Modifiers) {
+    let s = Shortcut::parse(text).unwrap();
+    let mut m = Modifiers::empty();
+    if s.command {
+        m |= Modifiers::COMMAND;
+    }
+    if s.shift {
+        m |= Modifiers::SHIFT;
+    }
+    if s.alt {
+        m |= Modifiers::ALT;
+    }
+    let key = match s.key.as_str() {
+        "Entf" => Key::Named(Named::Delete),
+        "Enter" => Key::Named(Named::Enter),
+        "Esc" => Key::Named(Named::Escape),
+        "↑" => Key::Named(Named::ArrowUp),
+        "↓" => Key::Named(Named::ArrowDown),
+        k => Key::Character(k.to_lowercase().into()),
+    };
+    (key, m)
+}
+
+impl Setup {
+    fn press(&mut self, shortcut: &str) {
+        let (key, m) = key_of(shortcut);
+        self.h.send(Message::Key(self.main, key, m));
+    }
+
+    fn select(&mut self, subject: &str) {
+        let id = id_of(&self.h.app, subject);
+        self.h.send(Message::SelectMessage(id));
+    }
+
+    fn server_has(&mut self, what: &str, check: impl Fn(&MockServer, &MockServer) -> bool) {
+        let (a, b) = (&self.a, &self.b);
+        self.h.eventually(what, |_| check(a, b));
+    }
+}
+
+fn role_button(label: &str, role: SpecialRole) -> MoveButton {
+    MoveButton {
+        label: label.into(),
+        icon: "archive".into(),
+        target: ButtonTarget::Role { role },
+        show_label: true,
+        ..MoveButton::default()
+    }
+}
+
+/// Kriterium 4: Ein Verschiebe-Knopf mit Ziel-Rolle wirkt über Konten hinweg (jede Mail ins
+/// Standardziel ihres Kontos, Rückgängig holt alle zurück); mit konkretem Ordner ist er für Mails
+/// anderer Konten ausgegraut und wirkt erst, wenn nur Mails seines Kontos ausgewählt sind.
+#[test]
+fn move_buttons_role_across_accounts_folder_only_in_its_own() {
+    let first = account(0).id;
+    let folder_button = MoveButton {
+        label: "Projekt".into(),
+        icon: "folder".into(),
+        target: ButtonTarget::Folder {
+            account: first,
+            folder: "Projekte/Franko".into(),
+        },
+        show_label: true,
+        ..MoveButton::default()
+    };
+    let mut s = setup(
+        vec![role_button("Ablegen", SpecialRole::Archive), folder_button],
+        None,
+    );
+
+    // Alles auswählen: die Vorschau zeigt die Zahl, der Ordner-Knopf ist ausgegraut.
+    s.press("Strg+A");
+    assert_eq!(s.h.app.selected_count(), 3);
+    {
+        let mut ui = s.h.main_ui();
+        ui.find(main_window::selected_label(3).as_str()).unwrap();
+        common::save_snapshot(&s.h.app, &mut ui, "m08-auswahl");
+        ui.click("Projekt").unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            !messages
+                .iter()
+                .any(|m| matches!(m, Message::Action(ActionMsg::Button(_)))),
+            "ausgegraut: kein Klick"
+        );
+    }
+    let buttons = s.h.app.settings.toolbar.buttons.clone();
+    assert_eq!(
+        s.h.app.button_state(&buttons[1]),
+        Err("Wirkt nur auf Mails von Privat".to_owned())
+    );
+    assert_eq!(s.h.app.button_state(&buttons[0]), Ok(()));
+
+    // Rollen-Knopf (Alt+1): jede Mail ins Archiv ihres Kontos.
+    s.press("Alt+1");
+    s.h.until("Hinweisleiste", |app| app.toast.is_some());
+    assert_eq!(
+        s.h.app.toast.as_ref().unwrap().text,
+        "3 Nachrichten nach Archiv verschoben"
+    );
+    {
+        let mut ui = s.h.main_ui();
+        ui.find(franko_app::app::UNDO).unwrap();
+        common::save_snapshot(&s.h.app, &mut ui, "m08-hinweisleiste");
+    }
+    s.server_has("beide Archive", |a, b| {
+        sorted(a.subjects("Archiv")) == ["A eins", "A zwei"] && b.subjects("Archiv") == ["B eins"]
+    });
+    s.h.until("Liste leer", |app| {
+        app.list.loaded && app.list.ids.is_empty()
+    });
+
+    // Rückgängig über den Knopf der Hinweisleiste.
+    let step = s.h.app.toast.as_ref().unwrap().undo.unwrap();
+    s.h.send(Message::Action(ActionMsg::Undo(Some(step))));
+    s.server_has("zurück in beiden Posteingängen", |a, b| {
+        a.subjects("Archiv").is_empty()
+            && b.subjects("Archiv").is_empty()
+            && a.subjects("INBOX").len() == 2
+            && b.subjects("INBOX") == ["B eins"]
+    });
+    s.h.until("wieder drei", |app| subjects(app).len() == 3);
+
+    // Nur Mails aus „Privat“: der Ordner-Knopf wirkt.
+    s.select("A eins");
+    assert_eq!(s.h.app.button_state(&buttons[1]), Ok(()));
+    let message = {
+        let mut ui = s.h.main_ui();
+        ui.click("Projekt").unwrap();
+        ui.into_messages()
+            .find(|m| matches!(m, Message::Action(ActionMsg::Button(1))))
+            .expect("Knopf aktiv")
+    };
+    s.h.send(message);
+    s.server_has("im Projektordner", |a, _| {
+        a.subjects("Projekte/Franko") == ["A eins"]
+    });
+}
+
+/// Kriterium 6: Alle Standard-Kürzel lösen den richtigen Befehl aus und wirken; eine Umbelegung
+/// wird gespeichert und gilt nach dem Neustart.
+#[test]
+fn default_shortcuts_work_and_rebinding_survives_restart() {
+    let dir = std::env::temp_dir().join(format!("franko-keys-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.toml");
+    let mut s = setup(
+        vec![role_button("Ablegen", SpecialRole::Archive)],
+        Some(path.clone()),
+    );
+
+    // Jedes Standard-Kürzel ergibt seinen Befehl.
+    for command in Command::ALL {
+        let text = command.default_shortcut().to_string();
+        let (key, m) = key_of(&text);
+        assert_eq!(s.h.app.command_for(&key, m), Some(command), "{text}");
+    }
+
+    // M (gelesen) und S (markieren) auf eine Mail, Strg+Z nimmt das Markieren zurück.
+    s.select("B eins");
+    s.press("M");
+    s.server_has("gelesen", |_, b| {
+        b.flags("INBOX", b.uids("INBOX")[0])
+            .unwrap()
+            .contains(&"\\Seen".to_owned())
+    });
+    s.press("S");
+    s.server_has("markiert", |_, b| {
+        b.flags("INBOX", b.uids("INBOX")[0])
+            .unwrap()
+            .contains(&"\\Flagged".to_owned())
+    });
+    s.press("Strg+Z");
+    s.server_has("Markierung zurück", |_, b| {
+        !b.flags("INBOX", b.uids("INBOX")[0])
+            .unwrap()
+            .contains(&"\\Flagged".to_owned())
+    });
+
+    // J: Spam mit `$Junk`; in der Spam-Ansicht macht J bzw. Shift+J „Kein Spam“.
+    s.press("J");
+    s.server_has("im Spam", |_, b| {
+        b.subjects("Spam") == ["B eins"]
+            && b.flags("Spam", b.uids("Spam")[0])
+                .unwrap()
+                .contains(&"$Junk".to_owned())
+    });
+    s.h.send(Message::SelectSource(Source::Shared(Role::Junk)));
+    s.h.until("Spam-Ansicht", |app| {
+        app.list.loaded && subjects(app).contains(&"B eins".to_owned())
+    });
+    assert!(s.h.app.viewing_junk());
+    s.select("B eins");
+    s.press("Shift+J");
+    s.server_has("zurück mit $NotJunk", |_, b| {
+        b.subjects("INBOX") == ["B eins"]
+            && b.flags("INBOX", b.uids("INBOX")[0])
+                .unwrap()
+                .contains(&"$NotJunk".to_owned())
+    });
+    s.h.send(Message::SelectSource(Source::Shared(Role::Inbox)));
+    s.h.until("Posteingang", |app| subjects(app).len() == 3);
+
+    // A archiviert, Alt+1 legt per Knopf ab, Entf löscht in den Papierkorb.
+    s.select("A eins");
+    s.press("A");
+    s.server_has("archiviert", |a, _| a.subjects("Archiv") == ["A eins"]);
+    s.h.until("zwei", |app| subjects(app).len() == 2);
+    s.select("A zwei");
+    s.press("Entf");
+    s.server_has("Papierkorb", |a, _| a.subjects("Papierkorb") == ["A zwei"]);
+    s.h.until("eine", |app| subjects(app) == ["B eins"]);
+    s.select("B eins");
+    s.press("Alt+1");
+    s.server_has("abgelegt", |_, b| b.subjects("Archiv") == ["B eins"]);
+
+    // Shift+Entf fragt nach; Enter bestätigt.
+    s.h.send(Message::SelectSource(Source::Shared(Role::Archive)));
+    s.h.until("Archiv", |app| app.list.loaded && subjects(app).len() == 2);
+    s.select("A eins");
+    s.press("Shift+Entf");
+    s.h.until("Rückfrage", |app| app.confirm.is_some());
+    let confirm = s.h.app.confirm.clone().expect("Rückfrage");
+    {
+        let mut ui = s.h.main_ui();
+        ui.find(CONFIRM_DELETE).unwrap();
+        common::save_snapshot(&s.h.app, &mut ui, "m08-rueckfrage");
+    }
+    assert_eq!(confirm.button, CONFIRM_DELETE);
+    assert!(confirm.text.starts_with("1 Nachricht endgültig löschen?"));
+    s.press("Enter");
+    assert!(s.h.app.confirm.is_none());
+    s.server_has("endgültig weg", |a, _| a.subjects("Archiv").is_empty());
+
+    // Umbelegen: Archivieren auf E. A wirkt nicht mehr, E schon; nach dem Neustart ebenso.
+    s.h.send(Message::Action(ActionMsg::Rebind(
+        Command::Archive,
+        "E".into(),
+    )));
+    let (e, none) = key_of("E");
+    assert_eq!(s.h.app.command_for(&e, none), Some(Command::Archive));
+    let (a, none) = key_of("A");
+    assert_eq!(s.h.app.command_for(&a, none), None);
+    let saved = settings_file::load(&path).settings;
+    assert_eq!(
+        saved.keys.get(&Command::Archive).map(String::as_str),
+        Some("E")
+    );
+    let restarted = Franko::new(BootConfig {
+        tokens: Tokens::bundled().unwrap(),
+        settings: saved,
+        settings_path: Some(path),
+        started: Instant::now(),
+        startup_probe: false,
+        secrets: None,
+        cache: CacheLocation::Off,
+    })
+    .unwrap();
+    assert_eq!(restarted.command_for(&e, none), Some(Command::Archive));
+    assert_eq!(restarted.command_for(&a, none), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Ziehen einer Zeile (über die Schwelle) und Ablegen auf `target`; `copy`: Strg während des
+/// Ziehens gedrückt.
+fn drag_row(s: &mut Setup, subject: &str, target: Source, copy: bool) {
+    let id = id_of(&s.h.app, subject);
+    let drag = |s: &mut Setup, m| s.h.send(Message::Action(ActionMsg::Drag(m)));
+    drag(s, DragMsg::PressRow(id));
+    drag(s, DragMsg::Moved(300.0, 200.0));
+    drag(s, DragMsg::Moved(300.0, 260.0));
+    assert!(s.h.app.drag.active, "Ziehen ab 4 px");
+    if copy {
+        s.h.send(Message::Modifiers(Modifiers::CTRL));
+    }
+    drag(s, DragMsg::Enter(target));
+    drag(s, DragMsg::Released);
+    s.h.send(Message::Modifiers(Modifiers::empty()));
+}
+
+/// Kriterium 7 (UI): Ablegen auf eine Rolle schreibt ins Standardziel, auch wenn die Rolle zwei
+/// Quellordner hat; mit Strg wird kopiert; zwischen Konten erst nach Rückfrage; Ordner lassen
+/// sich im Baum umhängen.
+#[test]
+fn drag_and_drop_on_roles_folders_and_across_accounts() {
+    let mut s = setup(Vec::new(), None);
+    // Archiv bekommt eine zweite Quelle; Standardziel bleibt „Archiv“.
+    let first = s.first.clone();
+    s.h.send(Message::Roles(franko_app::app::RoleMsg::Source(
+        0,
+        SpecialRole::Archive,
+        "Archiv/2025".into(),
+        true,
+    )));
+    s.h.until("zwei Quellen", |app| {
+        app.roles[&first].sources(Role::Archive).len() == 2
+    });
+
+    // Auf die Rolle des Kontos.
+    drag_row(&mut s, "A eins", Source::Role(0, Role::Archive), false);
+    s.server_has("im Standardziel", |a, _| {
+        a.subjects("Archiv") == ["A eins"] && a.subjects("Archiv/2025").is_empty()
+    });
+    assert!(!s.h.app.drag.active);
+
+    // Auf die gemeinsame Rolle mit Strg: kopieren.
+    s.h.until("zwei übrig", |app| subjects(app).len() == 2);
+    drag_row(&mut s, "B eins", Source::Shared(Role::Archive), true);
+    s.server_has("kopiert", |_, b| {
+        b.subjects("Archiv") == ["B eins"] && b.subjects("INBOX") == ["B eins"]
+    });
+
+    // In ein Ordner des anderen Kontos: Rückfrage, dann dort angehängt, Original im Papierkorb.
+    let second = s.h.app.settings.accounts[1].id.clone();
+    let target = folder_id(&s.h.app, &second, "Projekte/Franko");
+    drag_row(&mut s, "A zwei", Source::Folder(target), false);
+    s.h.until("Rückfrage", |app| app.confirm.is_some());
+    assert_eq!(s.h.app.confirm.as_ref().unwrap().button, "Verschieben");
+    s.h.send(Message::Action(ActionMsg::Confirm(true)));
+    s.server_has("im anderen Konto", |a, b| {
+        b.subjects("Projekte/Franko") == ["A zwei"] && a.subjects("Papierkorb") == ["A zwei"]
+    });
+
+    // Ordner umhängen: „Alt“ ist nicht abonniert; „Archiv/2025“ unter „Projekte/Franko“.
+    let source = folder_id(&s.h.app, &first, "Archiv/2025");
+    let parent = folder_id(&s.h.app, &first, "Projekte/Franko");
+    for m in [
+        DragMsg::Enter(Source::Folder(source)),
+        DragMsg::Pressed,
+        DragMsg::Moved(40.0, 300.0),
+        DragMsg::Exit(Source::Folder(source)),
+        DragMsg::Moved(40.0, 340.0),
+        DragMsg::Enter(Source::Folder(parent)),
+        DragMsg::Released,
+    ] {
+        s.h.send(Message::Action(ActionMsg::Drag(m)));
+    }
+    s.server_has("umgehängt", |a, _| {
+        a.folder_state("Projekte/Franko/2025").is_some() && a.folder_state("Archiv/2025").is_none()
+    });
+}
+
+/// Mehrfachauswahl mit Strg- und Shift-Klick und Shift+↓, Kontextmenü einer Zeile, Rückfrage
+/// beim Löschen im Papierkorb, Ordneraktionen aus dem Kontextmenü.
+#[test]
+fn selection_context_menus_and_folder_actions() {
+    let mut s = setup(Vec::new(), None);
+    let ids = s.h.app.list.ids.clone();
+    // Strg+Klick und Shift+Klick (Zeilen gedrückt, Umschalttasten gemeldet).
+    let press = |s: &mut Setup, id: i64, m: Modifiers| {
+        s.h.send(Message::Modifiers(m));
+        s.h.send(Message::Action(ActionMsg::Drag(DragMsg::PressRow(id))));
+        s.h.send(Message::Action(ActionMsg::Drag(DragMsg::Released)));
+        s.h.send(Message::Modifiers(Modifiers::empty()));
+    };
+    press(&mut s, ids[0], Modifiers::empty());
+    press(&mut s, ids[2], Modifiers::CTRL);
+    assert_eq!(s.h.app.list.selection(), [ids[0], ids[2]]);
+    press(&mut s, ids[1], Modifiers::SHIFT);
+    assert_eq!(
+        s.h.app.list.selection(),
+        [ids[1], ids[2]],
+        "Bereich ab dem letzten Klick"
+    );
+    press(&mut s, ids[2], Modifiers::empty());
+    assert_eq!(
+        s.h.app.list.selection(),
+        [ids[2]],
+        "Klick ohne Taste: nur diese"
+    );
+    s.h.send(Message::SelectMessage(ids[0]));
+    s.press("Shift+↓");
+    assert_eq!(s.h.app.list.selection(), [ids[0], ids[1]]);
+    {
+        let mut ui = s.h.main_ui();
+        ui.find(main_window::selected_label(2).as_str()).unwrap();
+    }
+
+    // Kontextmenü auf einer Zeile: „Markieren“ wirkt auf die Auswahl.
+    s.h.send(Message::Action(ActionMsg::RowMenu(Some(ids[0]))));
+    let message = {
+        let mut ui = s.h.main_ui();
+        common::save_snapshot(&s.h.app, &mut ui, "m08-kontextmenue");
+        ui.click("Markieren (S)").unwrap();
+        ui.into_messages()
+            .find(|m| matches!(m, Message::Action(ActionMsg::Run(Verb::ToggleFlag))))
+            .expect("Menüeintrag")
+    };
+    s.h.send(message);
+    assert!(s.h.app.row_menu.is_none());
+    s.h.until("zwei markiert", |app| {
+        app.toast
+            .as_ref()
+            .is_some_and(|t| t.text == "2 Nachrichten markiert")
+    });
+
+    // Löschen im Papierkorb ist endgültig und fragt nach.
+    s.h.send(Message::SelectMessage(ids[0]));
+    s.press("Entf");
+    s.h.send(Message::SelectSource(Source::Shared(Role::Trash)));
+    s.h.until("Papierkorb", |app| {
+        app.list.loaded && subjects(app).len() == 1
+    });
+    let id = s.h.app.list.ids[0];
+    s.h.send(Message::SelectMessage(id));
+    s.press("Entf");
+    s.h.until("Rückfrage", |app| app.confirm.is_some());
+    s.press("Esc");
+    assert!(s.h.app.confirm.is_none(), "Esc bricht ab");
+
+    // Ordneraktionen: neuer Unterordner, umbenennen, abbestellen, alle gelesen, Spam leeren.
+    let first = s.first.clone();
+    let franko = folder_id(&s.h.app, &first, "Projekte/Franko");
+    s.h.send(Message::Thread(ThreadMsg::Menu(Some(Source::Folder(
+        franko,
+    )))));
+    {
+        let mut ui = s.h.main_ui();
+        ui.find(main_window::MENU_NEW_SUBFOLDER).unwrap();
+        ui.find(main_window::MENU_UNSUBSCRIBE).unwrap();
+        common::save_snapshot(&s.h.app, &mut ui, "m08-ordnermenue");
+    }
+    s.h.send(Message::Action(ActionMsg::Folder(
+        franko,
+        FolderVerb::NewSubfolder,
+    )));
+    s.h.send(Message::Action(ActionMsg::FormName("Größer".into())));
+    s.h.send(Message::Action(ActionMsg::FormSubmit));
+    s.server_has("angelegt (mUTF-7)", |a, _| {
+        a.folder_state("Projekte/Franko/Gr&APYA3w-er") == Some(true)
+    });
+    s.h.send(Message::Action(ActionMsg::Folder(
+        franko,
+        FolderVerb::Rename,
+    )));
+    s.h.send(Message::Action(ActionMsg::FormName("Neu".into())));
+    s.h.send(Message::Action(ActionMsg::FormSubmit));
+    s.server_has("umbenannt samt Unterordner", |a, _| {
+        a.folder_state("Projekte/Neu").is_some()
+            && a.folder_state("Projekte/Neu/Gr&APYA3w-er").is_some()
+    });
+    let inbox = folder_id(&s.h.app, &first, "INBOX");
+    s.h.send(Message::Action(ActionMsg::Folder(
+        inbox,
+        FolderVerb::MarkAllSeen,
+    )));
+    s.server_has("alles gelesen", |a, _| {
+        a.uids("INBOX")
+            .iter()
+            .all(|u| a.flags("INBOX", *u).unwrap().contains(&"\\Seen".to_owned()))
+    });
+    let spam = folder_id(&s.h.app, &first, "Spam");
+    assert_eq!(s.a.subjects("Spam"), ["Werbung"]);
+    s.h.send(Message::Action(ActionMsg::Folder(spam, FolderVerb::Empty)));
+    assert!(s.h.app.confirm.is_some(), "Leeren fragt nach");
+    s.h.send(Message::Action(ActionMsg::Confirm(true)));
+    s.server_has("Spam geleert", |a, _| a.subjects("Spam").is_empty());
+    s.h.send(Message::Action(ActionMsg::Folder(
+        folder_id(&s.h.app, &first, "Archiv/2025"),
+        FolderVerb::Subscribe(false),
+    )));
+    s.server_has("abbestellt", |a, _| {
+        a.folder_state("Archiv/2025") == Some(false)
+    });
+}
+
+fn render_settings(app: &Franko) -> iced_test::Simulator<'_, Message> {
+    use franko_app::ui::settings_window::{self, Page};
+    use franko_app::ui::toolbar_page;
+    let tokens = Tokens::bundled().unwrap();
+    iced_test::Simulator::with_size(
+        franko_app::iced_settings(&tokens),
+        (900.0, 1000.0),
+        settings_window::view(
+            app.ui(),
+            &app.settings,
+            Page::Toolbar,
+            franko_app::ui::roles_page::Context {
+                toolbar: Some(toolbar_page::Context {
+                    folders: &app.folders,
+                    open: app.toolbar_open,
+                    icon_search: &app.icon_search,
+                }),
+                ..Default::default()
+            },
+        ),
+    )
+}
+
+/// Einstellungen → Aktionsleiste: Knopf anlegen, bearbeiten (Bezeichnung, Ziel, Icon-Suche,
+/// Kopieren, gelesen), sortieren, ausblenden; Alt+n folgt den sichtbaren Knöpfen.
+#[test]
+fn toolbar_settings_page_edits_buttons() {
+    use franko_app::ui::settings_window::Page;
+    use franko_app::ui::toolbar_page::{self, ToolbarMsg};
+    let mut s = setup(vec![role_button("Ablegen", SpecialRole::Archive)], None);
+    let t = |m: ToolbarMsg| Message::Action(ActionMsg::Toolbar(m));
+    s.h.send(Message::SettingsPage(Page::Toolbar));
+    s.h.send(t(ToolbarMsg::Add));
+    s.h.send(t(ToolbarMsg::Open(Some(1))));
+    s.h.send(t(ToolbarMsg::Label(1, "Später".into())));
+    s.h.send(t(ToolbarMsg::IconSearch("clo".into())));
+    let message = {
+        let mut ui = render_settings(&s.h.app);
+        ui.find(toolbar_page::COPY).unwrap();
+        common::save_snapshot(&s.h.app, &mut ui, "m08-einstellungen-aktionsleiste");
+        ui.click(toolbar_page::COPY).unwrap();
+        ui.into_messages().next().expect("Ankreuzfeld")
+    };
+    s.h.send(message);
+    let choices = toolbar_page::targets(&s.h.app.settings.accounts, &s.h.app.folders);
+    let projekt = choices
+        .iter()
+        .find(|c| c.1 == "Privat · Projekte/Franko")
+        .unwrap()
+        .clone();
+    s.h.send(t(ToolbarMsg::Target(1, projekt)));
+    s.h.send(t(ToolbarMsg::Icon(1, franko_app::icons::Icon::Clock)));
+    s.h.send(t(ToolbarMsg::MarkRead(1, true)));
+    s.h.send(t(ToolbarMsg::Up(1)));
+    let b = &s.h.app.settings.toolbar.buttons[0];
+    assert_eq!(
+        (b.label.as_str(), b.icon.as_str(), b.copy, b.mark_read),
+        ("Später", "clock", true, true)
+    );
+    assert!(
+        matches!(&b.target, ButtonTarget::Folder { folder, .. } if folder == "Projekte/Franko")
+    );
+    // Ausgeblendet: Alt+1 gehört jetzt dem zweiten Knopf („Ablegen“).
+    s.h.send(t(ToolbarMsg::Hidden(0, true)));
+    s.select("B eins");
+    s.press("Alt+1");
+    s.server_has("abgelegt", |_, b| b.subjects("Archiv") == ["B eins"]);
+    s.h.send(t(ToolbarMsg::Remove(0)));
+    assert_eq!(s.h.app.settings.toolbar.buttons.len(), 1);
+}

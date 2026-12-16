@@ -9,15 +9,26 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 use franko_core::account::{Account, AccountId};
+use franko_core::buttons::MoveButton;
+use franko_core::keys::{Command, Keymap};
 use franko_core::roles::SpecialRole;
+use franko_core::undo::message_count;
 use franko_store::{Folder, FolderId, MessageSummary, SortKey};
-use iced::widget::{Space, button, column, container, mouse_area, pick_list, row, scrollable};
+use iced::widget::{
+    Space, button, column, container, mouse_area, opaque, pick_list, pin, row, scrollable, stack,
+    text_input,
+};
 use iced::{Alignment, Element, Length, mouse};
 use jiff::ZonedDateTime;
 
 use super::{Ui, mail_view, style, virtual_list};
-use crate::app::{Message, Pane, RoleMsg, ThreadMsg};
+use crate::actions::Verb;
+use crate::app::{
+    ActionMsg, CANCEL, Confirm, DragMsg, FolderForm, FolderVerb, Message, Pane, RoleMsg, ThreadMsg,
+    Toast, UNDO,
+};
 use crate::dates;
+use crate::drag::Drag;
 use crate::folders::{self, AccountRoles, Role, TreeItem};
 use crate::icons::Icon;
 use crate::reader::{Conversation, Filter, ListState, Reader, Source, ThreadEntry, is_thread};
@@ -25,6 +36,44 @@ use crate::sync::SyncStatus;
 
 /// Text der leeren Liste (auch für Tests).
 pub const EMPTY_LIST_TEXT: &str = "Keine Nachrichten";
+
+/// Aktionsleiste und Menüs (auch für Tests).
+pub const NEW_MAIL: &str = "Neu";
+pub const REPLY: &str = "Antworten";
+pub const REPLY_ALL: &str = "Allen antworten";
+pub const FORWARD: &str = "Weiterleiten";
+pub const ARCHIVE: &str = "Archivieren";
+pub const SPAM: &str = "Spam";
+pub const NOT_SPAM: &str = "Kein Spam";
+pub const DELETE: &str = "Löschen";
+pub const DELETE_FOREVER: &str = "Endgültig löschen";
+pub const TOGGLE_SEEN: &str = "Gelesen umschalten";
+pub const TOGGLE_FLAG: &str = "Markieren";
+pub const MORE: &str = "Weitere Aktionen";
+pub const SEARCH: &str = "Suchen";
+/// Ordner-Kontextmenü.
+pub const MENU_NEW_SUBFOLDER: &str = "Neuer Unterordner …";
+pub const MENU_RENAME: &str = "Umbenennen …";
+pub const MENU_DELETE_FOLDER: &str = "Ordner löschen …";
+pub const MENU_SUBSCRIBE: &str = "Abonnieren";
+pub const MENU_UNSUBSCRIBE: &str = "Abbestellen";
+pub const MENU_ALL_SEEN: &str = "Alle als gelesen markieren";
+pub const MENU_EMPTY: &str = "Leeren …";
+pub const FORM_CREATE: &str = "Anlegen";
+pub const FORM_RENAME: &str = "Umbenennen";
+
+/// Vorschau bei Mehrfachauswahl.
+pub fn selected_label(n: usize) -> String {
+    format!("{} ausgewählt", message_count(n))
+}
+
+/// Tooltip mit Tastenkürzel: „Archivieren (A)“.
+fn with_key(label: &str, keymap: &Keymap, command: Command) -> String {
+    match keymap.shortcut(command) {
+        Some(s) => format!("{label} ({s})"),
+        None => label.to_owned(),
+    }
+}
 
 /// Widget-IDs der Bereiche.
 pub mod ids {
@@ -105,6 +154,21 @@ pub struct MainData<'a> {
     pub now: ZonedDateTime,
     /// Textmails in fester Zeichenbreite.
     pub monospace: bool,
+    /// Sichtbare Verschiebe-Knöpfe: Index in den Einstellungen, Knopf, nutzbar oder warum nicht.
+    pub buttons: Vec<(usize, &'a MoveButton, Result<(), String>)>,
+    /// Die Liste zeigt Spam: „Kein Spam“ statt „Spam“.
+    pub junk: bool,
+    pub keymap: &'a Keymap,
+    pub toast: Option<&'a Toast>,
+    pub confirm: Option<&'a Confirm>,
+    pub row_menu: Option<i64>,
+    pub folder_form: Option<&'a FolderForm>,
+    pub overflow: bool,
+    pub drag: &'a Drag,
+    /// Zahl der ausgewählten Mails (Vorschau bei Mehrfachauswahl, Drag-Abbild).
+    pub selected_count: usize,
+    /// Breite des Fensters (Überlauf der Aktionsleiste).
+    pub width: f32,
 }
 
 impl<'a> MainData<'a> {
@@ -115,20 +179,7 @@ impl<'a> MainData<'a> {
     }
 }
 
-/// Name einer gemeinsamen Ansicht.
-pub fn role_title(role: Role) -> &'static str {
-    match role {
-        Role::Inbox => "Posteingang",
-        Role::Drafts => "Entwürfe",
-        Role::Sent => "Gesendet",
-        Role::Archive => "Archiv",
-        Role::Junk => "Spam",
-        Role::Trash => "Papierkorb",
-        Role::All => "Alle Nachrichten",
-        Role::Flagged => "Markiert",
-        Role::Other => "Ordner",
-    }
-}
+pub use crate::folders::role_title;
 
 /// Sortierung in der Auswahlliste.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,14 +219,144 @@ pub fn role_icon(role: Role) -> Icon {
 
 /// Das ganze Hauptfenster.
 pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
+    let (bar, overflowed) = toolbar(ui, &data);
     let right = column![
-        toolbar(ui, data.preview.is_some()),
+        bar,
         ui.hline(),
         row![list(ui, &data), ui.vline(), preview(ui, &data)].height(Length::Fill),
     ];
-    row![folder_pane(ui, &data), ui.vline(), right]
+    let base: Element<'a, Message> = row![folder_pane(ui, &data), ui.vline(), right]
+        .height(Length::Fill)
+        .into();
+    let mut layers = vec![base];
+    if data.overflow {
+        layers.push(click_catcher());
+        layers.push(overflow_menu(ui, &data, overflowed));
+    }
+    if let Some(toast) = data.toast {
+        layers.push(toast_bar(ui, toast));
+    }
+    if data.drag.active
+        && let Some((x, y)) = data.drag.position
+    {
+        layers.push(ghost(ui, &data, x, y));
+    }
+    if let Some(confirm) = data.confirm {
+        layers.push(confirm_dialog(ui, confirm));
+    }
+    if layers.len() == 1 {
+        return layers.remove(0);
+    }
+    stack(layers)
+        .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+/// Unsichtbare Fläche unter einem offenen Menü: ein Klick daneben schließt es.
+fn click_catcher<'a>() -> Element<'a, Message> {
+    mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+        .on_press(Message::Action(ActionMsg::CloseMenus))
+        .on_right_press(Message::Action(ActionMsg::CloseMenus))
+        .into()
+}
+
+/// Hinweisleiste unten: „3 Nachrichten nach Archiv verschoben – Rückgängig“.
+fn toast_bar<'a>(ui: Ui<'a>, toast: &'a Toast) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let mut line = row![ui.text(toast.text.as_str(), scale.list, p.toast_text)]
+        .spacing(ui.gap(3))
+        .align_y(Alignment::Center);
+    if let Some(step) = toast.undo {
+        line = line.push(
+            button(ui.text(UNDO, scale.list_unread, p.toast_text))
+                .padding([ui.gap(0), ui.gap(1)])
+                .on_press(Message::Action(ActionMsg::Undo(Some(step))))
+                .style(style::flat_button(p, t.radius.small)),
+        );
+    }
+    line = line.push(
+        button(ui.icon(Icon::X, t.size.icon_small, p.toast_text))
+            .padding(ui.gap(0))
+            .on_press(Message::Action(ActionMsg::ToastClose))
+            .style(style::flat_button(p, t.radius.small)),
+    );
+    let bar = container(line)
+        .padding([ui.gap(2), ui.gap(3)])
+        .style(style::card(
+            p.toast_background,
+            p.toast_background,
+            t.radius.medium,
+        ));
+    container(bar)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::End)
+        .padding(ui.gap(4))
+        .into()
+}
+
+/// Rückfrage (endgültig löschen, zwischen Konten verschieben); sperrt das Fenster darunter.
+fn confirm_dialog<'a>(ui: Ui<'a>, confirm: &'a Confirm) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let buttons = row![
+        Space::new().width(Length::Fill),
+        button(ui.text(CANCEL, scale.list, p.text))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press(Message::Action(ActionMsg::Confirm(false)))
+            .style(style::secondary_button(p, t.radius.medium)),
+        button(ui.text(confirm.button.as_str(), scale.list_unread, p.on_accent))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press(Message::Action(ActionMsg::Confirm(true)))
+            .style(style::primary_button(p, t.radius.medium)),
+    ]
+    .spacing(ui.gap(2));
+    let card = container(
+        column![
+            ui.text(confirm.text.as_str(), scale.mail_body, p.text),
+            buttons
+        ]
+        .spacing(ui.gap(4)),
+    )
+    .padding(ui.gap(4))
+    .width(440)
+    .style(style::card(p.background, p.border, t.radius.large));
+    let mut scrim = p.text;
+    scrim.a = 0.25;
+    opaque(
+        container(card)
+            .center(Length::Fill)
+            .style(style::fill(scrim)),
+    )
+}
+
+/// Drag-Abbild am Zeiger: Anzahl der gezogenen Mails.
+fn ghost<'a>(ui: Ui<'a>, data: &MainData<'a>, x: f32, y: f32) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let text = match data.drag.pressed() {
+        Some(crate::drag::Dragged::Folder(_)) => "Ordner".to_owned(),
+        _ => message_count(data.selected_count.max(1)),
+    };
+    pin(container(
+        row![
+            ui.icon(Icon::Mail, t.size.icon_small, p.on_accent),
+            ui.text(text, scale.meta, p.on_accent),
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center),
+    )
+    .padding([ui.gap(1), ui.gap(2)])
+    .style(style::card(p.accent, p.accent, t.radius.medium)))
+    .x(x + 14.0)
+    .y(y + 10.0)
+    .into()
 }
 
 /// Kontofarbe aus den Tokens (nur als Punkt, nie als Fläche).
@@ -580,7 +761,8 @@ fn account_section<'a>(
     col.into()
 }
 
-/// Eintrag der Ordnerleiste mit Kontextmenü (Rechtsklick); das Menü erscheint direkt darunter.
+/// Eintrag der Ordnerleiste mit Kontextmenü (Rechtsklick; das Menü erscheint direkt darunter),
+/// als Ziel für Drag & Drop und mit dem Formular „Neuer Unterordner“/„Umbenennen“.
 fn with_menu<'a>(
     ui: Ui<'a>,
     data: &MainData<'a>,
@@ -590,57 +772,331 @@ fn with_menu<'a>(
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
-    let area = mouse_area(entry).on_right_press(Message::Thread(ThreadMsg::Menu(Some(source))));
-    if data.folder_menu != Some(source) {
-        return area.into();
-    }
-    let check: Element<'a, Message> = if data.threads_on {
-        ui.icon(Icon::Check, t.size.icon_small, p.accent_text)
+    let entry: Element<'a, Message> = if data.drag.highlights(source) {
+        container(entry)
+            .style(style::card(p.selection, p.accent, t.radius.medium))
             .into()
     } else {
-        Space::new().width(t.size.icon_small).into()
+        entry
     };
-    let item = button(
-        row![check, ui.text(MENU_THREADS, scale.list, p.text)]
-            .spacing(ui.gap(2))
-            .align_y(Alignment::Center),
-    )
-    .width(Length::Fill)
-    .padding([ui.gap(1), ui.gap(2)])
-    .on_press(Message::Thread(ThreadMsg::ToggleSource(source)))
-    .style(style::flat_button(p, t.radius.small));
-    let menu = container(item)
-        .padding(ui.gap(1))
-        .width(Length::Fill)
-        .style(style::card(p.background, p.border, t.radius.medium));
-    column![area, menu].spacing(2).into()
+    let area = mouse_area(entry)
+        .on_right_press(Message::Thread(ThreadMsg::Menu(Some(source))))
+        .on_enter(Message::Action(ActionMsg::Drag(DragMsg::Enter(source))))
+        .on_exit(Message::Action(ActionMsg::Drag(DragMsg::Exit(source))));
+    let mut col = column![area].spacing(2);
+
+    // Ordner hinter dem Eintrag: der Ordner selbst bzw. das Standardziel der Rolle.
+    let folder: Option<(&'a Folder, Role)> = match source {
+        Source::Folder(id) => data.folders.iter().find_map(|(a, list)| {
+            let f = list.iter().find(|f| f.id == id)?;
+            Some((f, data.roles.get(a).map_or(Role::Other, |r| r.role_of(f))))
+        }),
+        Source::Role(index, role) => (|| {
+            let account = data.accounts.get(index)?;
+            let target = data.roles.get(&account.id)?.target(role)?;
+            data.folders
+                .get(&account.id)?
+                .iter()
+                .find(|f| f.id == target)
+                .map(|f| (f, role))
+        })(),
+        Source::Shared(_) => None,
+    };
+
+    if data.folder_menu == Some(source) {
+        let check: Element<'a, Message> = if data.threads_on {
+            ui.icon(Icon::Check, t.size.icon_small, p.accent_text)
+                .into()
+        } else {
+            Space::new().width(t.size.icon_small).into()
+        };
+        let item = |icon: Element<'a, Message>, label: &'a str, message: Message| {
+            button(
+                row![icon, ui.text(label, scale.list, p.text)]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([ui.gap(1), ui.gap(2)])
+            .on_press(message)
+            .style(style::flat_button(p, t.radius.small))
+        };
+        let mut items = column![item(
+            check,
+            MENU_THREADS,
+            Message::Thread(ThreadMsg::ToggleSource(source))
+        )]
+        .spacing(2);
+        if let Some((f, role)) = folder {
+            let id = f.id;
+            let act = |verb| Message::Action(ActionMsg::Folder(id, verb));
+            let icon = |i: Icon| -> Element<'a, Message> {
+                ui.icon(i, t.size.icon_small, p.text_secondary).into()
+            };
+            items = items.push(ui.hline_soft());
+            items = items.push(item(
+                icon(Icon::MailOpen),
+                MENU_ALL_SEEN,
+                act(FolderVerb::MarkAllSeen),
+            ));
+            if matches!(role, Role::Junk | Role::Trash) {
+                items = items.push(item(icon(Icon::Trash2), MENU_EMPTY, act(FolderVerb::Empty)));
+            }
+            if matches!(source, Source::Folder(_)) {
+                items = items.push(item(
+                    icon(Icon::Plus),
+                    MENU_NEW_SUBFOLDER,
+                    act(FolderVerb::NewSubfolder),
+                ));
+                items = items.push(item(
+                    icon(Icon::FilePenLine),
+                    MENU_RENAME,
+                    act(FolderVerb::Rename),
+                ));
+                items = items.push(if f.info.subscribed {
+                    item(
+                        icon(Icon::EyeOff),
+                        MENU_UNSUBSCRIBE,
+                        act(FolderVerb::Subscribe(false)),
+                    )
+                } else {
+                    item(
+                        icon(Icon::Eye),
+                        MENU_SUBSCRIBE,
+                        act(FolderVerb::Subscribe(true)),
+                    )
+                });
+                items = items.push(item(
+                    icon(Icon::X),
+                    MENU_DELETE_FOLDER,
+                    act(FolderVerb::Delete),
+                ));
+            }
+        }
+        col = col.push(
+            container(items)
+                .padding(ui.gap(1))
+                .width(Length::Fill)
+                .style(style::card(p.background, p.border, t.radius.medium)),
+        );
+    }
+
+    if let (Some(form), Some((f, _))) = (data.folder_form, folder)
+        && form.folder == f.id
+        && matches!(source, Source::Folder(_))
+    {
+        let input = text_input("Name des Ordners", &form.name)
+            .on_input(|s| Message::Action(ActionMsg::FormName(s)))
+            .on_submit(Message::Action(ActionMsg::FormSubmit))
+            .padding([ui.gap(1), ui.gap(2)])
+            .style(style::input(p, t.radius.small));
+        let buttons = row![
+            Space::new().width(Length::Fill),
+            button(ui.text(CANCEL, scale.meta, p.text))
+                .padding([ui.gap(0), ui.gap(2)])
+                .on_press(Message::Action(ActionMsg::FormCancel))
+                .style(style::secondary_button(p, t.radius.small)),
+            button(ui.text(
+                if form.rename {
+                    FORM_RENAME
+                } else {
+                    FORM_CREATE
+                },
+                scale.meta,
+                p.on_accent
+            ))
+            .padding([ui.gap(0), ui.gap(2)])
+            .on_press(Message::Action(ActionMsg::FormSubmit))
+            .style(style::primary_button(p, t.radius.small)),
+        ]
+        .spacing(ui.gap(1));
+        col = col.push(
+            container(column![input, buttons].spacing(ui.gap(1)))
+                .padding(ui.gap(1))
+                .width(Length::Fill)
+                .style(style::card(p.background, p.border, t.radius.medium)),
+        );
+    }
+    col.into()
 }
 
-fn toolbar<'a>(ui: Ui<'a>, has_mail: bool) -> Element<'a, Message> {
+/// Ein Knopf der Aktionsleiste.
+#[derive(Clone)]
+struct Tool {
+    icon: Icon,
+    /// Tooltip (mit Kürzel bzw. Grund fürs Ausgrauen).
+    tip: String,
+    /// Beschriftung neben dem Icon.
+    text: Option<String>,
+    message: Option<Message>,
+    /// Trennstrich davor.
+    separated: bool,
+}
+
+impl Tool {
+    fn new(icon: Icon, tip: String, message: Option<Message>) -> Self {
+        Self {
+            icon,
+            tip,
+            text: None,
+            message,
+            separated: false,
+        }
+    }
+
+    fn label(mut self, text: &str) -> Self {
+        self.text = Some(text.to_owned());
+        self
+    }
+
+    fn after_separator(mut self) -> Self {
+        self.separated = true;
+        self
+    }
+
+    /// Geschätzte Breite in der Leiste (Icon, Innenabstand, Text, Abstand).
+    fn width(&self, ui: Ui<'_>) -> f32 {
+        let base = ui.t.size.icon_regular + 2.0 * (ui.gap(1) + 2.0) + ui.gap(1);
+        let text = self
+            .text
+            .as_ref()
+            .map_or(0.0, |t| t.chars().count() as f32 * 7.5 + ui.gap(1) + 2.0);
+        let sep = if self.separated { 1.0 + ui.gap(1) } else { 0.0 };
+        base + text + sep
+    }
+}
+
+/// Die Knöpfe der Leiste in Konzept-Reihenfolge: Antworten, Allen antworten, Weiterleiten ·
+/// Archiv, Spam, Löschen · eigene Verschiebe-Knöpfe · Gelesen, Markieren.
+fn tools(data: &MainData<'_>) -> Vec<Tool> {
+    let keys = data.keymap;
+    let any = data.selected_count > 0;
+    let run = |verb: Verb| any.then(|| Message::Action(ActionMsg::Run(verb)));
+    let mut out = vec![
+        Tool::new(Icon::Reply, with_key(REPLY, keys, Command::Reply), None),
+        Tool::new(
+            Icon::ReplyAll,
+            with_key(REPLY_ALL, keys, Command::ReplyAll),
+            None,
+        ),
+        Tool::new(
+            Icon::Forward,
+            with_key(FORWARD, keys, Command::Forward),
+            None,
+        ),
+        Tool::new(
+            Icon::Archive,
+            with_key(ARCHIVE, keys, Command::Archive),
+            run(Verb::Archive),
+        )
+        .after_separator(),
+        if data.junk {
+            Tool::new(
+                Icon::ShieldCheck,
+                with_key(NOT_SPAM, keys, Command::NotSpam),
+                run(Verb::NotSpam),
+            )
+            .label(NOT_SPAM)
+        } else {
+            Tool::new(
+                Icon::ShieldAlert,
+                with_key(SPAM, keys, Command::Spam),
+                run(Verb::Spam),
+            )
+            .label(SPAM)
+        },
+        Tool::new(
+            Icon::Trash2,
+            with_key(DELETE, keys, Command::Delete),
+            run(Verb::Delete),
+        ),
+    ];
+    for (n, (index, b, state)) in data.buttons.iter().enumerate() {
+        let shortcut = Command::ALL
+            .iter()
+            .find(|c| c.move_button() == Some(n))
+            .and_then(|c| keys.shortcut(*c));
+        let tip = match (state, shortcut) {
+            (Err(why), _) => format!("{} – {why}", b.label),
+            (Ok(()), Some(s)) => format!("{} ({s})", b.label),
+            (Ok(()), None) => b.label.clone(),
+        };
+        let mut tool = Tool::new(
+            Icon::from_name(&b.icon).unwrap_or(Icon::Folder),
+            tip,
+            state
+                .is_ok()
+                .then_some(Message::Action(ActionMsg::Button(*index))),
+        );
+        if b.show_label {
+            tool = tool.label(&b.label);
+        }
+        if n == 0 {
+            tool = tool.after_separator();
+        }
+        out.push(tool);
+    }
+    let seen = if data.selected_count > 1 {
+        run(Verb::ToggleSeen)
+    } else {
+        data.preview.is_some().then_some(Message::ToggleSeen)
+    };
+    out.push(
+        Tool::new(
+            Icon::MailOpen,
+            with_key(TOGGLE_SEEN, keys, Command::ToggleSeen),
+            seen,
+        )
+        .after_separator(),
+    );
+    out.push(Tool::new(
+        Icon::Star,
+        with_key(TOGGLE_FLAG, keys, Command::ToggleFlag),
+        run(Verb::ToggleFlag),
+    ));
+    out
+}
+
+/// Aktionsleiste; was nicht in die Breite passt, steht im „…“-Menü (zweiter Rückgabewert).
+fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<Tool>) {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
     let icon_size = t.size.icon_regular;
 
-    let tool = move |icon: Icon, label: &'a str| -> Element<'a, Message> {
+    let tool_button = move |tool: Tool| -> Element<'a, Message> {
+        let enabled = tool.message.is_some();
+        let color = if enabled {
+            p.text_secondary
+        } else {
+            p.text_tertiary
+        };
+        let mut content = row![ui.icon(tool.icon, icon_size, color)]
+            .spacing(ui.gap(1) + 2.0)
+            .align_y(Alignment::Center);
+        if let Some(text) = tool.text.clone() {
+            content = content.push(ui.text(text, scale.list, color));
+        }
         ui.tip(
-            button(ui.icon(icon, icon_size, p.text_tertiary))
+            button(content)
                 .padding(ui.gap(1) + 2.0)
+                .on_press_maybe(tool.message.clone())
                 .style(style::flat_button(p, t.radius.small)),
-            label,
+            tool.tip.clone(),
         )
     };
-    let separator = move || {
+    let separator = move || -> Element<'a, Message> {
         container(Space::new())
             .width(1)
             .height(t.size.icon_regular + 6.0)
             .style(style::fill(p.border))
+            .into()
     };
 
     let new_mail = button(
         row![
             ui.icon(Icon::SquarePen, icon_size, p.on_accent),
-            ui.text("Neu", scale.section, p.on_accent),
+            ui.text(NEW_MAIL, scale.section, p.on_accent),
         ]
         .spacing(ui.gap(1) + 2.0)
         .align_y(Alignment::Center),
@@ -648,21 +1104,11 @@ fn toolbar<'a>(ui: Ui<'a>, has_mail: bool) -> Element<'a, Message> {
     .padding([ui.gap(1) + 2.0, ui.gap(3)])
     .style(style::primary_button(p, t.radius.medium));
 
-    let spam = button(
-        row![
-            ui.icon(Icon::ShieldAlert, icon_size, p.text_tertiary),
-            ui.text("Spam", scale.list, p.text_tertiary),
-        ]
-        .spacing(ui.gap(1) + 2.0)
-        .align_y(Alignment::Center),
-    )
-    .padding(ui.gap(1) + 2.0)
-    .style(style::flat_button(p, t.radius.small));
-
+    let search_width = 320.0;
     let search = container(
         row![
             ui.icon(Icon::Search, t.size.icon_small, p.text_tertiary),
-            ui.text("Suchen", scale.list, p.text_tertiary),
+            ui.text(SEARCH, scale.list, p.text_tertiary),
             Space::new().width(Length::Fill),
             ui.text("Strg F", scale.meta, p.text_tertiary),
         ]
@@ -670,49 +1116,188 @@ fn toolbar<'a>(ui: Ui<'a>, has_mail: bool) -> Element<'a, Message> {
         .align_y(Alignment::Center),
     )
     .padding([ui.gap(1) + 2.0, ui.gap(2)])
-    .width(320)
+    .width(search_width)
     .style(style::field(p, t.radius.medium));
 
-    let bar = row![
-        new_mail,
-        separator(),
-        tool(Icon::Reply, "Antworten"),
-        tool(Icon::ReplyAll, "Allen antworten"),
-        tool(Icon::Forward, "Weiterleiten"),
-        separator(),
-        tool(Icon::Archive, "Archivieren"),
-        ui.tip(spam, "Spam"),
-        tool(Icon::Trash2, "Löschen"),
-        separator(),
+    // Platz für die Knöpfe: Fenster minus Ordnerleiste, Ränder, „Neu“, „…“ und Suche.
+    let all = tools(data);
+    let more_width = icon_size + 2.0 * (ui.gap(1) + 2.0) + ui.gap(1);
+    let mut room = data.width
+        - t.size.sidebar_width
+        - 1.0
+        - 2.0 * ui.gap(3)
+        - 96.0
+        - ui.gap(1)
+        - more_width
+        - search_width
+        - ui.gap(3);
+    let mut bar = row![new_mail].spacing(ui.gap(1)).align_y(Alignment::Center);
+    let mut overflowed = Vec::new();
+    for tool in all {
+        let w = tool.width(ui);
+        if overflowed.is_empty() && w <= room {
+            room -= w;
+            if tool.separated {
+                bar = bar.push(separator());
+            }
+            bar = bar.push(tool_button(tool));
+        } else {
+            overflowed.push(tool);
+        }
+    }
+    bar = bar.push(
         ui.tip(
-            button(ui.icon(
-                Icon::MailOpen,
-                icon_size,
-                if has_mail {
-                    p.text_secondary
-                } else {
-                    p.text_tertiary
-                }
-            ))
-            .padding(ui.gap(1) + 2.0)
-            .on_press_maybe(has_mail.then_some(Message::ToggleSeen))
-            .style(style::flat_button(p, t.radius.small)),
-            "Gelesen umschalten (M)",
+            button(ui.icon(Icon::Ellipsis, icon_size, p.text_secondary))
+                .padding(ui.gap(1) + 2.0)
+                .on_press(Message::Action(ActionMsg::Overflow(!data.overflow)))
+                .style(style::toggle_button(p, data.overflow, t.radius.small)),
+            MORE,
         ),
-        tool(Icon::Star, "Markieren"),
-        tool(Icon::Ellipsis, "Weitere Aktionen"),
-        Space::new().width(Length::Fill),
-        search,
+    );
+    bar = bar.push(Space::new().width(Length::Fill)).push(search);
+
+    (
+        container(bar)
+            .id(ids::TOOLBAR)
+            .padding([0.0, ui.gap(3)])
+            .center_y(t.size.toolbar_height)
+            .width(Length::Fill)
+            .style(style::surface(p.background, p.text))
+            .into(),
+        overflowed,
+    )
+}
+
+/// Aktionsleiste eines Mail-Fensters: wirkt auf die angezeigte Mail.
+pub fn window_bar<'a>(
+    ui: Ui<'a>,
+    keys: &'a Keymap,
+    window: iced::window::Id,
+    id: i64,
+    junk: bool,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let run = |verb: Verb| {
+        Message::Action(ActionMsg::RunOn(
+            verb,
+            vec![id],
+            crate::app::Origin::Window(window),
+        ))
+    };
+    let tool = |icon: Icon, tip: String, message: Message| -> Element<'a, Message> {
+        ui.tip(
+            button(ui.icon(icon, t.size.icon_regular, p.text_secondary))
+                .padding(ui.gap(1) + 2.0)
+                .on_press(message)
+                .style(style::flat_button(p, t.radius.small)),
+            tip,
+        )
+    };
+    let spam = if junk {
+        tool(
+            Icon::ShieldCheck,
+            with_key(NOT_SPAM, keys, Command::NotSpam),
+            run(Verb::NotSpam),
+        )
+    } else {
+        tool(
+            Icon::ShieldAlert,
+            with_key(SPAM, keys, Command::Spam),
+            run(Verb::Spam),
+        )
+    };
+    let bar = row![
+        tool(
+            Icon::Archive,
+            with_key(ARCHIVE, keys, Command::Archive),
+            run(Verb::Archive)
+        ),
+        spam,
+        tool(
+            Icon::Trash2,
+            with_key(DELETE, keys, Command::Delete),
+            run(Verb::Delete)
+        ),
+        tool(
+            Icon::MailOpen,
+            with_key(TOGGLE_SEEN, keys, Command::ToggleSeen),
+            run(Verb::ToggleSeen)
+        ),
+        tool(
+            Icon::Star,
+            with_key(TOGGLE_FLAG, keys, Command::ToggleFlag),
+            run(Verb::ToggleFlag)
+        ),
     ]
     .spacing(ui.gap(1))
     .align_y(Alignment::Center);
-
     container(bar)
-        .id(ids::TOOLBAR)
-        .padding([0.0, ui.gap(3)])
-        .center_y(t.size.toolbar_height)
+        .padding([ui.gap(1), ui.gap(3)])
         .width(Length::Fill)
-        .style(style::surface(p.background, p.text))
+        .into()
+}
+
+/// „…“-Menü: Knöpfe, die nicht in die Leiste passen, und „Endgültig löschen“.
+fn overflow_menu<'a>(
+    ui: Ui<'a>,
+    data: &MainData<'a>,
+    overflowed: Vec<Tool>,
+) -> Element<'a, Message> {
+    let t = ui.t;
+    let any = data.selected_count > 0;
+    let mut items: Vec<(Icon, String, Option<Message>)> = overflowed
+        .into_iter()
+        .map(|tool| {
+            let label = tool.text.clone().unwrap_or_else(|| tool.tip.clone());
+            (tool.icon, label, tool.message)
+        })
+        .collect();
+    items.push((
+        Icon::Trash2,
+        with_key(DELETE_FOREVER, data.keymap, Command::DeleteForever),
+        any.then_some(Message::Action(ActionMsg::Run(Verb::DeleteForever))),
+    ));
+    let menu = menu_card(ui, items);
+    let width = 280.0;
+    let x = (data.width - ui.gap(3) - 320.0 - ui.gap(3) - width).max(0.0);
+    pin(container(menu).width(width))
+        .x(x)
+        .y(t.size.toolbar_height - ui.gap(1))
+        .into()
+}
+
+/// Menü als Karte aus Einträgen (Icon, Text, Nachricht; ohne Nachricht ausgegraut).
+fn menu_card<'a>(ui: Ui<'a>, items: Vec<(Icon, String, Option<Message>)>) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let mut col = column![].spacing(2);
+    for (icon, label, message) in items {
+        let color = if message.is_some() {
+            p.text
+        } else {
+            p.text_tertiary
+        };
+        col = col.push(
+            button(
+                row![
+                    ui.icon(icon, t.size.icon_small, color),
+                    ui.text(label, scale.list, color),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([ui.gap(1), ui.gap(2)])
+            .on_press_maybe(message)
+            .style(style::flat_button(p, t.radius.small)),
+        );
+    }
+    container(col)
+        .padding(ui.gap(1))
+        .width(Length::Fill)
+        .style(style::card(p.background, p.border, t.radius.medium))
         .into()
 }
 
@@ -841,7 +1426,7 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         let range = state.range(row_height);
         let shared = matches!(state.source, Source::Shared(_));
         let rows = state.ids[range.clone()].iter().map(move |id| {
-            let selected = state.selected == Some(*id);
+            let selected = state.is_selected(*id);
             if is_thread(*id) {
                 match state.threads.entries.get(id) {
                     Some(entry) => thread_row(
@@ -885,6 +1470,13 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         }
     };
 
+    let rows: Element<'a, Message> = match data.row_menu.and_then(|key| row_menu(ui, data, key)) {
+        Some(menu) => stack![rows, click_catcher(), menu]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+        None => rows,
+    };
     let body = column![
         container(header).padding([ui.gap(3), ui.gap(3)]),
         container(sort).padding([0.0, ui.gap(3)]),
@@ -1300,15 +1892,110 @@ fn row_frame<'a>(
             .width(Length::Fill)
             .style(style::list_row(p, selected)),
     )
-    .on_press(Message::SelectMessage(key))
+    .on_press(Message::Action(ActionMsg::Drag(DragMsg::PressRow(key))))
     .on_double_click(Message::OpenWindow(key))
+    .on_right_press(Message::Action(ActionMsg::RowMenu(Some(key))))
     .interaction(mouse::Interaction::Pointer)
     .into()
+}
+
+/// Kontextmenü einer Zeile, unter ihr im sichtbaren Bereich der Liste.
+fn row_menu<'a>(ui: Ui<'a>, data: &MainData<'a>, key: i64) -> Option<Element<'a, Message>> {
+    let state = data.list;
+    let index = state.index_of(key)?;
+    let row_height = ui.t.size.list_row_two_line;
+    let top = if state.has_offsets() {
+        state.offsets.get(index + 1).copied()?
+    } else {
+        (index + 1) as f32 * row_height
+    } - state.offset;
+    let keys = data.keymap;
+    let run = |verb: Verb| Some(Message::Action(ActionMsg::Run(verb)));
+    let mut items: Vec<(Icon, String, Option<Message>)> = vec![
+        (
+            Icon::Archive,
+            with_key(ARCHIVE, keys, Command::Archive),
+            run(Verb::Archive),
+        ),
+        if data.junk {
+            (
+                Icon::ShieldCheck,
+                with_key(NOT_SPAM, keys, Command::NotSpam),
+                run(Verb::NotSpam),
+            )
+        } else {
+            (
+                Icon::ShieldAlert,
+                with_key(SPAM, keys, Command::Spam),
+                run(Verb::Spam),
+            )
+        },
+        (
+            Icon::Trash2,
+            with_key(DELETE, keys, Command::Delete),
+            run(Verb::Delete),
+        ),
+        (
+            Icon::MailOpen,
+            with_key(TOGGLE_SEEN, keys, Command::ToggleSeen),
+            run(Verb::ToggleSeen),
+        ),
+        (
+            Icon::Star,
+            with_key(TOGGLE_FLAG, keys, Command::ToggleFlag),
+            run(Verb::ToggleFlag),
+        ),
+    ];
+    for (index, b, state) in &data.buttons {
+        items.push((
+            Icon::from_name(&b.icon).unwrap_or(Icon::Folder),
+            b.label.clone(),
+            state
+                .is_ok()
+                .then_some(Message::Action(ActionMsg::Button(*index))),
+        ));
+    }
+    items.push((
+        Icon::Trash2,
+        with_key(DELETE_FOREVER, keys, Command::DeleteForever),
+        run(Verb::DeleteForever),
+    ));
+    let height = items.len() as f32 * (ui.t.size.min_target + 2.0) + 2.0 * ui.gap(1);
+    let y = top.min(state.height - height).max(0.0);
+    Some(
+        pin(container(menu_card(ui, items)).width(260))
+            .x(ui.gap(5))
+            .y(y)
+            .into(),
+    )
 }
 
 fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let scale = &ui.t.typography.scale;
+    if data.list.multiple() {
+        return container(
+            column![
+                ui.icon(Icon::Layers, 40.0, p.border),
+                ui.text(
+                    selected_label(data.selected_count),
+                    scale.section,
+                    p.text_secondary
+                ),
+                ui.text(
+                    "Aktionen der Leiste wirken auf alle ausgewählten Nachrichten.",
+                    scale.meta,
+                    p.text_tertiary
+                ),
+            ]
+            .spacing(ui.gap(2))
+            .align_x(Alignment::Center),
+        )
+        .id(ids::PREVIEW)
+        .center(Length::Fill)
+        .style(style::surface(p.background, p.text))
+        .into();
+    }
     if let Some(c) = data.conversation {
         let account = data
             .account_of(c.entry.folder)

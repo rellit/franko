@@ -17,6 +17,8 @@ pub enum Page {
     #[default]
     Appearance,
     Reading,
+    /// Eigene Verschiebe-Knöpfe (M08).
+    Toolbar,
     /// Sonderordner eines Kontos (Index).
     Folders(usize),
 }
@@ -105,6 +107,7 @@ pub fn view<'a>(
             .padding([ui.gap(3), ui.gap(2)]),
         entry(Icon::Monitor, "Darstellung", Page::Appearance),
         entry(Icon::MailOpen, "Lesen", Page::Reading),
+        entry(Icon::List, super::toolbar_page::TITLE, Page::Toolbar),
     ]
     .spacing(2)
     .padding([0.0, ui.gap(2)]);
@@ -183,6 +186,18 @@ pub fn view<'a>(
 
     let content = match page {
         Page::Folders(i) => super::roles_page::view(ui, settings, i, folders),
+        Page::Toolbar => {
+            static NO_FOLDERS: std::collections::BTreeMap<
+                franko_core::account::AccountId,
+                Vec<franko_store::Folder>,
+            > = std::collections::BTreeMap::new();
+            let ctx = folders.toolbar.unwrap_or(super::toolbar_page::Context {
+                folders: &NO_FOLDERS,
+                open: None,
+                icon_search: "",
+            });
+            super::toolbar_page::view(ui, settings, ctx)
+        }
         Page::Appearance => column![
             ui.text("Darstellung", scale.preview_subject, p.text),
             column![

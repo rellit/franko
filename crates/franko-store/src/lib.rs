@@ -7,6 +7,7 @@
 
 mod blob;
 mod model;
+mod moves;
 mod schema;
 
 use std::path::Path;
@@ -17,6 +18,7 @@ use franko_core::action::Action;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 pub use model::*;
+pub use moves::Moved;
 
 use blob::Blobs;
 use model::has_flag;
@@ -149,9 +151,10 @@ impl Store {
         let mut q = conn.prepare_cached(
             "SELECT f.id, f.name, f.delimiter, f.attributes, f.special_use, f.subscribed, \
              f.selectable, f.uidvalidity, f.uidnext, f.highestmodseq, f.synced_at, \
-             (SELECT COUNT(*) FROM messages m WHERE m.folder = f.id AND m.deleted = 0), \
-             (SELECT COUNT(*) FROM messages m WHERE m.folder = f.id AND m.seen = 0 \
-              AND m.deleted = 0) \
+             (SELECT COUNT(*) FROM messages m WHERE m.deleted = 0 \
+              AND ((m.folder = f.id AND m.moving_to IS NULL) OR m.moving_to = f.id)), \
+             (SELECT COUNT(*) FROM messages m WHERE m.seen = 0 AND m.deleted = 0 \
+              AND ((m.folder = f.id AND m.moving_to IS NULL) OR m.moving_to = f.id)) \
              FROM folders f WHERE f.account = ?1 \
              ORDER BY UPPER(f.name) <> 'INBOX', f.name",
         )?;
@@ -493,8 +496,9 @@ impl Store {
             .collect::<Vec<_>>()
             .join(",");
         let sql = format!(
-            "SELECT id FROM messages WHERE folder IN ({list}) AND deleted = 0{filter} \
-             ORDER BY {order}"
+            "SELECT id FROM messages WHERE {shown} AND deleted = 0{filter} \
+             ORDER BY {order}",
+            shown = shown_in(&list)
         );
         let conn = self.conn();
         let mut q = conn.prepare_cached(&sql)?;
@@ -513,9 +517,10 @@ impl Store {
             .collect::<Vec<_>>()
             .join(",");
         let sql = format!(
-            "SELECT id, folder, message_id, in_reply_to, references_, subject_text, from_text, \
-             internal_date, seen, flagged, has_attachments \
-             FROM messages WHERE folder IN ({list}) AND deleted = 0"
+            "SELECT id, COALESCE(moving_to, folder), message_id, in_reply_to, references_, \
+             subject_text, from_text, internal_date, seen, flagged, has_attachments \
+             FROM messages WHERE {shown} AND deleted = 0",
+            shown = shown_in(&list)
         );
         let conn = self.conn();
         let mut q = conn.prepare(&sql)?;
@@ -548,7 +553,7 @@ impl Store {
         let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
         let sql = format!(
             "SELECT id, folder, uid, flags, seen, flagged, subject, from_, date, internal_date, \
-             size, has_attachments, body IS NOT NULL, subject_text, from_text \
+             size, has_attachments, body IS NOT NULL, subject_text, from_text, moving_to \
              FROM messages WHERE id IN ({list})"
         );
         let conn = self.conn();
@@ -574,6 +579,7 @@ impl Store {
                 has_body: r.get(12)?,
                 subject_text: r.get::<_, Option<String>>(13)?.unwrap_or_default(),
                 from_text: r.get::<_, Option<String>>(14)?.unwrap_or_default(),
+                moving_to: r.get::<_, Option<i64>>(15)?.map(FolderId),
             })
         })?;
         let mut by_id: std::collections::HashMap<i64, MessageSummary> = rows
@@ -680,6 +686,25 @@ impl Store {
 
     /// Wartende Aktionen eines Kontos in Reihenfolge. Unlesbare Einträge (z. B. aus einer neueren
     /// Version) bleiben liegen und werden übersprungen.
+    /// Ein Eintrag der Warteschlange in seinem aktuellen Stand (`None`: gestrichen).
+    pub fn queued_entry(&self, id: i64) -> Result<Option<QueuedAction>> {
+        let conn = self.conn();
+        let row: Option<(String, u32)> = conn
+            .query_row(
+                "SELECT action, attempts FROM queue WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.and_then(|(text, attempts)| {
+            serde_json::from_str(&text).ok().map(|action| QueuedAction {
+                id,
+                action,
+                attempts,
+            })
+        }))
+    }
+
     pub fn queued(&self, account: &AccountId) -> Result<Vec<QueuedAction>> {
         let conn = self.conn();
         let mut q = conn.prepare_cached(
@@ -744,8 +769,10 @@ impl Store {
     /// Löscht Inhalts-Dateien, auf die keine Mail mehr verweist.
     fn collect_garbage(&self, hashes: &[String]) -> Result<()> {
         for h in hashes {
+            // Auch ein wartendes `Append` (Übertragen in ein anderes Konto) braucht den Inhalt.
             let used: bool = self.conn().query_row(
-                "SELECT EXISTS(SELECT 1 FROM messages WHERE body = ?1)",
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE body = ?1)
+                     OR EXISTS(SELECT 1 FROM queue WHERE instr(action, ?1) > 0)",
                 [h],
                 |r| r.get(0),
             )?;
@@ -755,6 +782,12 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Bedingung „erscheint in einem dieser Ordner“ (Liste von IDs): im echten Ordner ohne
+/// laufendes Verschieben oder als Ziel eines Verschiebens.
+fn shown_in(list: &str) -> String {
+    format!("((folder IN ({list}) AND moving_to IS NULL) OR moving_to IN ({list}))")
 }
 
 fn bodies_of<P: rusqlite::Params>(tx: &Transaction<'_>, filter: &str, p: P) -> Result<Vec<String>> {

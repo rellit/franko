@@ -187,6 +187,84 @@ pub(super) async fn mailbox(
                 c.finish(tag, "NO [NONEXISTENT] Ordner unbekannt").await
             }
         }
+        "UID MOVE" if c.cfg.move_ => copy_or_move(c, tag, &arg(0), &arg(1), true).await,
+        "UID COPY" => copy_or_move(c, tag, &arg(0), &arg(1), false).await,
+        "UID EXPUNGE" => expunge(c, tag, Some(&arg(0))).await,
+        "EXPUNGE" => expunge(c, tag, None).await,
+        "CREATE" => {
+            let name = arg(0);
+            let created = {
+                let mut store = c.shared.store();
+                if store.folder(&name).is_some() {
+                    false
+                } else {
+                    let mut f = super::mailstore::MockFolder::new(&name, None, false);
+                    f.uidvalidity = 2000 + store.folders.len() as u32;
+                    store.folders.push(f);
+                    true
+                }
+            };
+            if created {
+                c.finish(tag, "OK CREATE erledigt").await
+            } else {
+                c.finish(tag, "NO [ALREADYEXISTS] Ordner gibt es schon")
+                    .await
+            }
+        }
+        "DELETE" => {
+            let name = arg(0);
+            let removed = {
+                let mut store = c.shared.store();
+                let before = store.folders.len();
+                store.folders.retain(|f| !same_name(&f.name, &name));
+                before != store.folders.len()
+            };
+            if removed {
+                c.finish(tag, "OK DELETE erledigt").await
+            } else {
+                c.finish(tag, "NO [NONEXISTENT] Ordner unbekannt").await
+            }
+        }
+        "RENAME" => {
+            let (from, to) = (arg(0), arg(1));
+            let renamed = {
+                let mut store = c.shared.store();
+                let delimiter = store.delimiter;
+                if store.folder(&from).is_none() || store.folder(&to).is_some() {
+                    false
+                } else {
+                    let prefix = format!("{from}{delimiter}");
+                    for f in &mut store.folders {
+                        if f.name == from {
+                            f.name.clone_from(&to);
+                        } else if let Some(rest) = f.name.strip_prefix(&prefix) {
+                            f.name = format!("{to}{delimiter}{rest}");
+                        }
+                    }
+                    true
+                }
+            };
+            if renamed {
+                c.finish(tag, "OK RENAME erledigt").await
+            } else {
+                c.finish(tag, "NO Umbenennen nicht möglich").await
+            }
+        }
+        "SUBSCRIBE" | "UNSUBSCRIBE" => {
+            let on = name == "SUBSCRIBE";
+            let found = {
+                let mut store = c.shared.store();
+                store
+                    .folder_mut(&arg(0))
+                    .map(|f| f.subscribed = on)
+                    .is_some()
+            };
+            if found || !on {
+                c.finish(tag, &format!("OK {name} erledigt")).await
+            } else {
+                c.finish(tag, "NO [NONEXISTENT] Ordner unbekannt").await
+            }
+        }
         "UNSELECT" | "CLOSE" => {
             c.selected = None;
             c.finish(tag, &format!("OK {name} erledigt")).await
@@ -459,6 +537,114 @@ async fn store(c: &mut Conn, tag: &str, set: &str, op: &str, flags: &str) -> io:
     }
     c.send(&out).await?;
     c.finish(tag, "OK STORE erledigt").await
+}
+
+/// `UID COPY`/`UID MOVE` mit COPYUID (RFC 4315, 6851).
+async fn copy_or_move(
+    c: &mut Conn,
+    tag: &str,
+    set: &str,
+    target: &str,
+    moving: bool,
+) -> io::Result<()> {
+    let Some(sel) = c.selected.clone() else {
+        return c.finish(tag, "BAD Kein Ordner gewählt").await;
+    };
+    let result = {
+        let mut store = c.shared.store();
+        let src = store.folder(&sel).expect("gewählt");
+        let set = parse_set(set, src.max_uid());
+        let msgs: Vec<_> = src
+            .messages
+            .iter()
+            .filter(|m| in_set(&set, m.uid))
+            .cloned()
+            .collect();
+        match store.folder_mut(target).filter(|f| f.selectable) {
+            None => None,
+            Some(dst) => {
+                let new: Vec<u32> = msgs
+                    .iter()
+                    .map(|m| dst.append(&m.raw, &m.flags, m.internal_date))
+                    .collect();
+                let validity = dst.uidvalidity;
+                let dst_name = dst.name.clone();
+                let mut gone = Vec::new();
+                if moving {
+                    let src = store.folder_mut(&sel).expect("gewählt");
+                    for m in &msgs {
+                        if let Some(seq) = src.expunge(m.uid) {
+                            gone.push((m.uid, seq));
+                        }
+                    }
+                }
+                let join = |v: &[u32]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+                let old: Vec<u32> = msgs.iter().map(|m| m.uid).collect();
+                let code = (!new.is_empty())
+                    .then(|| format!("[COPYUID {validity} {} {}] ", join(&old), join(&new)));
+                Some((code, dst_name, gone))
+            }
+        }
+    };
+    let Some((code, dst, gone)) = result else {
+        return c.finish(tag, "NO [TRYCREATE] Ziel unbekannt").await;
+    };
+    c.shared.emit(c.id, &dst, EventKind::New);
+    let code = code.unwrap_or_default();
+    if moving {
+        let mut out = format!("* OK {code}Verschoben\r\n");
+        out.push_str(&expunged_lines(c, &sel, &gone));
+        c.send(&out).await?;
+        c.finish(tag, "OK MOVE erledigt").await
+    } else {
+        c.finish(tag, &format!("OK {code}COPY erledigt")).await
+    }
+}
+
+/// Meldet entfernte Mails an andere Verbindungen und liefert die Zeilen für diese.
+fn expunged_lines(c: &Conn, folder: &str, gone: &[(u32, usize)]) -> String {
+    let mut out = String::new();
+    for (uid, seq) in gone {
+        c.shared.emit(
+            c.id,
+            folder,
+            EventKind::Expunge {
+                uid: *uid,
+                seq: *seq,
+            },
+        );
+        if c.qresync {
+            out.push_str(&format!("* VANISHED {uid}\r\n"));
+        } else {
+            out.push_str(&format!("* {seq} EXPUNGE\r\n"));
+        }
+    }
+    out
+}
+
+/// `EXPUNGE` bzw. `UID EXPUNGE <set>`: entfernt Mails mit `\Deleted`.
+async fn expunge(c: &mut Conn, tag: &str, set: Option<&str>) -> io::Result<()> {
+    let Some(sel) = c.selected.clone() else {
+        return c.finish(tag, "BAD Kein Ordner gewählt").await;
+    };
+    let gone = {
+        let mut store = c.shared.store();
+        let f = store.folder_mut(&sel).expect("gewählt");
+        let set = set.map(|s| parse_set(s, f.max_uid()));
+        let uids: Vec<u32> = f
+            .messages
+            .iter()
+            .filter(|m| m.flags.iter().any(|x| x.eq_ignore_ascii_case("\\Deleted")))
+            .filter(|m| set.as_ref().is_none_or(|s| in_set(s, m.uid)))
+            .map(|m| m.uid)
+            .collect();
+        uids.into_iter()
+            .filter_map(|uid| f.expunge(uid).map(|seq| (uid, seq)))
+            .collect::<Vec<_>>()
+    };
+    let lines = expunged_lines(c, &sel, &gone);
+    c.send(&lines).await?;
+    c.finish(tag, "OK EXPUNGE erledigt").await
 }
 
 async fn append(c: &mut Conn, tag: &str, args: &[Vec<u8>]) -> io::Result<()> {

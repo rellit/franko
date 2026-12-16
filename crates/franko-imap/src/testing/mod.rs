@@ -70,6 +70,8 @@ pub struct MockConfig {
     pub list_extended: bool,
     /// METADATA (RFC 5464) mit `/private/specialuse` (RFC 6154).
     pub metadata: bool,
+    /// MOVE (RFC 6851); ohne verschiebt der Client per COPY + EXPUNGE.
+    pub move_: bool,
 }
 
 impl Default for MockConfig {
@@ -94,6 +96,7 @@ impl Default for MockConfig {
             special_use: true,
             list_extended: true,
             metadata: false,
+            move_: true,
         }
     }
 }
@@ -365,6 +368,32 @@ impl MockServer {
     }
 
     /// Special-Use-Attribut eines Ordners am Server.
+    /// Betreffzeilen eines Ordners (aus den Roh-Mails), nach UID.
+    pub fn subjects(&self, folder: &str) -> Vec<String> {
+        self.with_mailstore(|m| {
+            m.folder(folder)
+                .map(|f| {
+                    f.messages
+                        .iter()
+                        .map(|msg| {
+                            let text = String::from_utf8_lossy(&msg.raw);
+                            text.lines()
+                                .find_map(|l| l.strip_prefix("Subject: "))
+                                .unwrap_or_default()
+                                .trim()
+                                .to_owned()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+    }
+
+    /// Gibt es den Ordner (noch) und ist er abonniert?
+    pub fn folder_state(&self, folder: &str) -> Option<bool> {
+        self.with_mailstore(|m| m.folder(folder).map(|f| f.subscribed))
+    }
+
     pub fn special_use(&self, folder: &str) -> Option<String> {
         self.with_mailstore(|s| s.folder(folder)?.special_use.clone())
     }
@@ -407,7 +436,7 @@ impl Conn {
                 (c.qresync, "QRESYNC"),
                 (true, "ENABLE"),
                 (true, "UIDPLUS"),
-                (true, "MOVE"),
+                (c.move_, "MOVE"),
                 (c.special_use, "SPECIAL-USE"),
                 (c.list_extended, "LIST-EXTENDED"),
                 (c.notify, "NOTIFY"),

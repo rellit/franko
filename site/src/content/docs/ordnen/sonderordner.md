@@ -66,4 +66,4 @@ Welche Rollen außer dem Posteingang unter **Gemeinsam** erscheinen, wählst du 
 
 ## Ordner verwalten
 
-Rechtsklick auf einen Ordner bietet: **Neuer Unterordner**, **Umbenennen**, **Löschen**, **Abonnieren** bzw. **Abbestellen**, **Alle als gelesen markieren** und bei Spam und Papierkorb **Leeren**. Ordner hängst du per Drag & Drop im Baum um. Nicht abonnierte Ordner blendest du über Rechtsklick auf das Konto → **Alle Ordner anzeigen** ein; ein Häkchen zeigt, dass die Option an ist, ein zweiter Klick blendet sie wieder aus.
+Rechtsklick auf einen Ordner bietet: **Neuer Unterordner …**, **Umbenennen …**, **Ordner löschen …**, **Abonnieren** bzw. **Abbestellen**, **Alle als gelesen markieren** und bei Spam und Papierkorb **Leeren …**. Name und neuer Name stehen direkt im Menü; Löschen und Leeren fragen vorher nach. Ordner hängst du per Drag & Drop im Baum um. Nicht abonnierte Ordner blendest du über Rechtsklick auf das Konto → **Alle Ordner anzeigen** ein; ein Häkchen zeigt, dass die Option an ist, ein zweiter Klick blendet sie wieder aus.
