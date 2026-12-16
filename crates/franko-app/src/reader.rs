@@ -3,7 +3,7 @@
 //! Die Liste hält nur die IDs aller Mails der Ansicht und die Zeilen des sichtbaren Bereichs;
 //! beides kommt aus dem Cache, gelesen in Hintergrund-Tasks.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -267,16 +267,159 @@ pub struct Fetched {
     pub summary: Option<MessageSummary>,
     /// `None`, wenn der Inhalt noch nicht im Cache liegt.
     pub mail: Option<Arc<Loaded>>,
+    /// Man hat selbst schon an den Absender geschrieben (Bilder-Regel).
+    pub wrote_to_sender: bool,
 }
 
-/// Liest und zerlegt eine Mail aus dem Cache.
-pub fn fetch(store: &Store, id: i64) -> Result<Fetched, String> {
+/// Liest und zerlegt eine Mail aus dem Cache. `sent`: Gesendet-Ordner für die Frage, ob man dem
+/// Absender schon geschrieben hat (leer = nicht nachsehen).
+pub fn fetch(store: &Store, id: i64, sent: &[FolderId]) -> Result<Fetched, String> {
     let summary = store.summary(id).map_err(|e| e.to_string())?;
     let raw = store.body_by_id(id).map_err(|e| e.to_string())?;
+    let mail = raw.map(|raw| Arc::new(Loaded::new(raw)));
+    let sender = mail
+        .as_ref()
+        .and_then(|m| m.mail.from.first())
+        .and_then(|f| f.email.clone());
+    let wrote_to_sender = match sender {
+        Some(address) if !sent.is_empty() => {
+            store.wrote_to(sent, &address).map_err(|e| e.to_string())?
+        }
+        _ => false,
+    };
     Ok(Fetched {
         summary,
-        mail: raw.map(|raw| Arc::new(Loaded::new(raw))),
+        mail,
+        wrote_to_sender,
     })
+}
+
+/// Welche Fassung einer Mail zu sehen ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Format {
+    #[default]
+    Text,
+    Html,
+}
+
+/// HTML-Darstellung einer Mail (M05): Layout im Render-Thread, Kacheln als Bilder, externe
+/// Inhalte nach der Bilder-Regel.
+#[derive(Debug, Clone, Default)]
+pub struct HtmlState {
+    /// Zählt Layout-Aufträge; ältere Antworten werden verworfen.
+    pub generation: u64,
+    pub layout: Option<franko_html::Layout>,
+    /// Gibt das Dokument im Render-Thread frei, wenn die Anzeige es nicht mehr braucht.
+    pub guard: Option<Arc<DocGuard>>,
+    pub tiles: BTreeMap<u32, iced::widget::image::Handle>,
+    pub pending: BTreeSet<u32>,
+    /// Zuletzt sichtbare Kacheln.
+    pub range: Option<(u32, u32)>,
+    /// Externe Inhalte dürfen geladen werden (Regel oder „Einmal laden“).
+    pub allowed: bool,
+    /// Geladene externe Inhalte.
+    pub fetched: Arc<HashMap<String, Vec<u8>>>,
+    /// Externe Adressen, deren Abruf fehlschlug.
+    pub failed: BTreeSet<String>,
+    pub fetching: bool,
+    /// Abrufrunden (Stylesheets können weitere Inhalte nachziehen).
+    pub rounds: u8,
+    pub error: Option<String>,
+}
+
+/// Hält ein Dokument im Render-Thread; beim Fallenlassen wird es freigegeben.
+pub struct DocGuard {
+    renderer: franko_html::Renderer,
+    doc: franko_html::DocId,
+}
+
+impl DocGuard {
+    pub fn new(renderer: franko_html::Renderer, doc: franko_html::DocId) -> Self {
+        Self { renderer, doc }
+    }
+}
+
+impl Drop for DocGuard {
+    fn drop(&mut self) {
+        self.renderer.release(self.doc);
+    }
+}
+
+impl std::fmt::Debug for DocGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "DocGuard({:?})", self.doc)
+    }
+}
+
+/// Höchstens so viele Abrufrunden je Mail.
+pub const MAX_FETCH_ROUNDS: u8 = 3;
+
+impl HtmlState {
+    /// Externe Inhalte sind blockiert (Hinweisleiste zeigen).
+    pub fn blocked(&self) -> bool {
+        !self.allowed && self.layout.as_ref().is_some_and(|l| !l.external.is_empty())
+    }
+
+    /// Externe Adressen, die angefordert, aber weder geladen noch fehlgeschlagen sind.
+    pub fn missing(&self) -> Vec<String> {
+        self.layout
+            .as_ref()
+            .map(|l| {
+                l.external
+                    .iter()
+                    .filter(|u| !self.fetched.contains_key(*u) && !self.failed.contains(*u))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// Content-ID ohne spitze Klammern.
+pub fn bare_cid(id: &str) -> &str {
+    id.trim().trim_start_matches('<').trim_end_matches('>')
+}
+
+/// Inhalte für die HTML-Engine: `cid:`-Teile aus der Mail, geladene externe Inhalte.
+pub struct MailResources {
+    pub mail: Arc<Loaded>,
+    pub fetched: Arc<HashMap<String, Vec<u8>>>,
+}
+
+impl franko_html::Resources for MailResources {
+    fn cid(&self, id: &str) -> Option<Vec<u8>> {
+        let id = bare_cid(id);
+        let parts = &self.mail.mail.attachments;
+        parts
+            .iter()
+            .find(|a| a.content_id.as_deref().map(bare_cid) == Some(id))
+            .or_else(|| {
+                parts.iter().find(|a| {
+                    a.content_id
+                        .as_deref()
+                        .is_some_and(|c| bare_cid(c).eq_ignore_ascii_case(id))
+                })
+            })
+            .map(|a| a.data.clone())
+    }
+
+    fn external(&self, url: &str) -> Option<Vec<u8>> {
+        self.fetched.get(url).cloned()
+    }
+}
+
+impl Loaded {
+    /// Ist dieser Anhang ein Bild, das die HTML-Fassung über `cid:` einbindet?
+    pub fn is_embedded_image(&self, index: usize) -> bool {
+        let (Some(html), Some(a)) = (self.mail.html.as_deref(), self.mail.attachments.get(index))
+        else {
+            return false;
+        };
+        a.content_id
+            .as_deref()
+            .map(bare_cid)
+            .is_some_and(|id| !id.is_empty() && html.contains(&format!("cid:{id}")))
+    }
 }
 
 /// Zustand der angezeigten Mail.
@@ -315,6 +458,9 @@ pub struct Reader {
     pub hover: Option<String>,
     /// Meldung in der Statuszeile (z. B. „Gespeichert“).
     pub note: Option<String>,
+    /// HTML- oder Textfassung.
+    pub format: Format,
+    pub html: HtmlState,
 }
 
 impl Reader {
@@ -327,6 +473,8 @@ impl Reader {
             expanded: BTreeSet::new(),
             hover: None,
             note: None,
+            format: Format::Text,
+            html: HtmlState::default(),
         }
     }
 

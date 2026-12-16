@@ -5,6 +5,7 @@
 
 pub mod account;
 pub mod action;
+pub mod external;
 pub mod mailbox;
 pub mod sasl;
 pub mod secret;

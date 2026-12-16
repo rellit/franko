@@ -11,28 +11,30 @@ Bilder, die in der Mail selbst stecken (etwa ein Logo in der Signatur), zeigt Fr
 
 ## Bilder für eine Mail freigeben
 
-Enthält eine Mail externe Inhalte, erscheint über ihr eine schmale Leiste mit drei Möglichkeiten:
+Enthält eine Mail externe Inhalte, erscheint über ihr die Leiste „Externe Inhalte wurden blockiert.“ mit drei Möglichkeiten:
 
 - **Einmal laden** – nur für diese Mail, jetzt.
 - **Immer für diesen Absender** – künftig automatisch bei Mails von dieser Adresse.
 - **Immer für diese Domain** – künftig automatisch bei allen Absendern dieser Domain (z. B. alle Adressen `@beispiel.de`).
 
-Deine Freigaben verwaltest du unter **Einstellungen → Lesen → Freigegebene Absender**.
+Deine Freigaben verwaltest du unter **Einstellungen → Lesen → Freigegebene Absender**; das Kreuz neben einem Eintrag nimmt die Freigabe zurück. Domains stehen dort mit vorangestelltem `@`.
 
 ## Die Grundeinstellung
 
-Unter **Einstellungen → Lesen → Externe Inhalte** (global) bzw. pro Konto unter **Einstellungen → Konten**:
+Unter **Einstellungen → Lesen → Externe Inhalte**:
 
 | Einstellung | Wirkung |
 | --- | --- |
-| **Nie automatisch** (Standard) | Externe Inhalte nur über die Leiste |
-| **Vertrauenswürdige Absender** | Automatisch für freigegebene Absender und für Adressen, an die du selbst schon geschrieben hast |
+| **Nie automatisch** (Standard) | Automatisch nur für Absender und Domains, die du über die Leiste freigegeben hast; sonst nur über die Leiste |
+| **Vertrauenswürdige Absender** | Zusätzlich automatisch für Adressen, an die du selbst schon geschrieben hast (Franko sieht dazu in deinen Gesendet-Ordnern nach) |
 | **Immer** | Automatisch für alle Mails – außer Spam |
 
-Im **Spam** lädt Franko nie automatisch, egal was eingestellt ist.
+Im **Spam** lädt Franko nie automatisch, egal was eingestellt oder freigegeben ist; über die Leiste geht es trotzdem.
+
+Eine eigene Einstellung pro Konto folgt mit der Kontenverwaltung; bis dahin gilt die Grundeinstellung für alle Konten.
 
 ## Was Franko sonst für dich tut
 
-- Externe Inhalte werden ohne Cookies und ohne Herkunftsangabe (Referrer) abgerufen.
+- Externe Inhalte werden ohne Cookies, ohne Herkunftsangabe (Referrer) und ohne Kennung des Programms (User-Agent) abgerufen – mit Zeitlimit und höchstens 8 MB je Inhalt.
 - Skripte, Formulare und eingebettete Webseiten in Mails werden nie ausgeführt.
 - Das tatsächliche Ziel eines Links steht in der Statuszeile, bevor du klickst.

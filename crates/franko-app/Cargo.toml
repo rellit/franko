@@ -21,7 +21,8 @@ franko-smtp.workspace = true
 franko-secrets.workspace = true
 franko-store.workspace = true
 franko-mime.workspace = true
-iced = { workspace = true, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "linux-theme-detection", "x11", "wayland", "svg", "tokio", "advanced"] }
+franko-html.workspace = true
+iced = { workspace = true, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "linux-theme-detection", "x11", "wayland", "svg", "image-without-codecs", "tokio", "advanced"] }
 anyhow.workspace = true
 thiserror.workspace = true
 serde.workspace = true

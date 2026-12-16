@@ -24,14 +24,28 @@ allow = [
     "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.93
-# MPL-2.0 ist NICHT freigegeben. Falls die Freigabe kommt (offene Frage),
-# hier gezielt pro Crate eintragen, z. B.:
-# exceptions = [ { allow = ["MPL-2.0"], crate = "spellbook" } ]
+# MPL-2.0 ist nur für die Stylo-Familie freigegeben, die Blitz (HTML-Engine) mitbringt –
+# Entscheidung des Maintainers, ADR 0002. Jede weitere MPL-Crate braucht eine eigene Freigabe.
 #
 # CC0-1.0 (Gemeinfreiheits-Widmung, kein Copyleft) gezielt für eine Crate, die Iceds
 # GPU-Renderer (wgpu → naga) zwingend mitbringt. Begründung und Freigabe: ADR 0004.
 exceptions = [
     { allow = ["CC0-1.0"], crate = "hexf-parse" },
+    # MPL-2.0, Stylo-Familie über Blitz (ADR 0002)
+    { allow = ["MPL-2.0"], crate = "stylo" },
+    { allow = ["MPL-2.0"], crate = "stylo_atoms" },
+    { allow = ["MPL-2.0"], crate = "stylo_derive" },
+    { allow = ["MPL-2.0"], crate = "stylo_dom" },
+    { allow = ["MPL-2.0"], crate = "stylo_static_prefs" },
+    { allow = ["MPL-2.0"], crate = "stylo_traits" },
+    { allow = ["MPL-2.0"], crate = "cssparser" },
+    { allow = ["MPL-2.0"], crate = "cssparser-macros" },
+    { allow = ["MPL-2.0"], crate = "selectors" },
+    { allow = ["MPL-2.0"], crate = "app_units" },
+    { allow = ["MPL-2.0"], crate = "dtoa-short" },
+    { allow = ["MPL-2.0"], crate = "to_shmem" },
+    { allow = ["MPL-2.0"], crate = "to_shmem_derive" },
+    { allow = ["MPL-2.0"], crate = "uluru" },
 ]
 
 [bans]

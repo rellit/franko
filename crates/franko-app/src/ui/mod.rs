@@ -1,6 +1,7 @@
 //! Ansichten der Fenster.
 
 pub mod account_window;
+pub mod html_view;
 pub mod link_text;
 pub mod mail_view;
 pub mod main_window;

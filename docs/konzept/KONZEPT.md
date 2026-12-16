@@ -426,7 +426,7 @@ Aktionen gehen von der Oberfläche an die Sync-Engine, die Server und Cache abgl
 | --- | --- | --- | --- |
 | Oberfläche | `iced` 0.14 | MIT | Mehrfenster über `iced::daemon`; IME-Unterstützung seit 0.14 |
 | Drag & Drop in der App | eigener Code aus `mouse_area`, `stack`, `pin` | – | ADR 0006; Datei-Drop von außen über winit (nicht unter Wayland) |
-| HTML-Darstellung | litehtml oder Blitz hinter eigenem Trait in `franko-html` | MIT + BSD-3-Clause (litehtml) bzw. MIT/Apache-2.0 + MPL-2.0 (14 Stylo-Crates in Blitz) | Entscheidungsvorlage in ADR 0002: Blitz bei MPL-Freigabe, sonst litehtml |
+| HTML-Darstellung | Blitz hinter eigenem Trait in `franko-html` | MIT/Apache-2.0 + MPL-2.0 (14 Stylo-Crates, Einzelfreigabe) | Entschieden in ADR 0002 (Blitz, MPL-Freigabe für die Stylo-Familie) |
 | HTML bereinigen / zu Text | `ammonia`, `html2text` | MIT/Apache-2.0, MIT | Vor jeder Darstellung bzw. für Zitate |
 | IMAP | eigene Sitzungsschicht in `franko-imap`, Parser `imap-proto` | MIT oder Apache-2.0 | Eigene Rahmung überspringt unbekannte Antworten; NOTIFY, QRESYNC und SASL als eigener Code (ADR 0003) |
 | Mail parsen | `mail-parser` | Apache-2.0 oder MIT | Inkl. UTF-7, ISO-2022-JP, RFC 6532 |
@@ -470,7 +470,7 @@ Das Projekt steht unter MIT. Erlaubt sind nur Abhängigkeiten mit permissiven Li
 | MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, 0BSD, Unicode-3.0, CDLA-Permissive-2.0 | Erlaubt | Permissiv, mit MIT-Distribution vereinbar |
 | OFL-1.1 | Erlaubt, nur für Schriften | Schrift darf gebündelt werden, bleibt selbst OFL |
 | CC0-1.0 | Einzelfreigabe | Gemeinfreiheits-Widmung ohne Pflichten; zugelassen nur für `hexf-parse` (über Iced → wgpu → naga), ADR 0004 |
-| MPL-2.0 | Einzelfreigabe | Datei-Copyleft: Quellen geänderter MPL-Dateien müssen offen bleiben; betrifft Stylo in Blitz und spellbook (Rechtschreibprüfung unter Linux) |
+| MPL-2.0 | Einzelfreigabe | Datei-Copyleft: Quellen geänderter MPL-Dateien müssen offen bleiben; freigegeben für die Stylo-Familie in Blitz (ADR 0002), offen für spellbook (Rechtschreibprüfung unter Linux) |
 | LGPL, GPL, AGPL, SSPL, proprietär | Verboten | Nicht MIT-kompatibel bzw. Pflichten beim Verlinken; betrifft z. B. Sequoia (OpenPGP). Rechtschreib-Wörterbücher liefert Franko deshalb nicht mit, sondern nutzt die des Systems |
 
 ### Durchsetzung im Build
@@ -525,8 +525,8 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 
 ### Offene Fragen
 
-- [ ] HTML-Engine: litehtml (C++-Build) oder Blitz (MPL-2.0-Anteil)? Entscheidungsvorlage und Testanleitung mit echten Mails in ADR 0002.
-- [ ] MPL-2.0 als Einzelfreigabe zulassen? Betrifft Blitz/Stylo (14 Crates, ADR 0002) und `spellbook` für Linux (ADR 0008).
+- [x] HTML-Engine: Blitz (ADR 0002, entschieden 2026-12-16); Test mit echten Mails bleibt empfohlen.
+- [~] MPL-2.0 als Einzelfreigabe: für Blitz/Stylo (14 Crates) freigegeben (ADR 0002); `spellbook` für Linux (ADR 0008) noch offen.
 - [ ] Lizenz `bzip2-1.0.6` für `libbz2-rs-sys` (über rPGP) zulassen, oder rPGP ohne bzip2 bauen (ADR 0009)?
 - [ ] Markenrecherche für „Franko“ in TMview vor der ersten öffentlichen Version?
 - [ ] Eigene Domain für Franko, oder reicht GitHub Pages?

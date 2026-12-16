@@ -1,7 +1,7 @@
 # 0002 – HTML-Engine: litehtml oder Blitz
 
-- **Status:** vorgeschlagen – Entscheidungsvorlage; Entscheidung des Maintainers nach dem Test mit echten Mails und der MPL-Frage
-- **Datum:** 2026-12-15
+- **Status:** angenommen – Blitz (Option B), MPL-2.0 für die Stylo-Familie freigegeben
+- **Datum:** 2026-12-15, Entscheidung 2026-12-16
 - **Meilenstein:** M01
 
 ## Kontext
@@ -88,10 +88,31 @@ Gegenmaßnahme), damit sie austauschbar bleibt.
 - **Ohne MPL-Freigabe: litehtml (A)**, ergänzt um eigene Vorverarbeitung für `align`/`cellpadding`
   (in Inline-CSS übersetzen) und mit der bekannten Grid-Lücke.
 
-Bis zur Entscheidung bleibt `deny.toml` unverändert (MPL-2.0 nicht erlaubt); in den Workspace kommt
-noch keine der beiden Engines.
+Bis zur Entscheidung blieb `deny.toml` unverändert (MPL-2.0 nicht erlaubt); in den Workspace kam
+keine der beiden Engines.
 
-## Aufgabe für den Maintainer
+## Entscheidung
+
+Der Maintainer hat am 2026-12-16 **Blitz (B)** gewählt und **MPL-2.0 für die Stylo-Familie** freigegeben
+(nur diese 14 Crates: `stylo`, `stylo_atoms`, `stylo_derive`, `stylo_dom`, `stylo_static_prefs`,
+`stylo_traits`, `cssparser`, `cssparser-macros`, `selectors`, `app_units`, `dtoa-short`, `to_shmem`,
+`to_shmem_derive`, `uluru`). Umsetzung in M05:
+
+- `deny.toml` und `about.toml` erlauben MPL-2.0 gezielt pro Crate; jede weitere MPL-Crate braucht eine
+  eigene Freigabe (z. B. `spellbook`, ADR 0008).
+- Die Lizenztexte (MPL-2.0 eingeschlossen) stehen in der von `cargo about` erzeugten Liste für den
+  About-Dialog; die MPL-Dateien bleiben unverändert und sind über crates.io im Quelltext verfügbar.
+- Die Mindest-Rust-Version (1.98 seit M04) erfüllt Blitz' Anforderung (1.96).
+- `franko-html` kapselt Blitz hinter dem Trait `HtmlRenderer`; ein litehtml-Adapter bliebe möglich.
+- Blitz-Dokumente sind nicht `Send`: Sie leben in einem eigenen Render-Thread; die Oberfläche bekommt
+  Maße, Kacheln (RGBA, 512 logische Pixel hoch) und Linkziele.
+- Schriften: in der App die des Systems, in Tests nur die gebündelte Inter (gleiches Bild auf allen
+  Plattformen; Snapshot-Vergleich mit Toleranz).
+
+Der Test mit ca. 200 echten Mails (unten) steht noch aus und bleibt als Prüfung empfohlen; Befunde
+gehen als Issues an Blitz bzw. in eigene Vorverarbeitung.
+
+## Aufgabe für den Maintainer (offen, empfohlen)
 
 1. Ca. 200 echte Mails (Newsletter, Rechnungen, Firmen-Mails) als `.html` in einen Ordner exportieren.
 2. `CORPUS=<ordner> ENGINE=litehtml OUT=/tmp/html …` und dasselbe mit `ENGINE=blitz` ausführen.

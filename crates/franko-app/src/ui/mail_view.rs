@@ -5,12 +5,13 @@ use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Font, Length};
 use jiff::ZonedDateTime;
 
+use super::html_view::HtmlView;
 use super::link_text::LinkText;
 use super::{Ui, style};
-use crate::app::{Message, Pane, ReaderMsg};
+use crate::app::{HtmlMsg, Message, Pane, ReaderMsg, Release};
 use crate::dates;
 use crate::icons::Icon;
-use crate::reader::{Block, Loaded, MailState, ReadView, Reader, human_size};
+use crate::reader::{Block, Format, Loaded, MailState, ReadView, Reader, human_size};
 
 /// Texte (auch für Tests).
 pub const DETAILS: &str = "Details";
@@ -22,6 +23,14 @@ pub const NEXT: &str = "Nächste Mail";
 pub const OPEN_IN_WINDOW: &str = "Im eigenen Fenster öffnen";
 pub const FETCHING: &str = "Inhalt wird vom Server geladen …";
 pub const MISSING: &str = "Diese Mail gibt es auf dem Server nicht mehr.";
+pub const HTML: &str = "HTML";
+pub const TEXT: &str = "Text";
+pub const BLOCKED: &str = "Externe Inhalte wurden blockiert.";
+pub const LOAD_ONCE: &str = "Einmal laden";
+pub const ALWAYS_SENDER: &str = "Immer für diesen Absender";
+pub const ALWAYS_DOMAIN: &str = "Immer für diese Domain";
+pub const LOADING_EXTERNAL: &str = "Externe Inhalte werden geladen …";
+pub const HTML_FAILED: &str = "Die HTML-Fassung lässt sich nicht darstellen; hier die Textfassung.";
 
 /// Was die Ansicht außer der Mail braucht.
 pub struct MailCtx<'a> {
@@ -97,11 +106,23 @@ pub fn view<'a>(
     let mut content = column![title, head(ui, reader, &ctx, pane)].spacing(ui.gap(3));
     match &reader.state {
         MailState::Ready(l) => {
-            if !l.mail.attachments.is_empty() {
-                content = content.push(attachments(ui, l, pane));
+            let html = reader.view == ReadView::Text && showing_html(reader, l);
+            if l.mail
+                .attachments
+                .iter()
+                .enumerate()
+                .any(|(i, _)| !html || !l.is_embedded_image(i))
+            {
+                content = content.push(attachments(ui, l, pane, html));
             }
             content = match reader.view {
-                ReadView::Text => content.push(body(ui, l, reader, pane, &ctx)),
+                ReadView::Text if html => content.push(html_body(ui, reader, pane)),
+                ReadView::Text => {
+                    if reader.format == Format::Html && reader.html.error.is_some() {
+                        content = content.push(ui.text(HTML_FAILED, scale.meta, p.text_tertiary));
+                    }
+                    content.push(body(ui, l, reader, pane, &ctx))
+                }
                 ReadView::Details => content.push(details(ui, l)),
                 ReadView::Source => content.push(source(ui, l, pane)),
             };
@@ -228,12 +249,31 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
         .on_press(msg(ReaderMsg::View(target)))
         .style(style::toggle_button(p, active, t.radius.small))
     };
-    let mut tools = row![
-        toggle(DETAILS, ReadView::Details),
-        toggle(SOURCE, ReadView::Source)
-    ]
-    .spacing(ui.gap(1))
-    .align_y(Alignment::Center);
+    let mut tools = row![].spacing(ui.gap(1)).align_y(Alignment::Center);
+    if loaded.is_some_and(|l| l.mail.html.is_some()) {
+        let format = move |label: &'a str, format: Format| {
+            let active = reader.format == format;
+            button(ui.text(
+                label,
+                scale.meta,
+                if active {
+                    p.accent_text
+                } else {
+                    p.text_secondary
+                },
+            ))
+            .padding([ui.gap(0), ui.gap(2)])
+            .on_press(Message::Html(pane, HtmlMsg::Format(format)))
+            .style(style::toggle_button(p, active, t.radius.small))
+        };
+        tools = tools.push(
+            container(row![format(HTML, Format::Html), format(TEXT, Format::Text)].spacing(2))
+                .padding(2)
+                .style(style::card(p.background, p.border_soft, t.radius.small)),
+        );
+    }
+    tools = tools.push(toggle(DETAILS, ReadView::Details));
+    tools = tools.push(toggle(SOURCE, ReadView::Source));
     if pane == Pane::Preview {
         tools = tools.push(
             ui.tip(
@@ -263,13 +303,82 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
     .into()
 }
 
-fn attachments<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane) -> Element<'a, Message> {
+/// Wird die HTML-Fassung gezeigt (gewählt, vorhanden, nicht gescheitert)?
+pub fn showing_html(reader: &Reader, l: &Loaded) -> bool {
+    reader.format == Format::Html && l.mail.html.is_some() && reader.html.error.is_none()
+}
+
+/// HTML-Fassung: Hinweisleiste für blockierte Inhalte, dann die Kacheln.
+fn html_body<'a>(ui: Ui<'a>, reader: &'a Reader, pane: Pane) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let html = &reader.html;
+    let mut col = column![].spacing(ui.gap(3));
+    if html.blocked() {
+        let action = move |label: &'a str, release: Release| {
+            button(ui.text(label, scale.meta, p.accent_text))
+                .padding([ui.gap(0), ui.gap(2)])
+                .on_press(Message::Html(pane, HtmlMsg::Release(release)))
+                .style(style::flat_button(p, t.radius.small))
+        };
+        col = col.push(
+            container(
+                row![
+                    row![
+                        ui.icon(Icon::ShieldCheck, t.size.icon_regular, p.text_secondary),
+                        ui.text(BLOCKED, scale.meta, p.text)
+                            .wrapping(iced::widget::text::Wrapping::None),
+                    ]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::Center),
+                    action(LOAD_ONCE, Release::Once),
+                    action(ALWAYS_SENDER, Release::Sender),
+                    action(ALWAYS_DOMAIN, Release::Domain),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center)
+                .wrap()
+                .vertical_spacing(ui.gap(1)),
+            )
+            .padding([ui.gap(1), ui.gap(3)])
+            .width(Length::Fill)
+            .style(style::card(p.notice, p.border_soft, t.radius.medium)),
+        );
+    } else if html.fetching {
+        col = col.push(ui.text(LOADING_EXTERNAL, scale.meta, p.text_tertiary));
+    }
+    let (height, width) = html
+        .layout
+        .as_ref()
+        .map_or((240.0, 0.0), |l| (l.height, l.width));
+    col = col.push(HtmlView::new(
+        height,
+        width,
+        &html.tiles,
+        reader.hover.is_some(),
+        // Das „Papier“ der Mail: HTML-Mails sind für hellen Grund gestaltet.
+        Color::WHITE,
+        p.border_soft,
+        move |w| Message::Html(pane, HtmlMsg::Width(w)),
+        move |first, last| Message::Html(pane, HtmlMsg::Visible(first, last)),
+        move |at| Message::Html(pane, HtmlMsg::Pointer(at)),
+        move |at| Message::Html(pane, HtmlMsg::Click(at)),
+    ));
+    col.into()
+}
+
+fn attachments<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane, html: bool) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
     let msg = move |m: ReaderMsg| Message::Reader(pane, m);
     let mut bar = row![].spacing(ui.gap(2));
     for (i, a) in l.mail.attachments.iter().enumerate() {
+        // In der HTML-Fassung sichtbare Bilder nicht doppelt als Anhang zeigen.
+        if html && l.is_embedded_image(i) {
+            continue;
+        }
         let open = button(
             row![
                 ui.icon(Icon::Paperclip, t.size.icon_small, p.text_secondary),

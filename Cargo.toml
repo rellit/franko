@@ -22,6 +22,7 @@ franko-smtp = { path = "crates/franko-smtp" }
 franko-secrets = { path = "crates/franko-secrets" }
 franko-store = { path = "crates/franko-store" }
 franko-mime = { path = "crates/franko-mime" }
+franko-html = { path = "crates/franko-html" }
 
 # UI – Iced bewusst exakt gepinnt (Upgrades als eigener Schritt)
 iced = { version = "=0.14.0", default-features = false }
@@ -55,6 +56,20 @@ jiff = "1.1"
 unicode-normalization = "0.1"
 opener = "0.9"
 rfd = "0.18"
+
+# HTML (M05, ADR 0002): Blitz (MIT/Apache-2.0; Stylo-Familie MPL-2.0, Einzelfreigabe in deny.toml),
+# Bereinigung mit ammonia (MIT/Apache-2.0), Abruf externer Inhalte mit reqwest (MIT/Apache-2.0)
+blitz-dom = { version = "=0.3.0-beta.7", default-features = false, features = ["svg", "woff", "system-fonts", "floats", "complex-scripts"] }
+blitz-html = "=0.3.0-beta.7"
+blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg"] }
+blitz-traits = "=0.3.0-beta.7"
+anyrender = "0.16"
+anyrender_vello_cpu = "0.20"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+ammonia = "4"
+data-url = "0.3"
+parley = { version = "0.14", default-features = false, features = ["std"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
 
 # Cache (M03): gebündeltes SQLite (Public Domain), rusqlite MIT
 rusqlite = { version = "0.44", features = ["bundled"] }
