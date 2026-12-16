@@ -15,8 +15,9 @@ use franko_store::{FolderId, MessageSummary, Store};
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::{Task, window};
 
-use super::{Area, Franko, Message, unix_now};
+use super::{Area, Franko, Message, Pane, unix_now};
 use crate::actions::{self as plan, Folders, Op, Picked, Plan, Verb};
+use crate::compose::Kind;
 use crate::drag::{Dragged, Release};
 use crate::folders::Role;
 use crate::reader::{self, Source};
@@ -107,6 +108,8 @@ pub struct Toast {
     pub text: String,
     /// Schritt im Rückgängig-Stapel (Knopf „Rückgängig“).
     pub undo: Option<u64>,
+    /// Verzögert gesendete Mail im Postausgang („Rückgängig“ holt sie zurück).
+    pub outbox: Option<i64>,
 }
 
 /// Offene Rückfrage.
@@ -123,6 +126,8 @@ enum Pending {
     Plan(Plan, Vec<i64>, Origin),
     Folder(AccountId, Action),
     Empty(AccountId, FolderId),
+    /// Mail aus dem Postausgang löschen (M10).
+    Outbox(i64),
 }
 
 /// Formular „Neuer Unterordner“ bzw. „Umbenennen“ im Ordnerbaum.
@@ -241,6 +246,7 @@ impl Franko {
                 match confirm.pending {
                     Pending::Plan(plan, keys, origin) => self.execute(plan, &keys, origin),
                     Pending::Folder(account, action) => self.folder_action(account, action),
+                    Pending::Outbox(id) => self.outbox_delete(id),
                     Pending::Empty(account, folder) => self.store_job(move |store| {
                         store
                             .queue_empty(&account, folder, unix_now())
@@ -611,10 +617,30 @@ impl Franko {
         ])
     }
 
+    /// Rückfrage vor dem Löschen einer ungesendeten Mail (nicht umkehrbar).
+    pub(super) fn confirm_outbox_delete(&mut self, id: i64, subject: &str) -> Task<Message> {
+        let subject = if subject.trim().is_empty() {
+            "(kein Betreff)"
+        } else {
+            subject.trim()
+        };
+        self.confirm = Some(Confirm {
+            text: format!("„{subject}“ wurde noch nicht gesendet. Endgültig löschen?"),
+            button: "Löschen".to_owned(),
+            pending: Pending::Outbox(id),
+        });
+        Task::none()
+    }
+
     pub(super) fn show_toast(&mut self, text: String, undo: Option<u64>) -> Task<Message> {
         self.toast_serial += 1;
         let serial = self.toast_serial;
-        self.toast = Some(Toast { serial, text, undo });
+        self.toast = Some(Toast {
+            serial,
+            text,
+            undo,
+            outbox: None,
+        });
         Task::perform(
             async { tokio::time::sleep(Duration::from_secs(TOAST_SECS)).await },
             move |()| Message::Action(ActionMsg::ToastExpired(serial)),
@@ -659,10 +685,10 @@ impl Franko {
                 Task::none()
             }
             Command::Search => self.search_update(super::SearchMsg::Focus),
-            // Verfassen folgt mit M10.
-            Command::NewMail | Command::Reply | Command::ReplyAll | Command::Forward => {
-                Task::none()
-            }
+            Command::NewMail => self.new_mail(),
+            Command::Reply => self.respond(Kind::Reply, Pane::Preview),
+            Command::ReplyAll => self.respond(Kind::ReplyAll, Pane::Preview),
+            Command::Forward => self.respond(Kind::Forward, Pane::Preview),
             other => match other.move_button() {
                 Some(n) => {
                     let index = self.settings.toolbar.visible().nth(n).map(|(i, _)| i);
@@ -690,6 +716,10 @@ impl Franko {
             Command::ToggleSeen => return self.toggle_seen(id),
             Command::ToggleFlag => Verb::ToggleFlag,
             Command::Undo => return self.undo(None),
+            Command::NewMail => return self.new_mail(),
+            Command::Reply => return self.respond(Kind::Reply, Pane::Window(window)),
+            Command::ReplyAll => return self.respond(Kind::ReplyAll, Pane::Window(window)),
+            Command::Forward => return self.respond(Kind::Forward, Pane::Window(window)),
             _ => return Task::none(),
         };
         self.prepare(verb, vec![id], Origin::Window(window))
@@ -697,12 +727,17 @@ impl Franko {
 
     /// Zeigt die Liste gerade Spam (Rolle oder ein Spam-Ordner)?
     pub fn viewing_junk(&self) -> bool {
+        self.viewing_role(Role::Junk)
+    }
+
+    /// Zeigt die Liste gerade eine Rolle (gemeinsam, je Konto oder einen ihrer Ordner)?
+    pub fn viewing_role(&self, role: Role) -> bool {
         match self.list.source {
-            Source::Shared(role) | Source::Role(_, role) => role == Role::Junk,
+            Source::Shared(r) | Source::Role(_, r) => r == role,
             Source::Folder(id) => self.folder_by_id(id).is_some_and(|(account, f)| {
                 self.roles
                     .get(account)
-                    .is_some_and(|r| r.role_of(f) == Role::Junk)
+                    .is_some_and(|r| r.role_of(f) == role)
             }),
         }
     }

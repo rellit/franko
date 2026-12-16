@@ -144,3 +144,173 @@ async fn plaintext_only_when_confirmed() {
     let report = test_connection(&c, &Secret::new(PW)).await.unwrap();
     assert_eq!(report.mechanism, Some(Mechanism::Plain));
 }
+
+// ------------------------------------------------------------------------------------------------
+// Versand (M10)
+
+const MAIL: &[u8] = b"From: tim@example.org\r\nTo: anna@example.org\r\nSubject: Test\r\n\r\n\
+Hallo\r\n.\r\n..zwei Punkte\r\nEnde\r\n";
+
+fn rcpts(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| (*s).to_owned()).collect()
+}
+
+#[test]
+fn dot_stuffing_and_line_endings() {
+    assert_eq!(
+        crate::dot_stuffed(b"a\r\n.b\r\n..\r\nc"),
+        b"a\r\n..b\r\n...\r\nc\r\n.\r\n"
+    );
+    assert_eq!(crate::dot_stuffed(b"a\nb\n"), b"a\r\nb\r\n.\r\n");
+    assert_eq!(crate::dot_stuffed(b""), b".\r\n");
+}
+
+#[tokio::test]
+async fn submit_delivers_with_size_and_dot_stuffing() {
+    let server = MockServer::start(MockConfig::default()).await;
+    crate::submit(
+        &cfg(server.port, Security::Tls),
+        &Secret::new(PW),
+        "tim@example.org",
+        &rcpts(&["anna@example.org", "bernd@example.org"]),
+        MAIL,
+    )
+    .await
+    .unwrap();
+    let got = server.messages();
+    assert_eq!(got.len(), 1);
+    assert_eq!(
+        got[0].from,
+        format!("<tim@example.org> SIZE={}", MAIL.len())
+    );
+    assert_eq!(got[0].rcpts, ["anna@example.org", "bernd@example.org"]);
+    assert_eq!(got[0].data, MAIL, "Punkte kommen unverändert an");
+    assert_eq!(
+        server.commands(),
+        [
+            "EHLO",
+            "AUTH SCRAM-SHA-256",
+            "MAIL",
+            "RCPT",
+            "RCPT",
+            "DATA",
+            "QUIT"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn rejected_recipient_sends_nothing() {
+    let server = MockServer::start(MockConfig {
+        reject: vec!["weg@example.org".into()],
+        ..MockConfig::default()
+    })
+    .await;
+    let err = crate::submit(
+        &cfg(server.port, Security::Tls),
+        &Secret::new(PW),
+        "tim@example.org",
+        &rcpts(&["anna@example.org", "weg@example.org"]),
+        MAIL,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            SmtpError::Rejected {
+                stage: "RCPT TO",
+                code: 550,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert!(err.is_permanent());
+    assert!(err.to_string().contains("Unbekannter Empfänger"), "{err}");
+    assert!(server.messages().is_empty());
+    assert!(server.commands().contains(&"RSET".to_owned()));
+}
+
+#[tokio::test]
+async fn too_large_and_utf8_are_refused_before_sending() {
+    let server = MockServer::start(MockConfig {
+        size: 100,
+        ..MockConfig::default()
+    })
+    .await;
+    let big = vec![b'x'; 200];
+    let err = crate::submit(
+        &cfg(server.port, Security::Tls),
+        &Secret::new(PW),
+        "tim@example.org",
+        &rcpts(&["anna@example.org"]),
+        &big,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            SmtpError::TooLarge {
+                size: 200,
+                limit: 100
+            }
+        ),
+        "{err:?}"
+    );
+    assert!(err.is_permanent());
+    assert_eq!(
+        crate::probe_size(&cfg(server.port, Security::Tls))
+            .await
+            .unwrap(),
+        Some(100)
+    );
+
+    let err = crate::submit(
+        &cfg(server.port, Security::Tls),
+        &Secret::new(PW),
+        "tim@example.org",
+        &rcpts(&["jürgen@example.org"]),
+        b"x\r\n",
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, SmtpError::Utf8Unsupported), "{err:?}");
+    assert!(server.messages().is_empty());
+}
+
+#[tokio::test]
+async fn offline_is_transient_missing_confirmation_is_not() {
+    let server = MockServer::start(MockConfig::default()).await;
+    server.set_offline(true);
+    let err = crate::submit(
+        &cfg(server.port, Security::Tls),
+        &Secret::new(PW),
+        "tim@example.org",
+        &rcpts(&["anna@example.org"]),
+        MAIL,
+    )
+    .await
+    .unwrap_err();
+    assert!(!err.is_permanent(), "{err:?}");
+    assert!(server.messages().is_empty());
+
+    let dropping = MockServer::start(MockConfig {
+        drop_after_data: true,
+        ..MockConfig::default()
+    })
+    .await;
+    let err = crate::submit(
+        &cfg(dropping.port, Security::Tls),
+        &Secret::new(PW),
+        "tim@example.org",
+        &rcpts(&["anna@example.org"]),
+        MAIL,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, SmtpError::Unconfirmed), "{err:?}");
+    assert!(err.is_permanent(), "nicht von selbst erneut senden");
+    assert_eq!(dropping.messages().len(), 1);
+}

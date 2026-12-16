@@ -56,7 +56,7 @@ Eigene Verschiebe-Knöpfe anlegen, sortieren, ausblenden. Siehe [Verschiebe-Knö
 
 ## Schreiben
 
-- **Senden verzögern:** aus oder einige Sekunden.
+- **Senden verzögern:** aus, 5, 10, 20 oder 30 Sekunden.
 - **Benutzerwörterbuch** der Rechtschreibprüfung.
 - Prüfungen vor dem Senden (leerer Betreff, vergessener Anhang) ein- oder ausschalten.
 

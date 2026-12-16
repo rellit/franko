@@ -118,6 +118,46 @@ const MIGRATIONS: &[&str] = &[
         DELETE FROM search WHERE rowid = old.id;
     END;
     ",
+    // 6 – M10: Postausgang, lokale Entwürfe (mit Dateien) und Inhalte wartender `Append`s
+    // (Gesendet, Entwürfe). Alles in der Datenbank, weil `blobs/` als Cache geleert werden darf.
+    r"
+    CREATE TABLE outbox (
+        id              INTEGER PRIMARY KEY,
+        account         TEXT    NOT NULL,
+        draft           TEXT,
+        sender          TEXT    NOT NULL,
+        recipients      TEXT    NOT NULL,
+        raw             BLOB    NOT NULL,
+        copy            BLOB,
+        sent_folder     TEXT,
+        after           TEXT    NOT NULL DEFAULT '[]',
+        subject         TEXT    NOT NULL DEFAULT '',
+        recipients_text TEXT    NOT NULL DEFAULT '',
+        created         INTEGER NOT NULL,
+        not_before      INTEGER NOT NULL,
+        attempts        INTEGER NOT NULL DEFAULT 0,
+        error           TEXT,
+        permanent       INTEGER NOT NULL DEFAULT 0,
+        sending         INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE drafts (
+        id      TEXT    PRIMARY KEY,
+        data    TEXT    NOT NULL,
+        updated INTEGER NOT NULL
+    );
+    CREATE TABLE draft_files (
+        draft TEXT    NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+        file  INTEGER NOT NULL,
+        name  TEXT    NOT NULL,
+        mime  TEXT    NOT NULL,
+        data  BLOB    NOT NULL,
+        PRIMARY KEY (draft, file)
+    );
+    CREATE TABLE held (
+        key  TEXT PRIMARY KEY,
+        data BLOB NOT NULL
+    );
+    ",
 ];
 
 /// Neueste Schema-Version.

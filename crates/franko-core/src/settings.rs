@@ -26,6 +26,17 @@ pub enum SettingsError {
     TooNew { found: u32, supported: u32 },
 }
 
+/// Einstellungen → Schreiben.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Writing {
+    /// Senden verzögern um so viele Sekunden (0 = aus), mit Rückgängig.
+    pub send_delay: u32,
+}
+
+/// Wahlmöglichkeiten für „Senden verzögern“ in Sekunden.
+pub const SEND_DELAYS: [u32; 5] = [0, 5, 10, 20, 30];
+
 /// Alle Einstellungen von Franko.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -38,6 +49,8 @@ pub struct Settings {
     pub reading: Reading,
     /// Gemeinsame Ansicht über alle Konten.
     pub shared: Shared,
+    /// Schreiben (M10).
+    pub writing: Writing,
     /// Eigene Verschiebe-Knöpfe der Aktionsleiste.
     pub toolbar: crate::buttons::Toolbar,
     /// Abweichende Tastenkürzel (Befehl → Kürzel wie `Strg+Shift+R`, leer = keins).
@@ -56,6 +69,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             reading: Reading::default(),
             shared: Shared::default(),
+            writing: Writing::default(),
             toolbar: crate::buttons::Toolbar::default(),
             keys: crate::keys::KeyOverrides::new(),
             accounts: Vec::new(),

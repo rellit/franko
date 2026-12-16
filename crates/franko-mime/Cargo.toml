@@ -11,6 +11,9 @@ publish.workspace = true
 
 [dependencies]
 mail-parser.workspace = true
+lettre.workspace = true
+pulldown-cmark.workspace = true
+thiserror.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]

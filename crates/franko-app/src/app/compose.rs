@@ -1,0 +1,1427 @@
+//! Verfassen-Fenster (M10): Öffnen (neu, Antworten, Weiterleiten, Entwurf), Eingaben, Adress-
+//! Chips mit Vorschlägen, Formatleiste, Anhänge, laufendes Sichern, Prüfen und Senden.
+//!
+//! Die reine Logik steht in [`crate::compose`], der Versand im Postausgang ([`super::outbox`]).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use franko_core::account::{EditorMode, Protocol};
+use franko_core::action::Action;
+use franko_mime::compose::{self as mime, Purpose};
+use franko_store::{DraftFile, KnownAddress, NewOutgoing, Store};
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::widget::{operation, text_editor};
+use iced::{Size, Task, window};
+
+use super::{Franko, Message, WindowKind, unix_now};
+use crate::compose::{self, Draft, Field, FileRef, Format, Kind, Origin, Warning};
+use crate::folders::Role;
+use crate::reader::Loaded;
+use crate::sync as engines;
+
+/// Nach so langer Tipp-Pause wird lokal gesichert.
+pub const SAVE_DELAY: Duration = Duration::from_millis(800);
+/// So oft (bei Änderungen) geht der Entwurf auf den Server.
+pub const SERVER_EVERY: Duration = Duration::from_secs(300);
+/// Höchstens so viele Vorschläge.
+pub const SUGGESTIONS: usize = 6;
+
+/// IDs der Eingaben (Fokus, Tests).
+pub mod ids {
+    pub const TO: &str = "verfassen-an";
+    pub const CC: &str = "verfassen-cc";
+    pub const BCC: &str = "verfassen-bcc";
+    pub const SUBJECT: &str = "verfassen-betreff";
+    pub const EDITOR: &str = "verfassen-text";
+
+    pub fn field(f: crate::compose::Field) -> &'static str {
+        match f {
+            crate::compose::Field::To => TO,
+            crate::compose::Field::Cc => CC,
+            crate::compose::Field::Bcc => BCC,
+        }
+    }
+}
+
+/// Auswahl beim Schließen eines Fensters mit Inhalt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseChoice {
+    /// Entwurf auf den Server (Rolle Entwürfe) und schließen.
+    Keep,
+    /// Entwurf löschen und schließen.
+    Discard,
+    /// Weiter schreiben.
+    Cancel,
+}
+
+/// Nachrichten eines Verfassen-Fensters.
+#[derive(Debug, Clone)]
+pub enum ComposeMsg {
+    /// Absender: Index in [`compose::identities`].
+    From(usize),
+    Input(Field, String),
+    /// Enter im Feld: Vorschlag oder Eingabe wird Chip.
+    Submit(Field),
+    RemoveChip(Field, usize),
+    Pick(Field, usize),
+    ToggleCc,
+    Subject(String),
+    SubjectSubmit,
+    Edit(text_editor::Action),
+    Mode(EditorMode),
+    Format(Format),
+    /// Weitergeleitete Mail als Anhang (statt im Text) und zurück.
+    ForwardAttached(bool),
+    Attach,
+    Files(Vec<PathBuf>),
+    FilesRead(Result<Vec<DraftFile>, String>),
+    RemoveFile(i64),
+    Send,
+    /// Hinweise gesehen, trotzdem senden.
+    SendAnyway,
+    Queued(Result<i64, String>),
+    SaveDue(u64),
+    Saved(Result<(), String>),
+    ServerDue(u64),
+    ServerSaved(Result<(), String>),
+    CloseRequested,
+    Close(CloseChoice),
+    /// Taste, die kein Widget verbraucht hat (Tab, Pfeile) oder Rücktaste in einem Feld.
+    Key(Key, Modifiers),
+    Backspace(Field, bool),
+    Limit(Option<u64>),
+}
+
+/// Weitergeleitete Mail (für den Wechsel zwischen „im Text“ und „als Anhang“).
+#[derive(Debug, Clone)]
+pub struct Forwarded {
+    pub mail: Arc<Loaded>,
+    pub attached: bool,
+    /// Dateien des Entwurfs, die von der Weiterleitung stammen.
+    pub files: Vec<i64>,
+}
+
+/// Zustand eines Verfassen-Fensters.
+#[derive(Debug)]
+pub struct Composer {
+    pub draft: Draft,
+    pub editor: text_editor::Content,
+    /// Was je Feld gerade getippt wird.
+    pub inputs: [String; 3],
+    pub suggestions: Vec<KnownAddress>,
+    pub suggest_field: Option<Field>,
+    pub highlighted: usize,
+    /// Feld, dessen Eingabe die letzte Rücktaste leerte (dann löscht sie keinen Chip).
+    emptied: Option<Field>,
+    pub warnings: Vec<Warning>,
+    pub problem: Option<String>,
+    /// Hinweise gesehen: das nächste Senden geht trotzdem.
+    pub confirmed: bool,
+    /// Rückfrage beim Schließen.
+    pub closing: bool,
+    pub saved_at: Option<i64>,
+    serial: u64,
+    server_serial: u64,
+    /// Seit der letzten Fassung auf dem Server geändert.
+    server_dirty: bool,
+    pub sending: bool,
+    pub forwarded: Option<Forwarded>,
+}
+
+impl Composer {
+    pub fn new(draft: Draft) -> Self {
+        let editor = text_editor::Content::with_text(&draft.text);
+        Self {
+            draft,
+            editor,
+            inputs: Default::default(),
+            suggestions: Vec::new(),
+            suggest_field: None,
+            highlighted: 0,
+            emptied: None,
+            warnings: Vec::new(),
+            problem: None,
+            confirmed: false,
+            closing: false,
+            saved_at: None,
+            serial: 0,
+            server_serial: 0,
+            server_dirty: false,
+            sending: false,
+            forwarded: None,
+        }
+    }
+
+    /// Getipptes aller Felder wird zu Chips (vor dem Senden, bei Tab).
+    pub fn commit_inputs(&mut self) {
+        for f in Field::ALL {
+            let text = std::mem::take(&mut self.inputs[f.index()]);
+            let (mut chips, rest) = compose::split_input(&format!("{text},"));
+            debug_assert!(rest.is_empty());
+            self.draft.recipients[f.index()].append(&mut chips);
+        }
+        self.suggestions.clear();
+        self.suggest_field = None;
+    }
+}
+
+pub fn window_settings() -> window::Settings {
+    window::Settings {
+        size: Size::new(920.0, 860.0),
+        min_size: Some(Size::new(600.0, 480.0)),
+        // Schließen fragt nach (Entwurf behalten oder verwerfen).
+        exit_on_close_request: false,
+        ..window::Settings::default()
+    }
+}
+
+impl Franko {
+    // --------------------------------------------------------------------------------------------
+    // Öffnen
+
+    /// Konto für „Neu“: das des aktuellen Ordners, sonst das erste.
+    fn current_account(&self) -> Option<usize> {
+        let folder = self.list.folders.first().copied();
+        folder
+            .and_then(|f| self.folder_account.get(&f).copied())
+            .or_else(|| (!self.settings.accounts.is_empty()).then_some(0))
+    }
+
+    /// Öffnet ein Verfassen-Fenster für `draft` und sichert ihn sofort (mit `files`).
+    pub(super) fn open_composer(
+        &mut self,
+        draft: Draft,
+        files: Vec<DraftFile>,
+        forwarded: Option<Forwarded>,
+    ) -> Task<Message> {
+        let (window, open) = window::open(window_settings());
+        let focus = if draft.recipients[0].is_empty() {
+            ids::TO
+        } else {
+            ids::EDITOR
+        };
+        let mut composer = Composer::new(draft);
+        composer.forwarded = forwarded;
+        composer.server_dirty = true;
+        let save = self.save_draft(&composer, files);
+        self.composers.insert(window, composer);
+        let mut tasks = vec![
+            open.map(|w| Message::WindowOpened(w, WindowKind::Compose)),
+            operation::focus(focus),
+            save,
+            self.load_known(),
+            self.schedule_server_save(window),
+        ];
+        if focus == ids::EDITOR {
+            tasks.push(Task::done(Message::Compose(
+                window,
+                ComposeMsg::Edit(text_editor::Action::Move(
+                    text_editor::Motion::DocumentStart,
+                )),
+            )));
+        }
+        Task::batch(tasks)
+    }
+
+    /// Strg+N: leeres Fenster.
+    pub(super) fn new_mail(&mut self) -> Task<Message> {
+        let account = self.current_account();
+        let (id, mode) = match account.and_then(|i| self.settings.accounts.get(i)) {
+            Some(a) => (
+                Some(a.id.clone()),
+                a.identities.first().map(|i| i.editor).unwrap_or_default(),
+            ),
+            None => (None, EditorMode::default()),
+        };
+        self.open_composer(Draft::new(compose::unique(), id, 0, mode), Vec::new(), None)
+    }
+
+    /// Antworten, Allen antworten, Weiterleiten auf die angezeigte Mail (Vorschau oder Fenster);
+    /// ohne geladene Vorschau auf die ausgewählte Mail.
+    pub(super) fn respond(&mut self, kind: Kind, pane: super::Pane) -> Task<Message> {
+        if let Some(reader) = self.reader(pane)
+            && let Some(loaded) = reader.loaded().cloned()
+        {
+            let summary = reader.summary.clone();
+            return self.respond_to(kind, summary, loaded);
+        }
+        let key = match pane {
+            super::Pane::Preview => self.list.selection().first().copied(),
+            super::Pane::Window(_) => None,
+        };
+        let (Some(id), Some(store)) = (key.and_then(|k| self.mail_for_row(k)), self.store.clone())
+        else {
+            return Task::none();
+        };
+        Task::perform(
+            engines::blocking(move || crate::reader::fetch(&store, id, &[])),
+            move |r| Message::RespondFetched(kind, r),
+        )
+    }
+
+    pub(super) fn respond_to(
+        &mut self,
+        kind: Kind,
+        summary: Option<franko_store::MessageSummary>,
+        loaded: Arc<Loaded>,
+    ) -> Task<Message> {
+        let location = summary.as_ref().and_then(|s| {
+            let (account, folder) = self.folder_by_id(s.folder)?;
+            Some((
+                account.clone(),
+                folder.info.name.clone(),
+                folder.state.uidvalidity,
+                s.uid,
+            ))
+        });
+        let account_index = summary
+            .as_ref()
+            .and_then(|s| self.folder_account.get(&s.folder).copied())
+            .or_else(|| self.current_account());
+        let Some(account) = account_index
+            .and_then(|i| self.settings.accounts.get(i))
+            .cloned()
+        else {
+            return Task::none();
+        };
+        let own: Vec<String> = self
+            .settings
+            .accounts
+            .iter()
+            .flat_map(|a| a.identities.iter().map(|i| i.address.clone()))
+            .collect();
+        let addresses: Vec<String> = account
+            .identities
+            .iter()
+            .map(|i| i.address.clone())
+            .collect();
+        let identity_index = mime::pick_identity(&loaded.mail, &addresses).unwrap_or(0);
+        let Some(identity) = account.identities.get(identity_index).cloned() else {
+            return Task::none();
+        };
+        let origin = location.and_then(|(account, folder, uidvalidity, uid)| {
+            Some(Origin {
+                account,
+                folder,
+                uidvalidity: uidvalidity?,
+                uid,
+                flag: String::new(),
+            })
+        });
+        let tz = self.now().time_zone().clone();
+        let draft = compose::start(
+            &compose::Start {
+                parent: &loaded.mail,
+                kind,
+                own: &own,
+                account: account.id.clone(),
+                identity: &identity,
+                identity_index,
+                origin,
+                tz: &tz,
+            },
+            compose::unique(),
+        );
+        let (draft, files, forwarded) = match kind {
+            Kind::Forward | Kind::ForwardAttached => {
+                let attached = kind == Kind::ForwardAttached;
+                let (draft, files) = forwarded_files(draft, &loaded, attached);
+                let forwarded = Forwarded {
+                    mail: loaded.clone(),
+                    attached,
+                    files: files.iter().map(|f| f.file).collect(),
+                };
+                (draft, files, Some(forwarded))
+            }
+            Kind::Reply | Kind::ReplyAll => (draft, Vec::new(), None),
+        };
+        self.open_composer(draft, files, forwarded)
+    }
+
+    /// Mail aus der Rolle Entwürfe wieder im Verfassen-Fenster öffnen.
+    pub(super) fn reopen_draft(
+        &mut self,
+        summary_folder: franko_store::FolderId,
+        loaded: &Loaded,
+    ) -> Task<Message> {
+        let Some((account, folder)) = self.folder_by_id(summary_folder) else {
+            return Task::none();
+        };
+        let (account, folder) = (account.clone(), folder.info.name.clone());
+        let addresses: Vec<String> = self
+            .settings
+            .accounts
+            .iter()
+            .find(|a| a.id == account)
+            .map(|a| a.identities.iter().map(|i| i.address.clone()).collect())
+            .unwrap_or_default();
+        let identity = mime::pick_identity(&loaded.mail, &addresses).unwrap_or(0);
+        let mut draft = compose::reopen(&loaded.mail, account, identity, folder, compose::unique());
+        let mut files = Vec::new();
+        for a in loaded.mail.attachments.iter().filter(|a| !a.inline) {
+            let file = draft.next_file;
+            draft.next_file += 1;
+            draft.files.push(FileRef {
+                file,
+                name: a.name.clone(),
+                mime: a.mime.clone(),
+                size: a.data.len() as u64,
+            });
+            files.push(DraftFile {
+                file,
+                name: a.name.clone(),
+                mime: a.mime.clone(),
+                data: a.data.clone(),
+            });
+        }
+        self.open_composer(draft, files, None)
+    }
+
+    /// Entwurf ohne Inhalt im Cache: vom Server holen; [`Self::draft_body_arrived`] öffnet ihn.
+    pub(super) fn fetch_draft(
+        &mut self,
+        id: i64,
+        folder: franko_store::FolderId,
+        uid: u32,
+    ) -> Task<Message> {
+        let engine = self
+            .folder_by_id(folder)
+            .and_then(|(account, _)| self.engines.get(account));
+        match engine {
+            Some(engine) => {
+                engine.send(franko_imap::sync::EngineCommand::FetchBody(folder, uid));
+                self.pending_draft = Some((id, folder, uid));
+                Task::none()
+            }
+            None => self.show_toast(
+                "Der Entwurf ist noch nicht geladen – ohne Verbindung geht das nicht.".to_owned(),
+                None,
+            ),
+        }
+    }
+
+    /// Inhalt eines angeforderten Entwurfs ist da (oder fehlt am Server).
+    pub(super) fn draft_body_arrived(
+        &mut self,
+        folder: franko_store::FolderId,
+        uid: u32,
+        found: bool,
+    ) -> Task<Message> {
+        let Some((id, f, u)) = self.pending_draft else {
+            return Task::none();
+        };
+        if (f, u) != (folder, uid) {
+            return Task::none();
+        }
+        self.pending_draft = None;
+        if !found {
+            return self.show_toast("Den Entwurf gibt es am Server nicht mehr.".to_owned(), None);
+        }
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        Task::perform(
+            engines::blocking(move || crate::reader::fetch(&store, id, &[])),
+            move |r| Message::DraftFetched(id, r),
+        )
+    }
+
+    /// Beim Start: Entwürfe, deren Fenster ein Absturz schloss, wieder öffnen.
+    pub(super) fn restore_drafts(&mut self, drafts: Vec<(Draft, Vec<DraftFile>)>) -> Task<Message> {
+        let tasks: Vec<Task<Message>> = drafts
+            .into_iter()
+            .map(|(draft, _)| self.open_composer(draft, Vec::new(), None))
+            .collect();
+        Task::batch(tasks)
+    }
+
+    /// Bekannte Adressen aus dem Cache (höchstens einmal je Minute neu).
+    fn load_known(&mut self) -> Task<Message> {
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        let now = unix_now();
+        if self.known_at.is_some_and(|t| now - t < 60) {
+            return Task::none();
+        }
+        self.known_at = Some(now);
+        Task::perform(
+            engines::blocking(move || store.known_addresses(5_000).map_err(|e| e.to_string())),
+            Message::KnownLoaded,
+        )
+    }
+
+    /// Inhalt eines Verfassen-Fensters.
+    pub(super) fn compose_view<'a>(
+        &'a self,
+        window: window::Id,
+        c: &'a Composer,
+    ) -> iced::Element<'a, Message> {
+        let tz = self.now().time_zone().clone();
+        let saved = c
+            .saved_at
+            .and_then(|ts| jiff::Timestamp::from_second(ts).ok())
+            .map(|t| t.to_zoned_datetime(tz).strftime("%H:%M").to_string());
+        crate::ui::compose_window::view(
+            self.ui(),
+            window,
+            c,
+            crate::ui::compose_window::ComposeCtx {
+                accounts: &self.settings.accounts,
+                saved,
+            },
+        )
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Nachrichten
+
+    pub(super) fn compose_update(&mut self, window: window::Id, msg: ComposeMsg) -> Task<Message> {
+        let known = self.known.clone();
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        let mut changed = true;
+        let task = match msg {
+            ComposeMsg::From(n) => {
+                let choices = compose::identities(&self.settings.accounts);
+                if let Some((a, i)) = choices.get(n).copied()
+                    && let Some(account) = self.settings.accounts.get(a)
+                {
+                    c.draft.account = Some(account.id.clone());
+                    c.draft.identity = i;
+                }
+                Task::none()
+            }
+            ComposeMsg::Input(field, value) => {
+                let old_empty = c.inputs[field.index()].is_empty();
+                let (mut chips, rest) = compose::split_input(&value);
+                c.draft.recipients[field.index()].append(&mut chips);
+                c.emptied = (!old_empty && rest.is_empty()).then_some(field);
+                c.inputs[field.index()] = rest;
+                refresh_suggestions(c, field, &known);
+                c.problem = None;
+                Task::none()
+            }
+            ComposeMsg::Submit(field) => {
+                if self.modifiers.command() {
+                    return self.compose_update(window, ComposeMsg::Send);
+                }
+                if c.suggest_field == Some(field) && !c.suggestions.is_empty() {
+                    let i = c.highlighted.min(c.suggestions.len() - 1);
+                    pick(c, field, i);
+                } else {
+                    let text = std::mem::take(&mut c.inputs[field.index()]);
+                    let (mut chips, _) = compose::split_input(&format!("{text},"));
+                    c.draft.recipients[field.index()].append(&mut chips);
+                    c.suggestions.clear();
+                }
+                Task::none()
+            }
+            ComposeMsg::Pick(field, i) => {
+                pick(c, field, i);
+                operation::focus(ids::field(field))
+            }
+            ComposeMsg::RemoveChip(field, i) => {
+                let list = &mut c.draft.recipients[field.index()];
+                if i < list.len() {
+                    list.remove(i);
+                }
+                Task::none()
+            }
+            ComposeMsg::ToggleCc => {
+                c.draft.show_cc = !c.draft.show_cc;
+                changed = false;
+                if c.draft.show_cc {
+                    operation::focus(ids::CC)
+                } else {
+                    Task::none()
+                }
+            }
+            ComposeMsg::Subject(s) => {
+                c.draft.subject = s;
+                Task::none()
+            }
+            ComposeMsg::SubjectSubmit => {
+                changed = false;
+                if self.modifiers.command() {
+                    return self.compose_update(window, ComposeMsg::Send);
+                }
+                operation::focus(ids::EDITOR)
+            }
+            ComposeMsg::Edit(action) => {
+                changed = action.is_edit();
+                c.editor.perform(action);
+                if changed {
+                    c.draft.text = c.editor.text();
+                }
+                Task::none()
+            }
+            ComposeMsg::Mode(mode) => {
+                c.draft.mode = mode;
+                Task::none()
+            }
+            ComposeMsg::Format(format) => {
+                if c.draft.mode != EditorMode::Formatted {
+                    return Task::none();
+                }
+                apply_format(c, format);
+                operation::focus(ids::EDITOR)
+            }
+            ComposeMsg::ForwardAttached(attached) => return self.switch_forward(window, attached),
+            ComposeMsg::Attach => {
+                changed = false;
+                Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Dateien anhängen")
+                            .pick_files()
+                            .await
+                            .map(|files| files.iter().map(|f| f.path().to_path_buf()).collect())
+                            .unwrap_or_default()
+                    },
+                    move |paths| Message::Compose(window, ComposeMsg::Files(paths)),
+                )
+            }
+            ComposeMsg::Files(paths) => {
+                if paths.is_empty() {
+                    return Task::none();
+                }
+                let first = c.draft.next_file;
+                c.draft.next_file += paths.len() as i64;
+                return self.read_files(window, paths, first);
+            }
+            ComposeMsg::FilesRead(Ok(files)) => {
+                for f in &files {
+                    c.draft.files.push(FileRef {
+                        file: f.file,
+                        name: f.name.clone(),
+                        mime: f.mime.clone(),
+                        size: f.data.len() as u64,
+                    });
+                }
+                c.warnings.clear();
+                let probe = self.probe_limit(window);
+                return Task::batch([self.after_change(window), probe]);
+            }
+            ComposeMsg::FilesRead(Err(e)) => {
+                changed = false;
+                c.problem = Some(format!("Datei nicht angehängt: {e}"));
+                Task::none()
+            }
+            ComposeMsg::RemoveFile(file) => {
+                c.draft.files.retain(|f| f.file != file);
+                c.warnings.clear();
+                if let (Some(store), id) = (self.store.clone(), c.draft.id.clone()) {
+                    let task = Task::perform(
+                        engines::blocking(move || {
+                            store
+                                .draft_file_remove(&id, file)
+                                .map_err(|e| e.to_string())
+                        }),
+                        move |r| Message::Compose(window, ComposeMsg::Saved(r)),
+                    );
+                    return Task::batch([task, self.after_change(window)]);
+                }
+                Task::none()
+            }
+            ComposeMsg::Send => {
+                return self.send(window, false);
+            }
+            ComposeMsg::SendAnyway => {
+                return self.send(window, true);
+            }
+            ComposeMsg::Queued(result) => {
+                return self.queued(window, result);
+            }
+            ComposeMsg::SaveDue(serial) => {
+                if serial != c.serial {
+                    return Task::none();
+                }
+                let task = self.save_draft_of(window);
+                return task;
+            }
+            ComposeMsg::Saved(result) => {
+                changed = false;
+                match result {
+                    Ok(()) => c.saved_at = Some(unix_now()),
+                    Err(e) => tracing::error!(error = %e, "Entwurf nicht gesichert"),
+                }
+                Task::none()
+            }
+            ComposeMsg::ServerDue(serial) => {
+                if serial != c.server_serial {
+                    return Task::none();
+                }
+                let save = if c.server_dirty && !c.draft.is_empty() {
+                    self.save_to_server(window, false)
+                } else {
+                    Task::none()
+                };
+                return Task::batch([save, self.schedule_server_save(window)]);
+            }
+            ComposeMsg::ServerSaved(result) => {
+                changed = false;
+                if let Err(e) = result {
+                    tracing::warn!(error = %e, "Entwurf nicht auf den Server gelegt");
+                }
+                Task::none()
+            }
+            ComposeMsg::CloseRequested => {
+                changed = false;
+                c.commit_inputs();
+                if c.draft.is_empty() && c.draft.server.is_none() {
+                    return self.close_composer(window, CloseChoice::Discard);
+                }
+                c.closing = true;
+                Task::none()
+            }
+            ComposeMsg::Close(choice) => {
+                return self.close_composer(window, choice);
+            }
+            ComposeMsg::Key(key, modifiers) => {
+                return self.compose_key(window, key, modifiers);
+            }
+            ComposeMsg::Backspace(field, focused) => {
+                changed = false;
+                if focused {
+                    // Die Rücktaste, die das Feld leerte, löscht noch keinen Chip.
+                    if c.inputs[field.index()].is_empty() && c.emptied != Some(field) {
+                        changed = c.draft.recipients[field.index()].pop().is_some();
+                    }
+                    c.emptied = None;
+                }
+                Task::none()
+            }
+            ComposeMsg::Limit(limit) => {
+                changed = false;
+                if let (Some(limit), Some(account)) = (limit, c.draft.account.clone()) {
+                    self.smtp_limits.insert(account, limit);
+                }
+                Task::none()
+            }
+        };
+        if changed {
+            Task::batch([task, self.after_change(window)])
+        } else {
+            task
+        }
+    }
+
+    /// Nach jeder Änderung: Hinweise zurücksetzen, verzögert lokal sichern.
+    fn after_change(&mut self, window: window::Id) -> Task<Message> {
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        c.confirmed = false;
+        c.warnings.clear();
+        c.server_dirty = true;
+        c.serial += 1;
+        let serial = c.serial;
+        Task::perform(async { tokio::time::sleep(SAVE_DELAY).await }, move |()| {
+            Message::Compose(window, ComposeMsg::SaveDue(serial))
+        })
+    }
+
+    fn schedule_server_save(&mut self, window: window::Id) -> Task<Message> {
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        c.server_serial += 1;
+        let serial = c.server_serial;
+        Task::perform(
+            async { tokio::time::sleep(SERVER_EVERY).await },
+            move |()| Message::Compose(window, ComposeMsg::ServerDue(serial)),
+        )
+    }
+
+    /// Tasten im Verfassen-Fenster, die kein Widget verbraucht hat.
+    fn compose_key(&mut self, window: window::Id, key: Key, modifiers: Modifiers) -> Task<Message> {
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        match key.as_ref() {
+            Key::Named(Named::Enter) if modifiers.command() => {
+                self.compose_update(window, ComposeMsg::Send)
+            }
+            Key::Named(Named::Escape) => {
+                if c.closing {
+                    c.closing = false;
+                    Task::none()
+                } else if !c.suggestions.is_empty() {
+                    c.suggestions.clear();
+                    Task::none()
+                } else {
+                    self.compose_update(window, ComposeMsg::CloseRequested)
+                }
+            }
+            Key::Named(Named::ArrowDown | Named::ArrowUp) if !c.suggestions.is_empty() => {
+                let n = c.suggestions.len();
+                c.highlighted = if key == Key::Named(Named::ArrowDown) {
+                    (c.highlighted + 1) % n
+                } else {
+                    (c.highlighted + n - 1) % n
+                };
+                Task::none()
+            }
+            Key::Named(Named::Tab) => {
+                // Vorschlag übernehmen bzw. Getipptes wird Chip; der Fokus wandert weiter.
+                if let Some(field) = c.suggest_field
+                    && !c.suggestions.is_empty()
+                {
+                    let i = c.highlighted.min(c.suggestions.len() - 1);
+                    pick(c, field, i);
+                } else {
+                    c.commit_inputs();
+                }
+                let next = if modifiers.shift() {
+                    operation::focus_previous()
+                } else {
+                    operation::focus_next()
+                };
+                Task::batch([next, self.after_change(window)])
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Rücktaste in einem Feld (vom Feld verbraucht): ist es leer, geht der letzte Chip.
+    pub(super) fn compose_backspace(&mut self, window: window::Id) -> Task<Message> {
+        if !self.composers.contains_key(&window) {
+            return Task::none();
+        }
+        Task::batch(Field::ALL.map(|f| {
+            operation::is_focused(ids::field(f))
+                .map(move |focused| Message::Compose(window, ComposeMsg::Backspace(f, focused)))
+        }))
+    }
+
+    /// Wechsel zwischen Weiterleiten im Text und als Anhang: Der eigene Text bleibt, Block und
+    /// Dateien der Weiterleitung werden getauscht.
+    fn switch_forward(&mut self, window: window::Id, attached: bool) -> Task<Message> {
+        let tz = self.now().time_zone().clone();
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        let Some(fw) = c.forwarded.as_mut() else {
+            return Task::none();
+        };
+        if fw.attached == attached {
+            return Task::none();
+        }
+        fw.attached = attached;
+        let mail = fw.mail.clone();
+        let old = std::mem::take(&mut fw.files);
+        c.draft.files.retain(|f| !old.contains(&f.file));
+        let (with, files) = forwarded_files(
+            Draft {
+                next_file: c.draft.next_file,
+                ..Draft::default()
+            },
+            &mail,
+            attached,
+        );
+        c.draft.next_file = with.next_file;
+        c.draft.files.extend(with.files);
+        if let Some(fw) = c.forwarded.as_mut() {
+            fw.files = files.iter().map(|f| f.file).collect();
+        }
+        let own = c
+            .draft
+            .text
+            .split(compose::FORWARD_MARK)
+            .next()
+            .unwrap_or("")
+            .trim_end()
+            .to_owned();
+        c.draft.text = if attached {
+            own
+        } else {
+            format!("{own}\n\n{}", compose::forward_block(&mail.mail, &tz))
+        };
+        c.editor = text_editor::Content::with_text(&c.draft.text);
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        let id = c.draft.id.clone();
+        let now = unix_now();
+        let job = Task::perform(
+            engines::blocking(move || {
+                for f in old {
+                    store.draft_file_remove(&id, f).map_err(|e| e.to_string())?;
+                }
+                for f in &files {
+                    store
+                        .draft_file_put(&id, f, now)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            }),
+            move |r| Message::Compose(window, ComposeMsg::Saved(r)),
+        );
+        Task::batch([job, self.after_change(window)])
+    }
+
+    /// Liest Dateien (Knopf, Drag & Drop) und legt sie zum Entwurf.
+    fn read_files(&mut self, window: window::Id, paths: Vec<PathBuf>, first: i64) -> Task<Message> {
+        let (Some(store), Some(c)) = (self.store.clone(), self.composers.get(&window)) else {
+            return Task::none();
+        };
+        let id = c.draft.id.clone();
+        let now = unix_now();
+        Task::perform(
+            engines::blocking(move || {
+                let mut out = Vec::new();
+                for (n, path) in paths.iter().enumerate() {
+                    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "Anhang".to_owned());
+                    let file = DraftFile {
+                        file: first + n as i64,
+                        mime: mime_for(&name).to_owned(),
+                        name,
+                        data,
+                    };
+                    store
+                        .draft_file_put(&id, &file, now)
+                        .map_err(|e| e.to_string())?;
+                    out.push(file);
+                }
+                Ok(out)
+            }),
+            move |r| Message::Compose(window, ComposeMsg::FilesRead(r)),
+        )
+    }
+
+    /// Fragt das Größenlimit des Postausgangs ab (einmal je Konto).
+    fn probe_limit(&mut self, window: window::Id) -> Task<Message> {
+        let Some(account) = self
+            .composers
+            .get(&window)
+            .and_then(|c| c.draft.account.clone())
+        else {
+            return Task::none();
+        };
+        if self.smtp_limits.contains_key(&account) || !self.limit_probed.insert(account.clone()) {
+            return Task::none();
+        }
+        let Some(acc) = self.settings.accounts.iter().find(|a| a.id == account) else {
+            return Task::none();
+        };
+        if acc.smtp.host.trim().is_empty() {
+            return Task::none();
+        }
+        let cfg = franko_smtp::SmtpConfig::from_server(&acc.smtp);
+        Task::perform(
+            async move { franko_smtp::probe_size(&cfg).await.ok().flatten() },
+            move |limit| Message::Compose(window, ComposeMsg::Limit(limit)),
+        )
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Sichern
+
+    /// Lokal sichern: Entwurf als JSON und (neue) Dateien.
+    fn save_draft(&self, c: &Composer, files: Vec<DraftFile>) -> Task<Message> {
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        let Ok(json) = serde_json::to_string(&c.draft) else {
+            return Task::none();
+        };
+        let id = c.draft.id.clone();
+        let now = unix_now();
+        Task::perform(
+            engines::blocking(move || {
+                store
+                    .draft_save(&id, &json, now)
+                    .map_err(|e| e.to_string())?;
+                for f in &files {
+                    store
+                        .draft_file_put(&id, f, now)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            }),
+            |r: Result<(), String>| match r {
+                Ok(()) => Message::Noop,
+                Err(e) => {
+                    tracing::error!(error = %e, "Entwurf nicht gesichert");
+                    Message::Noop
+                }
+            },
+        )
+    }
+
+    fn save_draft_of(&self, window: window::Id) -> Task<Message> {
+        let (Some(store), Some(c)) = (self.store.clone(), self.composers.get(&window)) else {
+            return Task::none();
+        };
+        let Ok(json) = serde_json::to_string(&c.draft) else {
+            return Task::none();
+        };
+        let id = c.draft.id.clone();
+        let now = unix_now();
+        Task::perform(
+            engines::blocking(move || store.draft_save(&id, &json, now).map_err(|e| e.to_string())),
+            move |r| Message::Compose(window, ComposeMsg::Saved(r)),
+        )
+    }
+
+    /// Ziel einer Rolle eines Kontos (Name des Standardziels).
+    pub(super) fn role_target(
+        &self,
+        account: &franko_core::account::AccountId,
+        role: Role,
+    ) -> Option<String> {
+        let target = self.roles.get(account)?.target(role)?;
+        self.folder_by_id(target).map(|(_, f)| f.info.name.clone())
+    }
+
+    /// Entwurf auf den Server (Standardziel der Rolle Entwürfe); die vorige Fassung geht weg.
+    /// `closing`: danach den lokalen Entwurf löschen (Fenster wird geschlossen). Ohne Konto oder
+    /// Rolle Entwürfe bleibt er lokal und öffnet sich beim nächsten Start wieder.
+    fn save_to_server(&mut self, window: window::Id, closing: bool) -> Task<Message> {
+        let Some(c) = self.composers.get(&window) else {
+            return Task::none();
+        };
+        let Some(account) = c.draft.account.clone() else {
+            return Task::none();
+        };
+        let Some(folder) = self.role_target(&account, Role::Drafts) else {
+            tracing::info!("Keine Rolle Entwürfe – Entwurf bleibt lokal");
+            return Task::none();
+        };
+        let Some(identity) = self
+            .settings
+            .accounts
+            .iter()
+            .find(|a| a.id == account)
+            .and_then(|a| a.identities.get(c.draft.identity))
+            .cloned()
+        else {
+            return Task::none();
+        };
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        c.server_dirty = false;
+        c.draft.saves += 1;
+        let old = c.draft.server.take();
+        let unique = format!("{}.{}", c.draft.id, c.draft.saves);
+        let message_id = mime::message_id(&identity.address, &unique);
+        c.draft.server = Some(compose::ServerCopy {
+            account: account.clone(),
+            folder: folder.clone(),
+            message_id: message_id.trim_matches(['<', '>']).to_owned(),
+        });
+        let draft = c.draft.clone();
+        let now = unix_now();
+        let save = if closing {
+            Task::none()
+        } else {
+            self.save_draft_of(window)
+        };
+        let job = Task::perform(
+            engines::blocking(move || {
+                let files = store.draft_files(&draft.id).map_err(|e| e.to_string())?;
+                let mail = compose::outgoing(&draft, &identity, files, now, &unique, true)
+                    .map_err(|p| p.text())?;
+                let raw = mime::build(&mail, Purpose::Draft).map_err(|e| e.to_string())?;
+                store
+                    .queue_append(
+                        &account,
+                        &folder,
+                        &raw,
+                        &["\\Draft".to_owned(), "\\Seen".to_owned()],
+                        now,
+                    )
+                    .map_err(|e| e.to_string())?;
+                if let Some(old) = old {
+                    store
+                        .enqueue(
+                            &old.account,
+                            &Action::RemoveDraft {
+                                folder: old.folder,
+                                message_id: old.message_id,
+                            },
+                            now,
+                        )
+                        .map_err(|e| e.to_string())?;
+                }
+                if closing {
+                    // Das `Append` hält eine eigene Kopie.
+                    store.draft_delete(&draft.id).map_err(|e| e.to_string())?;
+                }
+                Ok(account)
+            }),
+            move |r: Result<franko_core::account::AccountId, String>| match r {
+                Ok(account) => Message::QueueChanged(account),
+                Err(e) => Message::Compose(window, ComposeMsg::ServerSaved(Err(e))),
+            },
+        );
+        Task::batch([save, job])
+    }
+
+    /// Fenster schließen: Entwurf behalten (Server), verwerfen oder weiter schreiben.
+    fn close_composer(&mut self, window: window::Id, choice: CloseChoice) -> Task<Message> {
+        let Some(c) = self.composers.get_mut(&window) else {
+            return window::close(window);
+        };
+        match choice {
+            CloseChoice::Cancel => {
+                c.closing = false;
+                Task::none()
+            }
+            CloseChoice::Keep => {
+                c.closing = false;
+                let save = if c.server_dirty || c.draft.server.is_none() {
+                    // Lädt hoch und löscht danach den lokalen Entwurf (in einem Schritt).
+                    self.save_to_server(window, true)
+                } else {
+                    let id = Some(c.draft.id.clone());
+                    self.drop_local_draft(id, None)
+                };
+                self.composers.remove(&window);
+                Task::batch([save, window::close(window)])
+            }
+            CloseChoice::Discard => {
+                let c = self.composers.remove(&window);
+                let (id, server) = c.map(|c| (c.draft.id, c.draft.server)).unzip();
+                Task::batch([
+                    self.drop_local_draft(id, server.flatten()),
+                    window::close(window),
+                ])
+            }
+        }
+    }
+
+    /// Lokalen Entwurf löschen (nach dem Hochladen bzw. Verwerfen), optional auch die Fassung
+    /// auf dem Server.
+    fn drop_local_draft(
+        &self,
+        id: Option<String>,
+        server: Option<compose::ServerCopy>,
+    ) -> Task<Message> {
+        let (Some(store), Some(id)) = (self.store.clone(), id) else {
+            return Task::none();
+        };
+        let now = unix_now();
+        Task::perform(
+            engines::blocking(move || {
+                // Erst nach dem eingereihten Hochladen: das `Append` hält eine eigene Kopie.
+                store.draft_delete(&id).map_err(|e| e.to_string())?;
+                if let Some(s) = server {
+                    store
+                        .enqueue(
+                            &s.account,
+                            &Action::RemoveDraft {
+                                folder: s.folder,
+                                message_id: s.message_id,
+                            },
+                            now,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    return Ok(Some(s.account));
+                }
+                Ok(None)
+            }),
+            |r: Result<Option<franko_core::account::AccountId>, String>| match r {
+                Ok(Some(account)) => Message::QueueChanged(account),
+                Ok(None) => Message::Noop,
+                Err(e) => {
+                    tracing::error!(error = %e, "Entwurf nicht gelöscht");
+                    Message::Noop
+                }
+            },
+        )
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Senden
+
+    fn send(&mut self, window: window::Id, anyway: bool) -> Task<Message> {
+        let delay = self.settings.writing.send_delay;
+        let limit = self
+            .composers
+            .get(&window)
+            .and_then(|c| c.draft.account.as_ref())
+            .and_then(|a| self.smtp_limits.get(a).copied());
+        let accounts = self.settings.accounts.clone();
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        if c.sending {
+            return Task::none();
+        }
+        c.commit_inputs();
+        c.draft.text = c.editor.text();
+        let account = c
+            .draft
+            .account
+            .as_ref()
+            .and_then(|id| accounts.iter().find(|a| &a.id == id));
+        let Some(identity) = account.and_then(|a| a.identities.get(c.draft.identity)) else {
+            c.problem = Some(compose::Problem::NoIdentity.text());
+            return Task::none();
+        };
+        // Empfänger zuerst: das hilft nicht durch „trotzdem senden“.
+        let check = compose::outgoing(&c.draft, identity, Vec::new(), 0, "x", false);
+        if let Err(p) = check {
+            c.problem = Some(p.text());
+            return Task::none();
+        }
+        c.problem = None;
+        let warnings = compose::warnings(&c.draft, limit);
+        if !warnings.is_empty() && !(anyway || c.confirmed) {
+            c.warnings = warnings;
+            c.confirmed = true;
+            return Task::none();
+        }
+        let Some(account) = account.cloned() else {
+            return Task::none();
+        };
+        let identity = identity.clone();
+        c.sending = true;
+        let draft = c.draft.clone();
+        let sent_folder = account
+            .save_sent_copy
+            .then(|| self.role_target(&account.id, Role::Sent))
+            .flatten();
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        let now = unix_now();
+        Task::perform(
+            engines::blocking(move || {
+                let json = serde_json::to_string(&draft).map_err(|e| e.to_string())?;
+                store
+                    .draft_save(&draft.id, &json, now)
+                    .map_err(|e| e.to_string())?;
+                let files = store.draft_files(&draft.id).map_err(|e| e.to_string())?;
+                let unique = compose::unique();
+                let mail = compose::outgoing(&draft, &identity, files, now, &unique, false)
+                    .map_err(|p| p.text())?;
+                let raw = mime::build(&mail, Purpose::Send).map_err(|e| e.to_string())?;
+                let copy = match &sent_folder {
+                    Some(_) => Some(mime::build(&mail, Purpose::Copy).map_err(|e| e.to_string())?),
+                    None => None,
+                };
+                let (sender, rcpts) = mime::envelope(&mail).map_err(|e| e.to_string())?;
+                let mut after = Vec::new();
+                if let Some(o) = &draft.origin
+                    && o.account == account.id
+                {
+                    after.push(Action::SetFlags {
+                        folder: o.folder.clone(),
+                        uidvalidity: o.uidvalidity,
+                        uid: o.uid,
+                        add: vec![o.flag.clone()],
+                        remove: Vec::new(),
+                    });
+                }
+                if let Some(s) = &draft.server
+                    && s.account == account.id
+                {
+                    after.push(Action::RemoveDraft {
+                        folder: s.folder.clone(),
+                        message_id: s.message_id.clone(),
+                    });
+                }
+                let id = store
+                    .outbox_add(&NewOutgoing {
+                        account: Some(&account.id),
+                        draft: Some(&draft.id),
+                        sender: &sender,
+                        recipients: &rcpts,
+                        raw: &raw,
+                        copy: copy.as_deref().zip(sent_folder.as_deref()),
+                        after: &after,
+                        subject: &draft.subject,
+                        recipients_text: &compose::recipients_text(&draft),
+                        now,
+                        not_before: now + i64::from(delay),
+                    })
+                    .map_err(|e| e.to_string())?;
+                Ok(id)
+            }),
+            move |r| Message::Compose(window, ComposeMsg::Queued(r)),
+        )
+    }
+
+    /// Im Postausgang: Fenster zu, bei Verzögerung „Rückgängig“ anbieten, sonst gleich senden.
+    fn queued(&mut self, window: window::Id, result: Result<i64, String>) -> Task<Message> {
+        let id = match result {
+            Ok(id) => id,
+            Err(e) => {
+                if let Some(c) = self.composers.get_mut(&window) {
+                    c.sending = false;
+                    c.problem = Some(format!("Nicht gesendet: {e}"));
+                }
+                return Task::none();
+            }
+        };
+        self.composers.remove(&window);
+        let delay = self.settings.writing.send_delay;
+        let mut tasks = vec![window::close(window), self.load_outbox()];
+        if delay > 0 {
+            tasks.push(self.show_send_toast(id, delay));
+            tasks.push(Task::perform(
+                async move { tokio::time::sleep(Duration::from_secs(u64::from(delay))).await },
+                |()| Message::Outbox(super::OutboxMsg::Kick),
+            ));
+        } else {
+            tasks.push(Task::done(Message::Outbox(super::OutboxMsg::Kick)));
+        }
+        Task::batch(tasks)
+    }
+}
+
+/// Nimmt den hervorgehobenen Vorschlag als Chip.
+fn pick(c: &mut Composer, field: Field, i: usize) {
+    if let Some(k) = c.suggestions.get(i) {
+        c.draft.recipients[field.index()].push(compose::known_chip(k));
+        c.inputs[field.index()].clear();
+    }
+    c.suggestions.clear();
+    c.suggest_field = None;
+    c.highlighted = 0;
+}
+
+fn refresh_suggestions(c: &mut Composer, field: Field, known: &[KnownAddress]) {
+    let taken: Vec<String> = c.draft.recipients.iter().flatten().cloned().collect();
+    c.suggestions = compose::suggest(known, &c.inputs[field.index()], &taken, SUGGESTIONS);
+    c.suggest_field = (!c.suggestions.is_empty()).then_some(field);
+    c.highlighted = 0;
+}
+
+/// Formatierung über die Leiste oder Strg+B/I/K.
+fn apply_format(c: &mut Composer, format: Format) {
+    use text_editor::{Action, Edit, Motion};
+    let selection = c.editor.selection();
+    let (text, back) = compose::apply(format, selection.as_deref());
+    if selection.is_none() && matches!(format, Format::Bullets | Format::Numbers | Format::Quote) {
+        c.editor.perform(Action::Move(Motion::Home));
+    }
+    c.editor.perform(Action::Edit(Edit::Paste(Arc::new(text))));
+    for _ in 0..back {
+        c.editor.perform(Action::Move(Motion::Left));
+    }
+    c.draft.text = c.editor.text();
+}
+
+/// Dateien eines weitergeleiteten Originals: seine Anhänge (im Text) oder es selbst (als
+/// Anhang). Legt sie in `draft.files` ab.
+fn forwarded_files(mut draft: Draft, loaded: &Loaded, attached: bool) -> (Draft, Vec<DraftFile>) {
+    let mut files = Vec::new();
+    let mut push = |draft: &mut Draft, name: String, mime: String, data: Vec<u8>| {
+        let file = draft.next_file.max(1);
+        draft.next_file = file + 1;
+        draft.files.push(FileRef {
+            file,
+            name: name.clone(),
+            mime: mime.clone(),
+            size: data.len() as u64,
+        });
+        files.push(DraftFile {
+            file,
+            name,
+            mime,
+            data,
+        });
+    };
+    if attached {
+        let subject = loaded.mail.subject.clone().unwrap_or_default();
+        let name = franko_mime::sanitize_file_name(if subject.trim().is_empty() {
+            "Weitergeleitet"
+        } else {
+            subject.trim()
+        });
+        push(
+            &mut draft,
+            format!("{name}.eml"),
+            "message/rfc822".to_owned(),
+            loaded.raw.clone(),
+        );
+    } else {
+        for a in loaded.mail.attachments.iter().filter(|a| !a.inline) {
+            push(&mut draft, a.name.clone(), a.mime.clone(), a.data.clone());
+        }
+    }
+    (draft, files)
+}
+
+/// MIME-Typ nach der Dateiendung (die verbreiteten; sonst `application/octet-stream`).
+pub fn mime_for(name: &str) -> &'static str {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "pdf" => "application/pdf",
+        "txt" | "md" => "text/plain",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "zip" => "application/zip",
+        "eml" => "message/rfc822",
+        "ics" => "text/calendar",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "odt" => "application/vnd.oasis.opendocument.text",
+        "ods" => "application/vnd.oasis.opendocument.spreadsheet",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Liest offene Entwürfe beim Start (Absturz), mit Dateien.
+pub(super) fn open_drafts(store: &Store) -> Result<Vec<(Draft, Vec<DraftFile>)>, String> {
+    let mut out = Vec::new();
+    for (id, json) in store.open_drafts().map_err(|e| e.to_string())? {
+        let mut draft: Draft = serde_json::from_str(&json).unwrap_or_default();
+        draft.id = id.clone();
+        let files = store.draft_files(&id).map_err(|e| e.to_string())?;
+        // Dateien, die gesichert wurden, bevor der Entwurf sie kannte.
+        for f in &files {
+            if !draft.files.iter().any(|r| r.file == f.file) {
+                draft.files.push(FileRef {
+                    file: f.file,
+                    name: f.name.clone(),
+                    mime: f.mime.clone(),
+                    size: f.data.len() as u64,
+                });
+            }
+        }
+        draft.next_file = draft
+            .next_file
+            .max(files.iter().map(|f| f.file + 1).max().unwrap_or(1));
+        out.push((draft, files));
+    }
+    Ok(out)
+}
+
+/// Passwort für den Postausgang eines Kontos.
+pub(super) async fn smtp_password(
+    secrets: Arc<dyn franko_secrets::SecretStore>,
+    account: franko_core::account::AccountId,
+) -> Result<Option<franko_core::secret::Secret>, String> {
+    let key = franko_secrets::SecretKey::new(account, Protocol::Smtp);
+    match tokio::task::spawn_blocking(move || secrets.get(&key)).await {
+        Ok(Ok(secret)) => Ok(secret),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}

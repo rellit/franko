@@ -1166,3 +1166,65 @@ async fn server_search_offline_answers_at_once() {
     assert!(answer.is_err());
     engine.handle.send(EngineCommand::Shutdown);
 }
+
+/// M10: Entwürfe gehen per `APPEND` hinauf; ein neuer Stand ersetzt den alten über dessen
+/// Message-ID, auch wenn die UID nie bekannt war.
+#[tokio::test]
+async fn drafts_are_appended_and_replaced_by_message_id() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let a = account();
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    let drafts = "Entw&APw-rfe";
+    let draft = |n: u32| {
+        format!(
+            "From: tim@example.org\r\nSubject: Entwurf {n}\r\nMessage-ID: <d1.{n}@example.org>\r\n\r\nText {n}\r\n"
+        )
+        .into_bytes()
+    };
+    let flags = vec!["\\Draft".to_owned(), "\\Seen".to_owned()];
+    store
+        .queue_append(&a, drafts, &draft(1), &flags, now())
+        .unwrap();
+    engine.handle.send(EngineCommand::QueueChanged);
+    eventually(5, || store.queued(&a).unwrap().is_empty()).await;
+    assert_eq!(server.subjects(drafts), ["Entwurf 1"]);
+    let uid = server.uids(drafts)[0];
+    assert!(
+        server
+            .flags(drafts, uid)
+            .unwrap()
+            .contains(&"\\Draft".to_owned())
+    );
+
+    store
+        .queue_append(&a, drafts, &draft(2), &flags, now())
+        .unwrap();
+    store
+        .enqueue(
+            &a,
+            &Action::RemoveDraft {
+                folder: drafts.into(),
+                message_id: "d1.1@example.org".into(),
+            },
+            now(),
+        )
+        .unwrap();
+    // Schon weg: nichts zu tun, kein Fehler.
+    store
+        .enqueue(
+            &a,
+            &Action::RemoveDraft {
+                folder: drafts.into(),
+                message_id: "gibt-es-nicht@example.org".into(),
+            },
+            now(),
+        )
+        .unwrap();
+    engine.handle.send(EngineCommand::QueueChanged);
+    eventually(5, || store.queued(&a).unwrap().is_empty()).await;
+    assert_eq!(server.subjects(drafts), ["Entwurf 2"]);
+    engine.stop().await;
+}

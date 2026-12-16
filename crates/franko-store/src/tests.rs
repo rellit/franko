@@ -1028,3 +1028,238 @@ fn search_index_heads_bodies_and_skips_encrypted() {
         Vec::<FolderId>::new()
     );
 }
+
+// ------------------------------------------------------------------------------------------------
+// M10: Postausgang, Entwürfe, bekannte Adressen
+
+fn outgoing<'a>(a: &'a AccountId, after: &'a [Action], copy: bool) -> NewOutgoing<'a> {
+    NewOutgoing {
+        account: Some(a),
+        draft: Some("d1"),
+        sender: "tim@example.org",
+        recipients: &[],
+        raw: b"Subject: Hallo\r\n\r\nText\r\n",
+        copy: copy.then_some((
+            b"Bcc: x@y\r\nSubject: Hallo\r\n\r\nText\r\n".as_slice(),
+            "Gesendet",
+        )),
+        after,
+        subject: "Hallo",
+        recipients_text: "Anna",
+        now: 100,
+        not_before: 105,
+    }
+}
+
+#[test]
+fn outbox_sends_each_mail_once_and_queues_the_copy() {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    let rcpts = vec!["anna@example.org".to_owned()];
+    let after = vec![Action::SetFlags {
+        folder: "INBOX".into(),
+        uidvalidity: 1,
+        uid: 7,
+        add: vec!["\\Answered".into()],
+        remove: Vec::new(),
+    }];
+    s.draft_save("d1", "{\"subject\":\"Hallo\"}", 100).unwrap();
+    let id = s
+        .outbox_add(&NewOutgoing {
+            recipients: &rcpts,
+            ..outgoing(&a, &after, true)
+        })
+        .unwrap();
+    // Wartet im Postausgang: kein Wiederherstellen als offenes Fenster.
+    assert!(s.open_drafts().unwrap().is_empty());
+    assert!(s.outbox_claim(&a, 104).unwrap().is_empty(), "verzögert");
+    let claimed = s.outbox_claim(&a, 105).unwrap();
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].recipients, rcpts);
+    assert_eq!(claimed[0].sender, "tim@example.org");
+    assert!(s.outbox_claim(&a, 200).unwrap().is_empty(), "nie doppelt");
+    assert!(s.outbox_list().unwrap()[0].sending);
+    assert_eq!(
+        s.outbox_take(id).unwrap(),
+        None,
+        "beim Senden nicht zurückholbar"
+    );
+
+    s.outbox_failed(id, "Verbindung verloren", false, 300)
+        .unwrap();
+    let row = &s.outbox_list().unwrap()[0];
+    assert_eq!(
+        (row.attempts, row.sending, row.permanent),
+        (1, false, false)
+    );
+    assert_eq!(row.error.as_deref(), Some("Verbindung verloren"));
+    assert!(s.outbox_claim(&a, 299).unwrap().is_empty());
+    // Verbindung wieder da: sofort fällig.
+    assert_eq!(s.outbox_wake(&a, 250).unwrap(), 1);
+    let again = s.outbox_claim(&a, 250).unwrap();
+    assert_eq!((again.len(), again[0].attempts), (1, 1));
+
+    s.outbox_sent(id, 400).unwrap();
+    assert!(s.outbox_list().unwrap().is_empty());
+    assert_eq!(s.draft("d1").unwrap(), None, "Entwurf nach dem Versand weg");
+    let queued = s.queued(&a).unwrap();
+    assert_eq!(queued.len(), 2);
+    let Action::Append {
+        folder,
+        blob,
+        flags,
+        internal_date,
+    } = &queued[0].action
+    else {
+        panic!("{:?}", queued[0].action);
+    };
+    assert_eq!(folder, "Gesendet");
+    assert_eq!(flags, &["\\Seen"]);
+    assert_eq!(*internal_date, Some(400));
+    assert_eq!(
+        s.blob(blob).unwrap().unwrap(),
+        b"Bcc: x@y\r\nSubject: Hallo\r\n\r\nText\r\n"
+    );
+    assert_eq!(queued[1].action, after[0]);
+    // Ist das Hochladen erledigt, wird der Inhalt frei.
+    s.dequeue(queued[0].id).unwrap();
+    assert_eq!(s.blob(blob).unwrap(), None);
+}
+
+#[test]
+fn outbox_without_copy_undo_retry_and_crash_recovery() {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    let id = s.outbox_add(&outgoing(&a, &[], false)).unwrap();
+    assert_eq!(s.outbox_take(id).unwrap(), Some(Some("d1".to_owned())));
+    assert!(s.outbox_list().unwrap().is_empty());
+    assert_eq!(s.outbox_take(id).unwrap(), None);
+
+    let id = s.outbox_add(&outgoing(&a, &[], false)).unwrap();
+    s.outbox_claim(&a, 105).unwrap();
+    s.outbox_failed(id, "550 unbekannt", true, 105).unwrap();
+    assert!(
+        s.outbox_claim(&a, 10_000).unwrap().is_empty(),
+        "dauerhaft: wartet"
+    );
+    s.outbox_retry(id, 500).unwrap();
+    assert_eq!(s.outbox_claim(&a, 500).unwrap().len(), 1);
+    // Absturz mitten im Versand: wartet danach auf den Nutzer.
+    assert_eq!(s.outbox_recover().unwrap(), 1);
+    let row = &s.outbox_list().unwrap()[0];
+    assert!(row.permanent && !row.sending);
+    assert_eq!(row.error.as_deref(), Some(INTERRUPTED));
+    s.outbox_sent(id, 600).unwrap();
+    assert!(s.queued(&a).unwrap().is_empty(), "keine Kopie gewünscht");
+}
+
+#[test]
+fn queued_append_survives_a_cleared_blob_cache() {
+    let root = std::env::temp_dir().join(format!("franko-store-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let a = account();
+    {
+        let s = Store::open_split(&root.join("db"), &root.join("blobs")).unwrap();
+        s.queue_append(
+            &a,
+            "Entwürfe",
+            b"Subject: Entwurf\r\n\r\n.\r\n",
+            &["\\Draft".into()],
+            9,
+        )
+        .unwrap();
+    }
+    // Der Cache-Ordner darf verschwinden; der Inhalt lag nie darin.
+    let _ = std::fs::remove_dir_all(root.join("blobs"));
+    let s = Store::open_split(&root.join("db"), &root.join("blobs")).unwrap();
+    let queued = s.queued(&a).unwrap();
+    let Action::Append { blob, flags, .. } = &queued[0].action else {
+        panic!();
+    };
+    assert_eq!(flags, &["\\Draft"]);
+    assert_eq!(
+        s.blob(blob).unwrap().unwrap(),
+        b"Subject: Entwurf\r\n\r\n.\r\n"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn drafts_keep_text_and_files() {
+    let s = Store::open_in_memory().unwrap();
+    let file = |n: i64, name: &str| DraftFile {
+        file: n,
+        name: name.into(),
+        mime: "application/pdf".into(),
+        data: vec![n as u8; 3],
+    };
+    // Datei vor dem ersten Sichern: Entwurf entsteht mit.
+    s.draft_file_put("d2", &file(2, "b.pdf"), 1).unwrap();
+    s.draft_save("d1", "{\"a\":1}", 2).unwrap();
+    s.draft_save("d2", "{\"b\":2}", 3).unwrap();
+    s.draft_save("d1", "{\"a\":3}", 4).unwrap();
+    s.draft_file_put("d1", &file(1, "a.pdf"), 4).unwrap();
+    s.draft_file_put("d1", &file(5, "Übersicht.pdf"), 4)
+        .unwrap();
+    assert_eq!(
+        s.open_drafts().unwrap(),
+        [
+            ("d2".to_owned(), "{\"b\":2}".to_owned()),
+            ("d1".to_owned(), "{\"a\":3}".to_owned())
+        ]
+    );
+    assert_eq!(
+        s.draft_files("d1").unwrap(),
+        [file(1, "a.pdf"), file(5, "Übersicht.pdf")]
+    );
+    s.draft_file_remove("d1", 1).unwrap();
+    assert_eq!(s.draft_files("d1").unwrap(), [file(5, "Übersicht.pdf")]);
+    s.draft_delete("d1").unwrap();
+    assert_eq!(s.draft("d1").unwrap(), None);
+    assert!(
+        s.draft_files("d1").unwrap().is_empty(),
+        "Dateien mit gelöscht"
+    );
+    assert_eq!(s.draft_files("d2").unwrap().len(), 1);
+}
+
+#[test]
+fn known_addresses_come_from_cached_mails() {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    s.sync_folder_list(&a, &[folder("INBOX")]).unwrap();
+    let inbox = s.folder_id(&a, "INBOX").unwrap().unwrap();
+    let addr = |name: Option<&str>, mailbox: &str| Address {
+        name: name.map(str::to_owned),
+        mailbox: Some(mailbox.into()),
+        host: Some("Example.org".into()),
+    };
+    let mut h1 = header(1, &[], 10);
+    h1.envelope.to = vec![addr(Some("Bernd"), "bernd"), addr(None, "carla")];
+    let mut h2 = header(2, &[], 11);
+    h2.envelope.cc = vec![addr(None, "Bernd")];
+    let h3 = header(3, &[], 12);
+    s.upsert_headers(inbox, &[h1, h2, h3]).unwrap();
+    let known = s.known_addresses(10).unwrap();
+    assert_eq!(
+        known,
+        [
+            KnownAddress {
+                name: Some("Anna".into()),
+                email: "anna@example.org".into(),
+                count: 3
+            },
+            KnownAddress {
+                name: Some("Bernd".into()),
+                email: "bernd@example.org".into(),
+                count: 2
+            },
+            KnownAddress {
+                name: None,
+                email: "carla@example.org".into(),
+                count: 1
+            },
+        ]
+    );
+    assert_eq!(s.known_addresses(1).unwrap().len(), 1);
+}

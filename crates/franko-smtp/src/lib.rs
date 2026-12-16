@@ -2,11 +2,13 @@
 //!
 //! Eigener schlanker Client statt `lettre`, weil Franko pro Konto gepinnte Zertifikate, einen
 //! Zertifikatsdialog und Channel Binding braucht, die `lettre` nicht bietet (ADR 0010).
-//! Der eigentliche Versand (MAIL FROM/RCPT TO/DATA, Postausgang) folgt in M07 auf dieser Sitzung.
+//! Versand (M10): `MAIL FROM` (mit `SIZE`), `RCPT TO`, `DATA` mit Dot-Stuffing ([`SmtpSession::send`],
+//! [`submit`]); den Postausgang führt die App.
 //!
 //! Logs enthalten nur Befehlsnamen und Antwortcodes, nie Adressen oder Zugangsdaten.
 
 mod reply;
+mod send;
 #[cfg(feature = "testing")]
 pub mod testing;
 
@@ -24,6 +26,7 @@ use zeroize::Zeroizing;
 
 pub use reply::Reply;
 use reply::ReplyReader;
+pub use send::{dot_stuffed, probe_size, submit};
 
 /// Name im EHLO. Bewusst eine Adress-Literal statt des Rechnernamens, damit der Rechnername nicht
 /// in den Kopfzeilen jeder Mail landet.
@@ -83,6 +86,55 @@ pub enum SmtpError {
     Protocol(String),
     #[error("Der Server hat die Verbindung unerwartet geschlossen")]
     Closed,
+    /// Der Server lehnt einen Schritt des Versands ab (`MAIL FROM`, `RCPT TO`, `DATA`).
+    #[error("Der Server lehnt die Mail ab ({code}{})", detail(.text))]
+    Rejected {
+        stage: &'static str,
+        code: u16,
+        text: String,
+    },
+    #[error(
+        "Die Mail ist zu groß: {} MB, der Server nimmt höchstens {} MB an",
+        megabytes(*.size),
+        megabytes(*.limit)
+    )]
+    TooLarge { size: u64, limit: u64 },
+    #[error("Der Server kann keine Adressen mit Umlauten (SMTPUTF8)")]
+    Utf8Unsupported,
+    /// Die Mail ist vollständig übertragen, aber die Bestätigung fehlt. Ob sie angekommen ist,
+    /// lässt sich nicht sagen; automatisch erneut senden könnte sie doppelt zustellen.
+    #[error(
+        "Der Server hat den Empfang nicht bestätigt – die Mail ist vielleicht schon angekommen"
+    )]
+    Unconfirmed,
+}
+
+impl SmtpError {
+    /// Hilft nur ein Eingriff (Adresse, Passwort, Größe), oder lohnt ein neuer Versuch später?
+    pub fn is_permanent(&self) -> bool {
+        match self {
+            SmtpError::Net(_) | SmtpError::Closed | SmtpError::Refused(_) => false,
+            SmtpError::Rejected { code, .. } => *code >= 500,
+            SmtpError::Protocol(_) => false,
+            SmtpError::StartTlsUnavailable
+            | SmtpError::StartTlsRejected(_)
+            | SmtpError::AuthRejected(_)
+            | SmtpError::NoMechanism(_)
+            | SmtpError::Scram(_)
+            | SmtpError::TooLarge { .. }
+            | SmtpError::Utf8Unsupported
+            | SmtpError::Unconfirmed => true,
+        }
+    }
+}
+
+fn megabytes(bytes: u64) -> String {
+    let mb = bytes as f64 / 1_000_000.0;
+    if mb < 10.0 {
+        format!("{mb:.1}").replace('.', ",")
+    } else {
+        format!("{mb:.0}")
+    }
 }
 
 fn detail(text: &str) -> String {
@@ -147,6 +199,15 @@ impl Extensions {
 
     pub fn iter(&self) -> impl Iterator<Item = &str> {
         self.lines.iter().map(String::as_str)
+    }
+
+    /// Größte angenommene Mail in Bytes (`SIZE n`, RFC 1870); `None` ohne Angabe oder bei 0.
+    pub fn size_limit(&self) -> Option<u64> {
+        self.lines.iter().find_map(|l| {
+            let rest = l.strip_prefix("SIZE")?;
+            let n: u64 = rest.trim().parse().ok()?;
+            (n > 0).then_some(n)
+        })
     }
 }
 

@@ -34,7 +34,9 @@ use crate::ui::{mail_view, main_window, virtual_list};
 use crate::wizard::{self, Wizard, WizardMessage};
 
 mod actions;
+mod compose;
 mod html;
+mod outbox;
 mod roles;
 mod search;
 mod threads;
@@ -42,7 +44,9 @@ pub use actions::{
     ActionMsg, Applied, CANCEL, CONFIRM_DELETE, CONFIRM_MOVE, Confirm, DragMsg, FolderForm,
     FolderVerb, Origin, TOAST_SECS, Toast, UNDO, shortcut_of,
 };
+pub use compose::{CloseChoice, ComposeMsg, Composer, Forwarded, ids as compose_ids};
 pub use html::{HtmlMsg, Release};
+pub use outbox::{OutboxMsg, Report, backoff};
 pub use roles::{AssignForm, RoleMsg};
 pub use search::{
     ALL_ACCOUNTS, AccountChoice, PERIODS, Period, SCOPES, Scope, SearchMsg, SearchState,
@@ -58,6 +62,8 @@ pub enum WindowKind {
     Passwords,
     /// Eine Mail im eigenen Fenster (Zustand in `Franko::mail_windows`).
     Mail,
+    /// Verfassen (Zustand in `Franko::composers`).
+    Compose,
 }
 
 /// Wo eine Mail angezeigt wird.
@@ -193,6 +199,33 @@ pub enum Message {
     SummaryRefreshed(Pane, Box<MessageSummary>),
     /// Erstes gezeichnetes Bild (für die Startzeit-Messung).
     Frame,
+    /// Verfassen (M10).
+    Compose(window::Id, ComposeMsg),
+    NewMail,
+    /// Antworten, Allen antworten, Weiterleiten (auf die angezeigte Mail).
+    Respond(crate::compose::Kind, Pane),
+    /// Mail für Antworten/Weiterleiten aus dem Cache gelesen (Auswahl ohne Vorschau).
+    RespondFetched(crate::compose::Kind, Result<Fetched, String>),
+    /// Mail der Rolle Entwürfe gelesen (Doppelklick: weiter schreiben).
+    DraftFetched(i64, Result<Fetched, String>),
+    /// Entwürfe, deren Fenster beim letzten Mal offen blieben (Absturz).
+    DraftsRestored(Result<Vec<outbox::Taken>, String>),
+    KnownLoaded(Result<Vec<franko_store::KnownAddress>, String>),
+    /// Neue Aufträge in der Warteschlange eines Kontos (Engine anstoßen).
+    QueueChanged(AccountId),
+    Outbox(OutboxMsg),
+    /// Fenster soll schließen (Verfassen fragt nach).
+    CloseRequested(window::Id),
+    /// Datei auf ein Fenster gezogen.
+    FileDropped(window::Id, PathBuf),
+    /// Rücktaste (auch von einem Feld verbraucht): löscht in Adressfeldern den letzten Chip.
+    Backspace(window::Id, bool, Modifiers),
+    /// Einstellungen → Schreiben → Senden verzögern (Sekunden).
+    SendDelaySelected(u32),
+    /// Einstellungen → Konten: Kopie in Gesendet ablegen.
+    SaveSentCopy(AccountId, bool),
+    /// Einstellungen → Konten: Editor-Modus neuer Mails einer Identität.
+    IdentityEditor(AccountId, usize, franko_core::account::EditorMode),
     Noop,
 }
 
@@ -305,6 +338,24 @@ pub struct Franko {
     /// Die Indexierung läuft; `index_again`: danach noch einmal (neue Inhalte).
     pub indexing: bool,
     index_again: bool,
+    /// Verfassen-Fenster (M10).
+    pub composers: BTreeMap<window::Id, Composer>,
+    /// Entwurf, dessen Inhalt für „weiter schreiben“ vom Server kommt (Mail, Ordner, UID).
+    pending_draft: Option<(i64, FolderId, u32)>,
+    /// Bekannte Adressen für Vorschläge (aus dem Cache).
+    pub known: Arc<Vec<franko_store::KnownAddress>>,
+    known_at: Option<i64>,
+    /// `SIZE`-Limit des Postausgangs je Konto (nach Abfrage).
+    pub smtp_limits: HashMap<AccountId, u64>,
+    limit_probed: BTreeSet<AccountId>,
+    /// Inhalt des Postausgangs (M10).
+    pub outbox: Vec<franko_store::OutboxSummary>,
+    /// Konten, deren Postausgang gerade bearbeitet wird.
+    outbox_busy: BTreeSet<AccountId>,
+    /// Geplanter nächster Versuch.
+    outbox_wake: Option<i64>,
+    /// Die Liste zeigt den Postausgang.
+    pub show_outbox: bool,
 }
 
 impl Franko {
@@ -375,6 +426,16 @@ impl Franko {
             search: SearchState::default(),
             indexing: false,
             index_again: false,
+            composers: BTreeMap::new(),
+            pending_draft: None,
+            known: Arc::new(Vec::new()),
+            known_at: None,
+            smtp_limits: HashMap::new(),
+            limit_probed: BTreeSet::new(),
+            outbox: Vec::new(),
+            outbox_busy: BTreeSet::new(),
+            outbox_wake: None,
+            show_outbox: false,
         })
     }
 
@@ -495,7 +556,11 @@ impl Franko {
                     self.html_width.remove(&Pane::Window(id));
                     Task::none()
                 }
-                _ => Task::none(),
+                _ => {
+                    // Verfassen ohne Rückfrage zu (System): lokaler Entwurf bleibt.
+                    self.composers.remove(&id);
+                    Task::none()
+                }
             },
             Message::SecretsReady(ready) => self.secrets_ready(ready),
             Message::OpenAccountWizard => self.open_account_wizard(),
@@ -538,6 +603,7 @@ impl Franko {
                     ids.into_iter().map(|id| self.load_folders(id)).collect();
                 tasks.push(self.start_engines());
                 tasks.push(self.start_indexing());
+                tasks.push(self.restore_composers());
                 Task::batch(tasks)
             }
             Message::StoreReady(Err(e)) => {
@@ -611,7 +677,10 @@ impl Franko {
                 }
                 Task::none()
             }
-            Message::SelectSource(source) => self.select_source(source),
+            Message::SelectSource(source) => {
+                self.show_outbox = false;
+                self.select_source(source)
+            }
             Message::ToggleAccount(account) => {
                 if !self.collapsed.remove(&account) {
                     self.collapsed.insert(account);
@@ -664,7 +733,18 @@ impl Franko {
                 self.focus = Area::List;
                 self.select_message(id)
             }
-            Message::OpenWindow(id) => self.open_mail_window(id),
+            Message::OpenWindow(id) => {
+                if self.viewing_role(Role::Drafts) {
+                    let Some(store) = self.store.clone() else {
+                        return Task::none();
+                    };
+                    return Task::perform(
+                        engines::blocking(move || reader::fetch(&store, id, &[])),
+                        move |r| Message::DraftFetched(id, r),
+                    );
+                }
+                self.open_mail_window(id)
+            }
             Message::MailLoaded(pane, id, result) => self.mail_loaded(pane, id, result),
             Message::Reader(pane, msg) => self.reader_update(pane, msg),
             Message::Html(pane, msg) => self.html_update(pane, msg),
@@ -788,8 +868,127 @@ impl Franko {
                 }
                 Task::none()
             }
+            Message::Compose(window, msg) => self.compose_update(window, msg),
+            Message::NewMail => self.new_mail(),
+            Message::Respond(kind, pane) => self.respond(kind, pane),
+            Message::RespondFetched(kind, result) => match result {
+                Ok(Fetched {
+                    summary,
+                    mail: Some(mail),
+                    ..
+                }) => self.respond_to(kind, summary, mail),
+                Ok(_) => self.show_toast(
+                    "Die Mail ist noch nicht geladen – gleich noch einmal versuchen.".to_owned(),
+                    None,
+                ),
+                Err(e) => self.show_toast(format!("Nicht möglich: {e}"), None),
+            },
+            Message::DraftFetched(id, result) => match result {
+                Ok(Fetched {
+                    summary: Some(summary),
+                    mail: Some(mail),
+                    ..
+                }) => self.reopen_draft(summary.folder, &mail),
+                // Inhalt noch nicht im Cache: vom Server holen, dann weiter schreiben.
+                Ok(Fetched {
+                    summary: Some(summary),
+                    mail: None,
+                    ..
+                }) => self.fetch_draft(id, summary.folder, summary.uid),
+                _ => self.open_mail_window(id),
+            },
+            Message::DraftsRestored(Ok(drafts)) => self.restore_drafts(drafts),
+            Message::DraftsRestored(Err(e)) => {
+                tracing::error!(error = %e, "Entwürfe nicht gelesen");
+                Task::none()
+            }
+            Message::KnownLoaded(Ok(list)) => {
+                self.known = Arc::new(list);
+                Task::none()
+            }
+            Message::KnownLoaded(Err(e)) => {
+                tracing::warn!(error = %e, "Adressen nicht gelesen");
+                Task::none()
+            }
+            Message::QueueChanged(account) => {
+                if let Some(engine) = self.engines.get(&account) {
+                    engine.send(EngineCommand::QueueChanged);
+                }
+                self.load_folders(account)
+            }
+            Message::Outbox(msg) => self.outbox_update(msg),
+            Message::CloseRequested(window) => {
+                if self.composers.contains_key(&window) {
+                    self.compose_update(window, ComposeMsg::CloseRequested)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::FileDropped(window, path) => {
+                if self.composers.contains_key(&window) {
+                    self.compose_update(window, ComposeMsg::Files(vec![path]))
+                } else {
+                    Task::none()
+                }
+            }
+            Message::Backspace(window, captured, modifiers) => {
+                if self.composers.contains_key(&window) {
+                    self.compose_backspace(window)
+                } else if captured {
+                    Task::none()
+                } else {
+                    self.key(window, Key::Named(Named::Backspace), modifiers)
+                }
+            }
+            Message::SendDelaySelected(seconds) => {
+                self.settings.writing.send_delay = seconds;
+                self.save_settings();
+                Task::none()
+            }
+            Message::IdentityEditor(account, n, mode) => {
+                if let Some(i) = self
+                    .settings
+                    .accounts
+                    .iter_mut()
+                    .find(|a| a.id == account)
+                    .and_then(|a| a.identities.get_mut(n))
+                {
+                    i.editor = mode;
+                    self.save_settings();
+                }
+                Task::none()
+            }
+            Message::SaveSentCopy(account, on) => {
+                if let Some(a) = self.settings.accounts.iter_mut().find(|a| a.id == account) {
+                    a.save_sent_copy = on;
+                    self.save_settings();
+                }
+                Task::none()
+            }
             Message::Noop => Task::none(),
         }
+    }
+
+    /// Nach dem Öffnen des Caches: unterbrochene Sendungen markieren, Postausgang lesen und
+    /// anstoßen, offene Entwürfe wieder öffnen.
+    fn restore_composers(&mut self) -> Task<Message> {
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        let restore = Task::perform(
+            engines::blocking(move || {
+                let n = store.outbox_recover().map_err(|e| e.to_string())?;
+                if n > 0 {
+                    tracing::warn!(count = n, "Versand beim letzten Mal unterbrochen");
+                }
+                compose::open_drafts(&store)
+            }),
+            Message::DraftsRestored,
+        );
+        Task::batch([
+            restore.chain(self.load_outbox()),
+            Task::done(Message::Outbox(OutboxMsg::Kick)),
+        ])
     }
 
     // --------------------------------------------------------------------------------------------
@@ -1158,6 +1357,7 @@ impl Franko {
         let mut tasks = vec![
             self.conversation_body_arrived(folder, uid, found),
             self.transfers_body_arrived(folder, uid, found),
+            self.draft_body_arrived(folder, uid, found),
         ];
         for pane in self.panes() {
             let Some(r) = self.reader_mut(pane) else {
@@ -1438,6 +1638,12 @@ impl Franko {
     fn key(&mut self, window: window::Id, key: Key, modifiers: Modifiers) -> Task<Message> {
         if modifiers.command() && !modifiers.shift() && key.as_ref() == Key::Character(",") {
             return self.update(Message::OpenSettings);
+        }
+        if self.composers.contains_key(&window) {
+            if self.command_for(&key, modifiers) == Some(franko_core::keys::Command::NewMail) {
+                return self.new_mail();
+            }
+            return self.compose_update(window, ComposeMsg::Key(key, modifiers));
         }
         // Rückfrage, Menüs und Ziehen gehen vor.
         if let Some(_confirm) = &self.confirm {
@@ -1772,7 +1978,12 @@ impl Franko {
             SyncUpdate::Event(event) => {
                 let status = match event {
                     Event::Connecting => SyncStatus::Connecting,
-                    Event::Online(mode) => SyncStatus::Online(mode),
+                    Event::Online(mode) => {
+                        let wake = self.outbox_online(account.clone());
+                        self.sync_status
+                            .insert(account.clone(), SyncStatus::Online(mode));
+                        return wake;
+                    }
                     Event::Offline { reason, retry_in } => SyncStatus::Offline { reason, retry_in },
                     Event::NeedsAttention(Attention::AuthRejected(_)) => SyncStatus::AuthRejected,
                     Event::NeedsAttention(Attention::Untrusted(_)) => SyncStatus::Untrusted,
@@ -1913,6 +2124,9 @@ impl Franko {
     }
 
     pub fn view(&self, window: window::Id) -> Element<'_, Message> {
+        if let Some(c) = self.composers.get(&window) {
+            return self.compose_view(window, c);
+        }
         match self.windows.get(&window) {
             Some(WindowKind::Settings) => ui::settings_window::view(
                 self.ui(),
@@ -1929,6 +2143,8 @@ impl Franko {
                 None => iced::widget::space().into(),
             },
             Some(WindowKind::Mail) => self.mail_window_view(window),
+            // Verfassen-Fenster nach dem Senden (schließt gleich).
+            Some(WindowKind::Compose) => iced::widget::space().into(),
             // Fenster, deren Öffnen noch nicht gemeldet ist, sind das Hauptfenster.
             Some(WindowKind::Main) | None => self.main_view(),
         }
@@ -1975,6 +2191,8 @@ impl Franko {
                 selected_count: self.selected_count(),
                 width: self.main_width,
                 search: &self.search,
+                outbox: &self.outbox,
+                show_outbox: self.show_outbox,
             },
         )
     }
@@ -2066,6 +2284,14 @@ impl Franko {
     }
 
     pub fn title(&self, window: window::Id) -> String {
+        if let Some(c) = self.composers.get(&window) {
+            let subject = c.draft.subject.trim();
+            return if subject.is_empty() {
+                "Neue Mail – Franko".to_owned()
+            } else {
+                format!("{subject} – Franko")
+            };
+        }
         match self.windows.get(&window) {
             Some(WindowKind::Settings) => "Einstellungen – Franko".to_owned(),
             Some(WindowKind::AccountWizard) => "Konto hinzufügen – Franko".to_owned(),
@@ -2107,6 +2333,7 @@ impl Franko {
         let mut subs = vec![
             iced::system::theme_changes().map(Message::SystemTheme),
             window::close_events().map(Message::WindowClosed),
+            window::close_requests().map(Message::CloseRequested),
             iced::event::listen_with(key_event),
         ];
         if !self.first_frame_seen {
@@ -2127,6 +2354,18 @@ fn key_event(
 ) -> Option<Message> {
     match (event, status) {
         (
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Backspace),
+                modifiers,
+                ..
+            }),
+            status,
+        ) => Some(Message::Backspace(
+            window,
+            status == iced::event::Status::Captured,
+            modifiers,
+        )),
+        (
             iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
             iced::event::Status::Ignored,
         ) => Some(Message::Key(window, key, modifiers)),
@@ -2144,6 +2383,9 @@ fn key_event(
         }
         (iced::Event::Window(window::Event::Resized(size)), _) => {
             Some(Message::Resized(window, size))
+        }
+        (iced::Event::Window(window::Event::FileDropped(path)), _) => {
+            Some(Message::FileDropped(window, path))
         }
         (iced::Event::Keyboard(keyboard::Event::ModifiersChanged(m)), _) => {
             Some(Message::Modifiers(m))

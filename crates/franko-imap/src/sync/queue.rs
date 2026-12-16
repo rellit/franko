@@ -131,6 +131,9 @@ async fn replay_one(
                 Some(raw) => append(s, folder, flags, *internal_date, &raw).await,
                 None => Ok(Outcome::Discard("Inhalt nicht im Cache")),
             },
+            Action::RemoveDraft { folder, message_id } => {
+                remove_draft(s, caps, folder, message_id).await
+            }
             Action::MarkAllSeen {
                 folder,
                 uidvalidity,
@@ -387,6 +390,45 @@ async fn expunge(
     if caps.uidplus {
         s.run_ok(Command::new("UID EXPUNGE").raw(&uid.to_string()))
             .await?;
+    }
+    Ok(Outcome::Done)
+}
+
+/// Entwurf mit dieser Message-ID löschen (gibt es ihn nicht mehr, ist nichts zu tun).
+async fn remove_draft(
+    s: &mut Session,
+    caps: Caps,
+    folder: &str,
+    message_id: &str,
+) -> Result<Outcome, ImapError> {
+    let status = s.run(Command::new("SELECT").astring(folder)).await?;
+    if status.status.status != Status::Ok {
+        return Ok(Outcome::Discard("Ordner fehlt"));
+    }
+    let mut uids: Vec<u32> = Vec::new();
+    s.run_each_ok(
+        Command::new("UID SEARCH")
+            .raw("HEADER Message-ID")
+            .string(format!("<{message_id}>").as_bytes()),
+        |r| {
+            if let Some(found) = crate::proto::search(&r) {
+                uids.extend(found);
+            }
+        },
+    )
+    .await?;
+    if uids.is_empty() {
+        return Ok(Outcome::Done);
+    }
+    let set = uids
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    s.run_ok(Command::new("UID STORE").raw(&format!("{set} +FLAGS.SILENT (\\Deleted)")))
+        .await?;
+    if caps.uidplus {
+        s.run_ok(Command::new("UID EXPUNGE").raw(&set)).await?;
     }
     Ok(Outcome::Done)
 }

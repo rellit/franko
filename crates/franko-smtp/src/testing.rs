@@ -28,6 +28,30 @@ pub struct MockConfig {
     pub username: String,
     pub password: String,
     pub inject_after_starttls: bool,
+    /// Größenlimit in `SIZE` (0 = keins nennen).
+    pub size: u64,
+    /// Empfänger, die mit 550 abgelehnt werden.
+    pub reject: Vec<String>,
+    /// `SMTPUTF8` anbieten.
+    pub smtputf8: bool,
+    /// Nach dem abschließenden Punkt die Verbindung ohne Antwort schließen (Mail ist da).
+    pub drop_after_data: bool,
+}
+
+/// Eine angenommene Mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Received {
+    /// Parameter nach `MAIL FROM:` (z. B. `<a@b> SIZE=123`).
+    pub from: String,
+    pub rcpts: Vec<String>,
+    /// Inhalt ohne Dot-Stuffing, CRLF.
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Default)]
+struct Shared {
+    offline: bool,
+    messages: Vec<Received>,
 }
 
 impl Default for MockConfig {
@@ -40,6 +64,10 @@ impl Default for MockConfig {
             username: "tim@example.org".into(),
             password: "franko-test".into(),
             inject_after_starttls: false,
+            size: 10_240_000,
+            reject: Vec::new(),
+            smtputf8: false,
+            drop_after_data: false,
         }
     }
 }
@@ -48,6 +76,7 @@ impl Default for MockConfig {
 pub struct MockServer {
     pub port: u16,
     log: Arc<Mutex<Vec<String>>>,
+    shared: Arc<Mutex<Shared>>,
 }
 
 impl MockServer {
@@ -55,20 +84,38 @@ impl MockServer {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let log = Arc::new(Mutex::new(Vec::new()));
+        let shared = Arc::new(Mutex::new(Shared::default()));
         let server = Self {
             port,
             log: log.clone(),
+            shared: shared.clone(),
         };
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
+                if shared.lock().unwrap().offline {
+                    // „Netz weg“: Verbindung sofort wieder zu.
+                    drop(tcp);
+                    continue;
+                }
                 let cfg = cfg.clone();
                 let log = log.clone();
+                let shared = shared.clone();
                 tokio::spawn(async move {
-                    let _ = serve(tcp, cfg, log).await;
+                    let _ = serve(tcp, cfg, log, shared).await;
                 });
             }
         });
         server
+    }
+
+    /// Angenommene Mails in Eingangsreihenfolge.
+    pub fn messages(&self) -> Vec<Received> {
+        self.shared.lock().unwrap().messages.clone()
+    }
+
+    /// Simuliert einen Netzausfall: neue Verbindungen werden sofort geschlossen.
+    pub fn set_offline(&self, offline: bool) {
+        self.shared.lock().unwrap().offline = offline;
     }
 
     /// Empfangene Befehle, z. B. `EHLO`, `AUTH PLAIN`.
@@ -105,11 +152,13 @@ impl Conn {
     }
 
     fn ehlo_lines(&self) -> Vec<String> {
-        let mut lines = vec![
-            "franko-mock".to_string(),
-            "PIPELINING".into(),
-            "SIZE 10240000".into(),
-        ];
+        let mut lines = vec!["franko-mock".to_string(), "PIPELINING".into()];
+        if self.cfg.size > 0 {
+            lines.push(format!("SIZE {}", self.cfg.size));
+        }
+        if self.cfg.smtputf8 {
+            lines.push("SMTPUTF8".into());
+        }
         if self.cfg.tls == MockTls::StartTls && !self.stream.is_tls() {
             lines.push("STARTTLS".into());
         }
@@ -134,6 +183,7 @@ async fn serve(
     tcp: TcpStream,
     cfg: MockConfig,
     log: Arc<Mutex<Vec<String>>>,
+    shared: Arc<Mutex<Shared>>,
 ) -> std::io::Result<()> {
     let acceptor = franko_net::testing::acceptor(cfg.cert);
     let stream = match cfg.tls {
@@ -146,6 +196,8 @@ async fn serve(
         cfg,
     };
     c.send("220 franko-mock ESMTP bereit\r\n").await?;
+    let mut from: Option<String> = None;
+    let mut rcpts: Vec<String> = Vec::new();
     while let Some(line) = c.line().await? {
         let mut words = line.split(' ');
         let verb = words.next().unwrap_or_default().to_ascii_uppercase();
@@ -193,7 +245,86 @@ async fn serve(
                 });
                 auth(&mut c, &mech, initial).await?;
             }
-            "NOOP" | "RSET" => c.send("250 OK\r\n").await?,
+            "MAIL" => {
+                let arg = line[4..].trim_start();
+                match arg
+                    .strip_prefix("FROM:")
+                    .or_else(|| arg.strip_prefix("from:"))
+                {
+                    Some(rest) => {
+                        let size = rest
+                            .split(' ')
+                            .find_map(|p| p.strip_prefix("SIZE="))
+                            .and_then(|n| n.parse::<u64>().ok());
+                        if c.cfg.size > 0 && size.is_some_and(|n| n > c.cfg.size) {
+                            c.send("552 Zu groß\r\n").await?;
+                        } else {
+                            from = Some(rest.trim().to_owned());
+                            rcpts.clear();
+                            c.send("250 OK\r\n").await?;
+                        }
+                    }
+                    None => c.send("501 Syntax\r\n").await?,
+                }
+            }
+            "RCPT" => {
+                let arg = line[4..].trim_start();
+                let addr = arg
+                    .strip_prefix("TO:")
+                    .or_else(|| arg.strip_prefix("to:"))
+                    .map(|a| {
+                        a.trim()
+                            .trim_start_matches('<')
+                            .trim_end_matches('>')
+                            .to_owned()
+                    });
+                match (addr, &from) {
+                    (Some(a), Some(_))
+                        if c.cfg.reject.iter().any(|r| r.eq_ignore_ascii_case(&a)) =>
+                    {
+                        c.send("550 5.1.1 Unbekannter Empfänger\r\n").await?;
+                    }
+                    (Some(a), Some(_)) => {
+                        rcpts.push(a);
+                        c.send("250 OK\r\n").await?;
+                    }
+                    (_, None) => c.send("503 Erst MAIL\r\n").await?,
+                    (None, _) => c.send("501 Syntax\r\n").await?,
+                }
+            }
+            "DATA" if from.is_none() || rcpts.is_empty() => {
+                c.send("503 Erst MAIL und RCPT\r\n").await?;
+            }
+            "DATA" => {
+                c.send("354 Los\r\n").await?;
+                let mut data = Vec::new();
+                loop {
+                    let Some(l) = c.line().await? else {
+                        return Ok(());
+                    };
+                    if l == "." {
+                        break;
+                    }
+                    let l = l.strip_prefix('.').unwrap_or(&l);
+                    data.extend_from_slice(l.as_bytes());
+                    data.extend_from_slice(b"\r\n");
+                }
+                shared.lock().unwrap().messages.push(Received {
+                    from: from.take().unwrap_or_default(),
+                    rcpts: std::mem::take(&mut rcpts),
+                    data,
+                });
+                if c.cfg.drop_after_data {
+                    return Ok(());
+                }
+                c.send("250 2.0.0 Angenommen\r\n").await?;
+            }
+            "RSET" => {
+                from = None;
+                rcpts.clear();
+                c.send("250 OK\r\n").await?;
+            }
+            "NOOP" => c.send("250 OK\r\n").await?,
             "QUIT" => {
                 c.send("221 Tschüss\r\n").await?;
                 return Ok(());

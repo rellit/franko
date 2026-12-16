@@ -1,0 +1,597 @@
+//! Verfassen-Fenster (M10) nach `docs/design/screens/franko-verfassen.png`: Leiste mit Senden
+//! und Anhängen, Von (Identität mit Kontofarbe), An/Cc/Bcc als Chips mit Vorschlägen, Hinweise,
+//! Betreff, Modus *Nur Text*/*Formatiert* mit Formatleiste, Editor, Anhänge und Sicherungsstand.
+//!
+//! Signieren, Verschlüsseln, Sprache und Signatur kommen mit M11/M12.
+
+use std::fmt;
+
+use franko_core::account::{Account, EditorMode};
+use iced::widget::text_editor::{self, Binding, KeyPress};
+use iced::widget::{
+    Space, button, center, column, container, opaque, pick_list, row, stack, text_editor as editor,
+    text_input,
+};
+use iced::{Alignment, Background, Border, Color, Element, Length, keyboard, window};
+
+use super::{Ui, markdown, style};
+use crate::app::{CloseChoice, ComposeMsg, Composer, Message, compose_ids as ids};
+use crate::compose::{self, Field, Format};
+use crate::icons::Icon;
+
+pub const SEND: &str = "Senden";
+pub const ATTACH: &str = "Anhängen";
+pub const FROM: &str = "Von";
+pub const SUBJECT: &str = "Betreff";
+pub const CC_BCC: &str = "Cc / Bcc";
+pub const PLAIN: &str = "Nur Text";
+pub const FORMATTED: &str = "Formatiert";
+pub const MARKDOWN_HINT: &str = "Markdown · wird als Text und HTML versendet";
+pub const PLAIN_HINT: &str = "Wird als reiner Text versendet";
+pub const SEND_ANYWAY: &str = "Trotzdem senden";
+pub const FORWARD_INLINE: &str = "Im Text";
+pub const FORWARD_ATTACHED: &str = "Als Anhang";
+pub const SAVED: &str = "Entwurf gespeichert";
+pub const CLOSE_TITLE: &str = "Entwurf behalten?";
+pub const CLOSE_TEXT: &str = "Der Entwurf wird im Ordner Entwürfe abgelegt; dort kannst du ihn später \
+                              mit einem Doppelklick weiter schreiben.";
+pub const KEEP: &str = "Entwurf behalten";
+pub const DISCARD: &str = "Verwerfen";
+pub const CONTINUE: &str = "Weiter schreiben";
+pub const ADDRESS_PLACEHOLDER: &str = "Name oder Adresse";
+
+/// Eine Identität in der Auswahl „Von“.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityChoice {
+    pub index: usize,
+    pub label: String,
+    pub color: usize,
+}
+
+impl fmt::Display for IdentityChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+/// Auswahl „Von“: alle Identitäten aller Konten.
+pub fn identity_choices(accounts: &[Account]) -> Vec<IdentityChoice> {
+    compose::identities(accounts)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, (a, i))| {
+            let account = accounts.get(a)?;
+            let identity = account.identities.get(i)?;
+            let label = if identity.name.trim().is_empty() {
+                identity.address.clone()
+            } else {
+                format!("{}  <{}>", identity.name, identity.address)
+            };
+            Some(IdentityChoice {
+                index,
+                label,
+                color: account.color,
+            })
+        })
+        .collect()
+}
+
+/// Was das Fenster neben dem Zustand braucht.
+pub struct ComposeCtx<'a> {
+    pub accounts: &'a [Account],
+    /// „Entwurf gespeichert · 10:12“.
+    pub saved: Option<String>,
+}
+
+pub fn view<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    c: &'a Composer,
+    ctx: ComposeCtx<'a>,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let msg = move |m: ComposeMsg| Message::Compose(window, m);
+    let pad = ui.gap(4);
+
+    // Leiste oben.
+    let send = button(
+        row![
+            ui.icon(Icon::Send, t.size.icon_regular, p.on_accent),
+            ui.text(SEND, scale.list_unread, p.on_accent),
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center),
+    )
+    .padding([ui.gap(1) + 2.0, ui.gap(3)])
+    .on_press_maybe((!c.sending).then(|| msg(ComposeMsg::Send)))
+    .style(style::primary_button(p, t.radius.medium));
+    let attach = ui.tip(
+        button(
+            row![
+                ui.icon(Icon::Paperclip, t.size.icon_regular, p.text_secondary),
+                ui.text(ATTACH, scale.list, p.text),
+            ]
+            .spacing(ui.gap(1))
+            .align_y(Alignment::Center),
+        )
+        .padding([ui.gap(1) + 2.0, ui.gap(2)])
+        .on_press(msg(ComposeMsg::Attach))
+        .style(style::flat_button(p, t.radius.small)),
+        "Dateien anhängen (oder auf das Fenster ziehen)",
+    );
+    let mut bar = row![send, ui.vline().height(24), attach]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center);
+    if let Some(fw) = &c.forwarded {
+        let toggle = |label: &'a str, attached: bool| {
+            let active = fw.attached == attached;
+            button(ui.text(
+                label,
+                scale.meta,
+                if active {
+                    p.accent_text
+                } else {
+                    p.text_secondary
+                },
+            ))
+            .padding([ui.gap(0), ui.gap(2)])
+            .on_press(msg(ComposeMsg::ForwardAttached(attached)))
+            .style(style::toggle_button(p, active, t.radius.small))
+        };
+        bar = bar.push(Space::new().width(Length::Fill)).push(
+            container(
+                row![
+                    toggle(FORWARD_INLINE, false),
+                    toggle(FORWARD_ATTACHED, true)
+                ]
+                .spacing(2),
+            )
+            .padding(2)
+            .style(style::card(p.background, p.border_soft, t.radius.small)),
+        );
+    }
+    let bar = container(bar)
+        .padding([ui.gap(2), pad])
+        .width(Length::Fill)
+        .style(style::fill(p.sidebar));
+
+    // Kopfzeilen.
+    let label_width = 72.0;
+    let label =
+        move |s: &'a str| container(ui.text(s, scale.list, p.text_secondary)).width(label_width);
+    let choices = identity_choices(ctx.accounts);
+    let selected = compose::identities(ctx.accounts)
+        .iter()
+        .position(|(a, i)| {
+            ctx.accounts.get(*a).map(|acc| &acc.id) == c.draft.account.as_ref()
+                && *i == c.draft.identity
+        })
+        .and_then(|n| choices.get(n).cloned());
+    let dot_color = selected.as_ref().map_or(p.text_tertiary, |s| {
+        super::main_window::account_color(ui, s.color)
+    });
+    let from = row![
+        label(FROM),
+        container(
+            row![
+                container(Space::new().width(8).height(8)).style(move |_: &iced::Theme| {
+                    container::Style {
+                        background: Some(Background::Color(dot_color)),
+                        border: Border {
+                            radius: 4.0.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }
+                }),
+                pick_list(choices, selected, move |choice: IdentityChoice| {
+                    msg(ComposeMsg::From(choice.index))
+                })
+                .text_size(scale.list.size)
+                .padding([ui.gap(1), ui.gap(2)])
+                .style(style::select(p, t.radius.medium))
+                .menu_style(style::menu(p, t.radius.small)),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center)
+        ),
+    ]
+    .align_y(Alignment::Center);
+
+    let mut head = column![from, ui.hline_soft()].spacing(ui.gap(2));
+    let fields: &[Field] = if c.draft.show_cc {
+        &Field::ALL
+    } else {
+        &[Field::To]
+    };
+    for field in fields {
+        head = head.push(address_row(ui, window, c, *field, label_width));
+        if c.suggest_field == Some(*field) && !c.suggestions.is_empty() {
+            head = head.push(suggestions(ui, window, c, *field, label_width));
+        }
+        head = head.push(ui.hline_soft());
+    }
+    // „Trotzdem senden“ einmal, am letzten Hinweis.
+    for (n, w) in c.warnings.iter().enumerate() {
+        let last = n + 1 == c.warnings.len();
+        head = head.push(banner(
+            ui,
+            w.text(),
+            last.then(|| msg(ComposeMsg::SendAnyway)),
+        ));
+    }
+    if let Some(problem) = &c.problem {
+        head = head.push(
+            container(ui.text(problem.as_str(), scale.list, p.danger)).padding([ui.gap(1), 0.0]),
+        );
+    }
+    let subject = row![
+        label(SUBJECT),
+        text_input("", &c.draft.subject)
+            .id(ids::SUBJECT)
+            .on_input(move |s| msg(ComposeMsg::Subject(s)))
+            .on_submit(msg(ComposeMsg::SubjectSubmit))
+            .size(scale.preview_subject.size)
+            .font(style::font_for_weight(scale.preview_subject.weight))
+            .padding([ui.gap(1), 0.0])
+            .style(style::bare_input(p)),
+    ]
+    .align_y(Alignment::Center);
+    head = head.push(subject).push(ui.hline_soft());
+
+    // Modus und Formatleiste.
+    let formatted = c.draft.mode == EditorMode::Formatted;
+    let mode = |label: &'a str, m: EditorMode| {
+        let active = c.draft.mode == m;
+        button(ui.text(
+            label,
+            if active {
+                scale.list_unread
+            } else {
+                scale.list
+            },
+            if active { p.text } else { p.text_secondary },
+        ))
+        .padding([ui.gap(1), ui.gap(2)])
+        .on_press(msg(ComposeMsg::Mode(m)))
+        .style(style::toggle_button(p, active, t.radius.small))
+    };
+    let mut tools = row![
+        container(
+            row![
+                mode(PLAIN, EditorMode::Plain),
+                mode(FORMATTED, EditorMode::Formatted)
+            ]
+            .spacing(2)
+        )
+        .padding(2)
+        .style(style::card(p.field, p.border_soft, t.radius.medium)),
+    ]
+    .spacing(ui.gap(1))
+    .align_y(Alignment::Center);
+    if formatted {
+        let fmt_button = |glyph: &'a str, tip: &'a str, format: Format| {
+            ui.tip(
+                button(container(ui.text(glyph, scale.list_unread, p.text_secondary)).center_x(20))
+                    .padding([ui.gap(1), ui.gap(1)])
+                    .on_press(msg(ComposeMsg::Format(format)))
+                    .style(style::flat_button(p, t.radius.small)),
+                tip,
+            )
+        };
+        tools = tools
+            .push(Space::new().width(ui.gap(2)))
+            .push(fmt_button("B", "Fett (Strg+B)", Format::Bold))
+            .push(fmt_button("I", "Kursiv (Strg+I)", Format::Italic))
+            .push(fmt_button("•", "Aufzählung", Format::Bullets))
+            .push(fmt_button("1.", "Nummerierte Liste", Format::Numbers))
+            .push(fmt_button("“", "Zitat", Format::Quote))
+            .push(
+                ui.tip(
+                    button(ui.icon(Icon::ExternalLink, t.size.icon_small, p.text_secondary))
+                        .padding([ui.gap(1) + 2.0, ui.gap(1) + 2.0])
+                        .on_press(msg(ComposeMsg::Format(Format::Link)))
+                        .style(style::flat_button(p, t.radius.small)),
+                    "Link (Strg+K)",
+                ),
+            );
+    }
+    tools = tools.push(Space::new().width(Length::Fill)).push(ui.text(
+        if formatted { MARKDOWN_HINT } else { PLAIN_HINT },
+        scale.meta,
+        p.text_tertiary,
+    ));
+    let head = column![head, tools].spacing(ui.gap(2));
+
+    // Editor.
+    let editor = editor(&c.editor)
+        .id(ids::EDITOR)
+        .placeholder("Text")
+        .on_action(move |a| msg(ComposeMsg::Edit(a)))
+        .highlight_with::<markdown::Markdown>(formatted, markdown::format)
+        .key_binding(move |kp| key_binding(window, formatted, kp))
+        .size(scale.mail_body.size)
+        .height(Length::Fill)
+        .padding([ui.gap(3), pad])
+        .style(move |_, _| text_editor::Style {
+            background: Background::Color(p.background),
+            border: Border::default(),
+            placeholder: p.text_tertiary,
+            value: p.text,
+            selection: p.selection,
+        });
+
+    // Anhänge und Sicherungsstand.
+    let mut files = row![].spacing(ui.gap(2)).align_y(Alignment::Center);
+    for f in &c.draft.files {
+        let file = f.file;
+        files = files.push(
+            container(
+                row![
+                    ui.icon(Icon::Paperclip, t.size.icon_small, p.text_secondary),
+                    ui.text(f.name.as_str(), scale.list, p.text),
+                    ui.text(compose::human_size(f.size), scale.meta, p.text_secondary),
+                    ui.tip(
+                        button(ui.icon(Icon::X, t.size.icon_small, p.text_secondary))
+                            .padding(2)
+                            .on_press(msg(ComposeMsg::RemoveFile(file)))
+                            .style(style::flat_button(p, t.radius.small)),
+                        "Anhang entfernen",
+                    ),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            )
+            .padding([ui.gap(1), ui.gap(2)])
+            .style(style::card(p.background, p.border, t.radius.medium)),
+        );
+    }
+    let has_saved = ctx.saved.is_some();
+    let saved = ctx
+        .saved
+        .map(|at| ui.text(format!("{SAVED} · {at}"), scale.meta, p.text_tertiary));
+    let mut foot = row![files.wrap()]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center);
+    foot = foot.push(Space::new().width(Length::Fill));
+    if let Some(saved) = saved {
+        foot = foot.push(saved);
+    }
+
+    let mut page = column![
+        bar,
+        ui.hline(),
+        container(head).padding([ui.gap(3), pad]),
+        ui.hline(),
+        editor,
+    ];
+    if !c.draft.files.is_empty() || has_saved {
+        page = page
+            .push(ui.hline())
+            .push(container(foot).padding([ui.gap(2), pad]));
+    }
+    let page: Element<'a, Message> = container(page)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(style::surface(p.background, p.text))
+        .into();
+    if c.closing {
+        stack![page, close_dialog(ui, window)].into()
+    } else {
+        page
+    }
+}
+
+/// Tasten im Editor: Strg+Enter sendet, Strg+B/I/K formatieren (nur *Formatiert*).
+fn key_binding(window: window::Id, formatted: bool, kp: KeyPress) -> Option<Binding<Message>> {
+    let msg = move |m: ComposeMsg| Some(Binding::Custom(Message::Compose(window, m)));
+    if kp.modifiers.command() && !kp.modifiers.alt() {
+        match kp.key.as_ref() {
+            keyboard::Key::Named(keyboard::key::Named::Enter) => return msg(ComposeMsg::Send),
+            keyboard::Key::Character(c) if formatted && !kp.modifiers.shift() => {
+                let format = match c {
+                    "b" | "B" => Some(Format::Bold),
+                    "i" | "I" => Some(Format::Italic),
+                    "k" | "K" => Some(Format::Link),
+                    _ => None,
+                };
+                if let Some(format) = format {
+                    return msg(ComposeMsg::Format(format));
+                }
+            }
+            _ => {}
+        }
+    }
+    Binding::from_key_press(kp)
+}
+
+/// Zeile eines Empfängerfelds: Chips, Eingabe, rechts „Cc / Bcc“.
+fn address_row<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    c: &'a Composer,
+    field: Field,
+    label_width: f32,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let msg = move |m: ComposeMsg| Message::Compose(window, m);
+    let mut chips = row![].spacing(ui.gap(1)).align_y(Alignment::Center);
+    for (i, chip) in c.draft.recipients[field.index()].iter().enumerate() {
+        let valid = compose::is_valid(chip);
+        let (name, email) = compose::chip_parts(chip);
+        let mut inner = row![ui.text(name, scale.list, p.text)]
+            .spacing(ui.gap(1))
+            .align_y(Alignment::Center);
+        if let Some(email) = email {
+            inner = inner.push(ui.text(email, scale.meta, p.text_secondary));
+        }
+        inner = inner.push(
+            button(ui.icon(Icon::X, t.size.icon_small, p.text_secondary))
+                .padding(1)
+                .on_press(msg(ComposeMsg::RemoveChip(field, i)))
+                .style(style::flat_button(p, t.radius.small)),
+        );
+        let (background, border) = if valid {
+            (p.field, p.border)
+        } else {
+            (p.warning_background, p.warning)
+        };
+        let chip: Element<'a, Message> = container(inner)
+            .padding([ui.gap(0) + 1.0, ui.gap(2)])
+            .style(style::card(background, border, 999.0))
+            .into();
+        chips = chips.push(if valid {
+            chip
+        } else {
+            ui.tip(chip, "Keine gültige Adresse")
+        });
+    }
+    chips = chips.push(
+        text_input(
+            if c.draft.recipients[field.index()].is_empty() {
+                ADDRESS_PLACEHOLDER
+            } else {
+                ""
+            },
+            &c.inputs[field.index()],
+        )
+        .id(ids::field(field))
+        .on_input(move |s| msg(ComposeMsg::Input(field, s)))
+        .on_submit(msg(ComposeMsg::Submit(field)))
+        .size(scale.list.size)
+        .padding([ui.gap(1), 0.0])
+        .width(240)
+        .style(style::bare_input(p)),
+    );
+    let mut line = row![
+        container(ui.text(field.label(), scale.list, p.text_secondary)).width(label_width),
+        container(chips.wrap().vertical_spacing(ui.gap(1))).width(Length::Fill),
+    ]
+    .spacing(0)
+    .align_y(Alignment::Center);
+    if field == Field::To {
+        line = line.push(
+            button(ui.text(CC_BCC, scale.list_unread, p.accent_text))
+                .padding([ui.gap(0), ui.gap(1)])
+                .on_press(msg(ComposeMsg::ToggleCc))
+                .style(style::flat_button(p, t.radius.small)),
+        );
+    }
+    line.into()
+}
+
+/// Vorschläge unter einem Feld; der hervorgehobene wird mit Enter/Tab übernommen.
+fn suggestions<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    c: &'a Composer,
+    field: Field,
+    label_width: f32,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let mut list = column![].spacing(2);
+    for (i, k) in c.suggestions.iter().enumerate() {
+        let active = i == c.highlighted;
+        let mut line = row![].spacing(ui.gap(2)).align_y(Alignment::Center);
+        if let Some(name) = &k.name {
+            line = line.push(ui.text(name.as_str(), scale.list, p.text));
+        }
+        line = line.push(ui.text(k.email.as_str(), scale.meta, p.text_secondary));
+        list = list.push(
+            button(line)
+                .width(Length::Fill)
+                .padding([ui.gap(1), ui.gap(2)])
+                .on_press(Message::Compose(window, ComposeMsg::Pick(field, i)))
+                .style(style::toggle_button(p, active, t.radius.small)),
+        );
+    }
+    row![
+        Space::new().width(label_width),
+        container(list)
+            .padding(ui.gap(1))
+            .max_width(520)
+            .style(style::card(p.background, p.border, t.radius.medium)),
+    ]
+    .into()
+}
+
+/// Hinweis vor dem Senden mit „Trotzdem senden“.
+fn banner<'a>(ui: Ui<'a>, text: String, action: Option<Message>) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let mut line = row![
+        ui.icon(Icon::TriangleAlert, t.size.icon_regular, p.warning_text),
+        container(ui.text(text, scale.list, p.warning_text)).width(Length::Fill),
+    ]
+    .spacing(ui.gap(2))
+    .align_y(Alignment::Center);
+    if let Some(action) = action {
+        line = line.push(
+            button(ui.text(SEND_ANYWAY, scale.list_unread, p.warning_text))
+                .padding([ui.gap(1), ui.gap(3)])
+                .on_press(action)
+                .style(style::secondary_button(p, t.radius.medium)),
+        );
+    }
+    container(line)
+        .padding([ui.gap(2), ui.gap(3)])
+        .width(Length::Fill)
+        .style(style::card(
+            p.warning_background,
+            p.warning_background,
+            t.radius.medium,
+        ))
+        .into()
+}
+
+/// Rückfrage beim Schließen eines Fensters mit Inhalt.
+fn close_dialog<'a>(ui: Ui<'a>, window: window::Id) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let choice = move |c: CloseChoice| Message::Compose(window, ComposeMsg::Close(c));
+    let buttons = row![
+        button(ui.text(DISCARD, scale.list, p.danger))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press(choice(CloseChoice::Discard))
+            .style(style::flat_button(p, t.radius.medium)),
+        Space::new().width(Length::Fill),
+        button(ui.text(CONTINUE, scale.list, p.text))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press(choice(CloseChoice::Cancel))
+            .style(style::secondary_button(p, t.radius.medium)),
+        button(ui.text(KEEP, scale.list_unread, p.on_accent))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press(choice(CloseChoice::Keep))
+            .style(style::primary_button(p, t.radius.medium)),
+    ]
+    .spacing(ui.gap(2))
+    .align_y(Alignment::Center);
+    let dialog = container(
+        column![
+            ui.text(CLOSE_TITLE, scale.section, p.text),
+            ui.text(CLOSE_TEXT, scale.list, p.text_secondary),
+            buttons,
+        ]
+        .spacing(ui.gap(3)),
+    )
+    .padding(ui.gap(4))
+    .max_width(480)
+    .style(style::card(p.background, p.border, t.radius.large));
+    opaque(
+        center(dialog).style(move |_: &iced::Theme| container::Style {
+            background: Some(Background::Color(Color {
+                a: 0.35,
+                ..Color::BLACK
+            })),
+            ..container::Style::default()
+        }),
+    )
+}

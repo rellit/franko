@@ -294,6 +294,7 @@ impl Wizard {
                 name,
                 address,
                 reply_to: None,
+                ..Identity::default()
             }],
             ..Account::default()
         };
