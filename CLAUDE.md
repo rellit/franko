@@ -100,6 +100,7 @@ Plattformpfade kommen aus `etcetera` statt `directories` (MPL-2.0 über `option-
 - Die Hilfe enthält derzeit den **geplanten** V1-Stand. Abschnitte, die noch nicht implementiert sind, bleiben stehen, bis der Meilenstein sie umsetzt; der Hinweis „in Entwicklung“ auf der Startseite fällt mit M15.
 - Wo das Konzept schweigt, hat die Hilfe UI-Namen, Kürzel und Pfade festgelegt. Diese stehen in `docs/plan/HILFE-ANNAHMEN.md`: entweder so umsetzen oder Hilfe und Liste im selben PR anpassen.
 - Interne Links immer **relativ** (`../../referenz/tastenkuerzel/`), nie mit `/franko/` am Anfang, damit `base` änderbar bleibt. Vor dem Merge: `npm run build` in `site/` muss durchlaufen.
+- **Sitemap mitpflegen:** Starlight erzeugt `sitemap-index.xml` aus allen Seiten, `site/src/pages/robots.txt.ts` verweist aus `site` heraus darauf. Nie eine Sitemap oder robots.txt von Hand anlegen. `npm run build` ruft `site/scripts/check-sitemap.mjs` auf und bricht ab, wenn eine Seite fehlt, die Sitemap ins Leere zeigt oder eine fremde Domain enthält. Seiten außerhalb von `src/content/docs/` (z. B. `src/pages/*.astro`) landen ebenfalls in der Sitemap; soll eine Seite nicht in Suchmaschinen, bekommt sie `noindex` und fehlt dann zu Recht. Bei Domainwechsel nur `site` ändern und Tim darauf hinweisen, dass er die neue Sitemap in der Google Search Console einreicht.
 
 ## Annahmen, die zu prüfen sind
 
