@@ -4,10 +4,12 @@
 //! Headless-Tests die Ansichten prüfen können.
 
 pub mod app;
+pub mod dates;
 pub mod folders;
 pub mod icons;
 pub mod logging;
 pub mod paths;
+pub mod reader;
 pub mod settings_file;
 pub mod sync;
 pub mod theme;

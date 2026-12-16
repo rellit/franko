@@ -18,6 +18,10 @@ Die Anwenderhilfe in `site/` beschreibt den geplanten V1-Stand. An einigen Stell
 - [ ] OAuth2 mit eigenen Endpunkten unter **Server → Anmeldung → OAuth2 → Erweitert** (M13).
 - [ ] Einstellung **Synchronisation** mit Abfrageintervall und Zahl der Verbindungen pro Konto (M03/M14). M03: Werte je Konto in `settings.toml` (`[account.sync]`: `prefetch-days` 30, `poll-interval-secs` 300, `max-connections` 2) und in der Engine wirksam; Hilfe nennt die Standardwerte und dass bei 1 Verbindung Push entfällt. Offen: die Einstellungsseite (M14).
 - [x] Hinweise unter dem Konto in der Ordnerleiste: „Offline – Franko versucht es weiter“, „Anmeldung abgelehnt“ mit Knopf **Passwort eingeben**, „Zertifikat nicht vertrauenswürdig“ (M03, `hilfe/fehlerbehebung.md`).
+- [x] Lesen (M04): Kopf mit **Details** / **Quelltext** (zweiter Klick zurück), **Als Datei speichern** im Quelltext; Anhangleiste: Klick öffnet, Pfeilsymbol **Speichern unter …**, **Alle speichern** (Namenskonflikt → „(2)“); eingebettete Mails per Klick auf „Weitergeleitete Nachricht“ aufklappen; Statuszeile mit Linkziel (`lesen/mails-lesen.md`).
+- [x] **Einstellungen → Lesen** (M04, vorläufige Seite): **Als gelesen markieren** mit *Sofort beim Anzeigen*, *Nach 2 Sekunden*, *Nach 5 Sekunden*, *Nie automatisch*; **Schrift für Textmails** proportional oder feste Zeichenbreite (`settings.toml`: `[reading] mark-read`, `monospace`).
+- [x] Mail-Fenster (M04): Knöpfe **Vorherige Mail** / **Nächste Mail**, ↑/↓ blättern in der Listenreihenfolge beim Öffnen, **Esc** schließt. Liste: Bild↑/Bild↓, Pos1/Ende (`referenz/tastenkuerzel.md`).
+- [ ] Mail-Fenster mit eigener Aktionsleiste (`erste-schritte/oberflaeche.md`, M08); Bild-Vorschauen in der Anhangleiste (Konzept „Bild-Thumbnails“, `lesen/mails-lesen.md` nennt sie nicht mehr).
 - [ ] Update-Hinweis beim Start, abschaltbar unter **Einstellungen → Allgemein** (M15).
 
 ## Einstellungsseiten (M14)

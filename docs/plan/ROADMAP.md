@@ -34,7 +34,7 @@ flowchart LR
 | [M01](meilensteine/M01-spikes.md) | Spikes | Entscheidungen zu HTML-Engine, IMAP-Bibliothek, Liste, Drag & Drop, Mehrfenster, Rechtschreib-APIs, Krypto als ADRs | fertig (HTML-Engine und MPL-Fragen warten auf Entscheidung des Maintainers) |
 | [M02](meilensteine/M02-konten-verbindung.md) | Konten & Verbindung | Konto anlegen, Verbindung testen (TLS, STARTTLS, SASL), Passwort im Schlüsselbund, Zertifikatsdialog | fertig (manuelle Prüfung mit echten Konten steht aus) |
 | [M03](meilensteine/M03-sync-cache.md) | Sync & Cache | Ordner und Mails landen im Cache, Push per IDLE, Offline-Start aus dem Cache | fertig (manuelle Prüfung mit echtem Konto steht aus) |
-| [M04](meilensteine/M04-lesen.md) | Lesen | Ordnerbaum, Liste, Vorschau für Text-Mails, Anhänge, Quelltext, Mail im eigenen Fenster | offen |
+| [M04](meilensteine/M04-lesen.md) | Lesen | Ordnerbaum, Liste, Vorschau für Text-Mails, Anhänge, Quelltext, Mail im eigenen Fenster | fertig |
 | [M05](meilensteine/M05-html.md) | HTML & externe Inhalte | HTML-Mails sicher dargestellt, Bilder nur nach Freigabe | offen |
 | [M06](meilensteine/M06-threads.md) | Threads | Konversationen in der Liste und in der Vorschau | offen |
 | [M07](meilensteine/M07-sonderordner.md) | Sonderordner-Rollen | Rollen mit mehreren Quellordnern und Default, gemeinsamer Posteingang, Einstellungsseite | offen |

@@ -20,6 +20,7 @@ franko-imap.workspace = true
 franko-smtp.workspace = true
 franko-secrets.workspace = true
 franko-store.workspace = true
+franko-mime.workspace = true
 iced = { workspace = true, features = ["wgpu", "tiny-skia", "crisp", "thread-pool", "linux-theme-detection", "x11", "wayland", "svg", "tokio", "advanced"] }
 anyhow.workspace = true
 thiserror.workspace = true
@@ -32,7 +33,10 @@ tracing-appender.workspace = true
 etcetera = "0.11"
 rand.workspace = true
 zeroize.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "time"] }
+jiff.workspace = true
+opener.workspace = true
+rfd.workspace = true
 
 [dev-dependencies]
 iced_test.workspace = true

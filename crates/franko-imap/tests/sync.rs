@@ -714,3 +714,66 @@ fn proc_status(key: &str) -> u64 {
         .and_then(|v| v.trim_end_matches(" kB").trim().parse().ok())
         .unwrap_or(0)
 }
+
+/// M04: Inhalte außerhalb des Vorab-Zeitraums kommen beim Öffnen – sofort, wenn online, sonst
+/// nach dem Verbinden.
+#[tokio::test]
+async fn bodies_are_fetched_on_demand() {
+    let server = MockServer::start(MockConfig::default()).await;
+    let old = server.append(
+        "INBOX",
+        &sample_mail("Alt", "a@example.org", "Alter Inhalt"),
+        &[],
+        now() - 400 * 86_400,
+    );
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(2, 300));
+    engine.synced().await;
+    let inbox = folder(&store, "INBOX").id;
+    assert_eq!(
+        store.body(inbox, old).unwrap(),
+        None,
+        "älter als der Vorab-Zeitraum"
+    );
+
+    engine.handle.send(EngineCommand::FetchBody(inbox, old));
+    engine
+        .until(
+            5,
+            |e| matches!(e, Event::BodyLoaded(f, u) if *f == inbox && *u == old),
+        )
+        .await;
+    let body = store.body(inbox, old).unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("Alter Inhalt"));
+
+    // Gibt es die Mail nicht (mehr), sagt die Engine das.
+    engine.handle.send(EngineCommand::FetchBody(inbox, 999));
+    engine
+        .until(5, |e| matches!(e, Event::BodyMissing(_, 999)))
+        .await;
+
+    // Offline angefordert: kommt nach dem Wiederverbinden.
+    let older = server.append(
+        "INBOX",
+        &sample_mail("Älter", "b@example.org", "Noch älter"),
+        &[],
+        now() - 500 * 86_400,
+    );
+    engine.handle.send(EngineCommand::SyncNow);
+    engine.synced().await;
+    server.set_reachable(false);
+    engine.handle.send(EngineCommand::SyncNow);
+    engine
+        .until(10, |e| matches!(e, Event::Offline { .. }))
+        .await;
+    engine.handle.send(EngineCommand::FetchBody(inbox, older));
+    server.set_reachable(true);
+    engine
+        .until(
+            10,
+            |e| matches!(e, Event::BodyLoaded(f, u) if *f == inbox && *u == older),
+        )
+        .await;
+    assert!(store.body(inbox, older).unwrap().is_some());
+    engine.stop().await;
+}

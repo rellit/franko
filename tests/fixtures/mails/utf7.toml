@@ -1,0 +1,4 @@
+subject = "UTF-7"
+from = "sieben@example.org"
+text_contains = ["Hallo Gruß – ☺ Ende"]
+attachments = []

@@ -1,0 +1,35 @@
+From: tief@example.org
+Subject: Verschachtelt
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="a"
+
+--a
+Content-Type: multipart/alternative; boundary="b"
+
+--b
+Content-Type: text/plain; charset=utf-8
+
+Text in der Tiefe.
+--b
+Content-Type: multipart/related; boundary="c"
+
+--c
+Content-Type: text/html; charset=utf-8
+
+<p>Bild: <img src="cid:punkt@example.org"></p>
+--c
+Content-Type: image/png
+Content-ID: <punkt@example.org>
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9
+awAAAABJRU5ErkJggg==
+--c--
+--b--
+--a
+Content-Type: application/pdf; name="rechnung.pdf"
+Content-Disposition: attachment
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQK
+--a--

@@ -32,6 +32,8 @@ pub struct Settings {
     pub version: u32,
     /// Darstellung.
     pub appearance: Appearance,
+    /// Lesen.
+    pub reading: Reading,
     /// Konten in der Reihenfolge des Ordnerbaums. Passwörter stehen nie hier, sondern im
     /// Schlüsselbund.
     #[serde(rename = "account", skip_serializing_if = "Vec::is_empty")]
@@ -43,6 +45,7 @@ impl Default for Settings {
         Self {
             version: SETTINGS_VERSION,
             appearance: Appearance::default(),
+            reading: Reading::default(),
             accounts: Vec::new(),
         }
     }
@@ -82,6 +85,48 @@ impl Settings {
 pub struct Appearance {
     /// Farbschema: wie das System, hell oder dunkel.
     pub color_scheme: ColorScheme,
+}
+
+/// Einstellungsseite „Lesen“.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Reading {
+    /// Wann eine angezeigte Mail als gelesen gilt.
+    pub mark_read: MarkRead,
+    /// Textmails in einer Schrift mit fester Zeichenbreite zeigen.
+    pub monospace: bool,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        Self {
+            mark_read: MarkRead::Immediately,
+            monospace: false,
+        }
+    }
+}
+
+/// Wann eine angezeigte Mail als gelesen markiert wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MarkRead {
+    /// Sobald sie angezeigt wird (Default).
+    Immediately,
+    /// Wenn sie so viele Sekunden angezeigt bleibt.
+    AfterSeconds(u32),
+    /// Nie automatisch, nur mit „Gelesen“ (M).
+    Never,
+}
+
+impl MarkRead {
+    /// Wartezeit in Sekunden; `None` = nie.
+    pub fn delay_secs(self) -> Option<u32> {
+        match self {
+            Self::Immediately => Some(0),
+            Self::AfterSeconds(s) => Some(s),
+            Self::Never => None,
+        }
+    }
 }
 
 /// Farbschema laut Einstellungen.
@@ -195,6 +240,31 @@ mod tests {
         });
         assert_eq!(s.next_account_color(8), 1);
         assert_eq!(s.next_account_color(0), 0);
+    }
+
+    #[test]
+    fn mark_read_roundtrips() {
+        let mut s = Settings::default();
+        assert_eq!(s.reading.mark_read.delay_secs(), Some(0));
+        for value in [
+            MarkRead::AfterSeconds(3),
+            MarkRead::Never,
+            MarkRead::Immediately,
+        ] {
+            s.reading.mark_read = value;
+            let back = Settings::from_toml(&s.to_toml().unwrap()).unwrap();
+            assert_eq!(back.reading.mark_read, value);
+        }
+        let text = "version = 1\n[reading]\nmark-read = { after-seconds = 2 }\n";
+        assert_eq!(
+            Settings::from_toml(text)
+                .unwrap()
+                .reading
+                .mark_read
+                .delay_secs(),
+            Some(2)
+        );
+        assert_eq!(MarkRead::Never.delay_secs(), None);
     }
 
     #[test]

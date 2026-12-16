@@ -7,7 +7,7 @@ exclude = ["spikes"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.98"
 license = "MIT"
 authors = ["Tim Haller"]
 repository = "https://github.com/rellit/franko"
@@ -21,6 +21,7 @@ franko-imap = { path = "crates/franko-imap" }
 franko-smtp = { path = "crates/franko-smtp" }
 franko-secrets = { path = "crates/franko-secrets" }
 franko-store = { path = "crates/franko-store" }
+franko-mime = { path = "crates/franko-mime" }
 
 # UI – Iced bewusst exakt gepinnt (Upgrades als eigener Schritt)
 iced = { version = "=0.14.0", default-features = false }
@@ -47,6 +48,13 @@ x509-cert = { version = "0.2", default-features = false, features = ["std"] }
 imap-proto = "0.17"
 keyring = "4.2"
 keyring-core = "1.1"
+
+# Lesen (M04): MIME-Parser (Apache-2.0/MIT), Zeitzonen (MIT/Unlicense), Öffnen mit dem System, Dateidialoge
+mail-parser = { version = "1.0", features = ["full_encoding"] }
+jiff = "1.1"
+unicode-normalization = "0.1"
+opener = "0.9"
+rfd = "0.18"
 
 # Cache (M03): gebündeltes SQLite (Public Domain), rusqlite MIT
 rusqlite = { version = "0.44", features = ["bundled"] }

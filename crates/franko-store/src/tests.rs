@@ -332,3 +332,136 @@ fn lost_blob_counts_as_not_loaded() {
     assert_eq!(s.uids_without_body(inbox, 0, u32::MAX).unwrap(), vec![1]);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn mail(
+    uid: u32,
+    subject: &str,
+    from: &str,
+    flags: &[&str],
+    date: i64,
+    size: u32,
+) -> MessageHeader {
+    let mut h = header(uid, flags, date);
+    h.envelope.subject = Some(subject.into());
+    h.envelope.from[0].name = Some(from.into());
+    h.size = size;
+    if uid.is_multiple_of(2) {
+        h.structure = None;
+    }
+    h
+}
+
+#[test]
+fn list_sorts_filters_and_decodes() {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    s.sync_folder_list(&a, &[folder("INBOX")]).unwrap();
+    let f = s.folder_id(&a, "INBOX").unwrap().unwrap();
+    s.upsert_headers(
+        f,
+        &[
+            mail(
+                1,
+                "Re: Zebra",
+                "=?UTF-8?Q?=C3=96tzi?=",
+                &["\\Seen"],
+                10,
+                300,
+            ),
+            mail(2, "apfel", "bert", &[], 30, 100),
+            mail(3, "=?UTF-8?B?w4RyZ2Vy?=", "Carla", &["\\Flagged"], 20, 200),
+        ],
+    )
+    .unwrap();
+    let uids = |q: ListQuery| -> Vec<u32> {
+        let ids = s.message_ids(&[f], q).unwrap();
+        s.summaries(&ids).unwrap().iter().map(|m| m.uid).collect()
+    };
+    let q = |sort| ListQuery {
+        sort,
+        ..ListQuery::default()
+    };
+    assert_eq!(uids(q(SortKey::Date)), vec![2, 3, 1], "neueste zuerst");
+    assert_eq!(uids(q(SortKey::From)), vec![2, 3, 1], "bert, Carla, Ötzi");
+    assert_eq!(
+        uids(q(SortKey::Subject)),
+        vec![2, 3, 1],
+        "apfel, Ärger, (Re:) Zebra"
+    );
+    assert_eq!(uids(q(SortKey::Size)), vec![1, 3, 2], "größte zuerst");
+    assert_eq!(
+        uids(ListQuery {
+            reverse: true,
+            ..q(SortKey::Date)
+        }),
+        vec![1, 3, 2]
+    );
+    assert_eq!(
+        uids(ListQuery {
+            unread: true,
+            ..ListQuery::default()
+        }),
+        vec![2, 3]
+    );
+    assert_eq!(
+        uids(ListQuery {
+            flagged: true,
+            ..ListQuery::default()
+        }),
+        vec![3]
+    );
+    assert_eq!(
+        uids(ListQuery {
+            attachments: true,
+            ..ListQuery::default()
+        }),
+        vec![3, 1]
+    );
+    let ids = s.message_ids(&[f], ListQuery::default()).unwrap();
+    let rows = s.summaries(&[ids[2], 999_999, ids[0]]).unwrap();
+    assert_eq!(rows.len(), 2, "unbekannte ID fällt weg");
+    assert_eq!(rows[0].from_text, "Ötzi");
+    assert_eq!(rows[0].subject_text, "Re: Zebra");
+    assert_eq!(rows[1].folder, f);
+    assert_eq!(s.summary(ids[1]).unwrap().unwrap().subject_text, "Ärger");
+    assert!(s.message_ids(&[], ListQuery::default()).unwrap().is_empty());
+
+    s.set_body(f, 3, b"Subject: x\r\n\r\ny").unwrap();
+    assert_eq!(
+        s.body_by_id(ids[1]).unwrap().unwrap(),
+        b"Subject: x\r\n\r\ny"
+    );
+    assert_eq!(s.body_by_id(ids[0]).unwrap(), None);
+}
+
+/// Ein Cache aus M03 (Schema 1) bekommt die Listentexte beim Öffnen nachgetragen.
+#[test]
+fn old_cache_gets_texts_backfilled() {
+    let dir = std::env::temp_dir().join(format!("franko-store-v1-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    {
+        let s = Store::open(&dir).unwrap();
+        let a = account();
+        s.sync_folder_list(&a, &[folder("INBOX")]).unwrap();
+        let f = s.folder_id(&a, "INBOX").unwrap().unwrap();
+        s.upsert_headers(
+            f,
+            &[mail(1, "=?UTF-8?Q?Gr=C3=BC=C3=9Fe?=", "Anna", &[], 1, 1)],
+        )
+        .unwrap();
+        // So sähe eine Zeile aus, die M03 geschrieben hat.
+        s.conn()
+            .execute_batch(
+                "UPDATE messages SET subject_text = NULL, from_text = NULL, \
+                 subject_sort = NULL, from_sort = NULL",
+            )
+            .unwrap();
+    }
+    let s = Store::open(&dir).unwrap();
+    let f = s.folder_id(&account(), "INBOX").unwrap().unwrap();
+    let row = &s.messages(f, 0, 1).unwrap()[0];
+    assert_eq!(row.subject_text, "Grüße");
+    assert_eq!(row.from_text, "Anna");
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

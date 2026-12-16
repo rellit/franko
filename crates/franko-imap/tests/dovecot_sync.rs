@@ -207,3 +207,89 @@ async fn dovecot_basic_sync_without_condstore_and_qresync() {
     other.logout().await;
     engine.stop().await;
 }
+
+/// Flags einer Mail, wie ein anderes Programm sie sieht.
+async fn server_flags(s: &mut Session, folder: &str, uid: u32) -> String {
+    s.run_ok(Command::new("EXAMINE").astring(folder))
+        .await
+        .unwrap();
+    let done = s
+        .run(Command::new("UID FETCH").raw(&format!("{uid} (FLAGS)")))
+        .await
+        .unwrap();
+    done.untagged
+        .iter()
+        .map(|r| String::from_utf8_lossy(r.bytes()).into_owned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// M04: Lesen setzt `\Seen` über die Warteschlange am Server, „ungelesen“ entfernt es wieder;
+/// Inhalte außerhalb des Vorab-Zeitraums holt die Engine beim Öffnen.
+#[tokio::test]
+#[ignore = "braucht docker compose (tests/docker-compose.yml)"]
+async fn dovecot_seen_sync_and_body_on_demand() {
+    use franko_core::action::Action;
+    let user = user();
+    let cfg = full(&user);
+    let mut other = client(&cfg).await;
+    append(&mut other, "INBOX", "Ungelesen", "").await;
+    let old = sample_mail("Alt", "Anna <anna@example.org>", "Alter Inhalt");
+    other
+        .run_ok(
+            Command::new("APPEND")
+                .astring("INBOX")
+                .raw("() \"01-Jan-2020 10:00:00 +0000\"")
+                .string(&old),
+        )
+        .await
+        .unwrap();
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let account = common::account();
+    let mut engine = Engine::spawn(cfg.clone(), PW, &store, scope(2, 300));
+    engine.synced().await;
+    let inbox = folder(&store, "INBOX");
+    let uidvalidity = inbox.state.uidvalidity.unwrap();
+
+    // Gelesen: wie die Oberfläche – Cache sofort, Server über die Warteschlange.
+    for (add, remove, expect) in [
+        (vec!["\\Seen".to_owned()], vec![], true),
+        (vec![], vec!["\\Seen".to_owned()], false),
+    ] {
+        store.set_flags_local(inbox.id, 1, &add, &remove).unwrap();
+        store
+            .enqueue(
+                &account,
+                &Action::SetFlags {
+                    folder: "INBOX".into(),
+                    uidvalidity,
+                    uid: 1,
+                    add,
+                    remove,
+                },
+                0,
+            )
+            .unwrap();
+        engine.handle.send(EngineCommand::QueueChanged);
+        let mut seen = None;
+        for _ in 0..50 {
+            let flags = server_flags(&mut other, "INBOX", 1).await;
+            if flags.contains("\\Seen") == expect {
+                seen = Some(expect);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert_eq!(seen, Some(expect), "\\Seen am Server");
+    }
+    eventually(5, || store.queued(&account).unwrap().is_empty()).await;
+
+    // Älter als 30 Tage: kein Inhalt im Cache, bis die Oberfläche ihn anfordert.
+    assert_eq!(store.body(inbox.id, 2).unwrap(), None);
+    engine.handle.send(EngineCommand::FetchBody(inbox.id, 2));
+    eventually(5, || store.body(inbox.id, 2).unwrap().is_some()).await;
+    let body = store.body(inbox.id, 2).unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("Alter Inhalt"));
+    other.logout().await;
+    engine.stop().await;
+}

@@ -1,0 +1,579 @@
+//! M04 in der Oberfläche: Liste aus dem Cache, Vorschau, Gelesen-Status zum Server, Anhänge und
+//! Rohmail byte-genau speichern, eingebettete Mails, Inhalte auf Anforderung, Mail im eigenen
+//! Fenster mit Vor/Zurück, Tastatur, Sortierung und Schnellfilter. Gegen den Mock-IMAP-Server.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use common::{Harness, PASSWORD, account, app, image_rgba, now, secrets_with, write_png};
+use franko_app::app::{Franko, Message, Pane, ReaderMsg, SaveWhat, WindowKind};
+use franko_app::reader::{MailState, ReadView};
+use franko_app::sync::CacheLocation;
+use franko_app::ui::{mail_view, main_window};
+use franko_core::settings::MarkRead;
+use franko_imap::testing::{MockConfig, MockServer, sample_mail};
+use franko_store::SortKey;
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::window;
+
+fn fixture(name: &str) -> Vec<u8> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mails");
+    std::fs::read(dir.join(format!("{name}.eml"))).unwrap()
+}
+
+/// Wie `generate.py` den Binäranhang schreibt.
+fn binary_payload() -> Vec<u8> {
+    let mut v: Vec<u8> = (0..=255u8).collect::<Vec<_>>().repeat(40);
+    v.extend_from_slice(b"\x00\r\n\r\n.\r\nEnde");
+    v
+}
+
+struct Uids {
+    quotes: u32,
+    flowed: u32,
+    attachment: u32,
+    forwarded: u32,
+    old: u32,
+}
+
+fn setup() -> (Harness, MockServer, Uids) {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let server = rt.block_on(MockServer::start(MockConfig::default()));
+    let t = now();
+    let uids = Uids {
+        quotes: server.append("INBOX", &fixture("quotes"), &[], t - 100),
+        flowed: server.append("INBOX", &fixture("flowed"), &[], t - 200),
+        attachment: server.append("INBOX", &fixture("attachment"), &[], t - 300),
+        forwarded: server.append("INBOX", &fixture("forwarded"), &["\\Seen"], t - 400),
+        // Älter als der Vorab-Zeitraum: Inhalt kommt erst beim Öffnen.
+        old: server.append(
+            "INBOX",
+            &sample_mail("Alt", "alt@example.org", "Alter Inhalt"),
+            &["\\Seen"],
+            t - 400 * 86_400,
+        ),
+    };
+    let account = account(server.port);
+    let secrets = secrets_with(&account, PASSWORD);
+    let app = app(&account, &secrets, CacheLocation::Memory);
+    let mut h = Harness::boot(app, rt);
+    h.app.set_clock(franko_app::dates::fixed(t));
+    h.until("Liste mit allen Zeilen", |app| {
+        app.list.loaded
+            && app.list.ids.len() == 5
+            && app.list.ids.iter().all(|id| app.list.rows.contains_key(id))
+    });
+    (h, server, uids)
+}
+
+fn id_of(app: &Franko, uid: u32) -> i64 {
+    app.list
+        .ids
+        .iter()
+        .copied()
+        .find(|id| app.list.rows[id].uid == uid)
+        .unwrap()
+}
+
+fn subjects(app: &Franko) -> Vec<String> {
+    app.list
+        .ids
+        .iter()
+        .map(|id| app.list.rows[id].subject_text.clone())
+        .collect()
+}
+
+fn ready(app: &Franko, pane: Pane) -> bool {
+    app.reader(pane)
+        .is_some_and(|r| matches!(r.state, MailState::Ready(_)))
+}
+
+fn server_seen(server: &MockServer, uid: u32) -> bool {
+    server
+        .flags("INBOX", uid)
+        .unwrap_or_default()
+        .iter()
+        .any(|f| f == "\\Seen")
+}
+
+#[test]
+fn list_preview_and_seen_sync() {
+    let (mut h, server, uids) = setup();
+    assert_eq!(
+        subjects(&h.app),
+        [
+            "Re: Re: Zitate",
+            "Flowed",
+            "Anhang",
+            "Fwd: Die eigentliche Nachricht",
+            "Alt"
+        ],
+        "neueste zuerst"
+    );
+    assert_eq!(h.app.list_title(), "Posteingang");
+
+    // Lesen setzt \Seen – im Cache und über die Warteschlange am Server.
+    let quotes = id_of(&h.app, uids.quotes);
+    h.send(Message::SelectMessage(quotes));
+    h.until("Vorschau", |app| ready(app, Pane::Preview));
+    assert!(h.app.list.rows[&quotes].seen, "sofort in der Liste");
+    h.eventually("\\Seen am Server", |_| server_seen(&server, uids.quotes));
+
+    // M schaltet zurück.
+    h.send(Message::ToggleSeen);
+    assert!(!h.app.list.rows[&quotes].seen);
+    h.eventually("\\Seen am Server entfernt", |_| {
+        !server_seen(&server, uids.quotes)
+    });
+
+    // Verzögerung: erst nach der eingestellten Zeit gelesen.
+    h.send(Message::MarkReadSelected(MarkRead::AfterSeconds(1)));
+    let flowed = id_of(&h.app, uids.flowed);
+    h.send(Message::SelectMessage(flowed));
+    h.until("Flowed", |app| ready(app, Pane::Preview));
+    assert!(!h.app.list.rows[&flowed].seen, "noch nicht gelesen");
+    h.until("nach 1 s gelesen", |app| app.list.rows[&flowed].seen);
+    h.eventually("\\Seen am Server", |_| server_seen(&server, uids.flowed));
+
+    // Nie automatisch.
+    h.send(Message::MarkReadSelected(MarkRead::Never));
+    let attachment = id_of(&h.app, uids.attachment);
+    h.send(Message::SelectMessage(attachment));
+    h.until("Anhang", |app| ready(app, Pane::Preview));
+    assert!(!h.app.list.rows[&attachment].seen);
+}
+
+/// Zitatebenen 1–3 erscheinen in ihren Token-Farben; `format=flowed` ist zu Absätzen gefügt.
+#[test]
+fn quote_levels_are_colored_and_flowed_text_is_joined() {
+    let (mut h, _server, uids) = setup();
+    let quotes = id_of(&h.app, uids.quotes);
+    h.send(Message::SelectMessage(quotes));
+    h.until("Vorschau", |app| ready(app, Pane::Preview));
+
+    let tokens = franko_app::theme::Tokens::bundled().unwrap();
+    let levels: Vec<[u8; 3]> = tokens
+        .color
+        .quote_levels
+        .light
+        .iter()
+        .map(|hex| {
+            let [r, g, b, _] = franko_app::theme::parse_hex("q", hex).unwrap().into_rgba8();
+            [r, g, b]
+        })
+        .collect();
+    let palette = h.app.ui().p;
+    let snapshot = h.main_ui().snapshot(&palette.iced_theme()).unwrap();
+    if let Some(dir) = std::env::var_os("FRANKO_SNAPSHOT_DIR") {
+        write_png(&snapshot, std::path::Path::new(&dir), "lesen-zitate");
+    }
+    let dir = std::env::temp_dir().join(format!("franko-quotes-{}", std::process::id()));
+    let path = write_png(&snapshot, &dir, "zitate");
+    let (_, _, rgba) = image_rgba(&path);
+    for (level, color) in levels.iter().enumerate() {
+        let found = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|px| px[0] == color[0] && px[1] == color[1] && px[2] == color[2]);
+        assert!(found, "Zitatebene {} nicht in ihrer Farbe", level + 1);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // format=flowed: weiche Umbrüche sind zusammengefügt, harte bleiben.
+    let flowed = id_of(&h.app, uids.flowed);
+    h.send(Message::SelectMessage(flowed));
+    h.until("Flowed", |app| ready(app, Pane::Preview));
+    let loaded = h.app.preview.as_ref().unwrap().loaded().unwrap().clone();
+    let text: Vec<(u8, String)> = loaded
+        .body
+        .iter()
+        .map(|b| (b.depth, b.spans.iter().map(|(t, _)| t.as_str()).collect()))
+        .collect();
+    assert_eq!(
+        text[0],
+        (0, "Ein Absatz, derweich umbrochenist.".to_owned())
+    );
+    assert!(text.iter().any(|(d, t)| *d == 3 && t == "Ebene drei."));
+    if let Some(dir) = std::env::var_os("FRANKO_SNAPSHOT_DIR") {
+        let mut ui = h.main_ui();
+        let snapshot = ui.snapshot(&palette.iced_theme()).unwrap();
+        write_png(&snapshot, std::path::Path::new(&dir), "lesen-flowed");
+    }
+}
+
+#[test]
+fn attachments_and_source_are_saved_byte_exact() {
+    let (mut h, _server, uids) = setup();
+    let attachment = id_of(&h.app, uids.attachment);
+    h.send(Message::SelectMessage(attachment));
+    h.until("Anhang", |app| ready(app, Pane::Preview));
+    let loaded = h.app.preview.as_ref().unwrap().loaded().unwrap().clone();
+    assert_eq!(loaded.mail.attachments[0].name, "Prüfbericht Ü.bin");
+
+    let dir = std::env::temp_dir().join(format!("franko-anhang-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("bericht.bin");
+    h.send(Message::WriteFiles(
+        Pane::Preview,
+        loaded.clone(),
+        SaveWhat::Attachment(0),
+        target.clone(),
+    ));
+    h.until("gespeichert", |app| {
+        app.preview.as_ref().unwrap().note.is_some()
+    });
+    assert_eq!(std::fs::read(&target).unwrap(), binary_payload());
+
+    // Alle speichern: beide Anhänge, Namen aus der Mail.
+    h.send(Message::WriteFiles(
+        Pane::Preview,
+        loaded.clone(),
+        SaveWhat::All,
+        dir.join("alle"),
+    ));
+    h.until("alle gespeichert", |app| {
+        app.preview
+            .as_ref()
+            .unwrap()
+            .note
+            .as_deref()
+            .is_some_and(|n| n.starts_with("2 Anhänge"))
+    });
+    assert_eq!(
+        std::fs::read(dir.join("alle").join("Prüfbericht Ü.bin")).unwrap(),
+        binary_payload()
+    );
+    assert!(dir.join("alle").join("notiz.txt").exists());
+
+    // Quelltext: die Rohmail unverändert (Anzeige nur mit LF, Datei byte-genau).
+    let raw = fixture("attachment");
+    assert_eq!(loaded.raw, raw);
+    assert_eq!(
+        loaded.source,
+        String::from_utf8(raw.clone())
+            .unwrap()
+            .replace("\r\n", "\n")
+    );
+    h.send(Message::Reader(
+        Pane::Preview,
+        ReaderMsg::View(ReadView::Source),
+    ));
+    {
+        let mut ui = h.main_ui();
+        ui.find(mail_view::SAVE_SOURCE).expect("Quelltext-Ansicht");
+    }
+    let eml = dir.join("roh.eml");
+    h.send(Message::WriteFiles(
+        Pane::Preview,
+        loaded,
+        SaveWhat::Source,
+        eml.clone(),
+    ));
+    h.eventually("Rohmail gespeichert", |_| eml.exists());
+    h.eventually("Rohmail vollständig", |_| {
+        std::fs::read(&eml).is_ok_and(|b| b == raw)
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn embedded_mail_and_on_demand_body() {
+    let (mut h, _server, uids) = setup();
+    let forwarded = id_of(&h.app, uids.forwarded);
+    h.send(Message::SelectMessage(forwarded));
+    h.until("weitergeleitet", |app| ready(app, Pane::Preview));
+    h.send(Message::Reader(Pane::Preview, ReaderMsg::ToggleEmbedded(0)));
+    let r = h.app.preview.as_ref().unwrap();
+    assert!(r.expanded.contains(&0));
+    let inner = &r.loaded().unwrap().embedded[0];
+    assert!(
+        inner
+            .iter()
+            .any(|b| b.spans.iter().any(|(t, _)| t.contains("Innerer Text.")))
+    );
+
+    // Älter als der Vorab-Zeitraum: Inhalt kommt vom Server.
+    let old = id_of(&h.app, uids.old);
+    assert!(!h.app.list.rows[&old].has_body);
+    h.send(Message::SelectMessage(old));
+    h.until("vom Server geladen", |app| ready(app, Pane::Preview));
+    let text = &h.app.preview.as_ref().unwrap().loaded().unwrap().body;
+    assert!(text[0].spans[0].0.contains("Alter Inhalt"));
+
+    // Linkziel in der Statuszeile.
+    h.send(Message::Reader(
+        Pane::Preview,
+        ReaderMsg::Hover(Some("https://example.org/".into())),
+    ));
+    let mut ui = h.main_ui();
+    ui.find("https://example.org/").expect("Statuszeile");
+}
+
+#[test]
+fn mail_window_follows_list_order() {
+    let (mut h, _server, uids) = setup();
+    let ids = h.app.list.ids.clone();
+    let flowed = id_of(&h.app, uids.flowed);
+    h.send(Message::OpenWindow(flowed));
+    let window = *h.app.mail_windows.keys().next().unwrap();
+    let pane = Pane::Window(window);
+    h.until("Fenster", |app| ready(app, pane));
+    let current = |app: &Franko| app.mail_windows[&window].reader.id;
+
+    h.send(Message::Reader(pane, ReaderMsg::Next));
+    assert_eq!(current(&h.app), ids[2]);
+    h.until("nächste geladen", |app| ready(app, pane));
+    h.send(Message::Reader(pane, ReaderMsg::Previous));
+    h.send(Message::Reader(pane, ReaderMsg::Previous));
+    assert_eq!(current(&h.app), ids[0]);
+    h.send(Message::Reader(pane, ReaderMsg::Previous));
+    assert_eq!(current(&h.app), ids[0], "am Anfang bleibt es");
+
+    // Tastatur im Fenster: ↓ nächste, ↑ vorige.
+    h.send(Message::WindowOpened(window, WindowKind::Mail));
+    h.send(Message::Key(
+        window,
+        Key::Named(Named::ArrowDown),
+        Modifiers::empty(),
+    ));
+    assert_eq!(current(&h.app), ids[1]);
+    h.send(Message::Key(
+        window,
+        Key::Named(Named::ArrowUp),
+        Modifiers::empty(),
+    ));
+    assert_eq!(current(&h.app), ids[0]);
+    h.until("geladen", |app| ready(app, pane));
+    assert!(h.app.title(window).starts_with("Re: Re: Zitate"));
+    h.send(Message::WindowClosed(window));
+    assert!(h.app.mail_windows.is_empty());
+}
+
+#[test]
+fn keyboard_sort_and_filters() {
+    let (mut h, _server, _uids) = setup();
+    let main = window::Id::unique();
+    h.send(Message::WindowOpened(main, WindowKind::Main));
+    let ids = h.app.list.ids.clone();
+    let key = |k: Named| Message::Key(main, Key::Named(k), Modifiers::empty());
+
+    // ↓/↑ in der Liste, Enter öffnet ein Fenster.
+    h.send(key(Named::ArrowDown));
+    assert_eq!(h.app.list.selected, Some(ids[0]));
+    h.send(key(Named::ArrowDown));
+    h.send(key(Named::ArrowDown));
+    assert_eq!(h.app.list.selected, Some(ids[2]));
+    h.send(key(Named::ArrowUp));
+    assert_eq!(h.app.list.selected, Some(ids[1]));
+    assert_eq!(h.app.preview.as_ref().unwrap().id, ids[1]);
+    h.send(key(Named::End));
+    assert_eq!(h.app.list.selected, Some(ids[4]));
+    h.send(key(Named::Enter));
+    assert_eq!(h.app.mail_windows.len(), 1);
+
+    // Tab wechselt den Bereich; in der Ordnerleiste wählt ↓ den nächsten Eintrag.
+    h.send(key(Named::Tab));
+    h.send(key(Named::Tab));
+    assert_eq!(h.app.focus, franko_app::app::Area::Folders);
+    h.send(key(Named::ArrowDown));
+    assert_eq!(h.app.list_title(), "Gesendet");
+    h.send(key(Named::ArrowUp));
+    h.until("Posteingang wieder geladen", |app| {
+        app.list.loaded && app.list.ids.len() == 5
+    });
+
+    // Sortierung nach Betreff (ohne „Re:“/„Fwd:“, ohne Groß-/Kleinschreibung).
+    h.send(Message::SetSort(SortKey::Subject));
+    h.until("nach Betreff", |app| {
+        app.list.loaded
+            && !app.list.loading
+            && app.list.ids.iter().all(|id| app.list.rows.contains_key(id))
+    });
+    assert_eq!(
+        subjects(&h.app),
+        [
+            "Alt",
+            "Anhang",
+            "Fwd: Die eigentliche Nachricht",
+            "Flowed",
+            "Re: Re: Zitate"
+        ]
+    );
+
+    // Schnellfilter über die Oberfläche: „Ungelesen“.
+    let clicked = {
+        let mut ui = h.main_ui();
+        ui.click(main_window::FILTER_UNREAD).unwrap();
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    for m in clicked {
+        h.send(m);
+    }
+    h.until("nur ungelesene", |app| {
+        app.list.loaded && !app.list.loading && app.list.ids.len() == 3
+    });
+    assert!(h.app.list.query.unread);
+    h.send(Message::ClearFilters);
+    h.until("alle", |app| app.list.loaded && app.list.ids.len() == 5);
+}
+
+/// Benchmark (Release): 100 000 Mails im Ordner – Ordnerwechsel aus dem Cache < 100 ms, Scrollen
+/// (sichtbare Zeilen nachladen und Ansicht bauen) < 16 ms, Mail anzeigen < 50 ms.
+/// `cargo test --release -p franko-app --test reading -- --ignored --nocapture list_100k`
+#[test]
+#[ignore = "Messung, im Release-Build"]
+fn list_100k() {
+    use franko_store::{Address, Envelope, FolderInfo, ListQuery, MessageHeader, Store};
+    use std::time::Instant;
+
+    let dir = std::env::temp_dir().join(format!("franko-100k-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Arc::new(Store::open(&dir).unwrap());
+    let account = franko_core::account::AccountId::from_random([3; 8]);
+    store
+        .sync_folder_list(
+            &account,
+            &[FolderInfo {
+                name: "INBOX".into(),
+                delimiter: Some('/'),
+                attributes: vec![],
+                special_use: None,
+                subscribed: true,
+                selectable: true,
+            }],
+        )
+        .unwrap();
+    let folder = store.folder_id(&account, "INBOX").unwrap().unwrap();
+    let t = now();
+    for chunk in (1..=100_000u32).collect::<Vec<_>>().chunks(5_000) {
+        let headers: Vec<MessageHeader> = chunk
+            .iter()
+            .map(|uid| MessageHeader {
+                uid: *uid,
+                modseq: 1,
+                flags: if uid.is_multiple_of(3) {
+                    vec!["\\Seen".into()]
+                } else {
+                    vec![]
+                },
+                internal_date: Some(t - i64::from(*uid) * 60),
+                size: 1000 + uid,
+                envelope: Envelope {
+                    subject: Some(format!("=?UTF-8?Q?Betreff_Nr=2E_{uid}_=C3=A4?=")),
+                    from: vec![Address {
+                        name: Some(format!("Absender {}", uid % 500)),
+                        mailbox: Some("a".into()),
+                        host: Some("example.org".into()),
+                    }],
+                    ..Envelope::default()
+                },
+                structure: None,
+            })
+            .collect();
+        store.upsert_headers(folder, &headers).unwrap();
+    }
+    let raw = fixture("attachment");
+    store.set_body(folder, 50_000, &raw).unwrap();
+
+    let mut switch = Vec::new();
+    for query in [
+        ListQuery::default(),
+        ListQuery {
+            sort: SortKey::From,
+            ..ListQuery::default()
+        },
+        ListQuery {
+            sort: SortKey::Subject,
+            unread: true,
+            ..ListQuery::default()
+        },
+    ] {
+        let start = Instant::now();
+        let page = franko_app::reader::load_list(&store, &[folder], query, 0..60).unwrap();
+        switch.push(start.elapsed());
+        assert!(page.ids.len() >= 66_000);
+    }
+    println!("Ordnerwechsel: {switch:?}");
+    assert!(switch.iter().all(|d| d.as_millis() < 100), "{switch:?}");
+
+    let page =
+        franko_app::reader::load_list(&store, &[folder], ListQuery::default(), 0..60).unwrap();
+    let mut state = franko_app::reader::ListState {
+        ids: page.ids,
+        height: 840.0,
+        loaded: true,
+        ..Default::default()
+    };
+    let mut scroll = Vec::new();
+    let mut x: u64 = 7;
+    for _ in 0..200 {
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        state.offset = (x % 100_000) as f32 * 62.0;
+        let start = Instant::now();
+        let missing = state.missing(62.0);
+        let rows = store.summaries(&missing).unwrap();
+        state.add_rows(rows, 62.0);
+        scroll.push(start.elapsed());
+    }
+    scroll.sort();
+    let p95 = scroll[scroll.len() * 95 / 100];
+    println!("Scrollen (Zeilen nachladen) p95: {p95:?}");
+    assert!(p95.as_millis() < 16, "{p95:?}");
+
+    let id = store.message_ids(&[folder], ListQuery::default()).unwrap()[49_999];
+    let start = Instant::now();
+    let fetched = franko_app::reader::fetch(&store, id).unwrap();
+    let show = start.elapsed();
+    println!("Mail anzeigen: {show:?}");
+    assert!(fetched.mail.is_some());
+    assert!(show.as_millis() < 50, "{show:?}");
+    drop(store);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Einstellungen → Lesen: „Als gelesen markieren“ und „Schrift für Textmails“.
+#[test]
+fn reading_settings_page() {
+    use franko_app::ui::settings_window::{self, Page};
+    let app = franko_app::app::Franko::new(franko_app::app::BootConfig {
+        tokens: franko_app::theme::Tokens::bundled().unwrap(),
+        settings: franko_core::settings::Settings::default(),
+        settings_path: None,
+        started: std::time::Instant::now(),
+        startup_probe: false,
+        secrets: None,
+        cache: CacheLocation::Off,
+    })
+    .unwrap();
+    let tokens = franko_app::theme::Tokens::bundled().unwrap();
+    let clicks = |page: Page, label: &str| -> Vec<Message> {
+        let mut ui = iced_test::Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (760.0, 520.0),
+            settings_window::view(app.ui(), &app.settings, page),
+        );
+        ui.click(label).unwrap();
+        ui.into_messages().collect()
+    };
+    assert!(matches!(
+        clicks(Page::Appearance, "Lesen")[..],
+        [Message::SettingsPage(Page::Reading)]
+    ));
+    assert!(matches!(
+        clicks(Page::Reading, "Nie automatisch")[..],
+        [Message::MarkReadSelected(MarkRead::Never)]
+    ));
+    assert!(matches!(
+        clicks(Page::Reading, "Nach 2 Sekunden")[..],
+        [Message::MarkReadSelected(MarkRead::AfterSeconds(2))]
+    ));
+    assert!(matches!(
+        clicks(Page::Reading, "Feste Zeichenbreite")[..],
+        [Message::MonospaceSelected(true)]
+    ));
+}

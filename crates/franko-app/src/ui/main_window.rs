@@ -1,30 +1,37 @@
 //! Hauptfenster: Ordnerleiste, Aktionsleiste, Liste, Vorschau.
 //!
-//! Stand M03: Layout nach `docs/design/screens/franko-hauptfenster-hell.png`; je Konto die
-//! abonnierten Ordner aus dem Cache mit Ungelesen-Zählern und Verbindungszustand. Auswahl, Liste
-//! und Vorschau folgen in M04. Die Bereiche tragen feste Widget-IDs, damit Tests sie finden.
+//! Layout nach `docs/design/screens/franko-hauptfenster-hell.png`. Ordnerleiste mit gemeinsamen
+//! Ansichten und je Konto dem Ordnerbaum (M03); Auswahl lädt die virtualisierte Liste, die
+//! ausgewählte Mail steht in der Vorschau (M04). Die Bereiche tragen feste Widget-IDs, damit
+//! Tests sie finden.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt;
 
 use franko_core::account::{Account, AccountId};
-use franko_store::Folder;
-use iced::widget::{Space, button, column, container, row, scrollable};
-use iced::{Alignment, Element, Length};
+use franko_store::{Folder, FolderId, MessageSummary, SortKey};
+use iced::widget::{Space, button, column, container, mouse_area, pick_list, row, scrollable};
+use iced::{Alignment, Element, Length, mouse};
+use jiff::ZonedDateTime;
 
-use super::{Ui, style};
-use crate::app::Message;
+use super::{Ui, mail_view, style, virtual_list};
+use crate::app::{Message, Pane};
+use crate::dates;
 use crate::folders::{self, Role};
 use crate::icons::Icon;
+use crate::reader::{Filter, ListState, Reader, Source};
 use crate::sync::SyncStatus;
 
 /// Text der leeren Liste (auch für Tests).
 pub const EMPTY_LIST_TEXT: &str = "Keine Nachrichten";
 
-/// Widget-IDs der vier Bereiche.
+/// Widget-IDs der Bereiche.
 pub mod ids {
     pub const FOLDER_PANE: &str = "ordnerleiste";
     pub const TOOLBAR: &str = "aktionsleiste";
     pub const LIST: &str = "liste";
+    /// Das `scrollable` der Nachrichtenliste.
+    pub const LIST_SCROLL: &str = "liste-zeilen";
     pub const PREVIEW: &str = "vorschau";
 }
 
@@ -34,8 +41,16 @@ pub const ADD_ACCOUNT: &str = "Konto hinzufügen";
 /// Beschriftung des Knopfs bei abgelehnter Anmeldung (Tests).
 pub const ENTER_PASSWORD: &str = "Passwort eingeben";
 
+/// Beschriftungen der Schnellfilter.
+pub const FILTER_ALL: &str = "Alle";
+pub const FILTER_UNREAD: &str = "Ungelesen";
+pub const FILTER_FLAGGED: &str = "Markiert";
+pub const FILTER_ATTACHMENTS: &str = "Anhang";
+
+/// Text der leeren Vorschau.
+pub const NO_SELECTION: &str = "Keine Nachricht ausgewählt";
+
 /// Was das Hauptfenster anzeigt.
-#[derive(Clone, Copy)]
 pub struct MainData<'a> {
     pub accounts: &'a [Account],
     /// Hinweis unten in der Ordnerleiste, z. B. „Kein Schlüsselbund“.
@@ -43,7 +58,62 @@ pub struct MainData<'a> {
     /// Ordner je Konto aus dem Cache.
     pub folders: &'a BTreeMap<AccountId, Vec<Folder>>,
     pub status: &'a BTreeMap<AccountId, SyncStatus>,
+    pub collapsed: &'a BTreeSet<AccountId>,
+    pub list: &'a ListState,
+    /// Überschrift der Liste (Name der Ansicht).
+    pub title: String,
+    pub preview: Option<&'a Reader>,
+    /// Ordner → Index des Kontos in `accounts` (Kontostreifen, Konto-Chip).
+    pub folder_account: &'a HashMap<FolderId, usize>,
+    pub now: ZonedDateTime,
+    /// Textmails in fester Zeichenbreite.
+    pub monospace: bool,
 }
+
+impl<'a> MainData<'a> {
+    fn account_of(&self, folder: FolderId) -> Option<&'a Account> {
+        self.folder_account
+            .get(&folder)
+            .and_then(|i| self.accounts.get(*i))
+    }
+}
+
+/// Name einer gemeinsamen Ansicht.
+pub fn role_title(role: Role) -> &'static str {
+    match role {
+        Role::Inbox => "Posteingang",
+        Role::Drafts => "Entwürfe",
+        Role::Sent => "Gesendet",
+        Role::Archive => "Archiv",
+        Role::Junk => "Spam",
+        Role::Trash => "Papierkorb",
+        Role::All => "Alle Nachrichten",
+        Role::Flagged => "Markiert",
+        Role::Other => "Ordner",
+    }
+}
+
+/// Sortierung in der Auswahlliste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SortChoice(pub SortKey);
+
+impl fmt::Display for SortChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.0 {
+            SortKey::Date => "Datum",
+            SortKey::From => "Absender",
+            SortKey::Subject => "Betreff",
+            SortKey::Size => "Größe",
+        })
+    }
+}
+
+const SORTS: [SortChoice; 4] = [
+    SortChoice(SortKey::Date),
+    SortChoice(SortKey::From),
+    SortChoice(SortKey::Subject),
+    SortChoice(SortKey::Size),
+];
 
 fn role_icon(role: Role) -> Icon {
     match role {
@@ -62,11 +132,11 @@ fn role_icon(role: Role) -> Icon {
 /// Das ganze Hauptfenster.
 pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     let right = column![
-        toolbar(ui),
+        toolbar(ui, data.preview.is_some()),
         ui.hline(),
-        row![list(ui, data.accounts.is_empty()), ui.vline(), preview(ui)].height(Length::Fill),
+        row![list(ui, &data), ui.vline(), preview(ui, &data)].height(Length::Fill),
     ];
-    row![folder_pane(ui, data), ui.vline(), right]
+    row![folder_pane(ui, &data), ui.vline(), right]
         .height(Length::Fill)
         .into()
 }
@@ -80,7 +150,7 @@ pub fn account_color(ui: Ui<'_>, index: usize) -> iced::Color {
         .unwrap_or(ui.p.text_tertiary)
 }
 
-fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
+fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -92,7 +162,7 @@ fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
         .spacing(ui.gap(2))
         .align_y(Alignment::Center);
 
-    let entry = move |icon: Icon, label: &'a str, selected: bool, unread: u32| {
+    let entry = move |icon: Icon, label: &'a str, source: Source, selected: bool, unread: u32| {
         let color = if selected {
             p.accent_text
         } else {
@@ -128,25 +198,39 @@ fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
         .width(Length::Fill)
         .height(t.size.folder_row)
         .padding([0.0, ui.gap(2)])
+        .on_press(Message::SelectSource(source))
         .style(style::nav_item(p, selected, t.radius.medium))
     };
 
-    let shared = column![
+    let current = data.list.source;
+    let role_unseen = |role: Role| -> u32 {
+        data.folders
+            .values()
+            .flatten()
+            .filter(|f| folders::role(f) == role)
+            .map(|f| f.unseen)
+            .sum()
+    };
+    let mut shared = column![
         container(ui.text("GEMEINSAM", scale.label, p.text_tertiary))
             .padding([ui.gap(1), ui.gap(2)]),
-        entry(
-            Icon::Inbox,
-            "Posteingang",
-            true,
-            data.folders
-                .values()
-                .map(|f| folders::inbox_unseen(f))
-                .sum()
-        ),
-        entry(Icon::Send, "Gesendet", false, 0),
-        entry(Icon::FilePenLine, "Entwürfe", false, 0),
     ]
     .spacing(2);
+    for role in [Role::Inbox, Role::Sent, Role::Drafts] {
+        let source = Source::Shared(role);
+        let unread = if role == Role::Sent {
+            0
+        } else {
+            role_unseen(role)
+        };
+        shared = shared.push(entry(
+            role_icon(role),
+            role_title(role),
+            source,
+            current == source,
+            unread,
+        ));
+    }
 
     let accounts: Element<'a, Message> = if data.accounts.is_empty() {
         container(ui.text("Noch kein Konto eingerichtet.", scale.meta, p.text_tertiary))
@@ -221,7 +305,7 @@ fn folder_pane<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
 fn account_section<'a>(
     ui: Ui<'a>,
     account: &'a Account,
-    data: MainData<'a>,
+    data: &MainData<'a>,
 ) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
@@ -231,16 +315,45 @@ fn account_section<'a>(
         .width(8)
         .height(8)
         .style(style::card(color, color, 4.0));
-    let head = container(
-        row![
-            dot,
-            ui.text(account.display_name.as_str(), scale.list_unread, p.text)
-        ]
-        .spacing(ui.gap(2))
-        .align_y(Alignment::Center),
+    let collapsed = data.collapsed.contains(&account.id);
+    let unseen = data
+        .folders
+        .get(&account.id)
+        .map(|f| folders::inbox_unseen(f))
+        .unwrap_or_default();
+    let count: Element<'a, Message> = if collapsed && unseen > 0 {
+        ui.text(folders::counter(unseen), scale.list_unread, p.text)
+            .into()
+    } else {
+        Space::new().into()
+    };
+    let head = button(
+        container(
+            row![
+                dot,
+                ui.text(account.display_name.as_str(), scale.list_unread, p.text)
+                    .width(Length::Fill),
+                count,
+                ui.icon(
+                    if collapsed {
+                        Icon::ChevronRight
+                    } else {
+                        Icon::ChevronDown
+                    },
+                    t.size.icon_small,
+                    p.text_tertiary
+                ),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+        )
+        .center_y(Length::Fill),
     )
-    .center_y(t.size.folder_row)
-    .padding([0.0, ui.gap(2)]);
+    .width(Length::Fill)
+    .height(t.size.folder_row)
+    .padding([0.0, ui.gap(2)])
+    .on_press(Message::ToggleAccount(account.id.clone()))
+    .style(style::nav_item(p, false, t.radius.medium));
     let mut col = column![head].spacing(2);
 
     if let Some(status) = data.status.get(&account.id)
@@ -278,6 +391,9 @@ fn account_section<'a>(
     let Some(list) = data.folders.get(&account.id) else {
         return col.into();
     };
+    if collapsed {
+        return col.into();
+    }
     for folder in folders::visible_tree(list) {
         let role = folders::role(folder);
         let selectable = folder.info.selectable;
@@ -299,19 +415,25 @@ fn account_section<'a>(
             Space::new().into()
         };
         let indent = ui.gap(3) * folder.depth() as f32;
-        col = col.push(
+        let selected = data.list.source == Source::Folder(folder.id);
+        let label_color = if selected { p.accent_text } else { name_color };
+        let entry = button(
             container(
                 row![
                     Space::new().width(indent),
-                    ui.icon(role_icon(role), t.size.icon_regular, icon_color),
+                    ui.icon(
+                        role_icon(role),
+                        t.size.icon_regular,
+                        if selected { p.accent_text } else { icon_color }
+                    ),
                     ui.text(
                         folder.display_name(),
-                        if unread {
+                        if unread || selected {
                             scale.list_unread
                         } else {
                             scale.list
                         },
-                        name_color
+                        label_color
                     )
                     .width(Length::Fill),
                     count,
@@ -319,14 +441,22 @@ fn account_section<'a>(
                 .spacing(ui.gap(2))
                 .align_y(Alignment::Center),
             )
-            .center_y(t.size.folder_row)
-            .padding([0.0, ui.gap(2)]),
-        );
+            .center_y(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(t.size.folder_row)
+        .padding([0.0, ui.gap(2)])
+        .style(style::nav_item(p, selected, t.radius.medium));
+        col = col.push(if selectable {
+            entry.on_press(Message::SelectSource(Source::Folder(folder.id)))
+        } else {
+            entry
+        });
     }
     col.into()
 }
 
-fn toolbar<'a>(ui: Ui<'a>) -> Element<'a, Message> {
+fn toolbar<'a>(ui: Ui<'a>, has_mail: bool) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -394,7 +524,21 @@ fn toolbar<'a>(ui: Ui<'a>) -> Element<'a, Message> {
         ui.tip(spam, "Spam"),
         tool(Icon::Trash2, "Löschen"),
         separator(),
-        tool(Icon::MailOpen, "Gelesen"),
+        ui.tip(
+            button(ui.icon(
+                Icon::MailOpen,
+                icon_size,
+                if has_mail {
+                    p.text_secondary
+                } else {
+                    p.text_tertiary
+                }
+            ))
+            .padding(ui.gap(1) + 2.0)
+            .on_press_maybe(has_mail.then_some(Message::ToggleSeen))
+            .style(style::flat_button(p, t.radius.small)),
+            "Gelesen umschalten (M)",
+        ),
         tool(Icon::Star, "Markieren"),
         tool(Icon::Ellipsis, "Weitere Aktionen"),
         Space::new().width(Length::Fill),
@@ -412,12 +556,14 @@ fn toolbar<'a>(ui: Ui<'a>) -> Element<'a, Message> {
         .into()
 }
 
-fn list<'a>(ui: Ui<'a>, no_account: bool) -> Element<'a, Message> {
+fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
+    let state = data.list;
+    let q = state.query;
 
-    let chip = move |label: &'a str, selected: bool| {
+    let chip = move |label: &'a str, selected: bool, message: Message| {
         button(ui.text(
             label,
             if selected {
@@ -431,45 +577,134 @@ fn list<'a>(ui: Ui<'a>, no_account: bool) -> Element<'a, Message> {
                 p.text_secondary
             },
         ))
-        .padding([ui.gap(1), ui.gap(2)])
+        .padding([ui.gap(1), ui.gap(1) + 2.0])
+        .on_press(message)
         .style(style::chip(p, selected))
     };
 
     let header = row![
-        ui.text("Posteingang", scale.section, p.text).size(17.0),
-        Space::new().width(Length::Fill),
-        chip("Alle", true),
-        chip("Ungelesen", false),
-        chip("Markiert", false),
-        chip("Anhang", false),
+        ui.text(data.title.clone(), scale.section, p.text)
+            .size(17.0)
+            .width(Length::Fill)
+            .wrapping(iced::widget::text::Wrapping::None),
+        chip(FILTER_ALL, !state.has_filter(), Message::ClearFilters),
+        chip(
+            FILTER_UNREAD,
+            q.unread,
+            Message::ToggleFilter(Filter::Unread)
+        ),
+        chip(
+            FILTER_FLAGGED,
+            q.flagged,
+            Message::ToggleFilter(Filter::Flagged)
+        ),
+        chip(
+            FILTER_ATTACHMENTS,
+            q.attachments,
+            Message::ToggleFilter(Filter::Attachments)
+        ),
     ]
-    .spacing(ui.gap(0))
+    .spacing(2)
     .align_y(Alignment::Center);
 
-    let hint: Element<'a, Message> = if no_account {
+    let count = state.ids.len();
+    let sort = row![
         ui.text(
-            "Sobald ein Konto eingerichtet ist, erscheinen hier die Mails.",
+            if state.loaded {
+                format!(
+                    "{} {}",
+                    count,
+                    if count == 1 {
+                        "Nachricht"
+                    } else {
+                        "Nachrichten"
+                    }
+                )
+            } else {
+                String::new()
+            },
             scale.meta,
-            p.text_tertiary,
+            p.text_tertiary
         )
-        .into()
-    } else {
-        Space::new().into()
-    };
-    let empty = column![
-        ui.text(EMPTY_LIST_TEXT, scale.section, p.text_secondary),
-        hint,
+        .width(Length::Fill),
+        pick_list(&SORTS[..], Some(SortChoice(q.sort)), |c: SortChoice| {
+            Message::SetSort(c.0)
+        })
+        .text_size(scale.meta.size)
+        .padding([2.0, ui.gap(2)])
+        .style(style::select(p, t.radius.small))
+        .menu_style(style::menu(p, t.radius.small)),
+        ui.tip(
+            button(ui.icon(
+                Icon::ArrowUpDown,
+                t.size.icon_small,
+                if q.reverse {
+                    p.accent_text
+                } else {
+                    p.text_secondary
+                }
+            ))
+            .padding(ui.gap(1))
+            .on_press(Message::ToggleReverse)
+            .style(style::toggle_button(p, q.reverse, t.radius.small)),
+            "Reihenfolge umkehren",
+        ),
     ]
     .spacing(ui.gap(1))
-    .align_x(Alignment::Center);
+    .align_y(Alignment::Center);
+
+    let rows: Element<'a, Message> = if count == 0 {
+        let hint: Element<'a, Message> = if data.accounts.is_empty() {
+            ui.text(
+                "Sobald ein Konto eingerichtet ist, erscheinen hier die Mails.",
+                scale.meta,
+                p.text_tertiary,
+            )
+            .into()
+        } else {
+            Space::new().into()
+        };
+        let label = if state.loaded || data.accounts.is_empty() {
+            EMPTY_LIST_TEXT
+        } else {
+            "Wird geladen …"
+        };
+        let empty = column![ui.text(label, scale.section, p.text_secondary), hint,]
+            .spacing(ui.gap(1))
+            .align_x(Alignment::Center);
+        scrollable(container(empty).center_x(Length::Fill).padding(ui.gap(5)))
+            .height(Length::Fill)
+            .into()
+    } else {
+        let row_height = t.size.list_row_two_line;
+        let range = state.range(row_height);
+        let shared = matches!(state.source, Source::Shared(_));
+        let rows = state.ids[range.clone()].iter().map(move |id| {
+            list_row(
+                ui,
+                data,
+                *id,
+                state.rows.get(id),
+                state.selected == Some(*id),
+                shared,
+            )
+        });
+        virtual_list::view(
+            ids::LIST_SCROLL,
+            count,
+            row_height,
+            range,
+            rows.collect::<Vec<_>>(),
+            Message::ListScrolled,
+        )
+    };
 
     let body = column![
         container(header).padding([ui.gap(3), ui.gap(3)]),
+        container(sort).padding([0.0, ui.gap(3)]),
+        container(Space::new()).height(ui.gap(1)),
         ui.hline(),
-        container(scrollable(
-            container(empty).center_x(Length::Fill).padding(ui.gap(5))
-        ))
-        .height(Length::Fill),
+        container(rows).height(Length::Fill),
     ];
 
     container(body)
@@ -480,23 +715,177 @@ fn list<'a>(ui: Ui<'a>, no_account: bool) -> Element<'a, Message> {
         .into()
 }
 
-fn preview<'a>(ui: Ui<'a>) -> Element<'a, Message> {
+/// Eine zweizeilige Zeile: Kontostreifen, Ungelesen-Punkt, Absender, Datum, Betreff, Icons.
+fn list_row<'a>(
+    ui: Ui<'a>,
+    data: &MainData<'a>,
+    id: i64,
+    row: Option<&'a MessageSummary>,
+    selected: bool,
+    shared: bool,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let height = t.size.list_row_two_line;
+    let Some(m) = row else {
+        // Zeile noch nicht geladen: leerer Platzhalter gleicher Höhe.
+        return container(Space::new())
+            .height(height)
+            .width(Length::Fill)
+            .into();
+    };
+    let unread = !m.seen;
+    let stripe_color = match (shared, data.folder_account.get(&m.folder)) {
+        (true, Some(i)) => Some(super::main_window::account_color(
+            ui,
+            data.accounts.get(*i).map_or(0, |a| a.color),
+        )),
+        _ => None,
+    };
+    let stripe: Element<'a, Message> = match stripe_color {
+        Some(c) => container(Space::new())
+            .width(t.size.account_stripe)
+            .height(Length::Fill)
+            .style(style::fill(c))
+            .into(),
+        None => Space::new().width(t.size.account_stripe).into(),
+    };
+    let dot: Element<'a, Message> = if unread {
+        container(Space::new())
+            .width(8)
+            .height(8)
+            .style(style::card(p.accent, p.accent, 4.0))
+            .into()
+    } else {
+        Space::new().width(8).into()
+    };
+    let from = if m.from_text.is_empty() {
+        "(unbekannt)"
+    } else {
+        m.from_text.as_str()
+    };
+    let subject = if m.subject_text.trim().is_empty() {
+        "(kein Betreff)"
+    } else {
+        m.subject_text.as_str()
+    };
+    let date = m
+        .internal_date
+        .map(|d| dates::list_date(d, &data.now))
+        .unwrap_or_default();
+    let mut icons = row![].spacing(ui.gap(1));
+    if m.flagged {
+        icons = icons.push(ui.icon(Icon::Star, t.size.icon_small, p.warning));
+    }
+    if m.has_attachments {
+        icons = icons.push(ui.icon(Icon::Paperclip, t.size.icon_small, p.text_tertiary));
+    }
+    let weight = if unread {
+        scale.list_unread
+    } else {
+        scale.list
+    };
+    let lines = column![
+        row![
+            ui.text(from, weight, p.text)
+                .width(Length::Fill)
+                .wrapping(iced::widget::text::Wrapping::None),
+            ui.text(
+                date,
+                scale.meta,
+                if unread {
+                    p.accent_text
+                } else {
+                    p.text_tertiary
+                }
+            ),
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+        row![
+            ui.text(
+                subject,
+                scale.list,
+                if unread { p.text } else { p.text_secondary }
+            )
+            .width(Length::Fill)
+            .wrapping(iced::widget::text::Wrapping::None),
+            icons,
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+    ]
+    .spacing(ui.gap(0));
+    let content = row![
+        stripe,
+        container(dot)
+            .center_y(Length::Fill)
+            .padding([0.0, ui.gap(2)]),
+        container(lines)
+            .center_y(Length::Fill)
+            .padding([0.0, ui.gap(3)])
+            .clip(true),
+    ];
+    let cell = column![
+        container(content)
+            .height(height - 1.0)
+            .width(Length::Fill)
+            .clip(true),
+        container(Space::new())
+            .height(1)
+            .width(Length::Fill)
+            .style(style::fill(p.border_soft)),
+    ];
+    mouse_area(
+        container(cell)
+            .height(height)
+            .width(Length::Fill)
+            .style(style::list_row(p, selected)),
+    )
+    .on_press(Message::SelectMessage(id))
+    .on_double_click(Message::OpenWindow(id))
+    .interaction(mouse::Interaction::Pointer)
+    .into()
+}
+
+fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let scale = &ui.t.typography.scale;
-    let empty = column![
-        ui.icon(Icon::Mail, 40.0, p.border),
-        ui.text(
-            "Keine Nachricht ausgewählt",
-            scale.section,
-            p.text_secondary
-        ),
-    ]
-    .spacing(ui.gap(2))
-    .align_x(Alignment::Center);
-
-    container(empty)
-        .id(ids::PREVIEW)
+    let content: Element<'a, Message> = match data.preview {
+        Some(reader) => {
+            let account = reader
+                .summary
+                .as_ref()
+                .and_then(|s| data.account_of(s.folder))
+                .map(|a| (a.display_name.as_str(), account_color(ui, a.color)));
+            mail_view::view(
+                ui,
+                reader,
+                mail_view::MailCtx {
+                    account,
+                    now: data.now.clone(),
+                    nav: None,
+                    monospace: data.monospace,
+                },
+                Pane::Preview,
+            )
+        }
+        None => container(
+            column![
+                ui.icon(Icon::Mail, 40.0, p.border),
+                ui.text(NO_SELECTION, scale.section, p.text_secondary),
+            ]
+            .spacing(ui.gap(2))
+            .align_x(Alignment::Center),
+        )
         .center(Length::Fill)
+        .into(),
+    };
+    container(content)
+        .id(ids::PREVIEW)
+        .width(Length::Fill)
+        .height(Length::Fill)
         .style(style::surface(p.background, p.text))
         .into()
 }

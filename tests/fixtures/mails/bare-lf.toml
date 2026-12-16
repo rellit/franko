@@ -1,0 +1,7 @@
+subject = "Nur LF"
+from = "lf@example.org"
+lines = [
+  [0, "Zeile eins"],
+  [1, "Zitat"],
+]
+attachments = []

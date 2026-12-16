@@ -1,0 +1,5 @@
+From: html@example.org
+Subject: Nur HTML
+Content-Type: text/html; charset=utf-8
+
+<html><head><style>p{color:red}</style></head><body><p>Erster Absatz</p><p>Zweiter &amp; letzter</p></body></html>

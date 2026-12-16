@@ -73,6 +73,7 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         schema::migrate(&mut conn)?;
+        backfill_texts(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
             blobs,
@@ -246,17 +247,20 @@ impl Store {
             let mut q = tx.prepare_cached(
                 "INSERT INTO messages (folder, uid, modseq, flags, seen, flagged, answered, \
                  deleted, draft, internal_date, size, date, subject, from_, sender, reply_to, \
-                 to_, cc, bcc, in_reply_to, message_id, structure, has_attachments) \
+                 to_, cc, bcc, in_reply_to, message_id, structure, has_attachments, \
+                 subject_text, from_text, subject_sort, from_sort) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                 ?17, ?18, ?19, ?20, ?21, ?22, ?23) \
+                 ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27) \
                  ON CONFLICT(folder, uid) DO UPDATE SET modseq = ?3, flags = ?4, seen = ?5, \
                  flagged = ?6, answered = ?7, deleted = ?8, draft = ?9, internal_date = ?10, \
                  size = ?11, date = ?12, subject = ?13, from_ = ?14, sender = ?15, \
                  reply_to = ?16, to_ = ?17, cc = ?18, bcc = ?19, in_reply_to = ?20, \
-                 message_id = ?21, structure = ?22, has_attachments = ?23",
+                 message_id = ?21, structure = ?22, has_attachments = ?23, \
+                 subject_text = ?24, from_text = ?25, subject_sort = ?26, from_sort = ?27",
             )?;
             for h in headers {
                 let e = &h.envelope;
+                let t = Texts::of(e.subject.as_deref(), &e.from);
                 let structure = h.structure.as_ref().map(json);
                 let flags = &h.flags;
                 q.execute(params![
@@ -283,6 +287,10 @@ impl Store {
                     e.message_id,
                     structure,
                     h.structure.as_ref().is_some_and(Part::has_attachments),
+                    t.subject,
+                    t.from,
+                    t.subject_sort,
+                    t.from_sort,
                 ])?;
             }
             Ok(())
@@ -437,41 +445,122 @@ impl Store {
         Ok(bytes)
     }
 
-    /// Nachrichtenliste eines Ordners, neueste zuerst.
+    /// Nachrichtenliste eines Ordners, neueste zuerst (Seite für Seite).
     pub fn messages(
         &self,
         folder: FolderId,
         offset: u32,
         limit: u32,
     ) -> Result<Vec<MessageSummary>> {
+        let ids = self.message_ids(&[folder], ListQuery::default())?;
+        let start = (offset as usize).min(ids.len());
+        let end = start.saturating_add(limit as usize).min(ids.len());
+        self.summaries(&ids[start..end])
+    }
+
+    /// IDs aller Mails der Ordner in Listenreihenfolge. Die Liste hält nur diese IDs und liest
+    /// die sichtbaren Zeilen mit [`Store::summaries`] nach.
+    pub fn message_ids(&self, folders: &[FolderId], query: ListQuery) -> Result<Vec<i64>> {
+        if folders.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (asc, desc) = if query.reverse {
+            ("DESC", "ASC")
+        } else {
+            ("ASC", "DESC")
+        };
+        let order = match query.sort {
+            SortKey::Date => format!("internal_date {desc}, uid {desc}"),
+            SortKey::From => format!("from_sort {asc}, internal_date DESC, uid DESC"),
+            SortKey::Subject => format!("subject_sort {asc}, internal_date DESC, uid DESC"),
+            SortKey::Size => format!("size {desc}, internal_date DESC, uid DESC"),
+        };
+        let mut filter = String::new();
+        if query.unread {
+            filter.push_str(" AND seen = 0");
+        }
+        if query.flagged {
+            filter.push_str(" AND flagged = 1");
+        }
+        if query.attachments {
+            filter.push_str(" AND has_attachments = 1");
+        }
+        let list = folders
+            .iter()
+            .map(|f| f.0.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let sql = format!(
+            "SELECT id FROM messages WHERE folder IN ({list}) AND deleted = 0{filter} \
+             ORDER BY {order}"
+        );
         let conn = self.conn();
-        let mut q = conn.prepare_cached(
-            "SELECT id, uid, flags, seen, flagged, subject, from_, date, internal_date, size, \
-             has_attachments, body IS NOT NULL FROM messages \
-             WHERE folder = ?1 AND deleted = 0 \
-             ORDER BY internal_date DESC, uid DESC LIMIT ?2 OFFSET ?3",
-        )?;
-        let rows = q.query_map(params![folder.0, limit, offset], |r| {
-            let flags: String = r.get(2)?;
-            let from: Option<String> = r.get(6)?;
+        let mut q = conn.prepare_cached(&sql)?;
+        let rows = q.query_map([], |r| r.get::<_, i64>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Zeilen zu IDs, in derselben Reihenfolge; unbekannte IDs fallen weg.
+    pub fn summaries(&self, ids: &[i64]) -> Result<Vec<MessageSummary>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "SELECT id, folder, uid, flags, seen, flagged, subject, from_, date, internal_date, \
+             size, has_attachments, body IS NOT NULL, subject_text, from_text \
+             FROM messages WHERE id IN ({list})"
+        );
+        let conn = self.conn();
+        let mut q = conn.prepare(&sql)?;
+        let rows = q.query_map([], |r| {
+            let flags: String = r.get(3)?;
+            let from: Option<String> = r.get(7)?;
             Ok(MessageSummary {
                 id: r.get(0)?,
-                uid: r.get(1)?,
+                folder: FolderId(r.get(1)?),
+                uid: r.get(2)?,
                 flags: flags.split_whitespace().map(String::from).collect(),
-                seen: r.get(3)?,
-                flagged: r.get(4)?,
-                subject: r.get(5)?,
+                seen: r.get(4)?,
+                flagged: r.get(5)?,
+                subject: r.get(6)?,
                 from: from
                     .and_then(|f| serde_json::from_str(&f).ok())
                     .unwrap_or_default(),
-                date: r.get(7)?,
-                internal_date: r.get(8)?,
-                size: r.get(9)?,
-                has_attachments: r.get(10)?,
-                has_body: r.get(11)?,
+                date: r.get(8)?,
+                internal_date: r.get(9)?,
+                size: r.get(10)?,
+                has_attachments: r.get(11)?,
+                has_body: r.get(12)?,
+                subject_text: r.get::<_, Option<String>>(13)?.unwrap_or_default(),
+                from_text: r.get::<_, Option<String>>(14)?.unwrap_or_default(),
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut by_id: std::collections::HashMap<i64, MessageSummary> = rows
+            .map(|r| r.map(|m| (m.id, m)))
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
+    }
+
+    /// Eine Zeile.
+    pub fn summary(&self, id: i64) -> Result<Option<MessageSummary>> {
+        Ok(self.summaries(&[id])?.pop())
+    }
+
+    /// Rohmail zu einer ID, falls geladen.
+    pub fn body_by_id(&self, id: i64) -> Result<Option<Vec<u8>>> {
+        let at: Option<(i64, u32)> = self
+            .conn()
+            .query_row(
+                "SELECT folder, uid FROM messages WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        match at {
+            Some((folder, uid)) => self.body(FolderId(folder), uid),
+            None => Ok(None),
+        }
     }
 
     /// Ändert Flags sofort im Cache (optimistisch, vor dem Server). Liefert `false`, wenn es die
@@ -603,6 +692,69 @@ fn bodies_of<P: rusqlite::Params>(tx: &Transaction<'_>, filter: &str, p: P) -> R
     ))?;
     let rows = q.query_map(p, |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Dekodierte Texte einer Zeile für Anzeige und Sortierung.
+struct Texts {
+    subject: String,
+    from: String,
+    subject_sort: String,
+    from_sort: String,
+}
+
+impl Texts {
+    fn of(subject: Option<&str>, from: &[Address]) -> Self {
+        let subject = subject.map(franko_mime::decode_text).unwrap_or_default();
+        let from = from
+            .iter()
+            .map(|a| {
+                franko_mime::Mailbox::new(
+                    a.name.as_deref().map(franko_mime::decode_text).as_deref(),
+                    a.email().as_deref(),
+                )
+                .short()
+                .to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        Texts {
+            subject_sort: franko_mime::fold(franko_mime::base_subject(&subject)),
+            from_sort: franko_mime::fold(&from),
+            subject,
+            from,
+        }
+    }
+}
+
+/// Füllt die Texte für Zeilen aus älteren Caches (vor Schema 2).
+fn backfill_texts(conn: &mut Connection) -> Result<()> {
+    let todo: Vec<(i64, Option<String>, Option<String>)> = {
+        let mut q =
+            conn.prepare("SELECT id, subject, from_ FROM messages WHERE subject_text IS NULL")?;
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if todo.is_empty() {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    {
+        let mut q = tx.prepare(
+            "UPDATE messages SET subject_text = ?2, from_text = ?3, subject_sort = ?4, \
+             from_sort = ?5 WHERE id = ?1",
+        )?;
+        for (id, subject, from) in &todo {
+            let from: Vec<Address> = from
+                .as_deref()
+                .and_then(|f| serde_json::from_str(f).ok())
+                .unwrap_or_default();
+            let t = Texts::of(subject.as_deref(), &from);
+            q.execute(params![id, t.subject, t.from, t.subject_sort, t.from_sort])?;
+        }
+    }
+    tx.commit()?;
+    tracing::info!(zeilen = todo.len(), "Listentexte nachgetragen");
+    Ok(())
 }
 
 fn json<T: serde::Serialize>(value: &T) -> String {

@@ -1,0 +1,4 @@
+subject = "Grüße aus Köln"
+from = "Anna Beispiel <anna@example.org>"
+text_contains = ["schöne Grüße", "weich umbrochen wurde."]
+attachments = []

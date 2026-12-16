@@ -15,6 +15,7 @@ mod folder;
 mod push;
 mod queue;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -106,6 +107,10 @@ pub enum Event {
     NeedsAttention(Attention),
     FoldersChanged,
     FolderSynced(FolderId),
+    /// Der Inhalt einer Mail liegt jetzt im Cache (nach [`EngineCommand::FetchBody`]).
+    BodyLoaded(FolderId, u32),
+    /// Die Mail gibt es am Server nicht mehr.
+    BodyMissing(FolderId, u32),
     /// Abgleich samt Vorabladen fertig, die Engine wartet.
     Idle,
 }
@@ -119,6 +124,8 @@ pub enum EngineCommand {
     QueueChanged,
     /// Neues Passwort (nach „Anmeldung abgelehnt“).
     SetPassword(Secret),
+    /// Inhalt einer Mail sofort holen; offline wird er nach dem Verbinden geholt.
+    FetchBody(FolderId, u32),
     Shutdown,
 }
 
@@ -196,6 +203,7 @@ async fn wait(
     limit: Option<Duration>,
     commands: &mut UnboundedReceiver<EngineCommand>,
     cfg: &mut EngineConfig,
+    wanted: &mut BTreeSet<(FolderId, u32)>,
 ) -> Wait {
     let sleep = async {
         match limit {
@@ -215,6 +223,9 @@ async fn wait(
                 }
                 Some(EngineCommand::SyncNow) => return Wait::Retry,
                 Some(EngineCommand::QueueChanged) => {}
+                Some(EngineCommand::FetchBody(folder, uid)) => {
+                    wanted.insert((folder, uid));
+                }
             },
         }
     }
@@ -227,9 +238,11 @@ pub async fn run(
     events: UnboundedSender<Event>,
 ) {
     let mut delay = cfg.retry.0;
+    // Inhalte, die die Oberfläche offline angefordert hat.
+    let mut wanted = BTreeSet::new();
     loop {
         let _ = events.send(Event::Connecting);
-        let result = online(&mut cfg, &mut commands, &events, &mut delay).await;
+        let result = online(&mut cfg, &mut commands, &events, &mut delay, &mut wanted).await;
         let limit = match result {
             Ok(()) => return,
             Err(SyncError::Imap(ImapError::AuthRejected(text))) => {
@@ -253,7 +266,7 @@ pub async fn run(
                 Some(d)
             }
         };
-        if let Wait::Shutdown = wait(limit, &mut commands, &mut cfg).await {
+        if let Wait::Shutdown = wait(limit, &mut commands, &mut cfg, &mut wanted).await {
             return;
         }
     }
@@ -265,6 +278,7 @@ async fn online(
     commands: &mut UnboundedReceiver<EngineCommand>,
     events: &UnboundedSender<Event>,
     delay: &mut Duration,
+    wanted: &mut BTreeSet<(FolderId, u32)>,
 ) -> Result<(), SyncError> {
     let store = cfg.store.clone();
     let (mut work, caps) = connect(&cfg.imap, &cfg.password).await?;
@@ -280,6 +294,11 @@ async fn online(
     // Erst die Warteschlange, dann der Abgleich: sonst überschriebe der Server-Stand die
     // Änderungen, die der Nutzer offline gemacht hat.
     queue::replay(&mut work, &store, &cfg.account).await?;
+    // Wer gerade auf eine Mail wartet, bekommt sie vor dem Abgleich.
+    while let Some((folder, uid)) = wanted.first().copied() {
+        fetch_wanted(&mut work, &store, cfg, events, folder, uid).await?;
+        wanted.remove(&(folder, uid));
+    }
     full_sync(&mut work, &store, cfg, caps, events).await?;
     *delay = cfg.retry.0;
 
@@ -333,6 +352,11 @@ async fn online(
                         queue::replay(&mut work, &store, &cfg.account).await?;
                     }
                     Some(EngineCommand::SetPassword(p)) => cfg.password = p,
+                    Some(EngineCommand::FetchBody(folder, uid)) => {
+                        wanted.insert((folder, uid));
+                        fetch_wanted(&mut work, &store, cfg, events, folder, uid).await?;
+                        wanted.remove(&(folder, uid));
+                    }
                 }
             }
             trigger = push_rx.recv(), if push.is_some() => {
@@ -381,6 +405,40 @@ async fn online(
             }
         }
     }
+}
+
+/// Holt einen angeforderten Inhalt und meldet das Ergebnis.
+async fn fetch_wanted(
+    s: &mut Session,
+    store: &Store,
+    cfg: &EngineConfig,
+    events: &UnboundedSender<Event>,
+    folder: FolderId,
+    uid: u32,
+) -> Result<(), SyncError> {
+    if store.body(folder, uid)?.is_some() {
+        let _ = events.send(Event::BodyLoaded(folder, uid));
+        return Ok(());
+    }
+    let Some(f) = folder::synced_folders(store, &cfg.account)?
+        .into_iter()
+        .find(|f| f.id == folder)
+    else {
+        let _ = events.send(Event::BodyMissing(folder, uid));
+        return Ok(());
+    };
+    let found = match folder::fetch_body(s, store, &f, uid).await {
+        Ok(found) => found,
+        // Ordner lässt sich gerade nicht öffnen: wie „nicht da“ behandeln.
+        Err(SyncError::Imap(ImapError::Command { .. })) => false,
+        Err(e) => return Err(e),
+    };
+    let _ = events.send(if found {
+        Event::BodyLoaded(folder, uid)
+    } else {
+        Event::BodyMissing(folder, uid)
+    });
+    Ok(())
 }
 
 /// Bricht einen Task ab, sobald der Griff fällt.

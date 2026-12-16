@@ -159,6 +159,7 @@ pub struct FlagUpdate {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageSummary {
     pub id: i64,
+    pub folder: FolderId,
     pub uid: u32,
     pub flags: Vec<String>,
     pub seen: bool,
@@ -170,6 +171,32 @@ pub struct MessageSummary {
     pub size: u32,
     pub has_attachments: bool,
     pub has_body: bool,
+    /// Betreff, dekodiert (RFC 2047).
+    pub subject_text: String,
+    /// Absender für die Liste, dekodiert (Name, sonst Adresse).
+    pub from_text: String,
+}
+
+/// Sortierung der Liste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SortKey {
+    #[default]
+    Date,
+    From,
+    Subject,
+    Size,
+}
+
+/// Was die Liste zeigt: Sortierung und Schnellfilter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ListQuery {
+    pub sort: SortKey,
+    /// Umgekehrte Reihenfolge (Datum/Größe: älteste/kleinste zuerst; Absender/Betreff: Z–A).
+    pub reverse: bool,
+    pub unread: bool,
+    pub flagged: bool,
+    pub attachments: bool,
 }
 
 /// Eintrag der Offline-Warteschlange.

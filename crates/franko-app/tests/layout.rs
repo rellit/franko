@@ -1,6 +1,8 @@
 //! Headless-Tests des Hauptfensters (Iced-Simulator, ohne echtes Fenster).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::time::Instant;
 
 use franko_app::app::{BootConfig, Franko, Message};
@@ -9,6 +11,8 @@ use franko_app::ui::main_window::{EMPTY_LIST_TEXT, ids};
 use franko_core::settings::{ColorScheme, Mode, Settings};
 use iced::widget;
 use iced_test::Simulator;
+
+use common::{image_rgba, write_png};
 
 fn franko(scheme: ColorScheme) -> Franko {
     let mut settings = Settings::default();
@@ -124,41 +128,4 @@ fn rendered_colors_follow_the_tokens() {
             "{mode:?} Vorschau"
         );
     }
-}
-
-/// Schreibt den Snapshot als PNG und gibt den Pfad zurück (der Simulator hängt den
-/// Renderer-Namen an den Dateinamen an).
-fn write_png(
-    snapshot: &iced_test::simulator::Snapshot,
-    dir: &std::path::Path,
-    stem: &str,
-) -> std::path::PathBuf {
-    let find = || {
-        std::fs::read_dir(dir).ok().and_then(|entries| {
-            entries.filter_map(Result::ok).map(|e| e.path()).find(|p| {
-                p.extension().is_some_and(|e| e == "png")
-                    && p.file_stem()
-                        .and_then(|s| s.to_str())
-                        .is_some_and(|s| s.starts_with(&format!("{stem}-")))
-            })
-        })
-    };
-    if let Some(old) = find() {
-        std::fs::remove_file(old).unwrap();
-    }
-    snapshot
-        .matches_image(dir.join(format!("{stem}.png")))
-        .unwrap();
-    find().expect("Snapshot geschrieben")
-}
-
-/// Liest ein PNG (vom Simulator geschrieben) als RGBA.
-fn image_rgba(path: &std::path::Path) -> (u32, u32, Vec<u8>) {
-    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap()));
-    let mut reader = decoder.read_info().unwrap();
-    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut buf).unwrap();
-    assert_eq!(info.color_type, png::ColorType::Rgba);
-    buf.truncate(info.buffer_size());
-    (info.width, info.height, buf)
 }

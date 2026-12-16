@@ -1,0 +1,4 @@
+subject = "Résumé für 東京"
+from = "Zoë Ünal <zoë@exämple.org>"
+text_contains = ["東京 und Ümlauten"]
+attachments = []

@@ -10,11 +10,16 @@ use iced::widget::svg;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     Archive,
+    ArrowUpDown,
     Check,
     ChevronDown,
+    ChevronLeft,
     ChevronRight,
+    ChevronUp,
     CircleCheck,
     Clock,
+    Code,
+    Download,
     Ellipsis,
     ExternalLink,
     Eye,
@@ -26,6 +31,7 @@ pub enum Icon {
     Inbox,
     KeyRound,
     Layers,
+    List,
     Lock,
     Mail,
     MailOpen,
@@ -55,13 +61,18 @@ pub enum Icon {
 
 impl Icon {
     /// Alle Icons, z. B. für Tests und die spätere Icon-Auswahl der Verschiebe-Knöpfe.
-    pub const ALL: [Icon; 42] = [
+    pub const ALL: [Icon; 48] = [
         Icon::Archive,
+        Icon::ArrowUpDown,
         Icon::Check,
         Icon::ChevronDown,
+        Icon::ChevronLeft,
         Icon::ChevronRight,
+        Icon::ChevronUp,
         Icon::CircleCheck,
         Icon::Clock,
+        Icon::Code,
+        Icon::Download,
         Icon::Ellipsis,
         Icon::ExternalLink,
         Icon::Eye,
@@ -73,6 +84,7 @@ impl Icon {
         Icon::Inbox,
         Icon::KeyRound,
         Icon::Layers,
+        Icon::List,
         Icon::Lock,
         Icon::Mail,
         Icon::MailOpen,
@@ -144,6 +156,12 @@ impl Icon {
             Icon::TriangleAlert => include_bytes!("../assets/icons/triangle-alert.svg"),
             Icon::User => include_bytes!("../assets/icons/user.svg"),
             Icon::WifiOff => include_bytes!("../assets/icons/wifi-off.svg"),
+            Icon::ArrowUpDown => include_bytes!("../assets/icons/arrow-up-down.svg"),
+            Icon::ChevronLeft => include_bytes!("../assets/icons/chevron-left.svg"),
+            Icon::ChevronUp => include_bytes!("../assets/icons/chevron-up.svg"),
+            Icon::Code => include_bytes!("../assets/icons/code.svg"),
+            Icon::Download => include_bytes!("../assets/icons/download.svg"),
+            Icon::List => include_bytes!("../assets/icons/list.svg"),
             Icon::X => include_bytes!("../assets/icons/x.svg"),
         }
     }

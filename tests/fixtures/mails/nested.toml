@@ -1,0 +1,5 @@
+subject = "Verschachtelt"
+from = "tief@example.org"
+text_contains = ["Text in der Tiefe."]
+html_contains = ["cid:punkt@example.org"]
+attachments = ["Anhang 1.png", "rechnung.pdf"]

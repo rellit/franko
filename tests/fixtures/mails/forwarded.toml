@@ -1,0 +1,6 @@
+subject = "Fwd: Die eigentliche Nachricht"
+from = "weiter@example.org"
+text_contains = ["Schau mal."]
+attachments = ["Die eigentliche Nachricht.eml"]
+embedded_subjects = ["Die eigentliche Nachricht"]
+embedded_text = "Innerer Text."

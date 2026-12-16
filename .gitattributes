@@ -7,3 +7,5 @@
 *.woff2 binary
 *.ttf binary
 *.otf binary
+# Mails byte-genau (CRLF, 8-Bit-Zeichensätze): nie umwandeln.
+*.eml binary
