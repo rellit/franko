@@ -6,6 +6,7 @@
 pub mod actions;
 pub mod app;
 pub mod compose;
+pub mod contacts_file;
 pub mod dates;
 pub mod drag;
 pub mod folders;
@@ -16,6 +17,7 @@ pub mod reader;
 pub mod settings_file;
 pub mod status;
 pub mod sync;
+pub mod system_contacts;
 pub mod theme;
 pub mod ui;
 pub mod wizard;

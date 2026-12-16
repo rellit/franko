@@ -13,10 +13,10 @@ sidebar:
 
 **Von** (*From*). Choose the address you're writing from. Each sender address is an [identity](../identitaeten-und-signaturen/) and carries the color of its account. The account of the folder you're currently in is preselected.
 
-**An, Cc, Bcc** (*To, Cc, Bcc*). Type a name or an address; Franko suggests addresses that have already appeared in your emails. Press **Enter**, **comma** or **Tab** to turn it into a chip. You remove a chip with its cross or with Backspace. Expand **Cc** and **Bcc** when you need them.
+**An, Cc, Bcc** (*To, Cc, Bcc*). Type a name or an address; Franko suggests your [contacts](../kontakte/) first, then addresses that have already appeared in your emails. Press **Enter**, **comma** or **Tab** to turn it into a chip. You remove a chip with its cross or with Backspace. Expand **Cc** and **Bcc** when you need them.
 
 :::note
-Franko has no address book. The suggestions come from addresses that appear in your emails, and they stay on your computer.
+All suggestions stay on your computer. Contacts and seen addresses never leave it.
 :::
 
 **Betreff** (*Subject*) and **Text**. The editor has two modes, which you switch at the top:

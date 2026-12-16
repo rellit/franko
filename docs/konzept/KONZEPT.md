@@ -60,7 +60,7 @@ V1 umfasst Empfangen per IMAP, Versenden per SMTP-Submission und alles zum Lesen
 | Lesen | Text, HTML, Anhänge, eingebettete Mails, alle gängigen Zeichensätze, Quelltext-Ansicht, Bilder-Freigabe | Kalendereinladungen auswerten (nur als .ics-Anhang) |
 | Ordnen | Threads, Spam-Knopf, Verschiebe-Knöpfe, Drag & Drop, Mehrfachauswahl, Rückgängig, Suche | Lokale Filterregeln, Labels/Tags-Verwaltung |
 | Schreiben | Text und Markdown-formatiert, Rechtschreibprüfung, Antworten, Weiterleiten, Entwürfe, Identitäten, Signaturen, Postausgang | Vorlagen, Serienbriefe, zeitversetztes Senden |
-| Kontakte | Autovervollständigung aus gesehenen Adressen | Adressbuch, CardDAV |
+| Kontakte | Autovervollständigung aus gesehenen Adressen; kleines Adressbuch (Name, Adressen, Notiz) als vCard mit Import/Export; Adressbücher des Systems lesend, wo per API erreichbar (ADR 0015) | Kontaktverwaltung mit Gruppen, Fotos, Telefon; CardDAV |
 | Kryptografie | S/MIME und OpenPGP: prüfen, entschlüsseln, signieren, verschlüsseln | Smartcards und Hardware-Token, GnuPG-Anbindung |
 | Sonstiges | Hell/Dunkel, Benachrichtigungen, Tray-Zähler, About-Dialog | Kalender, Aufgaben, Notizen, Feeds, Plugins |
 
@@ -348,7 +348,11 @@ Alle Screens liegen zusätzlich editierbar auf der Design-Canvas [Franko – Des
 | Dichte | Komfortabel, kompakt | Komfortabel |
 | Farbschema | System, hell, dunkel | System |
 
-Bereichsbreiten und -höhen lassen sich ziehen und werden gespeichert. Die Titelleiste bleibt die des Betriebssystems, damit Snap-Layouts unter Windows und Tiling unter Linux funktionieren.
+Bereichsbreiten und -höhen lassen sich ziehen und werden gespeichert. Franko zeichnet seine Fensterleiste selbst: Minimieren, Maximieren und Schließen sitzen rechts in der Aktionsleiste, die leere Fläche zieht das Fenster (ADR 0014; unter macOS die Ampelknöpfe des Systems). Wer die Leiste des Systems möchte, etwa mit einem Tiling-Fenstermanager, schaltet sie unter **Darstellung** ein.
+
+### Sprache
+
+Die Oberfläche spricht Deutsch und Englisch (ADR 0013). Vorgabe ist die Sprache des Systems: Deutsch bei deutschem System, sonst Englisch; unter **Darstellung → Sprache** lässt sie sich festlegen. Zahlen, Datumsangaben und die Texte, die Franko in Antworten und Weiterleitungen schreibt, folgen der gewählten Sprache.
 
 ### Hauptfenster: hell, nebeneinander, Ordner links
 

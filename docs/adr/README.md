@@ -16,3 +16,6 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0010](0010-verbindungsschicht.md) | Verbindungsschicht: `franko-net`, eigener SMTP-Client, rustls mit ring | angenommen – offener Punkt: Post-Quanten-Schlüsselaustausch |
 | [0011](0011-sync-engine.md) | Sync-Engine und Cache: Arbeits- und Push-Verbindung, Abgleich mit QRESYNC/CONDSTORE/UID-Vergleich, Cache-Ablage | angenommen |
 | [0012](0012-statusleiste-und-schlanker-mailkopf.md) | Statusleiste, Vorrang für geöffnete Mails, schlanker Mailkopf mit „…“-Menü | angenommen |
+| [0013](0013-oberflaeche-englisch.md) | Oberfläche auf Deutsch und Englisch: deutscher Text als Schlüssel, eigener Katalog | angenommen |
+| [0014](0014-eigene-fensterleiste.md) | Eigene Fensterleiste mit Minimieren, Maximieren, Schließen; Systemleiste wählbar | angenommen |
+| [0015](0015-kontakte.md) | Kontakte: kleines Adressbuch als vCard, Adressbücher des Systems (Linux, später macOS) | angenommen / Systemadressbücher vorgeschlagen |

@@ -1,0 +1,397 @@
+//! Rechtschreibprüfung im Verfassen-Fenster (M11, ADR 0007/0008).
+//!
+//! Die Prüfung läuft nie im UI-Thread: Wörterbuch laden, Text prüfen und Vorschläge holen gehen
+//! über `spawn_blocking`. Nach jeder Änderung wartet Franko kurz ([`DELAY`]) und prüft dann den
+//! ganzen Text; das Ergebnis ist die Menge der Fehlerwörter, die der Editor einfärbt.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use franko_spell::{SpellChecker, UserDictionary};
+use iced::widget::text_editor;
+use iced::{Point, Task, window};
+
+use super::{Franko, Message};
+use crate::sync::CacheLocation;
+
+/// Pause nach dem letzten Tastendruck, bevor geprüft wird.
+pub const DELAY: Duration = Duration::from_millis(400);
+/// Höchstens so viele Vorschläge im Menü.
+pub const MAX_SUGGESTIONS: usize = 6;
+
+pub const IGNORE: &str = "Ignorieren";
+pub const ADD_WORD: &str = "Zum Wörterbuch hinzufügen";
+pub const NO_SUGGESTIONS: &str = "Keine Vorschläge";
+pub const NO_DICTIONARY: &str = "Kein Wörterbuch installiert – Prüfung aus";
+pub const OFF: &str = "Keine Prüfung";
+
+/// Die Prüfung des Systems, geteilt zwischen den Hintergrund-Aufgaben.
+#[derive(Clone)]
+pub struct Shared(pub Arc<Mutex<Box<dyn SpellChecker>>>);
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Shared(..)")
+    }
+}
+
+/// Zustand der Prüfung in Franko.
+#[derive(Debug, Default)]
+pub struct Spell {
+    pub checker: Option<Shared>,
+    /// Sprachen mit Wörterbuch; leer = Prüfung aus.
+    pub languages: Vec<String>,
+    /// Geladen (auch wenn es keine Sprachen gibt).
+    pub ready: bool,
+    pub user: Arc<Mutex<UserDictionary>>,
+}
+
+impl Spell {
+    pub fn load(cache: &CacheLocation) -> Self {
+        let user = match cache {
+            CacheLocation::Disk { data, .. } => {
+                UserDictionary::load(&data.join(franko_spell::user_dict::FILE_NAME))
+                    .unwrap_or_else(|e| {
+                        tracing::warn!("Wörterbuch nicht lesbar: {e}");
+                        UserDictionary::default()
+                    })
+            }
+            _ => UserDictionary::default(),
+        };
+        Self {
+            user: Arc::new(Mutex::new(user)),
+            ..Self::default()
+        }
+    }
+}
+
+/// Prüfzustand eines Verfassen-Fensters.
+#[derive(Debug, Clone, Default)]
+pub struct ComposerSpell {
+    /// Gewählte Sprache; `None` = keine Prüfung.
+    pub lang: Option<String>,
+    /// Von Hand gewählt (dann wechselt sie nicht mehr mit der Identität).
+    pub lang_manual: bool,
+    pub misspelled: Arc<BTreeSet<String>>,
+    /// In dieser Mail ignoriert.
+    pub ignored: BTreeSet<String>,
+    /// Fassung der Fehlerliste (für den Highlighter).
+    pub generation: u64,
+    /// Zähler der angestoßenen Prüfungen; nur die letzte zählt.
+    pub pending: u64,
+    /// Zeigerposition über dem Editor (für das Kontextmenü).
+    pub pointer: Point,
+    pub menu: Option<SpellMenu>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpellMenu {
+    pub word: String,
+    pub at: Point,
+    pub suggestions: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone)]
+pub enum SpellMsg {
+    Ready(Shared, Vec<String>),
+    Due(window::Id, u64),
+    Checked(window::Id, u64, Arc<BTreeSet<String>>),
+    Language(window::Id, Option<String>),
+    Pointer(window::Id, Point),
+    /// Rechtsklick im Editor.
+    Context(window::Id),
+    Suggestions(window::Id, String, Vec<String>),
+    Replace(window::Id, String),
+    Ignore(window::Id),
+    AddWord(window::Id),
+    CloseMenu(window::Id),
+}
+
+fn msg(m: SpellMsg) -> Message {
+    Message::Spell(m)
+}
+
+/// Sprache für ein neues Verfassen-Fenster: die der Identität, sonst die des Systems.
+pub fn default_language(available: &[String], identity: Option<&str>, locale: Option<&str>) -> Option<String> {
+    identity
+        .and_then(|l| franko_spell::best_language(available, l))
+        .or_else(|| locale.and_then(|l| franko_spell::best_language(available, l)))
+        .or_else(|| available.first().cloned())
+}
+
+impl Franko {
+    /// Lädt die Prüfung im Hintergrund (beim Start).
+    pub fn spell_boot(&self) -> Task<Message> {
+        Task::perform(
+            async {
+                tokio::task::spawn_blocking(|| {
+                    let checker = franko_spell::system();
+                    let languages = checker.languages();
+                    (Shared(Arc::new(Mutex::new(checker))), languages)
+                })
+                .await
+            },
+            |r| match r {
+                Ok((shared, languages)) => msg(SpellMsg::Ready(shared, languages)),
+                Err(_) => Message::Noop,
+            },
+        )
+    }
+
+    /// Nach einer Textänderung: Prüfung nach kurzer Pause anstoßen.
+    pub fn spell_schedule(&mut self, window: window::Id) -> Task<Message> {
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        if c.spell.lang.is_none() || self.spell.checker.is_none() {
+            return Task::none();
+        }
+        c.spell.pending += 1;
+        let n = c.spell.pending;
+        Task::perform(async { tokio::time::sleep(DELAY).await }, move |()| {
+            msg(SpellMsg::Due(window, n))
+        })
+    }
+
+    fn spell_check(&mut self, window: window::Id) -> Task<Message> {
+        let (Some(c), Some(shared)) = (self.composers.get(&window), self.spell.checker.clone())
+        else {
+            return Task::none();
+        };
+        let Some(lang) = c.spell.lang.clone() else {
+            return Task::none();
+        };
+        let n = c.spell.pending;
+        let text = c.editor.text();
+        let ignored = c.spell.ignored.clone();
+        let user = self.spell.user.clone();
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let Ok(mut checker) = shared.0.lock() else {
+                        return BTreeSet::new();
+                    };
+                    let Ok(user) = user.lock() else {
+                        return BTreeSet::new();
+                    };
+                    franko_spell::misspelled(checker.as_mut(), &user, &lang, &text)
+                        .into_iter()
+                        .map(|r| text[r].to_owned())
+                        .filter(|w| !ignored.contains(w))
+                        .collect::<BTreeSet<String>>()
+                })
+                .await
+                .unwrap_or_default()
+            },
+            move |set| msg(SpellMsg::Checked(window, n, Arc::new(set))),
+        )
+    }
+
+    pub fn spell_update(&mut self, m: SpellMsg) -> Task<Message> {
+        match m {
+            SpellMsg::Ready(shared, languages) => {
+                self.spell.checker = Some(shared);
+                self.spell.languages = languages;
+                self.spell.ready = true;
+                // Offene Fenster bekommen ihre Sprache und werden geprüft.
+                let ids: Vec<window::Id> = self.composers.keys().copied().collect();
+                let mut tasks = Vec::new();
+                for id in ids {
+                    let lang = self.composer_language(id);
+                    if let Some(c) = self.composers.get_mut(&id)
+                        && !c.spell.lang_manual
+                    {
+                        c.spell.lang = lang;
+                    }
+                    tasks.push(self.spell_schedule(id));
+                }
+                Task::batch(tasks)
+            }
+            SpellMsg::Due(window, n) => {
+                if self
+                    .composers
+                    .get(&window)
+                    .is_some_and(|c| c.spell.pending == n)
+                {
+                    self.spell_check(window)
+                } else {
+                    Task::none()
+                }
+            }
+            SpellMsg::Checked(window, n, set) => {
+                if let Some(c) = self.composers.get_mut(&window)
+                    && c.spell.pending == n
+                {
+                    c.spell.misspelled = set;
+                    c.spell.generation += 1;
+                }
+                Task::none()
+            }
+            SpellMsg::Language(window, lang) => {
+                if let Some(c) = self.composers.get_mut(&window) {
+                    c.spell.lang = lang;
+                    c.spell.lang_manual = true;
+                    c.spell.misspelled = Arc::default();
+                    c.spell.generation += 1;
+                }
+                self.spell_schedule(window)
+            }
+            SpellMsg::Pointer(window, at) => {
+                if let Some(c) = self.composers.get_mut(&window) {
+                    c.spell.pointer = at;
+                }
+                Task::none()
+            }
+            SpellMsg::Context(window) => self.spell_context(window),
+            SpellMsg::Suggestions(window, word, list) => {
+                if let Some(menu) = self
+                    .composers
+                    .get_mut(&window)
+                    .and_then(|c| c.spell.menu.as_mut())
+                    && menu.word == word
+                {
+                    menu.suggestions = Some(list);
+                }
+                Task::none()
+            }
+            SpellMsg::Replace(window, word) => {
+                if let Some(c) = self.composers.get_mut(&window) {
+                    c.spell.menu = None;
+                    c.editor
+                        .perform(text_editor::Action::Edit(text_editor::Edit::Paste(
+                            Arc::new(word),
+                        )));
+                    c.draft.text = c.editor.text();
+                }
+                self.spell_schedule(window)
+            }
+            SpellMsg::Ignore(window) => {
+                if let Some(c) = self.composers.get_mut(&window)
+                    && let Some(menu) = c.spell.menu.take()
+                {
+                    c.spell.ignored.insert(menu.word.clone());
+                    let mut set = (*c.spell.misspelled).clone();
+                    set.remove(&menu.word);
+                    c.spell.misspelled = Arc::new(set);
+                    c.spell.generation += 1;
+                }
+                Task::none()
+            }
+            SpellMsg::AddWord(window) => {
+                let Some(menu) = self
+                    .composers
+                    .get_mut(&window)
+                    .and_then(|c| c.spell.menu.take())
+                else {
+                    return Task::none();
+                };
+                if let Ok(mut user) = self.spell.user.lock()
+                    && let Err(e) = user.add(&menu.word)
+                {
+                    tracing::warn!("Wörterbuch nicht gespeichert: {e}");
+                }
+                // Das Wort verschwindet in allen offenen Fenstern.
+                for c in self.composers.values_mut() {
+                    if c.spell.misspelled.contains(&menu.word) {
+                        let mut set = (*c.spell.misspelled).clone();
+                        set.remove(&menu.word);
+                        c.spell.misspelled = Arc::new(set);
+                        c.spell.generation += 1;
+                    }
+                }
+                Task::none()
+            }
+            SpellMsg::CloseMenu(window) => {
+                if let Some(c) = self.composers.get_mut(&window) {
+                    c.spell.menu = None;
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// Rechtsklick: Wort unter dem Zeiger wählen; ist es ein Fehler, Menü mit Vorschlägen.
+    fn spell_context(&mut self, window: window::Id) -> Task<Message> {
+        let checker = self.spell.checker.clone();
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        let at = c.spell.pointer;
+        c.editor.perform(text_editor::Action::Click(at));
+        c.editor.perform(text_editor::Action::SelectWord);
+        let word = c.editor.selection().unwrap_or_default();
+        if !c.spell.misspelled.contains(&word) {
+            c.spell.menu = None;
+            return Task::none();
+        }
+        c.spell.menu = Some(SpellMenu {
+            word: word.clone(),
+            at,
+            suggestions: None,
+        });
+        let (Some(shared), Some(lang)) = (checker, c.spell.lang.clone()) else {
+            return Task::none();
+        };
+        Task::perform(
+            async move {
+                let w = word.clone();
+                let list = tokio::task::spawn_blocking(move || {
+                    shared
+                        .0
+                        .lock()
+                        .map(|mut ch| ch.suggest(&lang, &w))
+                        .unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default();
+                (word, list)
+            },
+            move |(word, mut list)| {
+                list.truncate(MAX_SUGGESTIONS);
+                msg(SpellMsg::Suggestions(window, word, list))
+            },
+        )
+    }
+
+    /// Sprache für ein Fenster aus Identität und System.
+    pub fn composer_language(&self, window: window::Id) -> Option<String> {
+        let c = self.composers.get(&window)?;
+        let identity = c
+            .draft
+            .account
+            .as_ref()
+            .and_then(|a| self.settings.accounts.iter().find(|x| &x.id == a))
+            .and_then(|a| a.identities.get(c.draft.identity))
+            .and_then(|i| i.spell_language.clone());
+        default_language(
+            &self.spell.languages,
+            identity.as_deref(),
+            self.locale.as_deref(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_from_identity_then_system() {
+        let available = vec!["de-DE".to_owned(), "en-US".to_owned()];
+        assert_eq!(
+            default_language(&available, Some("en"), Some("de-DE")).as_deref(),
+            Some("en-US")
+        );
+        assert_eq!(
+            default_language(&available, None, Some("de_AT.UTF-8")).as_deref(),
+            Some("de-DE")
+        );
+        assert_eq!(
+            default_language(&available, Some("fr"), Some("fr-FR")).as_deref(),
+            Some("de-DE"),
+            "sonst die erste vorhandene"
+        );
+        assert_eq!(default_language(&[], Some("de"), Some("de")), None);
+    }
+}

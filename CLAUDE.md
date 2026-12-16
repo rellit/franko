@@ -40,6 +40,12 @@ Bei Widersprüchen gilt: Entscheidungstabelle im Konzept > Konzepttext > Meilens
 - **Design-Tokens** statt Farbwerten im Code (`docs/design/tokens.json`).
 - Unix/Windows/macOS gleichwertig: keine plattformspezifischen Pfade hart codieren (`directories`-Crate), CI auf allen drei.
 
+## Oberflächensprache
+
+- Deutsch ist die Quellsprache, Englisch kommt aus dem Katalog `crates/franko-core/i18n/en/*.txt` (ADR 0013). Jeder sichtbare Text läuft über `franko_core::i18n::tr`/`trf`; neue Texte bekommen im selben Commit ihren englischen Eintrag.
+- `tests/english.rs` zeichnet jedes Fenster auf Englisch und schlägt bei fehlenden Einträgen und deutsch aussehenden Texten fehl. Neue Fenster und Seiten dort aufnehmen.
+- `i18n::set` nie in Unit-Tests der Bibliothek (prozessweit); reine Helfer nehmen eine `Lang`.
+
 ## Technik
 
 - Rust stable, Edition 2024, `rust-version` im Workspace festlegen.
@@ -96,7 +102,7 @@ Plattformpfade kommen aus `etcetera` statt `directories` (MPL-2.0 über `option-
 
 - Liegt in `site/src/content/docs/` (Deutsch, Starlight, unter `/`) und `site/src/content/docs/en/` (Englisch, unter `/en/`). Jede für Nutzer sichtbare Änderung aktualisiert die passende Seite im selben PR.
 - Seiten beschreiben **Verhalten**, nicht Code. Menü- und Knopfnamen exakt wie in der App.
-- **Englisch mitpflegen:** Deutsch ist die Quelle. Jede neue oder geänderte deutsche Seite bekommt im selben Commit die englische Fassung unter `en/` mit gleichem Pfad und Dateinamen. Da die App nur Deutsch spricht, stehen UI-Namen auch auf Englisch **deutsch und fett**, beim ersten Vorkommen pro Seite mit englischer Bedeutung: `**Einstellungen → Konten** (*Settings → Accounts*)`. Tasten international (Ctrl statt Strg). Bilder und Imports unter `en/` brauchen ein `../` mehr. Neue Sidebar-Gruppen in `astro.config.mjs` bekommen `translations: { en: … }`. `npm run build` bricht ab, wenn eine Seite nur in einer Sprache existiert (`scripts/check-i18n.mjs`) oder ein interner Link oder Anker ins Leere zeigt (`scripts/check-links.mjs`), und meldet einen Hinweis, wenn eine deutsche Seite neuer ist als ihre Übersetzung. Besucher ohne deutschen Browser leitet `src/lang-redirect.js` auf `/en/` um; die Wahl im Sprachumschalter hat Vorrang.
+- **Englisch mitpflegen:** Deutsch ist die Quelle. Jede neue oder geänderte deutsche Seite bekommt im selben Commit die englische Fassung unter `en/` mit gleichem Pfad und Dateinamen. Die App spricht Deutsch und Englisch (ADR 0013): UI-Namen stehen in der englischen Hilfe **englisch und fett**, genau wie im englischen Katalog `crates/franko-core/i18n/en/*.txt` (`**Settings → Accounts**`). Tasten international (Ctrl statt Strg). Bilder und Imports unter `en/` brauchen ein `../` mehr. Neue Sidebar-Gruppen in `astro.config.mjs` bekommen `translations: { en: … }`. `npm run build` bricht ab, wenn eine Seite nur in einer Sprache existiert (`scripts/check-i18n.mjs`) oder ein interner Link oder Anker ins Leere zeigt (`scripts/check-links.mjs`), und meldet einen Hinweis, wenn eine deutsche Seite neuer ist als ihre Übersetzung. Besucher ohne deutschen Browser leitet `src/lang-redirect.js` auf `/en/` um; die Wahl im Sprachumschalter hat Vorrang.
 - Screenshots: bis zur echten App die Mockups aus `docs/design/screens/`, danach echte Screenshots in `site/src/assets/screens/` ersetzen.
 - Die Hilfe enthält derzeit den **geplanten** V1-Stand. Abschnitte, die noch nicht implementiert sind, bleiben stehen, bis der Meilenstein sie umsetzt; der Hinweis „in Entwicklung“ auf der Startseite fällt mit M15.
 - Wo das Konzept schweigt, hat die Hilfe UI-Namen, Kürzel und Pfade festgelegt. Diese stehen in `docs/plan/HILFE-ANNAHMEN.md`: entweder so umsetzen oder Hilfe und Liste im selben PR anpassen.

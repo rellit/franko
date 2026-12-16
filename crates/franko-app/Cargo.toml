@@ -42,6 +42,9 @@ jiff.workspace = true
 opener.workspace = true
 rfd.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus.workspace = true
+
 [dev-dependencies]
 iced_test.workspace = true
 # Tasks in Tests ausführen (iced_runtime::task::into_stream).

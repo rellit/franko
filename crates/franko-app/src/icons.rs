@@ -57,11 +57,17 @@ pub enum Icon {
     User,
     WifiOff,
     X,
+    Minus,
+    Square,
+    Copy,
+    UserPlus,
+    BookUser,
+    Upload,
 }
 
 impl Icon {
     /// Alle Icons, z. B. für Tests und die spätere Icon-Auswahl der Verschiebe-Knöpfe.
-    pub const ALL: [Icon; 48] = [
+    pub const ALL: [Icon; 54] = [
         Icon::Archive,
         Icon::ArrowUpDown,
         Icon::Check,
@@ -110,6 +116,12 @@ impl Icon {
         Icon::User,
         Icon::WifiOff,
         Icon::X,
+        Icon::Minus,
+        Icon::Square,
+        Icon::Copy,
+        Icon::UserPlus,
+        Icon::BookUser,
+        Icon::Upload,
     ];
 
     /// SVG-Quelltext.
@@ -163,6 +175,12 @@ impl Icon {
             Icon::Download => include_bytes!("../assets/icons/download.svg"),
             Icon::List => include_bytes!("../assets/icons/list.svg"),
             Icon::X => include_bytes!("../assets/icons/x.svg"),
+            Icon::Minus => include_bytes!("../assets/icons/minus.svg"),
+            Icon::Square => include_bytes!("../assets/icons/square.svg"),
+            Icon::Copy => include_bytes!("../assets/icons/copy.svg"),
+            Icon::UserPlus => include_bytes!("../assets/icons/user-plus.svg"),
+            Icon::BookUser => include_bytes!("../assets/icons/book-user.svg"),
+            Icon::Upload => include_bytes!("../assets/icons/upload.svg"),
         }
     }
 
@@ -218,6 +236,12 @@ impl Icon {
             Icon::Download => "download",
             Icon::List => "list",
             Icon::X => "x",
+            Icon::Minus => "minus",
+            Icon::Square => "square",
+            Icon::Copy => "copy",
+            Icon::UserPlus => "user-plus",
+            Icon::BookUser => "book-user",
+            Icon::Upload => "upload",
         }
     }
 

@@ -13,10 +13,10 @@ sidebar:
 
 **Von.** Wähle, mit welcher Adresse du schreibst. Jede Absenderadresse ist eine [Identität](../identitaeten-und-signaturen/) und trägt die Farbe ihres Kontos. Vorgewählt ist das Konto des Ordners, in dem du gerade bist.
 
-**An, Cc, Bcc.** Tippe einen Namen oder eine Adresse; Franko schlägt Adressen vor, die schon in deinen Mails vorkamen. Mit **Enter**, **Komma** oder **Tab** wird daraus ein Chip. Einen Chip entfernst du mit dem Kreuz oder der Rücktaste. **Cc** und **Bcc** klappst du bei Bedarf auf.
+**An, Cc, Bcc.** Tippe einen Namen oder eine Adresse; Franko schlägt zuerst deine [Kontakte](../kontakte/) vor, dann Adressen, die schon in deinen Mails vorkamen. Mit **Enter**, **Komma** oder **Tab** wird daraus ein Chip. Einen Chip entfernst du mit dem Kreuz oder der Rücktaste. **Cc** und **Bcc** klappst du bei Bedarf auf.
 
 :::note
-Franko hat kein Adressbuch. Die Vorschläge stammen aus Adressen, die in deinen Mails vorkommen, und bleiben auf deinem Rechner.
+Alle Vorschläge bleiben auf deinem Rechner. Kontakte und gesehene Adressen verlassen ihn nie.
 :::
 
 **Betreff** und **Text.** Der Editor kennt zwei Modi, die du oben umschaltest:

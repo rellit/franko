@@ -21,6 +21,8 @@ Franko besteht aus einem Fenster mit drei Bereichen und genau einer Aktionsleist
 
 **Statusleiste.** Ganz unten steht, was Franko gerade tut – je Konto und Ordner, zum Beispiel „Privat: Posteingang: 1.500 von 4.200 neuen Mails“ beim ersten Abgleich oder „Privat: Archiv: Inhalte 20 von 50 werden geladen“, während Franko Mails für die Offline-Nutzung vorlädt. Öffnest du währenddessen eine Mail, deren Inhalt noch fehlt, holt Franko sie zuerst („Mail wird geladen …“). Läuft nichts, steht dort **Alles aktuell** mit der Uhrzeit des letzten Abgleichs. Probleme wie „Offline – Franko versucht es weiter“ oder „Anmeldung abgelehnt“ erscheinen dort ebenfalls, mit einem Warnsymbol.
 
+**Fensterleiste.** Franko zeichnet seine Fensterleiste selbst. Minimieren, Maximieren und Schließen sitzen rechts oben in der Aktionsleiste; an einer leeren Stelle der Aktionsleiste oder über der Ordnerleiste ziehst du das Fenster, ein Doppelklick dort maximiert es. Die Größe änderst du an den Rändern. Unter macOS bleiben die drei farbigen Knöpfe des Systems links oben. Lieber die Leiste deines Systems, etwa mit einem Tiling-Fenstermanager? Schalte **Fensterleiste des Systems** unter **Einstellungen → Darstellung** ein.
+
 **Rückgängig-Leiste.** Nach jeder Aktion erscheint unten kurz eine Leiste wie „3 Nachrichten nach Archiv verschoben – Rückgängig“. Mehr dazu unter [Aktionen und Rückgängig](../../ordnen/aktionen/).
 
 ## Layout anpassen
@@ -34,6 +36,8 @@ Unter **Einstellungen → Darstellung**:
 | Listenzeilen | zweizeilig (Standard bei „nebeneinander“) oder einzeilig mit Spalten (Standard bei „untereinander“) |
 | Dichte | komfortabel, kompakt |
 | Farbschema | wie das System, hell, dunkel |
+| Sprache | wie das System, Deutsch, English |
+| Fensterleiste des Systems | aus (Franko zeichnet sie), an |
 
 Die Trennlinien zwischen den Bereichen lassen sich mit der Maus ziehen. Franko merkt sich Breiten und Höhen.
 

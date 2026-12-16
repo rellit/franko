@@ -15,12 +15,22 @@ Die Einstellungen öffnest du mit **Strg+,** (macOS: **Cmd+,**). Änderungen gel
 ## Darstellung
 
 - **Farbschema:** wie das System, hell, dunkel.
+- **Sprache:** wie das System, Deutsch, English. „Wie das System“ heißt Deutsch, wenn dein System auf Deutsch eingestellt ist, sonst Englisch. Die Sprache gilt sofort, auch für Datumsangaben und für den Zitatkopf in Antworten.
+- **Fensterleiste des Systems:** aus (Franko zeichnet die Leiste selbst) oder an.
 - **Ordnerleiste:** links, rechts, ausgeblendet.
 - **Liste und Vorschau:** nebeneinander, untereinander, nur Liste.
 - **Listenzeilen:** zweizeilig oder einzeilig mit Spalten.
 - **Dichte:** komfortabel, kompakt.
 
 Siehe [Die Oberfläche](../../erste-schritte/oberflaeche/).
+
+## Kontakte
+
+- Liste deiner Kontakte mit Suche; **Kontakt hinzufügen**, ändern, entfernen.
+- **Importieren …** und **Exportieren …** als vCard.
+- **Adressbücher des Systems einbeziehen.**
+
+Siehe [Kontakte](../../schreiben/kontakte/).
 
 ## Konten
 

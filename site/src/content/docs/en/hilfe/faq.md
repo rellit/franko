@@ -19,7 +19,7 @@ No, Franko 1.0 supports IMAP only. POP3, Exchange (EWS) and JMAP are not planned
 
 ### Does Franko have a calendar or an address book?
 
-No. Franko is deliberately a pure mail program. When you write, it suggests addresses from your previous mail. Calendar invitations appear as an `.ics` attachment that you open with your calendar app.
+No calendar: Franko is deliberately an email program, and calendar invitations appear as an `.ics` attachment that you open with your calendar app. A small address book, yes: [contacts](../../schreiben/kontakte/) with name, addresses and a note, which you can import and export as vCard. On top of that, Franko suggests addresses from your previous emails and from your system's address book.
 
 ### Can I create filter rules?
 

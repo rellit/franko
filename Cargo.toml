@@ -23,12 +23,17 @@ franko-secrets = { path = "crates/franko-secrets" }
 franko-store = { path = "crates/franko-store" }
 franko-mime = { path = "crates/franko-mime" }
 franko-html = { path = "crates/franko-html" }
+franko-discovery = { path = "crates/franko-discovery" }
+franko-spell = { path = "crates/franko-spell" }
 
 # UI – Iced bewusst exakt gepinnt (Upgrades als eigener Schritt)
 iced = { version = "=0.14.0", default-features = false }
 iced_test = "=0.14.0"
 # Sprache des Systems für die Oberflächensprache (ADR 0013)
 sys-locale = "0.3"
+# Adressbücher des Systems unter Linux (Evolution Data Server, ADR 0015); steckt über Iced
+# (mundy) schon im Baum, gleiche Features
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 
 # Allgemein
 anyhow = "1"

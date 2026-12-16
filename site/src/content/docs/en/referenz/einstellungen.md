@@ -19,12 +19,22 @@ Page **Allgemein**:
 Page **Darstellung**:
 
 - **Farbschema** (*Color scheme*): same as the system, light, dark.
+- **Language:** Same as system, Deutsch, English. "Same as system" means German if your system is set to German, and English otherwise. The language applies immediately, including dates and the attribution line in replies.
+- **System title bar:** off (Franko draws its own title bar) or on.
 - **Ordnerleiste** (*Folder pane*): left, right, hidden.
 - **Liste und Vorschau** (*List and preview*): side by side, one above the other, list only.
 - **Listenzeilen** (*List rows*): two lines, or one line with columns.
 - **Dichte** (*Density*): comfortable, compact.
 
 See [The interface](../../erste-schritte/oberflaeche/).
+
+## Contacts
+
+- List of your contacts with search; **Add contact**, edit, remove.
+- **Import …** and **Export …** as vCard.
+- **Include system address books.**
+
+See [Contacts](../../schreiben/kontakte/).
 
 ## Accounts
 

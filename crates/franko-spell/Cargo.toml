@@ -11,5 +11,9 @@ publish.workspace = true
 
 [dependencies]
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# libhunspell zur Laufzeit laden (ADR 0008, Weg L2); steckt über wgpu schon im Baum
+libloading = "0.8"
+
 [lints]
 workspace = true

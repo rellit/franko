@@ -19,7 +19,7 @@ Nein, Franko 1.0 unterstützt nur IMAP. POP3, Exchange (EWS) und JMAP sind nicht
 
 ### Hat Franko einen Kalender oder ein Adressbuch?
 
-Nein. Franko ist bewusst ein reines Mailprogramm. Adressen schlägt es beim Schreiben aus deinen bisherigen Mails vor. Kalendereinladungen erscheinen als `.ics`-Anhang, den du mit deinem Kalenderprogramm öffnest.
+Einen Kalender nicht: Franko ist bewusst ein Mailprogramm, Kalendereinladungen erscheinen als `.ics`-Anhang, den du mit deinem Kalenderprogramm öffnest. Ein kleines Adressbuch schon: [Kontakte](../../schreiben/kontakte/) mit Name, Adressen und Notiz, importierbar und exportierbar als vCard. Dazu schlägt Franko Adressen aus deinen bisherigen Mails und aus dem Adressbuch deines Systems vor.
 
 ### Kann ich Filterregeln anlegen?
 

@@ -1,0 +1,37 @@
+---
+title: Contacts
+description: Remember names and addresses, get them suggested while writing, import and export them – and the address books of your system.
+sidebar:
+  order: 6
+---
+
+Franko is not a contact manager, but it remembers names and addresses if you want it to. A contact has a **name**, one or more **addresses** and a **note** – nothing more.
+
+## Adding contacts
+
+- **From an email:** In the email header, **…** opens a menu; **Add to contacts** takes the sender with their name. If the address already exists, nothing changes – unless that contact had no name yet.
+- **By hand:** Under **Settings → Contacts**, **Add contact** creates a new one. That is also where you change names, addresses and notes or remove a contact (with **Undo**).
+
+## While writing
+
+When you type a name or part of an address into **To**, **Cc** or **Bcc**, Franko suggests matching contacts first, then addresses from your previous emails. A contact with several addresses appears once per address. The same applies when replying and forwarding.
+
+## Import and export
+
+Your contacts are stored as a **vCard file** `contacts.vcf` in Franko's data folder – a format almost every address book can read.
+
+- **Import …** reads a `.vcf` file (vCard 2.1, 3.0 or 4.0, for example from Thunderbird, Outlook, Google Contacts or your phone). Franko takes the name, addresses and note; it leaves out phone numbers, photos and the like. Contacts with an address that already exists are completed rather than duplicated. Franko skips entries without an address and tells you how many there were.
+- **Export …** writes all contacts to a `.vcf` file.
+
+## System address books
+
+If **Include system address books** is on (the default), Franko also suggests addresses from your system's address book while you write. Franko only reads these address books, never changes them and does not copy them into its own contacts.
+
+| System | What Franko reads |
+| --- | --- |
+| Linux with GNOME | the address books of GNOME Contacts or Evolution, including connected online accounts |
+| Linux with KDE | the personal address book (vCard folder) |
+| macOS | not yet – comes with the signed app bundle |
+| Windows | not possible: Windows only gives its address book to apps from the Store |
+
+Below the setting, Franko shows which address books it found and how many addresses they contain.
