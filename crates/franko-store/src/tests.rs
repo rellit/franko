@@ -879,3 +879,152 @@ fn transfer_appends_in_the_other_account_and_keeps_the_content() {
     assert!(s.summary(ids[0]).unwrap().is_none());
     assert!(s.blob(blob).unwrap().is_some());
 }
+
+/// M09: Index aus Kopf und Inhalt, gefaltet; verschlüsselte Inhalte bleiben draußen; Filter,
+/// Zeitraum, Löschen und Verschieben halten den Index stimmig.
+#[test]
+fn search_index_heads_bodies_and_skips_encrypted() {
+    use crate::search::Query;
+    let (s, a, inbox, archive, ids) = moving_setup();
+    let find = |s: &Store, text: &str| {
+        s.search(&[inbox, archive], &Query::parse(text), ListQuery::default())
+            .unwrap()
+    };
+    // Mail 1: Text mit Umlauten, an team@beispiel.de; Mail 2: verschlüsselt; Mail 3: ohne Inhalt.
+    let mut h1 = header(1, &["\\Seen"], 100);
+    h1.envelope.subject = Some("=?utf-8?q?Angebot_f=C3=BCr_M=C3=A4rz?=".into());
+    h1.envelope.to = vec![Address {
+        name: Some("Team".into()),
+        mailbox: Some("team".into()),
+        host: Some("beispiel.de".into()),
+    }];
+    let mut h2 = header(2, &[], 200);
+    h2.envelope.subject = Some("Vertraulich".into());
+    h2.envelope.from[0].name = Some("Bernd".into());
+    h2.envelope.from[0].mailbox = Some("bernd".into());
+    s.upsert_headers(inbox, &[h1, h2]).unwrap();
+    s.set_body(
+        inbox,
+        1,
+        "From: anna@example.org\r\nSubject: x\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n\
+         Die GRÖSSE passt, Übergabe am Freitag.\r\n"
+            .as_bytes(),
+    )
+    .unwrap();
+    s.set_body(
+        inbox,
+        2,
+        b"From: bernd@example.org\r\nSubject: x\r\nContent-Type: text/plain\r\n\r\n\
+          -----BEGIN PGP MESSAGE-----\r\ngeheimwort\r\n-----END PGP MESSAGE-----\r\n",
+    )
+    .unwrap();
+    assert_eq!(s.index_backlog().unwrap(), 3);
+    assert!(find(&s, "grosse").is_empty(), "vor dem Indexieren");
+    while s.index_pending(2).unwrap() > 0 {}
+    assert_eq!(s.index_backlog().unwrap(), 0);
+
+    assert_eq!(find(&s, "größe"), [ids[2]], "Inhalt, gefaltet");
+    assert_eq!(
+        find(&s, "GROSSE uebergabe"),
+        Vec::<i64>::new(),
+        "ue ist nicht ü"
+    );
+    assert_eq!(
+        find(&s, "Grö übergabe"),
+        [ids[2]],
+        "Wortanfänge, alle Wörter"
+    );
+    assert_eq!(find(&s, "marz"), [ids[2]], "Betreff dekodiert");
+    assert_eq!(find(&s, "subject:angebot"), [ids[2]]);
+    assert!(find(&s, "subject:freitag").is_empty(), "nur im Text");
+    assert_eq!(find(&s, "\"passt übergabe\""), [ids[2]], "Wortgruppe");
+    assert!(find(&s, "\"übergabe passt\"").is_empty());
+    assert_eq!(find(&s, "to:team@beispiel.de"), [ids[2]]);
+    assert_eq!(find(&s, "from:bernd"), [ids[1]]);
+    assert_eq!(find(&s, "from:anna").len(), 2, "Mail 1 und 3");
+    assert!(
+        find(&s, "geheimwort").is_empty(),
+        "verschlüsselt: kein Text im Index"
+    );
+    assert_eq!(find(&s, "vertraulich"), [ids[1]], "Kopf schon");
+    assert_eq!(find(&s, "anna is:unread"), [ids[0]]);
+    assert_eq!(find(&s, "has:attachment").len(), 3);
+    let since = ListQuery {
+        since: Some(150),
+        ..ListQuery::default()
+    };
+    assert_eq!(
+        s.search(&[inbox], &Query::parse("anna"), since).unwrap(),
+        [ids[0]],
+        "Zeitraum"
+    );
+
+    // Inhalt kommt später: wird nachgetragen.
+    s.set_body(
+        inbox,
+        3,
+        "From: anna@example.org\r\nSubject: x\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n\
+         Nachzügler im Text\r\n"
+            .as_bytes(),
+    )
+    .unwrap();
+    assert!(find(&s, "nachzugler").is_empty());
+    assert_eq!(s.index_pending(10).unwrap(), 1);
+    assert_eq!(find(&s, "nachzugler"), [ids[0]]);
+
+    // Treffer der Server-Suche kommen dazu, wenn sie zu Ordnern und Filtern passen.
+    let with = |extra: &[i64], list: ListQuery| {
+        s.search_including(&[inbox], &Query::parse("nachzugler"), list, extra)
+            .unwrap()
+    };
+    let mut both = with(&[ids[2]], ListQuery::default());
+    both.sort_unstable();
+    let mut expected = vec![ids[0], ids[2]];
+    expected.sort_unstable();
+    assert_eq!(both, expected);
+    let unread = ListQuery {
+        unread: true,
+        ..ListQuery::default()
+    };
+    assert_eq!(with(&[ids[2]], unread), [ids[0]], "Mail 1 ist gelesen");
+    assert_eq!(
+        s.search_including(
+            &[archive],
+            &Query::parse("nachzugler"),
+            ListQuery::default(),
+            &[ids[2]]
+        )
+        .unwrap(),
+        Vec::<i64>::new(),
+        "anderer Ordner"
+    );
+
+    // Verschieben behält den Eintrag, Löschen entfernt ihn.
+    let q = || {
+        s.queue_move(&a, ids[2], archive, &[], &[], 1).unwrap();
+        let q = s.queued(&a).unwrap().remove(0);
+        s.finish_move(&a, q.id, &q.action, Some(40), 2).unwrap();
+    };
+    q();
+    assert_eq!(
+        s.search(&[archive], &Query::parse("größe"), ListQuery::default())
+            .unwrap(),
+        [ids[2]]
+    );
+    s.remove_uids(archive, &[40]).unwrap();
+    assert!(find(&s, "größe").is_empty());
+    let orphans: i64 = s
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM search WHERE rowid NOT IN (SELECT id FROM messages)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(orphans, 0);
+    assert_eq!(s.ids_for_uids(inbox, &[3, 99]).unwrap(), [ids[0]]);
+    assert_eq!(
+        s.folders_missing_bodies(&[inbox, archive]).unwrap(),
+        Vec::<FolderId>::new()
+    );
+}

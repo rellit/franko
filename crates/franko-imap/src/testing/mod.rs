@@ -50,6 +50,8 @@ pub struct MockConfig {
     pub mechanisms: Vec<&'static str>,
     pub sasl_ir: bool,
     pub literal_plus: bool,
+    /// ESEARCH (RFC 4731).
+    pub esearch: bool,
     /// Ohne TLS `LOGINDISABLED` melden und keine Verfahren anbieten.
     pub login_disabled_without_tls: bool,
     pub capability_in_greeting: bool,
@@ -82,6 +84,7 @@ impl Default for MockConfig {
             mechanisms: vec!["SCRAM-SHA-256", "PLAIN", "LOGIN"],
             sasl_ir: true,
             literal_plus: true,
+            esearch: false,
             login_disabled_without_tls: true,
             capability_in_greeting: true,
             username: "tim@example.org".into(),
@@ -441,6 +444,7 @@ impl Conn {
                 (c.list_extended, "LIST-EXTENDED"),
                 (c.notify, "NOTIFY"),
                 (c.metadata, "METADATA"),
+                (c.esearch, "ESEARCH"),
                 (true, "NAMESPACE"),
             ] {
                 if on {

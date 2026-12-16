@@ -40,6 +40,7 @@ Die Pfeiltasten wirken in dem Bereich, den du zuletzt angeklickt oder mit **Tab*
 | Mail-Fenster schließen | Esc |
 | Suchen | Strg+F |
 | Suche beenden | Esc |
+| Auch den Server durchsuchen (im Suchfeld) | Enter |
 
 ## Auswahl
 

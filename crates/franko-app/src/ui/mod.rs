@@ -57,6 +57,36 @@ impl Ui<'_> {
             .color(color)
     }
 
+    /// Text mit hervorgehobenen Suchtreffern (M09); ohne `needles` wie [`Ui::text`].
+    pub fn marked<'b, M: 'b>(
+        &self,
+        content: &str,
+        needles: &[String],
+        scale: crate::theme::TextStyle,
+        color: Color,
+    ) -> text::Rich<'b, (), M> {
+        let ranges = franko_store::search::highlight(content, needles);
+        let mut spans: Vec<text::Span<'b, ()>> = Vec::with_capacity(2 * ranges.len() + 1);
+        let mut at = 0;
+        for r in ranges {
+            if r.start > at {
+                spans.push(text::Span::new(content[at..r.start].to_owned()));
+            }
+            spans.push(
+                text::Span::new(content[r.clone()].to_owned())
+                    .background(self.p.warning_background),
+            );
+            at = r.end;
+        }
+        if at < content.len() || spans.is_empty() {
+            spans.push(text::Span::new(content[at..].to_owned()));
+        }
+        iced::widget::rich_text(spans)
+            .size(scale.size)
+            .font(style::font_for_weight(scale.weight))
+            .color(color)
+    }
+
     /// Senkrechte Trennlinie (1 px).
     pub fn vline<'b, M: 'b>(&self) -> Container<'b, M> {
         container(iced::widget::space())

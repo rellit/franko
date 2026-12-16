@@ -40,6 +40,7 @@ The arrow keys work in the area you last clicked or selected with **Tab**: in th
 | Close mail window | Esc |
 | Search | Ctrl+F |
 | Exit search | Esc |
+| Search the server right away (in the search field) | Enter |
 
 ## Selection
 

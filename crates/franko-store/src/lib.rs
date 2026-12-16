@@ -9,6 +9,7 @@ mod blob;
 mod model;
 mod moves;
 mod schema;
+pub mod search;
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -466,6 +467,17 @@ impl Store {
     /// IDs aller Mails der Ordner in Listenreihenfolge. Die Liste hält nur diese IDs und liest
     /// die sichtbaren Zeilen mit [`Store::summaries`] nach.
     pub fn message_ids(&self, folders: &[FolderId], query: ListQuery) -> Result<Vec<i64>> {
+        self.list_ids(folders, query, "", &[])
+    }
+
+    /// Wie [`Store::message_ids`] mit einer zusätzlichen Bedingung (`extra` beginnt mit `AND`).
+    fn list_ids(
+        &self,
+        folders: &[FolderId],
+        query: ListQuery,
+        extra: &str,
+        params: &[&dyn rusqlite::ToSql],
+    ) -> Result<Vec<i64>> {
         if folders.is_empty() {
             return Ok(Vec::new());
         }
@@ -490,6 +502,10 @@ impl Store {
         if query.attachments {
             filter.push_str(" AND has_attachments = 1");
         }
+        if let Some(since) = query.since {
+            filter.push_str(&format!(" AND internal_date >= {since}"));
+        }
+        filter.push_str(extra);
         let list = folders
             .iter()
             .map(|f| f.0.to_string())
@@ -502,7 +518,7 @@ impl Store {
         );
         let conn = self.conn();
         let mut q = conn.prepare_cached(&sql)?;
-        let rows = q.query_map([], |r| r.get::<_, i64>(0))?;
+        let rows = q.query_map(params, |r| r.get::<_, i64>(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

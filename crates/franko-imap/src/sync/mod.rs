@@ -14,6 +14,7 @@
 mod folder;
 mod push;
 mod queue;
+mod search;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -128,6 +129,12 @@ pub enum EngineCommand {
     SetPassword(Secret),
     /// Inhalt einer Mail sofort holen; offline wird er nach dem Verbinden geholt.
     FetchBody(FolderId, u32),
+    /// Server-Suche in einem Ordner (M09); Antwort: UIDs der Treffer.
+    Search {
+        folder: String,
+        criteria: Vec<franko_store::search::Criterion>,
+        reply: tokio::sync::oneshot::Sender<Result<Vec<u32>, String>>,
+    },
     Shutdown,
 }
 
@@ -166,6 +173,8 @@ pub(crate) struct Caps {
     pub move_: bool,
     /// UIDPLUS (RFC 4315): `UID EXPUNGE`, `COPYUID`.
     pub uidplus: bool,
+    /// ESEARCH (RFC 4731): Treffer als Bereich statt als lange Liste.
+    pub esearch: bool,
 }
 
 /// Was der Server kann und die Oberfläche anbieten darf.
@@ -194,6 +203,7 @@ pub(crate) async fn connect(
         metadata: c.has("METADATA"),
         move_: c.has("MOVE") || c.has("IMAP4rev2"),
         uidplus: c.has("UIDPLUS") || c.has("IMAP4rev2"),
+        esearch: c.has("ESEARCH") || c.has("IMAP4rev2"),
     };
     if c.has("QRESYNC") && c.has("ENABLE") {
         let done = s.run(Command::new("ENABLE").raw("QRESYNC")).await?;
@@ -243,6 +253,9 @@ async fn wait(
                 Some(EngineCommand::QueueChanged) => {}
                 Some(EngineCommand::FetchBody(folder, uid)) => {
                     wanted.insert((folder, uid));
+                }
+                Some(EngineCommand::Search { reply, .. }) => {
+                    let _ = reply.send(Err("offline".into()));
                 }
             },
         }
@@ -381,6 +394,21 @@ async fn online(
                         wanted.insert((folder, uid));
                         fetch_wanted(&mut work, &store, cfg, events, folder, uid).await?;
                         wanted.remove(&(folder, uid));
+                    }
+                    Some(EngineCommand::Search { folder, criteria, reply }) => {
+                        match search::search(&mut work, &folder, &criteria, caps).await {
+                            Ok(uids) => {
+                                let _ = reply.send(Ok(uids));
+                            }
+                            // Der Server lehnt ab (z. B. Zeichensatz): nur diese Suche scheitert.
+                            Err(ImapError::Command { text, .. }) => {
+                                let _ = reply.send(Err(text));
+                            }
+                            Err(e) => {
+                                let _ = reply.send(Err(e.to_string()));
+                                return Err(e.into());
+                            }
+                        }
                     }
                 }
             }

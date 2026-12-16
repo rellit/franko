@@ -8,5 +8,5 @@ mod parse;
 mod text;
 
 pub use header::{Mailbox, base_subject, decode_bytes, decode_text, fold, join_full, join_short};
-pub use parse::{Attachment, Embedded, ParsedMail, parse, sanitize_file_name};
+pub use parse::{Attachment, Embedded, ParsedMail, is_encrypted, parse, sanitize_file_name};
 pub use text::{Line, Segment, find_links, quoted_lines, segments, unflow};

@@ -225,6 +225,8 @@ pub struct ListQuery {
     pub unread: bool,
     pub flagged: bool,
     pub attachments: bool,
+    /// Nur Mails ab diesem Zeitpunkt (Unix-Sekunden, Eingangsdatum; Zeitraum der Suche).
+    pub since: Option<i64>,
 }
 
 /// Eintrag der Offline-Warteschlange.

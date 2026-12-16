@@ -24,8 +24,8 @@ use jiff::ZonedDateTime;
 use super::{Ui, mail_view, style, virtual_list};
 use crate::actions::Verb;
 use crate::app::{
-    ActionMsg, CANCEL, Confirm, DragMsg, FolderForm, FolderVerb, Message, Pane, RoleMsg, ThreadMsg,
-    Toast, UNDO,
+    ALL_ACCOUNTS, AccountChoice, ActionMsg, CANCEL, Confirm, DragMsg, FolderForm, FolderVerb,
+    Message, PERIODS, Pane, RoleMsg, SCOPES, SearchMsg, SearchState, ThreadMsg, Toast, UNDO,
 };
 use crate::dates;
 use crate::drag::Drag;
@@ -83,7 +83,17 @@ pub mod ids {
     /// Das `scrollable` der Nachrichtenliste.
     pub const LIST_SCROLL: &str = "liste-zeilen";
     pub const PREVIEW: &str = "vorschau";
+    /// Suchfeld in der Aktionsleiste.
+    pub const SEARCH: &str = "suchfeld";
 }
+
+/// Suche (M09): Überschrift, leere Trefferliste, Chip, Kennzeichen und Hinweise.
+pub const SEARCH_TITLE: &str = "Suchergebnisse";
+pub const NO_HITS: &str = "Keine Treffer";
+pub const FILTER_WITH_ATTACHMENTS: &str = "Mit Anhang";
+pub const SERVER_HIT: &str = "Vom Server gefunden";
+pub const SERVER_RUNNING: &str = "Server wird durchsucht …";
+pub const END_SEARCH: &str = "Suche beenden (Esc)";
 
 /// Beschriftung des Knopfs „Konto hinzufügen“ (Tooltip, Tests).
 pub const ADD_ACCOUNT: &str = "Konto hinzufügen";
@@ -169,6 +179,8 @@ pub struct MainData<'a> {
     pub selected_count: usize,
     /// Breite des Fensters (Überlauf der Aktionsleiste).
     pub width: f32,
+    /// Suche (M09).
+    pub search: &'a SearchState,
 }
 
 impl<'a> MainData<'a> {
@@ -1104,20 +1116,61 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
     .padding([ui.gap(1) + 2.0, ui.gap(3)])
     .style(style::primary_button(p, t.radius.medium));
 
-    let search_width = 320.0;
-    let search = container(
-        row![
-            ui.icon(Icon::Search, t.size.icon_small, p.text_tertiary),
-            ui.text(SEARCH, scale.list, p.text_tertiary),
-            Space::new().width(Length::Fill),
-            ui.text("Strg F", scale.meta, p.text_tertiary),
-        ]
-        .spacing(ui.gap(2))
-        .align_y(Alignment::Center),
-    )
-    .padding([ui.gap(1) + 2.0, ui.gap(2)])
-    .width(search_width)
-    .style(style::field(p, t.radius.medium));
+    // Suchfeld (M09) mit Bereich daneben.
+    let search_width = 260.0;
+    let scope_width = 132.0;
+    let field = text_input(SEARCH, &data.search.text)
+        .id(ids::SEARCH)
+        .on_input(|text| Message::Search(SearchMsg::Input(text)))
+        .on_submit(Message::Search(SearchMsg::Submit))
+        .size(scale.list.size)
+        .font(style::font_for_weight(scale.list.weight))
+        .padding(0)
+        .width(Length::Fill)
+        .style(style::bare_input(p));
+    let trailing: Element<'a, Message> = if data.search.text.is_empty() && !data.search.active() {
+        ui.text(
+            data.keymap
+                .shortcut(Command::Search)
+                .map(|s| s.to_string())
+                .unwrap_or_default(),
+            scale.meta,
+            p.text_tertiary,
+        )
+        .into()
+    } else {
+        ui.tip(
+            button(ui.icon(Icon::X, t.size.icon_small, p.text_secondary))
+                .padding(2)
+                .on_press(Message::Search(SearchMsg::Clear))
+                .style(style::flat_button(p, t.radius.small)),
+            END_SEARCH,
+        )
+    };
+    let search = row![
+        container(
+            row![
+                ui.icon(Icon::Search, t.size.icon_small, p.text_tertiary),
+                field,
+                trailing,
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+        )
+        .padding([ui.gap(1) + 2.0, ui.gap(2)])
+        .width(search_width)
+        .style(style::field(p, t.radius.medium)),
+        pick_list(&SCOPES[..], Some(data.search.scope), |s| {
+            Message::Search(SearchMsg::Scope(s))
+        })
+        .text_size(scale.meta.size)
+        .padding([ui.gap(1) + 2.0, ui.gap(2)])
+        .width(scope_width)
+        .style(style::select(p, t.radius.medium))
+        .menu_style(style::menu(p, t.radius.small)),
+    ]
+    .spacing(ui.gap(1))
+    .align_y(Alignment::Center);
 
     // Platz für die Knöpfe: Fenster minus Ordnerleiste, Ränder, „Neu“, „…“ und Suche.
     let all = tools(data);
@@ -1130,6 +1183,8 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
         - ui.gap(1)
         - more_width
         - search_width
+        - ui.gap(1)
+        - scope_width
         - ui.gap(3);
     let mut bar = row![new_mail].spacing(ui.gap(1)).align_y(Alignment::Center);
     let mut overflowed = Vec::new();
@@ -1327,36 +1382,120 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         .style(style::chip(p, selected))
     };
 
-    let header = row![
-        ui.text(data.title.clone(), scale.section, p.text)
-            .size(17.0)
-            .width(Length::Fill)
-            .wrapping(iced::widget::text::Wrapping::None),
-        chip(FILTER_ALL, !state.has_filter(), Message::ClearFilters),
-        chip(
-            FILTER_UNREAD,
-            q.unread,
-            Message::ToggleFilter(Filter::Unread)
-        ),
-        chip(
-            FILTER_FLAGGED,
-            q.flagged,
-            Message::ToggleFilter(Filter::Flagged)
-        ),
-        chip(
-            FILTER_ATTACHMENTS,
-            q.attachments,
-            Message::ToggleFilter(Filter::Attachments)
-        ),
-    ]
-    .spacing(2)
-    .align_y(Alignment::Center);
+    let searching = data.search.active();
+    let title = ui
+        .text(
+            if searching {
+                SEARCH_TITLE.to_owned()
+            } else {
+                data.title.clone()
+            },
+            scale.section,
+            p.text,
+        )
+        .size(17.0)
+        .width(Length::Fill)
+        .wrapping(iced::widget::text::Wrapping::None);
+    let header: Element<'a, Message> = if searching {
+        // Suche: Chips unter der Überschrift (Ungelesen, Markiert, Mit Anhang, Zeitraum, Konto).
+        let mut chips = row![
+            chip(
+                FILTER_UNREAD,
+                q.unread,
+                Message::ToggleFilter(Filter::Unread)
+            ),
+            chip(
+                FILTER_FLAGGED,
+                q.flagged,
+                Message::ToggleFilter(Filter::Flagged)
+            ),
+            chip(
+                FILTER_WITH_ATTACHMENTS,
+                q.attachments,
+                Message::ToggleFilter(Filter::Attachments)
+            ),
+            pick_list(&PERIODS[..], Some(data.search.period), |period| {
+                Message::Search(SearchMsg::Period(period))
+            })
+            .text_size(scale.meta.size)
+            .padding([ui.gap(1), ui.gap(1) + 2.0])
+            .style(style::select(p, t.radius.small))
+            .menu_style(style::menu(p, t.radius.small)),
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center);
+        if data.accounts.len() > 1 {
+            let choices: Vec<AccountChoice> = std::iter::once(AccountChoice {
+                index: None,
+                name: ALL_ACCOUNTS.to_owned(),
+            })
+            .chain(
+                data.accounts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, a)| AccountChoice {
+                        index: Some(i),
+                        name: a.display_name.clone(),
+                    }),
+            )
+            .collect();
+            let current = choices
+                .iter()
+                .find(|c| c.index == data.search.account)
+                .cloned();
+            chips = chips.push(
+                pick_list(choices, current, |c: AccountChoice| {
+                    Message::Search(SearchMsg::Account(c.index))
+                })
+                .text_size(scale.meta.size)
+                .padding([ui.gap(1), ui.gap(1) + 2.0])
+                .style(style::select(p, t.radius.small))
+                .menu_style(style::menu(p, t.radius.small)),
+            );
+        }
+        column![title, chips.wrap().vertical_spacing(2)]
+            .spacing(ui.gap(1))
+            .into()
+    } else {
+        row![
+            title,
+            chip(FILTER_ALL, !state.has_filter(), Message::ClearFilters),
+            chip(
+                FILTER_UNREAD,
+                q.unread,
+                Message::ToggleFilter(Filter::Unread)
+            ),
+            chip(
+                FILTER_FLAGGED,
+                q.flagged,
+                Message::ToggleFilter(Filter::Flagged)
+            ),
+            chip(
+                FILTER_ATTACHMENTS,
+                q.attachments,
+                Message::ToggleFilter(Filter::Attachments)
+            ),
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center)
+        .into()
+    };
 
     let count = state.ids.len();
     let messages = state.count;
     let sort = row![
         ui.text(
-            if state.loaded {
+            if searching {
+                let mut line = format!("{messages} Treffer");
+                if !state.server.is_empty() {
+                    line.push_str(&format!(" · {} vom Server", state.server.len()));
+                }
+                if data.search.server_running {
+                    line.push_str(" · ");
+                    line.push_str(SERVER_RUNNING);
+                }
+                line
+            } else if state.loaded {
                 format!(
                     "{} {}",
                     messages,
@@ -1410,7 +1549,9 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         } else {
             Space::new().into()
         };
-        let label = if state.loaded || data.accounts.is_empty() {
+        let label = if searching && state.loaded {
+            NO_HITS
+        } else if state.loaded || data.accounts.is_empty() {
             EMPTY_LIST_TEXT
         } else {
             "Wird geladen …"
@@ -1569,6 +1710,14 @@ fn list_row<'a>(
     if m.has_attachments {
         icons = icons.push(ui.icon(Icon::Paperclip, t.size.icon_small, p.text_tertiary));
     }
+    // Treffer, den nur die Server-Suche gefunden hat (M09).
+    if data.list.server.contains(&id) {
+        icons = icons.push(ui.tip(
+            ui.icon(Icon::Server, t.size.icon_small, p.accent_text),
+            SERVER_HIT,
+        ));
+    }
+    let needles = &data.search.needles;
     let weight = if unread {
         scale.list_unread
     } else {
@@ -1576,7 +1725,7 @@ fn list_row<'a>(
     };
     let lines = column![
         row![
-            ui.text(from, weight, p.text)
+            ui.marked(from, needles, weight, p.text)
                 .width(Length::Fill)
                 .wrapping(iced::widget::text::Wrapping::None),
             ui.text(
@@ -1592,8 +1741,9 @@ fn list_row<'a>(
         .spacing(ui.gap(2))
         .align_y(Alignment::Center),
         row![
-            ui.text(
+            ui.marked(
                 subject,
+                needles,
                 scale.list,
                 if unread { p.text } else { p.text_secondary }
             )
@@ -2022,6 +2172,7 @@ fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                     now: data.now.clone(),
                     nav: None,
                     monospace: data.monospace,
+                    needles: &data.search.needles,
                 },
                 Pane::Preview,
             )

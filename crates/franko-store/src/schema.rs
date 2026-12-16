@@ -102,6 +102,22 @@ const MIGRATIONS: &[&str] = &[
     DROP TABLE queue;
     ALTER TABLE queue_new RENAME TO queue;
     ",
+    // 5 – M09: Volltextindex. Texte gefaltet (klein, ohne diakritische Zeichen); `indexed`:
+    // 0 noch nicht, 1 nur Kopf (Inhalt fehlt), 2 vollständig (verschlüsselt: ohne Text). Ältere
+    // Zeilen holt der Hintergrund-Indexer nach.
+    r"
+    CREATE VIRTUAL TABLE search USING fts5(
+        sender, recipients, subject, body,
+        tokenize = 'unicode61 remove_diacritics 0',
+        prefix = '2 3'
+    );
+    ALTER TABLE messages ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX messages_to_index ON messages (id)
+        WHERE indexed = 0 OR (indexed = 1 AND body IS NOT NULL);
+    CREATE TRIGGER messages_unindex AFTER DELETE ON messages BEGIN
+        DELETE FROM search WHERE rowid = old.id;
+    END;
+    ",
 ];
 
 /// Neueste Schema-Version.

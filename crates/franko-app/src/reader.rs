@@ -136,6 +136,29 @@ pub struct ListState {
     /// Während des Ladens hat sich etwas geändert: danach noch einmal laden.
     pub stale: bool,
     pub rows_pending: bool,
+    /// Suche: Treffer, die nur die Server-Suche gefunden hat (gekennzeichnet).
+    pub server: Arc<std::collections::HashSet<i64>>,
+}
+
+/// Ansicht der Liste vor einer Suche (M09): Esc stellt sie samt Auswahl und Scrollstand wieder
+/// her, ohne auf das Neuladen zu warten.
+#[derive(Debug, Clone)]
+pub struct ListSnapshot {
+    pub source: Source,
+    pub query: ListQuery,
+    folders: Vec<FolderId>,
+    own: Vec<FolderId>,
+    ids: Arc<Vec<i64>>,
+    order: Arc<Vec<i64>>,
+    threads: Arc<Threads>,
+    expanded: std::collections::HashSet<i64>,
+    offsets: Arc<Vec<f32>>,
+    count: usize,
+    rows: HashMap<i64, MessageSummary>,
+    pub offset: f32,
+    pub selected: Option<i64>,
+    pub marked: BTreeSet<i64>,
+    anchor: Option<i64>,
 }
 
 /// Höchstens so viele Zeilen bleiben im Speicher.
@@ -188,6 +211,7 @@ impl ListState {
         self.order = page.ids.clone();
         self.threads = page.threads.clone();
         self.count = page.count;
+        self.server = page.server.clone();
         let threads = &self.threads;
         self.expanded.retain(|k| threads.entries.contains_key(k));
         self.flatten(row_height, member_height);
@@ -379,6 +403,48 @@ impl ListState {
         }
     }
 
+    /// Merkt sich die Ansicht (vor einer Suche).
+    pub fn snapshot(&self) -> ListSnapshot {
+        ListSnapshot {
+            source: self.source,
+            query: self.query,
+            folders: self.folders.clone(),
+            own: self.own.clone(),
+            ids: self.ids.clone(),
+            order: self.order.clone(),
+            threads: self.threads.clone(),
+            expanded: self.expanded.clone(),
+            offsets: self.offsets.clone(),
+            count: self.count,
+            rows: self.rows.clone(),
+            offset: self.offset,
+            selected: self.selected,
+            marked: self.marked.clone(),
+            anchor: self.anchor,
+        }
+    }
+
+    /// Stellt eine gemerkte Ansicht wieder her (Neuladen bringt sie danach auf den neuesten Stand).
+    pub fn restore(&mut self, s: ListSnapshot) {
+        self.source = s.source;
+        self.query = s.query;
+        self.folders = s.folders;
+        self.own = s.own;
+        self.ids = s.ids;
+        self.order = s.order;
+        self.threads = s.threads;
+        self.expanded = s.expanded;
+        self.offsets = s.offsets;
+        self.count = s.count;
+        self.rows = s.rows;
+        self.offset = s.offset;
+        self.selected = s.selected;
+        self.marked = s.marked;
+        self.anchor = s.anchor;
+        self.server = Arc::default();
+        self.loaded = true;
+    }
+
     /// Schaltet einen Schnellfilter um.
     pub fn toggle(&mut self, filter: Filter) {
         let q = &mut self.query;
@@ -403,6 +469,8 @@ pub struct ListPage {
     pub threads: Arc<Threads>,
     /// Zahl der Mails in der Ansicht.
     pub count: usize,
+    /// Suche: Treffer, die nur die Server-Suche gefunden hat.
+    pub server: Arc<std::collections::HashSet<i64>>,
 }
 
 /// Lädt die IDs einer Ansicht und die Zeilen rund um `around` (Index der Auswahl bzw. erste
@@ -426,6 +494,45 @@ pub fn load_list(
         ids: Arc::new(ids),
         rows,
         threads: Arc::default(),
+        server: Arc::default(),
+    })
+}
+
+/// Suchergebnis (M09): lokale Treffer und die der Server-Suche (`server`, Mail-IDs), flach in
+/// der Sortierung der Liste.
+pub fn load_search(
+    store: &Store,
+    folders: &[FolderId],
+    search: &franko_store::search::Query,
+    query: ListQuery,
+    server: &[i64],
+    window: Range<usize>,
+) -> Result<ListPage, String> {
+    let err = |e: franko_store::StoreError| e.to_string();
+    let local = store.search(folders, search, query).map_err(err)?;
+    let (ids, only_server) = if server.is_empty() {
+        (local, Default::default())
+    } else {
+        let all = store
+            .search_including(folders, search, query, server)
+            .map_err(err)?;
+        let local: std::collections::HashSet<i64> = local.into_iter().collect();
+        let only: std::collections::HashSet<i64> = all
+            .iter()
+            .copied()
+            .filter(|id| !local.contains(id))
+            .collect();
+        (all, only)
+    };
+    let start = window.start.min(ids.len());
+    let end = window.end.min(ids.len()).max(start);
+    let rows = store.summaries(&ids[start..end]).map_err(err)?;
+    Ok(ListPage {
+        count: ids.len(),
+        ids: Arc::new(ids),
+        rows,
+        threads: Arc::default(),
+        server: Arc::new(only_server),
     })
 }
 
@@ -463,6 +570,7 @@ pub fn load_threaded(
         ids: Arc::new(order),
         rows: summaries,
         threads: Arc::new(threads),
+        server: Arc::default(),
         count,
     })
 }

@@ -1064,3 +1064,105 @@ async fn folder_actions_reach_the_server() {
     .await;
     engine.stop().await;
 }
+
+/// M09: Die Server-Suche findet eine Mail, deren Text nicht im Cache liegt – mit und ohne
+/// ESEARCH; Suchbegriffe (auch Umlaute) stehen nie im Protokoll.
+#[tokio::test]
+async fn server_search_finds_mails_whose_text_is_not_cached() {
+    use franko_store::ListQuery;
+    use franko_store::search::Query;
+    for esearch in [false, true] {
+        let server = MockServer::start(MockConfig {
+            esearch,
+            ..MockConfig::default()
+        })
+        .await;
+        // Älter als das Vorabladen (30 Tage): nur der Kopf kommt in den Cache.
+        let old = now() - 400 * 86_400;
+        server.append(
+            "INBOX",
+            &sample_mail("Angebot", "Anna <anna@example.org>", "Die Größe passt."),
+            &[],
+            old,
+        );
+        server.append(
+            "INBOX",
+            &sample_mail("Gelesen", "Anna <anna@example.org>", "Größe egal"),
+            &["\\Seen"],
+            old,
+        );
+        server.append(
+            "INBOX",
+            &sample_mail("Andere", "Bernd <bernd@example.org>", "Nichts davon"),
+            &[],
+            old,
+        );
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let mut engine = Engine::start(&server, &store, scope(2, 3600));
+        engine.synced().await;
+        let inbox = folder(&store, "INBOX").id;
+        while store.index_pending(100).unwrap() > 0 {}
+        let query = Query::parse("größe from:anna is:unread");
+        assert!(
+            store
+                .search(&[inbox], &query, ListQuery::default())
+                .unwrap()
+                .is_empty(),
+            "lokal nicht zu finden"
+        );
+        assert_eq!(store.folders_missing_bodies(&[inbox]).unwrap(), [inbox]);
+
+        server.clear_commands();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        engine.handle.send(EngineCommand::Search {
+            folder: "INBOX".into(),
+            criteria: query.imap(),
+            reply: tx,
+        });
+        let uids = rx.await.unwrap().unwrap();
+        assert_eq!(
+            store.ids_for_uids(inbox, &uids).unwrap(),
+            [row(&store, "INBOX", "Angebot")]
+        );
+        // Befehlszeile samt RETURN/CHARSET prüft `sync::search::tests`; hier zählt, dass beide
+        // Antwortformen (SEARCH, ESEARCH) gelesen werden.
+        assert!(server.commands().iter().any(|c| c == "UID SEARCH"));
+        // An bzw. Cc, Betreff, ohne Treffer.
+        for (text, expected) in [
+            ("to:tim@example.org subject:angebot", vec!["Angebot"]),
+            ("nirgends", vec![]),
+        ] {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            engine.handle.send(EngineCommand::Search {
+                folder: "INBOX".into(),
+                criteria: Query::parse(text).imap(),
+                reply: tx,
+            });
+            let ids = store
+                .ids_for_uids(inbox, &rx.await.unwrap().unwrap())
+                .unwrap();
+            let found: Vec<i64> = expected.iter().map(|s| row(&store, "INBOX", s)).collect();
+            assert_eq!(ids, found, "{text}");
+        }
+        engine.stop().await;
+    }
+}
+
+/// M09: Ohne Verbindung antwortet die Engine sofort, statt die Suche aufzuhalten.
+#[tokio::test]
+async fn server_search_offline_answers_at_once() {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let engine = Engine::spawn(imap(1), PW, &store, scope(2, 3600));
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    engine.handle.send(EngineCommand::Search {
+        folder: "INBOX".into(),
+        criteria: vec![],
+        reply: tx,
+    });
+    let answer = tokio::time::timeout(Duration::from_secs(5), rx)
+        .await
+        .expect("Antwort ohne Verbindung")
+        .unwrap();
+    assert!(answer.is_err());
+    engine.handle.send(EngineCommand::Shutdown);
+}
