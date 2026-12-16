@@ -1,3 +1,12 @@
 //! Parsen, Bauen, Sanitizing, Markdown, Zitate.
 //!
-//! Platzhalter aus M00; der Inhalt entsteht in den folgenden Meilensteinen.
+//! M04: Mails für die Anzeige zerlegen ([`parse`]), Kopfzeilen dekodieren, Text mit Zitatebenen,
+//! `format=flowed` und Links. Bauen, Bereinigen und Markdown folgen in M05 und M10. Keine I/O.
+
+mod header;
+mod parse;
+mod text;
+
+pub use header::{Mailbox, decode_bytes, decode_text, join_full, join_short};
+pub use parse::{Attachment, Embedded, ParsedMail, parse, sanitize_file_name};
+pub use text::{Line, Segment, find_links, quoted_lines, segments, unflow};

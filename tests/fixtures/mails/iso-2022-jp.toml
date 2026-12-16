@@ -1,0 +1,4 @@
+subject = "会議の件"
+from = "山田 <yamada@example.jp>"
+text_contains = ["明日の会議は十時からです。"]
+attachments = []

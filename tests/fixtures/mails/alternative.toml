@@ -1,0 +1,5 @@
+subject = "Alternative"
+from = "news@example.org"
+text_contains = ["Die Textfassung."]
+html_contains = ["<b>HTML</b>"]
+attachments = []

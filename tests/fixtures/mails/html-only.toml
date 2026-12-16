@@ -1,0 +1,4 @@
+subject = "Nur HTML"
+from = "html@example.org"
+text_contains = ["Erster Absatz", "Zweiter & letzter"]
+attachments = []

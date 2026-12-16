@@ -1,0 +1,4 @@
+subject = "Windows"
+from = "alt@example.org"
+text_contains = ["„Anführungszeichen“ – 5 €"]
+attachments = []

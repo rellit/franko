@@ -1,0 +1,13 @@
+subject = "Flowed"
+from = "fliess@example.org"
+lines = [
+  [0, "Ein Absatz, derweich umbrochenist."],
+  [2, "Ebene zweigeht weiter."],
+  [1, "Ebene eins."],
+  [3, "Ebene drei."],
+  [0, "Zusammen"],
+  [0, "gesetzt"],
+  [0, "-- "],
+  [0, "Signatur"],
+]
+attachments = []

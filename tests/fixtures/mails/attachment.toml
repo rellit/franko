@@ -1,0 +1,5 @@
+subject = "Anhang"
+from = "anhang@example.org"
+text_contains = ["Siehe Anhang."]
+attachments = ["Prüfbericht Ü.bin", "notiz.txt"]
+binary_attachment = "Prüfbericht Ü.bin"

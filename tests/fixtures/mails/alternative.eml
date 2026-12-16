@@ -1,0 +1,14 @@
+From: news@example.org
+Subject: Alternative
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=utf-8
+
+Die Textfassung.
+--alt
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Die <b>HTML</b>-Fassung.</p></body></html>
+--alt--

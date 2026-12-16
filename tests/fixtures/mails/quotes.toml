@@ -1,0 +1,9 @@
+subject = "Re: Re: Zitate"
+from = "zitat@example.org"
+lines = [
+  [0, "Antwort."],
+  [1, "Erste Ebene"],
+  [2, "Zweite Ebene"],
+  [3, "Dritte Ebene"],
+]
+attachments = []

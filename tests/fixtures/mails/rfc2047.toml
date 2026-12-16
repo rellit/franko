@@ -1,0 +1,4 @@
+subject = "Ärger mit Ümlauten und €uro"
+from = "Jörg Müller <joerg@example.org>"
+text_contains = ["Straße"]
+attachments = []
