@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+use franko_core::i18n::tr;
 use franko_core::roles::{Origin, SpecialRole};
 use franko_core::settings::Settings;
 use franko_store::Folder;
@@ -68,7 +69,7 @@ impl fmt::Display for FolderChoice {
 /// Ordnername mit Pfad, dekodiert („Archiv/2025“).
 fn folder_label(f: &Folder) -> String {
     if franko_core::mailbox::is_inbox(&f.info.name) {
-        return "Posteingang".to_owned();
+        return tr("Posteingang").to_owned();
     }
     franko_core::mailbox::decode_mutf7(&f.info.name)
 }
@@ -83,7 +84,7 @@ pub fn view<'a>(
     let t = ui.t;
     let scale = &t.typography.scale;
     let Some(account) = settings.accounts.get(index) else {
-        return column![ui.text(TITLE, scale.preview_subject, p.text)];
+        return column![ui.text(tr(TITLE), scale.preview_subject, p.text)];
     };
     let folders = ctx.folders.unwrap_or_default();
     let label_of = |name: &str| {
@@ -165,10 +166,10 @@ pub fn view<'a>(
     };
     let mut table = column![
         container(row![
-            head("ROLLE", role_w),
-            head("QUELLORDNER", folder_w),
-            head("HERKUNFT", origin_w),
-            head("ZIEL", target_w),
+            head(tr("ROLLE"), role_w),
+            head(tr("QUELLORDNER"), folder_w),
+            head(tr("HERKUNFT"), origin_w),
+            head(tr("ZIEL"), target_w),
         ])
         .style(style::fill(p.sidebar)),
     ];
@@ -204,7 +205,7 @@ pub fn view<'a>(
         if candidates.is_empty() {
             table = table.push(row![
                 role_cell(true),
-                container(ui.text(NONE_FOUND, scale.list, p.text_tertiary))
+                container(ui.text(tr(NONE_FOUND), scale.list, p.text_tertiary))
                     .width(Length::FillPortion(11))
                     .padding(cell_pad),
             ]);
@@ -226,9 +227,9 @@ pub fn view<'a>(
             .on_press(toggle)
             .style(style::flat_button(p, t.radius.small));
             let (chip_text, server) = match c.origin {
-                Origin::Server => (format!("{} {SERVER_SUFFIX}", role.attribute()), true),
-                Origin::Suggestion => (SUGGESTION.to_owned(), false),
-                Origin::Added => (ADDED.to_owned(), false),
+                Origin::Server => (format!("{} {}", role.attribute(), tr(SERVER_SUFFIX)), true),
+                Origin::Suggestion => (tr(SUGGESTION).to_owned(), false),
+                Origin::Added => (tr(ADDED).to_owned(), false),
             };
             let chip = container(ui.text(
                 chip_text,
@@ -243,7 +244,7 @@ pub fn view<'a>(
             });
             let is_target = target.as_deref() == Some(c.name.as_str());
             let target_label: Element<'a, Message> = if is_target {
-                ui.text(TARGET, scale.mail_body, p.text).into()
+                ui.text(tr(TARGET), scale.mail_body, p.text).into()
             } else {
                 Space::new().into()
             };
@@ -278,7 +279,7 @@ pub fn view<'a>(
         if entry.is_some_and(|e| e.resolved.needs_choice()) {
             rows = rows.push(row![
                 Space::new().width(role_w),
-                container(ui.text(CHOOSE, scale.meta, p.warning_text))
+                container(ui.text(tr(CHOOSE), scale.meta, p.warning_text))
                     .width(Length::FillPortion(11))
                     .padding(iced::Padding {
                         top: 0.0,
@@ -310,14 +311,14 @@ pub fn view<'a>(
     let add_row = row![
         ui.icon(Icon::Plus, t.size.icon_regular, p.accent_text),
         ui.text(
-            "Weiteren Ordner einer Rolle zuordnen:",
+            tr("Weiteren Ordner einer Rolle zuordnen:"),
             scale.list,
             p.accent_text
         ),
         pick_list(roles, assign.role.map(RoleChoice), |r: RoleChoice| {
             Message::Roles(RoleMsg::PickRole(r.0))
         })
-        .placeholder("Rolle")
+        .placeholder(tr("Rolle"))
         .text_size(scale.meta.size)
         .padding([2.0, ui.gap(2)])
         .style(style::select(p, t.radius.small))
@@ -325,12 +326,12 @@ pub fn view<'a>(
         pick_list(choices, picked_folder, |f: FolderChoice| {
             Message::Roles(RoleMsg::PickFolder(f.name))
         })
-        .placeholder("Ordner")
+        .placeholder(tr("Ordner"))
         .text_size(scale.meta.size)
         .padding([2.0, ui.gap(2)])
         .style(style::select(p, t.radius.small))
         .menu_style(style::menu(p, t.radius.small)),
-        button(ui.text(ASSIGN, scale.meta, p.on_accent))
+        button(ui.text(tr(ASSIGN), scale.meta, p.on_accent))
             .padding([2.0, ui.gap(3)])
             .on_press_maybe(can_assign.then_some(Message::Roles(RoleMsg::Assign(index))))
             .style(style::primary_button(p, t.radius.small)),
@@ -347,13 +348,13 @@ pub fn view<'a>(
 
     let folder_settings = &account.folders;
     let (mark_note, mark_enabled) = match ctx.mark_supported {
-        Some(true) => (MARK_SUPPORTED, true),
-        Some(false) => (MARK_UNSUPPORTED, false),
-        None => (MARK_UNKNOWN, false),
+        Some(true) => (tr(MARK_SUPPORTED), true),
+        Some(false) => (tr(MARK_UNSUPPORTED), false),
+        None => (tr(MARK_UNKNOWN), false),
     };
     let options = column![
         check(
-            HIDE_ASSIGNED,
+            tr(HIDE_ASSIGNED),
             folder_settings.hide_assigned,
             Some(Message::Roles(RoleMsg::HideAssigned(
                 index,
@@ -362,7 +363,7 @@ pub fn view<'a>(
         ),
         column![
             check(
-                MARK_ON_SERVER,
+                tr(MARK_ON_SERVER),
                 folder_settings.mark_on_server,
                 (mark_enabled || folder_settings.mark_on_server).then_some(Message::Roles(
                     RoleMsg::MarkOnServer(index, !folder_settings.mark_on_server)
@@ -376,9 +377,9 @@ pub fn view<'a>(
     .spacing(ui.gap(2));
 
     let mut shared = column![
-        ui.text(SHARED, scale.label, p.text_tertiary),
+        ui.text(tr(SHARED), scale.label, p.text_tertiary),
         ui.text(
-            "Unter „Gemeinsam“ in der Ordnerleiste stehen der Posteingang aller Konten und diese Rollen:",
+            tr("Unter „Gemeinsam“ in der Ordnerleiste stehen der Posteingang aller Konten und diese Rollen:"),
             scale.meta,
             p.text_secondary,
         ),
@@ -395,13 +396,15 @@ pub fn view<'a>(
 
     column![
         ui.text(
-            format!("{TITLE} · {}", account.display_name),
+            format!("{} · {}", tr(TITLE), account.display_name),
             scale.preview_subject,
             p.text
         ),
         ui.text(
-            "Jede Rolle zeigt die Mails aller angehakten Ordner. Was in die Rolle verschoben wird – \
-             per Knopf, Tastatur oder Drag & Drop –, landet im Standardziel. Änderungen gelten sofort.",
+            tr(
+                "Jede Rolle zeigt die Mails aller angehakten Ordner. Was in die Rolle verschoben wird – \
+                 per Knopf, Tastatur oder Drag & Drop –, landet im Standardziel. Änderungen gelten sofort."
+            ),
             scale.mail_body,
             p.text_secondary,
         ),

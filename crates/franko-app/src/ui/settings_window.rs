@@ -3,7 +3,7 @@
 //! Einstellungen kommen in M14.
 
 use franko_core::external::ExternalContent;
-use franko_core::i18n::Language;
+use franko_core::i18n::{Language, tr};
 use franko_core::settings::{ColorScheme, MarkRead, Preferred, Settings};
 use iced::widget::{button, column, container, row, scrollable};
 use iced::{Alignment, Element, Length};
@@ -111,18 +111,21 @@ pub fn view<'a>(
         .style(style::nav_item(p, selected, t.radius.medium))
     };
     let mut nav = column![
-        container(ui.text("Einstellungen", scale.section, p.text).size(17.0))
-            .padding([ui.gap(3), ui.gap(2)]),
-        entry(Icon::Monitor, "Darstellung", Page::Appearance),
-        entry(Icon::MailOpen, "Lesen", Page::Reading),
-        entry(Icon::SquarePen, "Schreiben", Page::Writing),
-        entry(Icon::List, super::toolbar_page::TITLE, Page::Toolbar),
+        container(
+            ui.text(tr("Einstellungen"), scale.section, p.text)
+                .size(17.0)
+        )
+        .padding([ui.gap(3), ui.gap(2)]),
+        entry(Icon::Monitor, tr("Darstellung"), Page::Appearance),
+        entry(Icon::MailOpen, tr("Lesen"), Page::Reading),
+        entry(Icon::SquarePen, tr("Schreiben"), Page::Writing),
+        entry(Icon::List, tr(super::toolbar_page::TITLE), Page::Toolbar),
     ]
     .spacing(2)
     .padding([0.0, ui.gap(2)]);
     if !settings.accounts.is_empty() {
         nav = nav.push(
-            container(ui.text("KONTEN", scale.label, p.text_tertiary)).padding(iced::Padding {
+            container(ui.text(tr("KONTEN"), scale.label, p.text_tertiary)).padding(iced::Padding {
                 top: ui.gap(3),
                 right: ui.gap(2),
                 bottom: ui.gap(1),
@@ -134,10 +137,10 @@ pub fn view<'a>(
                 container(ui.text(account.display_name.as_str(), scale.list_unread, p.text))
                     .padding([ui.gap(1), ui.gap(2)]),
             );
-            nav = nav.push(entry(Icon::User, "Konto", Page::Account(i)));
+            nav = nav.push(entry(Icon::User, tr("Konto"), Page::Account(i)));
             nav = nav.push(entry(
                 Icon::Folder,
-                super::roles_page::TITLE,
+                tr(super::roles_page::TITLE),
                 Page::Folders(i),
             ));
         }
@@ -198,9 +201,9 @@ pub fn view<'a>(
         Page::Folders(i) => super::roles_page::view(ui, settings, i, folders),
         Page::Writing => {
             let mut delay = column![
-                ui.text("SENDEN VERZÖGERN", scale.label, p.text_tertiary),
+                ui.text(tr("SENDEN VERZÖGERN"), scale.label, p.text_tertiary),
                 ui.text(
-                    "Solange die Frist läuft, holt „Rückgängig“ die Mail zurück ins Verfassen-Fenster.",
+                    tr("Solange die Frist läuft, holt „Rückgängig“ die Mail zurück ins Verfassen-Fenster."),
                     scale.meta,
                     p.text_tertiary,
                 ),
@@ -209,11 +212,11 @@ pub fn view<'a>(
             for seconds in franko_core::settings::SEND_DELAYS {
                 // `option` braucht eine Beschriftung, die so lange lebt wie die Seite.
                 let label: &'a str = match seconds {
-                    0 => "Aus",
-                    5 => "5 Sekunden",
-                    10 => "10 Sekunden",
-                    20 => "20 Sekunden",
-                    _ => "30 Sekunden",
+                    0 => tr("Aus"),
+                    5 => tr("5 Sekunden"),
+                    10 => tr("10 Sekunden"),
+                    20 => tr("20 Sekunden"),
+                    _ => tr("30 Sekunden"),
                 };
                 delay = delay.push(option(
                     label,
@@ -221,35 +224,41 @@ pub fn view<'a>(
                     Message::SendDelaySelected(seconds),
                 ));
             }
-            column![ui.text("Schreiben", scale.preview_subject, p.text), delay]
+            column![
+                ui.text(tr("Schreiben"), scale.preview_subject, p.text),
+                delay
+            ]
         }
         Page::Account(i) => match settings.accounts.get(i) {
             None => column![],
             Some(account) => {
                 let id = account.id.clone();
                 let sent = column![
-                    ui.text("GESENDET", scale.label, p.text_tertiary),
+                    ui.text(tr("GESENDET"), scale.label, p.text_tertiary),
                     check(
-                        SAVE_SENT_COPY,
+                        tr(SAVE_SENT_COPY),
                         account.save_sent_copy,
                         Message::SaveSentCopy(id.clone(), !account.save_sent_copy),
                     ),
                     ui.text(
-                        "Abschalten, wenn der Server selbst eine Kopie ablegt – sonst liegt jede Mail doppelt in Gesendet.",
+                        tr("Abschalten, wenn der Server selbst eine Kopie ablegt – sonst liegt jede Mail doppelt in Gesendet."),
                         scale.meta,
                         p.text_tertiary,
                     ),
                 ]
                 .spacing(ui.gap(2));
                 let mut modes =
-                    column![ui.text("EDITOR-MODUS NEUER MAILS", scale.label, p.text_tertiary)]
+                    column![ui.text(tr("EDITOR-MODUS NEUER MAILS"), scale.label, p.text_tertiary)]
                         .spacing(ui.gap(2));
                 for (n, identity) in account.identities.iter().enumerate() {
                     modes =
                         modes.push(ui.text(identity.address.as_str(), scale.list_unread, p.text));
                     for (label, mode) in [
-                        ("Nur Text", franko_core::account::EditorMode::Plain),
-                        ("Formatiert", franko_core::account::EditorMode::Formatted),
+                        (tr("Nur Text"), franko_core::account::EditorMode::Plain),
+                        (
+                            tr("Formatiert"),
+                            franko_core::account::EditorMode::Formatted,
+                        ),
                     ] {
                         modes = modes.push(option(
                             label,
@@ -283,17 +292,17 @@ pub fn view<'a>(
                 option(label, value == language, Message::LanguageSelected(value))
             };
             column![
-                ui.text("Darstellung", scale.preview_subject, p.text),
+                ui.text(tr("Darstellung"), scale.preview_subject, p.text),
                 column![
-                    ui.text("FARBSCHEMA", scale.label, p.text_tertiary),
-                    choice("Wie das System", ColorScheme::System),
-                    choice("Hell", ColorScheme::Light),
-                    choice("Dunkel", ColorScheme::Dark),
+                    ui.text(tr("FARBSCHEMA"), scale.label, p.text_tertiary),
+                    choice(tr("Wie das System"), ColorScheme::System),
+                    choice(tr("Hell"), ColorScheme::Light),
+                    choice(tr("Dunkel"), ColorScheme::Dark),
                 ]
                 .spacing(ui.gap(2)),
                 column![
-                    ui.text("SPRACHE", scale.label, p.text_tertiary),
-                    speak("Wie das System", Language::System),
+                    ui.text(tr("SPRACHE"), scale.label, p.text_tertiary),
+                    speak(tr("Wie das System"), Language::System),
                     // Sprachnamen in ihrer eigenen Sprache, nicht übersetzt.
                     speak("Deutsch", Language::German),
                     speak("English", Language::English),
@@ -302,55 +311,59 @@ pub fn view<'a>(
             ]
         }
         Page::Reading => {
-            let mut marks = column![ui.text("ALS GELESEN MARKIEREN", scale.label, p.text_tertiary)]
-                .spacing(ui.gap(2));
+            let mut marks =
+                column![ui.text(tr("ALS GELESEN MARKIEREN"), scale.label, p.text_tertiary)]
+                    .spacing(ui.gap(2));
             for (label, value) in MARK_READ_OPTIONS {
                 marks = marks.push(option(
-                    label,
+                    tr(label),
                     mark_read == value,
                     Message::MarkReadSelected(value),
                 ));
             }
             let font = column![
-                ui.text("SCHRIFT FÜR TEXTMAILS", scale.label, p.text_tertiary),
+                ui.text(tr("SCHRIFT FÜR TEXTMAILS"), scale.label, p.text_tertiary),
                 option(
                     "Proportional",
                     !settings.reading.monospace,
                     Message::MonospaceSelected(false)
                 ),
                 option(
-                    "Feste Zeichenbreite",
+                    tr("Feste Zeichenbreite"),
                     settings.reading.monospace,
                     Message::MonospaceSelected(true)
                 ),
             ]
             .spacing(ui.gap(2));
-            let mut prefer = column![ui.text("BEVORZUGTE FASSUNG", scale.label, p.text_tertiary)]
-                .spacing(ui.gap(2));
+            let mut prefer =
+                column![ui.text(tr("BEVORZUGTE FASSUNG"), scale.label, p.text_tertiary)]
+                    .spacing(ui.gap(2));
             for (label, value) in PREFER_OPTIONS {
                 prefer = prefer.push(option(
-                    label,
+                    tr(label),
                     settings.reading.prefer == value,
                     Message::PreferSelected(value),
                 ));
             }
-            let mut external = column![ui.text("EXTERNE INHALTE", scale.label, p.text_tertiary)]
-                .spacing(ui.gap(2));
+            let mut external =
+                column![ui.text(tr("EXTERNE INHALTE"), scale.label, p.text_tertiary)]
+                    .spacing(ui.gap(2));
             for (label, value) in EXTERNAL_OPTIONS {
                 external = external.push(option(
-                    label,
+                    tr(label),
                     settings.reading.external == value,
                     Message::ExternalSelected(value),
                 ));
             }
             external = external.push(ui.text(
-                "Im Spam lädt Franko nie automatisch.",
+                tr("Im Spam lädt Franko nie automatisch."),
                 scale.meta,
                 p.text_tertiary,
             ));
             let approved = &settings.reading.approved;
-            let mut list = column![ui.text("FREIGEGEBENE ABSENDER", scale.label, p.text_tertiary)]
-                .spacing(ui.gap(1));
+            let mut list =
+                column![ui.text(tr("FREIGEGEBENE ABSENDER"), scale.label, p.text_tertiary)]
+                    .spacing(ui.gap(1));
             let entries = approved
                 .senders
                 .iter()
@@ -372,7 +385,7 @@ pub fn view<'a>(
                                 .padding(ui.gap(1))
                                 .on_press(Message::ApprovalRemoved(entry))
                                 .style(style::flat_button(p, t.radius.small)),
-                            "Freigabe entfernen",
+                            tr("Freigabe entfernen"),
                         ),
                     ]
                     .spacing(ui.gap(2))
@@ -380,29 +393,29 @@ pub fn view<'a>(
                 );
             }
             if !any {
-                list = list.push(ui.text(NO_APPROVALS, scale.meta, p.text_tertiary));
+                list = list.push(ui.text(tr(NO_APPROVALS), scale.meta, p.text_tertiary));
             }
             let threads = column![
-                ui.text("KONVERSATIONEN", scale.label, p.text_tertiary),
+                ui.text(tr("KONVERSATIONEN"), scale.label, p.text_tertiary),
                 check(
-                    THREADS_DEFAULT,
+                    tr(THREADS_DEFAULT),
                     settings.reading.threads,
                     Message::Thread(ThreadMsg::Default(!settings.reading.threads)),
                 ),
                 check(
-                    OWN_REPLIES,
+                    tr(OWN_REPLIES),
                     settings.reading.own_replies,
                     Message::Thread(ThreadMsg::OwnReplies(!settings.reading.own_replies)),
                 ),
                 ui.text(
-                    "Für einzelne Ordner: Rechtsklick auf den Ordner → „Als Konversationen anzeigen“.",
+                    tr("Für einzelne Ordner: Rechtsklick auf den Ordner → „Als Konversationen anzeigen“."),
                     scale.meta,
                     p.text_tertiary,
                 ),
             ]
             .spacing(ui.gap(2));
             column![
-                ui.text("Lesen", scale.preview_subject, p.text),
+                ui.text(tr("Lesen"), scale.preview_subject, p.text),
                 marks,
                 prefer,
                 font,
@@ -414,7 +427,7 @@ pub fn view<'a>(
     };
     let page = content
         .push(ui.text(
-            "Weitere Einstellungen folgen mit den nächsten Versionen.",
+            tr("Weitere Einstellungen folgen mit den nächsten Versionen."),
             scale.meta,
             p.text_tertiary,
         ))

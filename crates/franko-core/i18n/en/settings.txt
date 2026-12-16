@@ -1,0 +1,403 @@
+# Einstellungen, Sonderordner, Aktionsleiste, Konto hinzufügen, Passwörter
+# (crates/franko-app/src/ui/settings_window.rs, roles_page.rs, toolbar_page.rs, account_window.rs,
+# passwords_window.rs, folders.rs, wizard.rs)
+
+# Einstellungsfenster: Navigation
+Darstellung
+= Appearance
+
+Lesen
+= Reading
+
+Schreiben
+= Writing
+
+KONTEN
+= ACCOUNTS
+
+Weitere Einstellungen folgen mit den nächsten Versionen.
+= More settings will come in future versions.
+
+# Darstellung
+FARBSCHEMA
+= COLOR SCHEME
+
+Wie das System
+= Same as system
+
+Hell
+= Light
+
+Dunkel
+= Dark
+
+SPRACHE
+= LANGUAGE
+
+# Lesen
+ALS GELESEN MARKIEREN
+= MARK AS READ
+
+Sofort beim Anzeigen
+= Immediately when shown
+
+Nach 2 Sekunden
+= After 2 seconds
+
+Nach 5 Sekunden
+= After 5 seconds
+
+Nie automatisch
+= Never automatically
+
+BEVORZUGTE FASSUNG
+= PREFERRED VERSION
+
+HTML
+= HTML
+
+Nur Text
+= Plain text
+
+SCHRIFT FÜR TEXTMAILS
+= FONT FOR PLAIN-TEXT EMAILS
+
+Feste Zeichenbreite
+= Fixed-width
+
+KONVERSATIONEN
+= CONVERSATIONS
+
+Mails als Konversationen zeigen
+= Show emails as conversations
+
+Eigene Antworten in Konversationen zeigen
+= Show own replies in conversations
+
+Für einzelne Ordner: Rechtsklick auf den Ordner → „Als Konversationen anzeigen“.
+= For single folders: right-click the folder → “Show as conversations”.
+
+EXTERNE INHALTE
+= EXTERNAL CONTENT
+
+Vertrauenswürdige Absender
+= Trusted senders
+
+Immer
+= Always
+
+Im Spam lädt Franko nie automatisch.
+= Never loaded automatically in Spam.
+
+FREIGEGEBENE ABSENDER
+= ALLOWED SENDERS
+
+Freigabe entfernen
+= Revoke
+
+Noch keine Freigaben – sie entstehen über die Leiste in einer Mail.
+= No allowed senders yet – add them via the bar in the email view.
+
+# Schreiben
+SENDEN VERZÖGERN
+= DELAY SENDING
+
+Solange die Frist läuft, holt „Rückgängig“ die Mail zurück ins Verfassen-Fenster.
+= While the delay runs, “Undo” brings the email back to the compose window.
+
+Aus
+= Off
+
+5 Sekunden
+= 5 seconds
+
+10 Sekunden
+= 10 seconds
+
+20 Sekunden
+= 20 seconds
+
+30 Sekunden
+= 30 seconds
+
+# Konto
+GESENDET
+= SENT
+
+Kopie in Gesendet ablegen
+= Save copy in Sent
+
+Abschalten, wenn der Server selbst eine Kopie ablegt – sonst liegt jede Mail doppelt in Gesendet.
+= Turn this off if the server saves a copy itself – otherwise every email ends up twice in Sent.
+
+EDITOR-MODUS NEUER MAILS
+= EDITOR MODE FOR NEW EMAILS
+
+Formatiert
+= Formatted
+
+# Rollen (folders.rs; Posteingang, Entwürfe, Gesendet, Archiv, Spam, Papierkorb und Ordner stehen
+# im Glossar)
+Alle Nachrichten
+= All mail
+
+Markiert
+= Flagged
+
+# Sonderordner (roles_page.rs)
+Sonderordner
+= Special folders
+
+Jede Rolle zeigt die Mails aller angehakten Ordner. Was in die Rolle verschoben wird – per Knopf, Tastatur oder Drag & Drop –, landet im Standardziel. Änderungen gelten sofort.
+= Each role shows the emails of all ticked folders. Anything moved to the role – by button, keyboard or drag and drop – goes to its default destination. Changes take effect immediately.
+
+ROLLE
+= ROLE
+
+QUELLORDNER
+= SOURCE FOLDERS
+
+HERKUNFT
+= ORIGIN
+
+ZIEL
+= DESTINATION
+
+Ziel
+= Destination
+
+vom Server
+= from the server
+
+Namensvorschlag
+= Name suggestion
+
+Von dir zugeordnet
+= Assigned by you
+
+Kein passender Ordner
+= No matching folder
+
+Bitte Ordner anhaken und ein Ziel wählen.
+= Please tick folders and choose a destination.
+
+Weiteren Ordner einer Rolle zuordnen:
+= Assign another folder to a role:
+
+Rolle
+= Role
+
+Zuordnen
+= Assign
+
+Zugeordnete Ordner im Ordnerbaum nicht noch einmal zeigen
+= Don't show assigned folders again in the folder tree
+
+Standardziele auch am Server markieren
+= Also mark default destinations on the server
+
+Dein Server unterstützt das (METADATA). Das ändert auch das Verhalten deiner anderen Mailprogramme, die dieses Postfach nutzen.
+= Your server supports this (METADATA). It also changes the behavior of your other email programs that use this mailbox.
+
+Dein Server unterstützt das nicht.
+= Your server doesn't support this.
+
+Verfügbar, sobald Franko mit dem Server verbunden ist.
+= Available once Franko is connected to the server.
+
+GEMEINSAME ANSICHT
+= UNIFIED VIEW
+
+Unter „Gemeinsam“ in der Ordnerleiste stehen der Posteingang aller Konten und diese Rollen:
+= Under “Unified” in the folder pane you see the inbox of every account and these roles:
+
+# Aktionsleiste (toolbar_page.rs)
+Aktionsleiste
+= Action bar
+
+Eigene Verschiebe-Knöpfe stehen in der Leiste nach „Löschen“. Alt+1 bis Alt+9 lösen die sichtbaren Knöpfe in dieser Reihenfolge aus.
+= Your own move buttons appear in the bar after “Delete”. Alt+1 to Alt+9 trigger the visible buttons in this order.
+
+Noch keine eigenen Knöpfe.
+= No buttons of your own yet.
+
+Knopf hinzufügen
+= Add button
+
+Rolle {role}
+= {role} role
+
+Nach oben
+= Move up
+
+Nach unten
+= Move down
+
+Bearbeiten
+= Edit
+
+Ausblenden
+= Hide
+
+Einblenden
+= Show
+
+Entfernen
+= Remove
+
+Bezeichnung
+= Label
+
+Icon suchen
+= Search icons
+
+Kopieren statt verschieben
+= Copy instead of move
+
+Zusätzlich als gelesen markieren
+= Also mark as read
+
+Bezeichnung neben dem Icon zeigen
+= Show label next to the icon
+
+# Konto hinzufügen (account_window.rs, wizard.rs)
+Konto hinzufügen
+= Add account
+
+Trage die Angaben deines Anbieters ein. Du findest sie in dessen Hilfe.
+= Enter your provider's details. You'll find them in its help pages.
+
+ABSENDER
+= SENDER
+
+So sehen dich Empfänger
+= How recipients see you
+
+E-Mail-Adresse
+= Email address
+
+name@beispiel.de
+= name@example.com
+
+Passwort
+= Password
+
+Passwort oder App-Passwort
+= Password or app password
+
+POSTEINGANG (IMAP)
+= INCOMING MAIL (IMAP)
+
+POSTAUSGANG (SMTP)
+= OUTGOING MAIL (SMTP)
+
+imap.beispiel.de
+= imap.example.com
+
+smtp.beispiel.de
+= smtp.example.com
+
+Verschlüsselung
+= Encryption
+
+Keine Verschlüsselung
+= No encryption
+
+Benutzername
+= Username
+
+meist die E-Mail-Adresse
+= usually your email address
+
+Anmeldung
+= Sign-in
+
+Gleiches Passwort wie für den Posteingang
+= Same password as for incoming mail
+
+Passwort für den Postausgang
+= Password for outgoing mail
+
+Verbindung ohne Verschlüsselung
+= Unencrypted connection
+
+Passwort und Mails gehen lesbar über das Netz. Nutze das nur für einen Server auf deinem eigenen Rechner, etwa eine lokale Bridge.
+= Your password and emails travel over the network in readable form. Only use this for a server on your own computer, such as a local bridge.
+
+Ich habe die Warnung verstanden
+= I understand the warning
+
+Verbindung testen
+= Test connection
+
+Fertig
+= Done
+
+Posteingang (IMAP)
+= Incoming mail (IMAP)
+
+Postausgang (SMTP)
+= Outgoing mail (SMTP)
+
+{server}: Port muss eine Zahl zwischen 1 und 65535 sein
+= {server}: port must be a number between 1 and 65535
+
+Bitte gib dein Passwort ein.
+= Please enter your password.
+
+Bitte gib das Passwort für den Postausgang ein.
+= Please enter the password for outgoing mail.
+
+Bitte bestätige die Warnung zur Verbindung ohne Verschlüsselung.
+= Please confirm the warning about the unencrypted connection.
+
+# Ergebnis des Verbindungstests
+ohne Verschlüsselung
+= Unencrypted
+
+Verbunden · {tls} · Anmeldung mit {mechanism}
+= Connected · {tls} · Signed in with {mechanism}
+
+Verbunden · {tls} · ohne Anmeldung
+= Connected · {tls} · Not signed in
+
+Zertifikat nicht vertrauenswürdig: {problem}
+= Certificate not trusted: {problem}
+
+# Zertifikatsdialog („Zertifikat nicht vertrauenswürdig“ steht in status.txt)
+Ausgestellt für
+= Issued to
+
+Aussteller
+= Issuer
+
+Gültig
+= Valid
+
+unbekannt
+= unknown
+
+{from} bis {until}
+= {from} to {until}
+
+Vertraue diesem Zertifikat nur, wenn du den Fingerabdruck mit einer vertrauenswürdigen Quelle verglichen hast, etwa mit den Angaben deines Administrators. Franko merkt es sich nur für dieses Konto und fragt erneut, wenn sich das Zertifikat ändert.
+= Only trust this certificate if you have compared the fingerprint with a trusted source, such as the details from your administrator. Franko remembers it for this account only and asks again if the certificate changes.
+
+Diesem Zertifikat vertrauen
+= Trust this certificate
+
+# Passwörter eingeben (passwords_window.rs; „Anmeldung abgelehnt“ steht in status.txt)
+Kein Schlüsselbund verfügbar
+= No keyring available
+
+Franko kann Passwörter nur im Schlüsselbund deines Systems dauerhaft speichern. Gib sie für diese Sitzung ein – Franko behält sie nur im Arbeitsspeicher.
+= Franko can only store passwords permanently in your system's keyring. Enter them for this session – Franko keeps them in memory only.
+
+Der Posteingangsserver hat das gespeicherte Passwort abgelehnt. Gib das aktuelle Passwort ein – Franko speichert es im Schlüsselbund und verbindet sich neu.
+= The incoming mail server rejected the saved password. Enter the current password – Franko saves it in the keyring and reconnects.
+
+Der Posteingangsserver hat das Passwort abgelehnt. Gib das aktuelle Passwort ein – Franko behält es bis zum Beenden und verbindet sich neu.
+= The incoming mail server rejected the password. Enter the current password – Franko keeps it until you quit and reconnects.
+
+Übernehmen
+= Apply

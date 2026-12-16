@@ -10,6 +10,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use franko_core::i18n::tr;
 use franko_core::mailbox::{decode_mutf7, is_inbox};
 use franko_core::roles::{self, FolderRef, FolderSettings, Resolved, SpecialRole};
 use franko_store::{Folder, FolderId};
@@ -42,9 +43,9 @@ impl Role {
     }
 }
 
-/// Name einer gemeinsamen Ansicht.
+/// Name einer Rolle bzw. gemeinsamen Ansicht, schon übersetzt (nicht noch einmal `tr`).
 pub fn role_title(role: Role) -> &'static str {
-    match role {
+    tr(match role {
         Role::Inbox => "Posteingang",
         Role::Drafts => "Entwürfe",
         Role::Sent => "Gesendet",
@@ -54,7 +55,7 @@ pub fn role_title(role: Role) -> &'static str {
         Role::All => "Alle Nachrichten",
         Role::Flagged => "Markiert",
         Role::Other => "Ordner",
-    }
+    })
 }
 
 impl From<SpecialRole> for Role {
