@@ -118,7 +118,7 @@ async fn mailpit_receives_reply_with_markdown_and_umlaut_attachment() {
     assert_eq!(m["To"][0]["Address"], "anna@example.org");
     assert_eq!(m["To"][0]["Name"], "Anna Groß");
     assert_eq!(m["Cc"][0]["Address"], "bernd@example.org");
-    // Bcc nur im Umschlag, nicht in den Kopfzeilen.
+    // Bcc erreicht den Empfänger über den Umschlag.
     assert_eq!(m["Bcc"][0]["Address"], "geheim@example.org", "{m}");
     assert_eq!(m["Attachments"][0]["FileName"], "Übersicht März.pdf");
     assert_eq!(m["Attachments"][0]["ContentType"], "application/pdf");
@@ -138,7 +138,19 @@ async fn mailpit_receives_reply_with_markdown_and_umlaut_attachment() {
         "<p1@example.org> <p3@example.org>"
     );
     assert!(headers["Date"][0].as_str().unwrap().contains("2025"));
-    assert!(headers.get("Bcc").is_none(), "{headers}");
+    // Mailpit trägt Empfänger, die nur im Umschlag stehen, selbst als `Bcc` ein; maßgeblich
+    // ist, dass die verschickte Mail keine Bcc-Kopfzeile hat.
+    let sent_head = String::from_utf8_lossy(&raw);
+    let sent_head = sent_head
+        .split("\r\n\r\n")
+        .next()
+        .unwrap()
+        .to_ascii_lowercase();
+    assert!(
+        !sent_head.starts_with("bcc:") && !sent_head.contains("\r\nbcc:"),
+        "{sent_head}"
+    );
+    assert!(!sent_head.contains("geheim@example.org"), "{sent_head}");
 
     // MIME-Aufbau: mixed(alternative(text, html), pdf); Inhalt unverändert.
     let source = get(&format!("/api/v1/message/{pid}/raw")).await;

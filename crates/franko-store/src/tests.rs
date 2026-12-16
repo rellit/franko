@@ -1181,7 +1181,9 @@ fn queued_append_survives_a_cleared_blob_cache() {
         s.blob(blob).unwrap().unwrap(),
         b"Subject: Entwurf\r\n\r\n.\r\n"
     );
-    std::fs::remove_dir_all(&root).unwrap();
+    // Windows löscht keine offenen Dateien: erst die Datenbank schließen.
+    drop(s);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
