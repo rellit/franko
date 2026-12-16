@@ -38,10 +38,20 @@ struct Setup {
     b: MockServer,
     main: window::Id,
     first: AccountId,
+    /// Zuletzt freigegeben (nach Laufzeit und Servern).
+    _serial: std::sync::MutexGuard<'static, ()>,
 }
+
+/// Die Tests dieser Datei laufen nacheinander: Jeder startet zwei Mock-Server und zwei
+/// Sync-Engines; parallel überlasteten sie die CI-Runner (Zeitüberschreitungen).
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Zwei Konten („Privat“ mit zwei Mails, „Projekte“ mit einer), beide mit Spam-Ordner.
 fn setup(buttons: Vec<MoveButton>, settings_path: Option<std::path::PathBuf>) -> Setup {
+    // Ein vorher fehlgeschlagener Test vergiftet die Sperre; das ist hier egal.
+    let serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let rt = tokio::runtime::Runtime::new().unwrap();
     let a = rt.block_on(MockServer::start(MockConfig::default()));
     let b = rt.block_on(MockServer::start(MockConfig::default()));
@@ -113,6 +123,7 @@ fn setup(buttons: Vec<MoveButton>, settings_path: Option<std::path::PathBuf>) ->
         b,
         main,
         first: first_id,
+        _serial: serial,
     }
 }
 
