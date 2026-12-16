@@ -12,7 +12,10 @@ Klicke eine Mail in der Liste an, und die Vorschau zeigt sie sofort – Franko l
 Oben stehen **Von**, **An**, **Cc**, **Datum** und **Betreff**, dazu ein Chip mit dem Konto. Bei signierten oder verschlüsselten Mails zeigt ein Siegel bzw. Schloss das Ergebnis der Prüfung (siehe [Verschlüsselung und Signaturen](../../sicherheit/verschluesselung/)).
 
 - **Details** klappt alle Kopfzeilen der Mail auf (z. B. `Received`, `Message-ID`).
-- **Quelltext** zeigt die Mail genau so, wie sie auf dem Server liegt. Praktisch, um Zustellprobleme oder verdächtige Mails zu untersuchen.
+- **Quelltext** zeigt die Mail genau so, wie sie auf dem Server liegt. Praktisch, um Zustellprobleme oder verdächtige Mails zu untersuchen. **Als Datei speichern** legt die Rohmail unverändert als `.eml`-Datei ab; bei sehr großen Mails (über 1 MB) zeigt die Ansicht nur den Anfang.
+- Das Symbol rechts daneben öffnet die Mail in einem eigenen Fenster.
+
+Ein zweiter Klick auf **Details** oder **Quelltext** führt zurück zum Text.
 
 ## HTML oder Text
 
@@ -28,24 +31,24 @@ Fährst du mit der Maus über einen Link, steht das tatsächliche Ziel unten in 
 
 ## Anhänge
 
-Anhänge stehen in einer Leiste unter dem Mailkopf, Bilder mit kleiner Vorschau.
+Anhänge stehen in einer Leiste unter dem Mailkopf, jeweils mit Name und Größe.
 
 - **Klick** auf einen Anhang öffnet ihn mit dem passenden Programm deines Systems.
-- **Speichern unter …** im Kontextmenü speichert einen Anhang.
-- **Alle speichern** speichert alle Anhänge in einen Ordner.
+- Das **Pfeilsymbol** daneben (**Speichern unter …**) speichert einen Anhang.
+- **Alle speichern** speichert alle Anhänge in einen Ordner; gibt es dort schon eine Datei gleichen Namens, hängt Franko „(2)“ an, statt sie zu überschreiben.
 
-Anhänge lädt Franko erst, wenn du sie öffnest oder speicherst. Anhänge aus Franko auf den Desktop zu ziehen, ist in Version 1 nicht möglich; nutze **Speichern unter …**.
+Gespeicherte Anhänge sind byte-genau die Originaldateien. Große Mails mit Anhängen lädt Franko erst vom Server, wenn du sie öffnest. Anhänge aus Franko auf den Desktop zu ziehen, ist in Version 1 nicht möglich; nutze **Speichern unter …**.
 
-Weitergeleitete Mails im Anhang (Typ `message/rfc822`) zeigt Franko als eingebettete Mail zum Aufklappen; per Doppelklick öffnest du sie in einem eigenen Fenster. Kalendereinladungen (`.ics`) erscheinen als normaler Anhang. Auch `winmail.dat` aus Outlook bleibt ein normaler Anhang.
+Weitergeleitete Mails im Anhang (Typ `message/rfc822`) zeigt Franko unter dem Text als eingebettete Mail; ein Klick auf die Zeile „Weitergeleitete Nachricht“ klappt sie auf und zu. Kalendereinladungen (`.ics`) erscheinen als normaler Anhang. Auch `winmail.dat` aus Outlook bleibt ein normaler Anhang.
 
 ## Gelesen und markiert
 
-Eine Mail gilt als gelesen, sobald du sie in der Vorschau öffnest. Unter **Einstellungen → Lesen** kannst du eine kurze Verzögerung einstellen oder das automatische Markieren abschalten. **M** schaltet gelesen/ungelesen um, **S** setzt oder entfernt die Markierung (Fähnchen). Der Status wird mit dem Server abgeglichen und ist auf allen deinen Geräten gleich.
+Eine Mail gilt als gelesen, sobald du sie in der Vorschau öffnest. Unter **Einstellungen → Lesen** stellst du **Nach 2 Sekunden** oder **Nach 5 Sekunden** ein oder schaltest das automatische Markieren mit **Nie automatisch** ab. Auch der Knopf **Gelesen** in der Aktionsleiste schaltet den Status um. **M** schaltet gelesen/ungelesen um, **S** setzt oder entfernt die Markierung (Fähnchen). Der Status wird mit dem Server abgeglichen und ist auf allen deinen Geräten gleich.
 
 ## Im eigenen Fenster lesen
 
-**Doppelklick** oder **Enter** öffnet die Mail in einem eigenen Fenster. Dort hast du dieselben Aktionen wie im Hauptfenster; mit den Pfeilen oben blätterst du zur vorherigen oder nächsten Mail der Liste.
+**Doppelklick** oder **Enter** öffnet die Mail in einem eigenen Fenster. Dort hast du dieselben Aktionen wie im Hauptfenster; mit **Vorherige Mail** und **Nächste Mail** oben (oder **↑** und **↓**) blätterst du in der Reihenfolge, die die Liste beim Öffnen hatte. **Esc** schließt das Fenster.
 
 ## Sortieren und filtern
 
-Über der Liste wählst du die Sortierung (**Datum**, **Absender**, **Betreff**, **Größe**) und die Schnellfilter **Ungelesen**, **Markiert** und **Mit Anhang**. Zum Suchen siehe [Suche](../../ordnen/suche/).
+Über der Liste wählst du die Sortierung (**Datum**, **Absender**, **Betreff**, **Größe**); der Pfeil daneben kehrt die Reihenfolge um. Datum und Größe beginnen mit der neuesten bzw. größten Mail, Absender und Betreff alphabetisch – beim Betreff ohne „Re:“, „AW:“ oder „Fwd:“ davor. Die Schnellfilter **Ungelesen**, **Markiert** und **Anhang** lassen sich kombinieren; **Alle** hebt sie auf. Zum Suchen siehe [Suche](../../ordnen/suche/).

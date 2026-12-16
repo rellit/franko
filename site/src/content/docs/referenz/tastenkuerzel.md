@@ -27,12 +27,17 @@ Auf dem Mac ersetzt **Cmd** die **Strg**-Taste, und **Entf** ist **Rückschritt*
 
 ## Navigation
 
+Die Pfeiltasten wirken in dem Bereich, den du zuletzt angeklickt oder mit **Tab** gewählt hast: in der Ordnerleiste wählen sie den Ordner, in der Liste die Mail, in der Vorschau scrollen sie. Im Mail-Fenster blättern **↓** und **↑** zur nächsten bzw. vorherigen Mail.
+
 | Aktion | Kürzel |
 | --- | --- |
 | Nächste / vorherige Mail | ↓ / ↑ |
+| Eine Seite weiter / zurück in der Liste | Bild↓ / Bild↑ |
+| Erste / letzte Mail der Liste | Pos1 / Ende |
 | Konversation aufklappen / zuklappen | → / ← |
 | Mail im eigenen Fenster öffnen | Enter |
 | Zwischen Ordnerleiste, Liste und Vorschau wechseln | Tab / Shift+Tab |
+| Mail-Fenster schließen | Esc |
 | Suchen | Strg+F |
 | Suche beenden | Esc |
 
