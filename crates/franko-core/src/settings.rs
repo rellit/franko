@@ -38,6 +38,11 @@ pub struct Settings {
     pub reading: Reading,
     /// Gemeinsame Ansicht über alle Konten.
     pub shared: Shared,
+    /// Eigene Verschiebe-Knöpfe der Aktionsleiste.
+    pub toolbar: crate::buttons::Toolbar,
+    /// Abweichende Tastenkürzel (Befehl → Kürzel wie `Strg+Shift+R`, leer = keins).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub keys: crate::keys::KeyOverrides,
     /// Konten in der Reihenfolge des Ordnerbaums. Passwörter stehen nie hier, sondern im
     /// Schlüsselbund.
     #[serde(rename = "account", skip_serializing_if = "Vec::is_empty")]
@@ -51,6 +56,8 @@ impl Default for Settings {
             appearance: Appearance::default(),
             reading: Reading::default(),
             shared: Shared::default(),
+            toolbar: crate::buttons::Toolbar::default(),
+            keys: crate::keys::KeyOverrides::new(),
             accounts: Vec::new(),
         }
     }
@@ -364,6 +371,54 @@ mod tests {
             "leere Rollen nicht schreiben"
         );
         assert_eq!(Settings::from_toml(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn toolbar_and_keys_roundtrip() {
+        use crate::buttons::{ButtonTarget, MoveButton};
+        use crate::keys::{Command, Keymap, Shortcut};
+        let mut s = Settings::default();
+        s.toolbar.buttons.push(MoveButton {
+            label: "Rechnungen".into(),
+            icon: "receipt".into(),
+            target: ButtonTarget::Folder {
+                account: crate::account::AccountId::from_random([1; 8]),
+                folder: "Rechnungen".into(),
+            },
+            mark_read: true,
+            ..MoveButton::default()
+        });
+        s.toolbar.buttons.push(MoveButton {
+            target: ButtonTarget::Role {
+                role: crate::roles::SpecialRole::Archive,
+            },
+            hidden: true,
+            ..MoveButton::default()
+        });
+        s.keys.insert(Command::Archive, "E".into());
+        let text = s.to_toml().unwrap();
+        for key in [
+            "[[toolbar.buttons]]",
+            "art = \"folder\"",
+            "[keys]",
+            "archive = \"E\"",
+        ] {
+            assert!(text.contains(key), "{key} fehlt in\n{text}");
+        }
+        let back = Settings::from_toml(&text).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.toolbar.visible().count(), 1);
+        let map = Keymap::new(&back.keys);
+        assert_eq!(
+            map.lookup(&Shortcut::parse("E").unwrap()),
+            Some(Command::Archive)
+        );
+        // Ohne Abschnitte: nichts geschrieben.
+        let plain = Settings::default().to_toml().unwrap();
+        assert!(
+            !plain.contains("[keys]") && !plain.contains("buttons"),
+            "{plain}"
+        );
     }
 
     #[test]

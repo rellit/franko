@@ -162,6 +162,10 @@ pub(crate) struct Caps {
     pub special_use: bool,
     /// METADATA (RFC 5464): Sonderordner am Server setzen.
     pub metadata: bool,
+    /// MOVE (RFC 6851, in IMAP4rev2 enthalten).
+    pub move_: bool,
+    /// UIDPLUS (RFC 4315): `UID EXPUNGE`, `COPYUID`.
+    pub uidplus: bool,
 }
 
 /// Was der Server kann und die Oberfläche anbieten darf.
@@ -188,6 +192,8 @@ pub(crate) async fn connect(
         list_extended: c.has("LIST-EXTENDED"),
         special_use: c.has("SPECIAL-USE"),
         metadata: c.has("METADATA"),
+        move_: c.has("MOVE") || c.has("IMAP4rev2"),
+        uidplus: c.has("UIDPLUS") || c.has("IMAP4rev2"),
     };
     if c.has("QRESYNC") && c.has("ENABLE") {
         let done = s.run(Command::new("ENABLE").raw("QRESYNC")).await?;
@@ -308,7 +314,10 @@ async fn online(
     let _ = events.send(Event::Features(Features {
         mark_special_use: caps.metadata,
     }));
-    queue::replay(&mut work, &store, &cfg.account, caps).await?;
+    let replayed = queue::replay(&mut work, &store, &cfg.account, caps).await?;
+    if replayed.folders && folder::sync_list(&mut work, &store, &cfg.account, caps).await? {
+        let _ = events.send(Event::FoldersChanged);
+    }
     // Wer gerade auf eine Mail wartet, bekommt sie vor dem Abgleich.
     while let Some((folder, uid)) = wanted.first().copied() {
         fetch_wanted(&mut work, &store, cfg, events, folder, uid).await?;
@@ -365,11 +374,7 @@ async fn online(
                     }
                     Some(EngineCommand::QueueChanged) => {
                         let replayed = queue::replay(&mut work, &store, &cfg.account, caps).await?;
-                        if replayed.folders
-                            && folder::sync_list(&mut work, &store, &cfg.account, caps).await?
-                        {
-                            let _ = events.send(Event::FoldersChanged);
-                        }
+                        after_replay(&mut work, &store, cfg, caps, events, replayed).await?;
                     }
                     Some(EngineCommand::SetPassword(p)) => cfg.password = p,
                     Some(EngineCommand::FetchBody(folder, uid)) => {
@@ -524,6 +529,28 @@ async fn sync_one(
         }
         Err(e) => Err(e),
     }
+}
+
+/// Nach dem Abspielen: Ordnerliste und berührte Ordner abgleichen, damit der Cache den Stand des
+/// Servers zeigt (neue UIDs im Ziel, verschwundene im Quellordner).
+async fn after_replay(
+    s: &mut Session,
+    store: &Store,
+    cfg: &EngineConfig,
+    caps: Caps,
+    events: &UnboundedSender<Event>,
+    replayed: queue::Replayed,
+) -> Result<(), SyncError> {
+    if replayed.folders && folder::sync_list(s, store, &cfg.account, caps).await? {
+        let _ = events.send(Event::FoldersChanged);
+    }
+    for name in &replayed.touched {
+        sync_named(s, store, cfg, caps, events, name).await?;
+    }
+    if replayed.done > 0 || !replayed.touched.is_empty() {
+        let _ = events.send(Event::Idle);
+    }
+    Ok(())
 }
 
 async fn sync_named(

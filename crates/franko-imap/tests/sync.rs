@@ -7,7 +7,7 @@ mod common;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{Engine, PW, account, eventually, folder, now, scope, subjects};
+use common::{Engine, PW, account, eventually, find_folder, folder, now, scope, subjects};
 use franko_core::account::{AuthMethod, Security, SyncScope};
 use franko_core::action::Action;
 use franko_core::secret::Secret;
@@ -839,4 +839,228 @@ async fn special_use_is_set_via_metadata_only_when_supported() {
         }
         engine.stop().await;
     }
+}
+
+/// Zeile im Cache zu einem Betreff in einem Ordner.
+fn row(store: &Store, name: &str, subject: &str) -> i64 {
+    let f = folder(store, name);
+    let ids = store
+        .message_ids(&[f.id], franko_store::ListQuery::default())
+        .unwrap();
+    store
+        .summaries(&ids)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.subject_text == subject)
+        .unwrap_or_else(|| panic!("{subject} fehlt in {name}"))
+        .id
+}
+
+fn sorted(mut v: Vec<String>) -> Vec<String> {
+    v.sort();
+    v
+}
+
+/// M08: Verschieben, Spam (mit `$Junk`), Kopieren, endgültig Löschen und Rückgängig – mit und
+/// ohne MOVE. Der Cache zeigt das Ergebnis sofort, der Server nach dem Abspielen.
+#[tokio::test]
+async fn actions_reach_the_server_with_and_without_move() {
+    for move_ in [true, false] {
+        let server = MockServer::start(MockConfig {
+            move_,
+            ..MockConfig::default()
+        })
+        .await;
+        seed(&server);
+        server.create_folder("Spam", Some("\\Junk"), true);
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let mut engine = Engine::start(&server, &store, scope(2, 3600));
+        engine.synced().await;
+        server.clear_commands();
+        let a = account();
+        let id = |name: &str| folder(&store, name).id;
+
+        // Verschieben und Spam als Mehrfachauswahl in einem Schritt.
+        let hallo = row(&store, "INBOX", "Hallo");
+        let rechnung = row(&store, "INBOX", "Rechnung");
+        store
+            .queue_move(&a, hallo, id("Archiv"), &[], &[], now())
+            .unwrap();
+        store
+            .queue_move(
+                &a,
+                rechnung,
+                id("Spam"),
+                &["$Junk".into()],
+                &["$NotJunk".into()],
+                now(),
+            )
+            .unwrap();
+        assert_eq!(subjects(&store, "INBOX"), ["Alt"], "Cache sofort");
+        engine.handle.send(EngineCommand::QueueChanged);
+        eventually(5, || store.queued(&a).unwrap().is_empty()).await;
+        assert_eq!(server.subjects("INBOX"), ["Alt"]);
+        assert_eq!(sorted(server.subjects("Archiv")), ["Abgelegt", "Hallo"]);
+        assert_eq!(server.subjects("Spam"), ["Rechnung"]);
+        let spam_uid = server.uids("Spam")[0];
+        assert!(
+            server
+                .flags("Spam", spam_uid)
+                .unwrap()
+                .contains(&"$Junk".to_owned())
+        );
+        // Die Zeilen tragen jetzt die UIDs des Ziels (COPYUID).
+        let m = store.summary(hallo).unwrap().unwrap();
+        assert_eq!((m.folder, m.moving_to), (id("Archiv"), None));
+        assert!(server.uids("Archiv").contains(&m.uid));
+        let commands = server.commands();
+        if move_ {
+            assert!(
+                commands.iter().any(|c| c.starts_with("UID MOVE")),
+                "{commands:?}"
+            );
+        } else {
+            assert!(!commands.iter().any(|c| c.starts_with("UID MOVE")));
+            assert!(
+                commands.iter().any(|c| c.starts_with("UID COPY")),
+                "{commands:?}"
+            );
+            assert!(
+                commands.iter().any(|c| c.starts_with("UID EXPUNGE")),
+                "{commands:?}"
+            );
+        }
+
+        // Rückgängig: beide zurück in den Posteingang, `$Junk` wieder weg.
+        store
+            .queue_move(&a, hallo, id("INBOX"), &[], &[], now())
+            .unwrap();
+        store
+            .queue_move(&a, rechnung, id("INBOX"), &[], &["$Junk".into()], now())
+            .unwrap();
+        engine.handle.send(EngineCommand::QueueChanged);
+        eventually(5, || store.queued(&a).unwrap().is_empty()).await;
+        assert_eq!(
+            sorted(server.subjects("INBOX")),
+            ["Alt", "Hallo", "Rechnung"]
+        );
+        assert_eq!(server.subjects("Spam"), Vec::<String>::new());
+        let back = store.summary(rechnung).unwrap().unwrap();
+        assert!(
+            !server
+                .flags("INBOX", back.uid)
+                .unwrap()
+                .contains(&"$Junk".to_owned())
+        );
+
+        // Kopieren und endgültig Löschen.
+        let alt = row(&store, "INBOX", "Alt");
+        store.queue_copy(&a, alt, id("Archiv/2025"), now()).unwrap();
+        store.queue_expunge(&a, alt, now()).unwrap();
+        engine.handle.send(EngineCommand::QueueChanged);
+        eventually(5, || store.queued(&a).unwrap().is_empty()).await;
+        assert_eq!(server.subjects("Archiv/2025"), ["Alt"]);
+        assert_eq!(sorted(server.subjects("INBOX")), ["Hallo", "Rechnung"]);
+        eventually(5, || subjects(&store, "Archiv/2025") == ["Alt"]).await;
+        engine.stop().await;
+    }
+}
+
+/// M08: Offline ausgeführte Aktionen laufen nach dem Verbinden genau einmal.
+#[tokio::test]
+async fn offline_actions_run_exactly_once() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let a = account();
+    let engine = Engine::start(&server, &store, scope(2, 3600));
+    let mut engine = engine;
+    engine.synced().await;
+    engine.stop().await;
+
+    // Offline: kopieren, verschieben, als gelesen markieren.
+    let archiv = folder(&store, "Archiv").id;
+    let rechnung = row(&store, "INBOX", "Rechnung");
+    let alt = row(&store, "INBOX", "Alt");
+    store.queue_copy(&a, rechnung, archiv, now()).unwrap();
+    store
+        .queue_move(&a, alt, archiv, &["\\Seen".into()], &[], now())
+        .unwrap();
+    assert_eq!(store.queued(&a).unwrap().len(), 2);
+
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    assert!(store.queued(&a).unwrap().is_empty());
+    assert_eq!(
+        sorted(server.subjects("Archiv")),
+        ["Abgelegt", "Alt", "Rechnung"],
+        "genau eine Kopie"
+    );
+    assert_eq!(sorted(server.subjects("INBOX")), ["Hallo", "Rechnung"]);
+    engine.stop().await;
+    // Ein weiterer Start spielt nichts doppelt ab.
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    assert_eq!(server.subjects("Archiv").len(), 3);
+    assert_eq!(
+        sorted(subjects(&store, "Archiv")),
+        ["Abgelegt", "Alt", "Rechnung"]
+    );
+    engine.stop().await;
+}
+
+/// M08: Ordner anlegen, umbenennen, abonnieren und löschen; Ordner leeren, alles gelesen.
+#[tokio::test]
+async fn folder_actions_reach_the_server() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let a = account();
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    for action in [
+        Action::CreateFolder {
+            name: "Projekte/Neu".into(),
+        },
+        Action::RenameFolder {
+            from: "Projekte/Neu".into(),
+            to: "Projekte/Umbenannt".into(),
+        },
+        Action::Subscribe {
+            name: "Alt".into(),
+            on: true,
+        },
+        Action::DeleteFolder {
+            name: "Projekte/Franko".into(),
+        },
+    ] {
+        store.enqueue(&a, &action, now()).unwrap();
+    }
+    store
+        .queue_mark_all_seen(&a, folder(&store, "INBOX").id, now())
+        .unwrap();
+    store
+        .queue_empty(&a, folder(&store, "Archiv").id, now())
+        .unwrap();
+    engine.handle.send(EngineCommand::QueueChanged);
+    eventually(5, || store.queued(&a).unwrap().is_empty()).await;
+    assert_eq!(server.folder_state("Projekte/Umbenannt"), Some(true));
+    assert_eq!(server.folder_state("Projekte/Neu"), None);
+    assert_eq!(server.folder_state("Projekte/Franko"), None);
+    assert_eq!(server.folder_state("Alt"), Some(true));
+    assert!(server.subjects("Archiv").is_empty());
+    for uid in server.uids("INBOX") {
+        assert!(
+            server
+                .flags("INBOX", uid)
+                .unwrap()
+                .contains(&"\\Seen".to_owned())
+        );
+    }
+    eventually(5, || {
+        find_folder(&store, "Projekte/Umbenannt").is_some()
+            && find_folder(&store, "Projekte/Franko").is_none()
+    })
+    .await;
+    engine.stop().await;
 }

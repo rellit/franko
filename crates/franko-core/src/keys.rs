@@ -1,0 +1,312 @@
+//! Tastenkürzel (M08): Befehle mit Standard-Kürzeln laut Konzept, frei belegbar über
+//! `[keys]` in `settings.toml` (nur Abweichungen werden gespeichert). Kürzel werden wie in der
+//! Anwenderhilfe geschrieben: `Strg+Shift+R`, `Alt+1`, `Entf`, `Shift+Entf`. „Strg“ steht auf dem
+//! Mac für Cmd.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+/// Befehle, die ein Tastenkürzel haben.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Command {
+    NewMail,
+    Reply,
+    ReplyAll,
+    Forward,
+    Archive,
+    Spam,
+    NotSpam,
+    Delete,
+    DeleteForever,
+    ToggleSeen,
+    ToggleFlag,
+    Undo,
+    Search,
+    SelectAll,
+    Move1,
+    Move2,
+    Move3,
+    Move4,
+    Move5,
+    Move6,
+    Move7,
+    Move8,
+    Move9,
+}
+
+impl Command {
+    pub const ALL: [Command; 23] = [
+        Command::NewMail,
+        Command::Reply,
+        Command::ReplyAll,
+        Command::Forward,
+        Command::Archive,
+        Command::Spam,
+        Command::NotSpam,
+        Command::Delete,
+        Command::DeleteForever,
+        Command::ToggleSeen,
+        Command::ToggleFlag,
+        Command::Undo,
+        Command::Search,
+        Command::SelectAll,
+        Command::Move1,
+        Command::Move2,
+        Command::Move3,
+        Command::Move4,
+        Command::Move5,
+        Command::Move6,
+        Command::Move7,
+        Command::Move8,
+        Command::Move9,
+    ];
+
+    /// Verschiebe-Knopf 1–9 (Index ab 0).
+    pub fn move_button(self) -> Option<usize> {
+        let i = Command::ALL.iter().position(|c| *c == self)?;
+        let first = Command::ALL.iter().position(|c| *c == Command::Move1)?;
+        i.checked_sub(first)
+    }
+
+    /// Standard-Kürzel laut Konzept.
+    pub fn default_shortcut(self) -> Shortcut {
+        let s = |text: &str| Shortcut::parse(text).unwrap_or_default();
+        match self {
+            Command::NewMail => s("Strg+N"),
+            Command::Reply => s("Strg+R"),
+            Command::ReplyAll => s("Strg+Shift+R"),
+            Command::Forward => s("Strg+L"),
+            Command::Archive => s("A"),
+            Command::Spam => s("J"),
+            Command::NotSpam => s("Shift+J"),
+            Command::Delete => s("Entf"),
+            Command::DeleteForever => s("Shift+Entf"),
+            Command::ToggleSeen => s("M"),
+            Command::ToggleFlag => s("S"),
+            Command::Undo => s("Strg+Z"),
+            Command::Search => s("Strg+F"),
+            Command::SelectAll => s("Strg+A"),
+            other => {
+                let n = other.move_button().unwrap_or(0) + 1;
+                s(&format!("Alt+{n}"))
+            }
+        }
+    }
+}
+
+/// Eine Tastenkombination. `key` ist ein Zeichen in Großbuchstaben (`R`, `1`) oder ein Name
+/// (`Entf`, `Enter`, `F1` …).
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Shortcut {
+    /// Strg (Mac: Cmd).
+    pub command: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub key: String,
+}
+
+/// Benannte Tasten in der Schreibweise der Hilfe und ihre Synonyme.
+const NAMED: &[(&str, &[&str])] = &[
+    ("Entf", &["delete", "del", "entf"]),
+    ("Rückschritt", &["backspace", "rückschritt"]),
+    ("Enter", &["enter", "return", "eingabe"]),
+    ("Esc", &["esc", "escape"]),
+    ("Tab", &["tab"]),
+    ("Leertaste", &["space", "leertaste", "leer"]),
+    ("Pos1", &["home", "pos1"]),
+    ("Ende", &["end", "ende"]),
+    ("Bild↑", &["pageup", "bild↑", "bildauf"]),
+    ("Bild↓", &["pagedown", "bild↓", "bildab"]),
+    ("↑", &["up", "↑", "arrowup"]),
+    ("↓", &["down", "↓", "arrowdown"]),
+    ("←", &["left", "←", "arrowleft"]),
+    ("→", &["right", "→", "arrowright"]),
+];
+
+impl Shortcut {
+    /// Liest `Strg+Shift+R` (auch `Ctrl`, `Cmd`, `Umschalt`; Groß-/Kleinschreibung egal).
+    pub fn parse(text: &str) -> Option<Shortcut> {
+        let mut out = Shortcut::default();
+        let parts: Vec<&str> = text.split('+').map(str::trim).collect();
+        let (key, mods) = match parts.split_last() {
+            // „Strg++“ meint die Plus-Taste.
+            Some((k, rest)) if k.is_empty() && text.ends_with("++") => {
+                ("+", &rest[..rest.len().saturating_sub(1)])
+            }
+            Some((k, rest)) => (*k, rest),
+            None => return None,
+        };
+        for m in mods {
+            match m.to_lowercase().as_str() {
+                "strg" | "ctrl" | "cmd" | "control" | "command" => out.command = true,
+                "shift" | "umschalt" => out.shift = true,
+                "alt" | "option" | "opt" => out.alt = true,
+                _ => return None,
+            }
+        }
+        out.key = Self::normalize_key(key)?;
+        Some(out)
+    }
+
+    /// Taste in der Schreibweise der Hilfe; `None` für Unbekanntes.
+    pub fn normalize_key(key: &str) -> Option<String> {
+        let lower = key.trim().to_lowercase();
+        if lower.is_empty() {
+            return None;
+        }
+        if let Some((name, _)) = NAMED.iter().find(|(_, syn)| syn.contains(&lower.as_str())) {
+            return Some((*name).to_owned());
+        }
+        let mut chars = key.trim().chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) => Some(c.to_uppercase().collect()),
+            _ => {
+                // Funktionstasten F1–F24.
+                let n = lower.strip_prefix('f')?.parse::<u8>().ok()?;
+                (1..=24).contains(&n).then(|| format!("F{n}"))
+            }
+        }
+    }
+}
+
+impl fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.command {
+            f.write_str("Strg+")?;
+        }
+        if self.alt {
+            f.write_str("Alt+")?;
+        }
+        if self.shift {
+            f.write_str("Shift+")?;
+        }
+        f.write_str(&self.key)
+    }
+}
+
+/// Abweichende Kürzel aus `[keys]`: Befehl → Kürzel als Text (leer = kein Kürzel).
+pub type KeyOverrides = BTreeMap<Command, String>;
+
+/// Aufgelöste Belegung: Abweichungen zuerst, dann die Standards, die nicht überschrieben sind und
+/// deren Kürzel kein anderer Befehl übernommen hat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keymap {
+    bindings: Vec<(Shortcut, Command)>,
+}
+
+impl Keymap {
+    pub fn new(overrides: &KeyOverrides) -> Self {
+        let mut bindings = Vec::new();
+        for (command, text) in overrides {
+            if let Some(s) = Shortcut::parse(text) {
+                bindings.push((s, *command));
+            }
+        }
+        for command in Command::ALL {
+            if overrides.contains_key(&command) {
+                continue;
+            }
+            let s = command.default_shortcut();
+            if !bindings.iter().any(|(b, _)| *b == s) {
+                bindings.push((s, command));
+            }
+        }
+        Self { bindings }
+    }
+
+    /// Befehl zu einer gedrückten Kombination.
+    pub fn lookup(&self, shortcut: &Shortcut) -> Option<Command> {
+        self.bindings
+            .iter()
+            .find(|(s, _)| s == shortcut)
+            .map(|(_, c)| *c)
+    }
+
+    /// Kürzel eines Befehls (für Tooltips).
+    pub fn shortcut(&self, command: Command) -> Option<&Shortcut> {
+        self.bindings
+            .iter()
+            .find(|(_, c)| *c == command)
+            .map(|(s, _)| s)
+    }
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Self::new(&KeyOverrides::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn parse_and_format_like_the_help() {
+        for (text, shown) in [
+            ("Strg+Shift+R", "Strg+Shift+R"),
+            ("ctrl+shift+r", "Strg+Shift+R"),
+            ("Cmd+Z", "Strg+Z"),
+            ("Alt+1", "Alt+1"),
+            ("Entf", "Entf"),
+            ("Shift+Delete", "Shift+Entf"),
+            ("a", "A"),
+            ("F1", "F1"),
+            ("Strg++", "Strg++"),
+        ] {
+            assert_eq!(Shortcut::parse(text).unwrap().to_string(), shown, "{text}");
+        }
+        for bad in ["", "Hyper+A", "Strg+", "F99", "AB"] {
+            assert_eq!(Shortcut::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn defaults_match_the_concept() {
+        let map = Keymap::default();
+        for (text, command) in [
+            ("A", Command::Archive),
+            ("J", Command::Spam),
+            ("Shift+J", Command::NotSpam),
+            ("Entf", Command::Delete),
+            ("Shift+Entf", Command::DeleteForever),
+            ("M", Command::ToggleSeen),
+            ("S", Command::ToggleFlag),
+            ("Strg+Z", Command::Undo),
+            ("Strg+A", Command::SelectAll),
+            ("Alt+1", Command::Move1),
+            ("Alt+9", Command::Move9),
+        ] {
+            assert_eq!(map.lookup(&Shortcut::parse(text).unwrap()), Some(command));
+        }
+        assert_eq!(Command::Move3.move_button(), Some(2));
+        assert_eq!(Command::Archive.move_button(), None);
+    }
+
+    #[test]
+    fn overrides_win_and_take_over_the_key() {
+        let mut o = KeyOverrides::new();
+        o.insert(Command::Archive, "E".into());
+        o.insert(Command::ToggleFlag, "M".into());
+        o.insert(Command::Spam, String::new());
+        let map = Keymap::new(&o);
+        assert_eq!(
+            map.lookup(&Shortcut::parse("E").unwrap()),
+            Some(Command::Archive)
+        );
+        assert_eq!(map.lookup(&Shortcut::parse("A").unwrap()), None);
+        // „M“ gehört jetzt dem Markieren, nicht mehr dem Gelesen-Umschalten.
+        assert_eq!(
+            map.lookup(&Shortcut::parse("M").unwrap()),
+            Some(Command::ToggleFlag)
+        );
+        assert_eq!(map.shortcut(Command::ToggleSeen), None);
+        // Leer = kein Kürzel.
+        assert_eq!(map.lookup(&Shortcut::parse("J").unwrap()), None);
+    }
+}

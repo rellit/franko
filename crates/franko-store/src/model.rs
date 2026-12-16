@@ -177,6 +177,16 @@ pub struct MessageSummary {
     pub subject_text: String,
     /// Absender für die Liste, dekodiert (Name, sonst Adresse).
     pub from_text: String,
+    /// Ziel eines Verschiebens, das der Server noch nicht ausgeführt hat (M08). Die Mail
+    /// erscheint dort; `folder`/`uid` adressieren sie bis dahin am alten Ort.
+    pub moving_to: Option<FolderId>,
+}
+
+impl MessageSummary {
+    /// Ordner, in dem die Mail erscheint.
+    pub fn shown_folder(&self) -> FolderId {
+        self.moving_to.unwrap_or(self.folder)
+    }
 }
 
 /// Was Konversationen brauchen: Verweise, Betreff, Absender und Zustand einer Mail.

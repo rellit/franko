@@ -80,6 +80,13 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE messages ADD COLUMN references_ TEXT;
     ",
+    // 4 – M08: Verschieben, bevor der Server es getan hat. Die Zeile bleibt im echten Ordner,
+    // erscheint aber im Ziel; `moving_entry` ist ihr Eintrag in der Warteschlange.
+    r"
+    ALTER TABLE messages ADD COLUMN moving_to INTEGER;
+    ALTER TABLE messages ADD COLUMN moving_entry INTEGER;
+    CREATE INDEX messages_moving ON messages (moving_to) WHERE moving_to IS NOT NULL;
+    ",
 ];
 
 /// Neueste Schema-Version.

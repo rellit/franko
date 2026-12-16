@@ -202,8 +202,14 @@ pub(crate) async fn sync_folder(
         }
     }
 
-    // 2. Neue Mails.
-    let start = known_max.map_or(1, |m| m + 1);
+    // 2. Neue Mails: ab dem UIDNEXT des letzten Abgleichs. Die höchste UID im Cache reicht nicht,
+    // denn verschobene Mails ziehen mit ihrer neuen UID (COPYUID) schon vorher ein – Mails mit
+    // kleineren neuen UIDs (z. B. eine Kopie) fehlten sonst.
+    let after_cache = known_max.map_or(1, |m| m + 1);
+    let start = state
+        .uidnext
+        .filter(|_| state.uidvalidity.is_some() && state.uidvalidity == info.uidvalidity)
+        .map_or(after_cache, |next| next.min(after_cache));
     let maybe_new = info.exists > 0 && info.uidnext.is_none_or(|next| start < next);
     if maybe_new {
         report.new += fetch_headers(s, store, folder, start, caps.condstore).await?;
