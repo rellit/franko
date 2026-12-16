@@ -9,7 +9,7 @@ Franko groups emails that reply to each other into a **conversation**. The list 
 
 ## What a conversation looks like
 
-The row shows the participants, the subject, the number of emails and the latest activity. A dot on the left means there are unread emails in it; if only some are unread, their number appears next to it, for example **2 neu** (*2 new*).
+The row shows the participants, the subject, the number of emails and the latest activity. A dot on the left means there are unread emails in it; if only some are unread, their number appears next to it, for example **2 new**.
 
 - **Expand:** click the arrow in the row or press **Right arrow**.
 - **Collapse:** click again or press **Left arrow**.
@@ -20,19 +20,19 @@ When you select the conversation itself, the preview pane shows the whole exchan
 
 ## Your own replies
 
-To make the exchange complete, Franko includes your own replies from **Gesendet** (*Sent*) in the conversation, shown as **ich** (*me*) and marked **Gesendet**. They stay in the Sent folder—Franko only displays them. You can turn this off under **Einstellungen → Lesen → Eigene Antworten in Konversationen zeigen** (*Settings → Reading → Show own replies in conversations*).
+To make the exchange complete, Franko includes your own replies from **Sent** in the conversation, shown as **me** and marked **Sent**. They stay in the Sent folder—Franko only displays them. You can turn this off under **Settings → Reading → Show own replies in conversations**.
 
 ## Actions on conversations
 
-An action on a **collapsed** conversation applies to all emails of that conversation **in the current view**. **Gelesen** (*Read*; the button in the action bar or **M**) marks all of its emails as read — or, if they are all read already, as unread again. If you archive a conversation in the inbox, all of its emails move from the inbox to the archive. In both cases your own replies stay unchanged in Sent.
+An action on a **collapsed** conversation applies to all emails of that conversation **in the current view**. **Read** (*Read*; the button in the action bar or **M**) marks all of its emails as read — or, if they are all read already, as unread again. If you archive a conversation in the inbox, all of its emails move from the inbox to the archive. In both cases your own replies stay unchanged in Sent.
 
 If you want to act on just one email, expand the conversation and select that email.
 
 ## Turning conversations off
 
-For individual folders — including the unified views such as the unified inbox — you turn grouping off and on again by right-clicking the folder → **Als Konversationen anzeigen** (*Show as conversations*); the check mark shows the current state. The default for all folders is under **Einstellungen → Lesen → Mails als Konversationen zeigen** (*Settings → Reading → Show emails as conversations*). What you set for a folder is an exception to this default.
+For individual folders — including the unified views such as the unified inbox — you turn grouping off and on again by right-clicking the folder → **Show as conversations**; the check mark shows the current state. The default for all folders is under **Settings → Reading → Show emails as conversations**. What you set for a folder is an exception to this default.
 
-In **Gesendet** and **Entwürfe** (*Drafts*), Franko doesn't add your own replies — they're already there.
+In **Sent** and **Drafts**, Franko doesn't add your own replies — they're already there.
 
 ## How Franko detects conversations
 

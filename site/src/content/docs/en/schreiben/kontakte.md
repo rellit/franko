@@ -7,9 +7,11 @@ sidebar:
 
 Franko is not a contact manager, but it remembers names and addresses if you want it to. A contact has a **name**, one or more **addresses** and a **note** – nothing more.
 
+![The Contacts settings page with search, three contacts and the system address books](../../../../assets/screens/en/franko-kontakte-light.png)
+
 ## Adding contacts
 
-- **From an email:** In the email header, **…** opens a menu; **Add to contacts** takes the sender with their name. If the address already exists, nothing changes – unless that contact had no name yet.
+- **From an email:** In the email header, **…** opens a menu; **Add sender to contacts** takes the sender with their name. If the sender is already a contact, the entry isn't there. If the address already exists, nothing changes – unless that contact had no name yet.
 - **By hand:** Under **Settings → Contacts**, **Add contact** creates a new one. That is also where you change names, addresses and notes or remove a contact (with **Undo**).
 
 ## While writing

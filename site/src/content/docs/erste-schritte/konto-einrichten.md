@@ -71,7 +71,7 @@ Bietet dein Anbieter die Anmeldung per OAuth2 an, öffnet Franko deinen Browser.
 
 ## Nach dem Einrichten
 
-- **Kontofarbe und Name:** Unter **Einstellungen → Konten** gibst du jedem Konto einen Anzeigenamen und eine Farbe. Die Farbe erscheint als Streifen in der Liste und als Punkt im Ordnerbaum.
+- **Kontofarbe und Name:** In den **Einstellungen** links unter **KONTEN** beim Konto auf **Konto**: Unter **Kontofarbe** wählst du eine von acht Farben, dazu kommt der Anzeigename. Die Farbe erscheint als Streifen in der Liste und als Punkt im Ordnerbaum.
 - **Sonderordner prüfen:** Franko ordnet Posteingang, Gesendet, Entwürfe, Archiv, Spam und Papierkorb automatisch zu. Wenn dein Server mehrere Ordner für dasselbe hat, lohnt ein Blick in [Sonderordner](../../ordnen/sonderordner/).
 - **Absender und Signatur:** siehe [Identitäten und Signaturen](../../schreiben/identitaeten-und-signaturen/).
 - **Synchronisation:** Wie viel Franko vorab herunterlädt, stellst du unter [Einstellungen → Konten → Synchronisation](../../referenz/einstellungen/#konten) ein.

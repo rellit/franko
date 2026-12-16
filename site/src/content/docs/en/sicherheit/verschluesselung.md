@@ -18,9 +18,9 @@ Franko checks signatures automatically and shows the result as a seal in the mes
 
 | Seal | Meaning |
 | --- | --- |
-| Green – **Signatur gültig** (*Signature valid*) | The mail is unchanged and comes from the owner of the key, whom you trust |
-| Yellow – **Gültig, Schlüssel unbekannt oder neu** (*Valid, key unknown or new*) | The mail is unchanged, but Franko doesn't know the key yet, or the key has changed. Compare the fingerprint if it matters |
-| Red – **Ungültig oder verändert** (*Invalid or modified*) | The mail was changed after it was signed, or the signature is broken. Be careful |
+| Green – **Signature valid** | The mail is unchanged and comes from the owner of the key, whom you trust |
+| Yellow – **Valid, key unknown or new** | The mail is unchanged, but Franko doesn't know the key yet, or the key has changed. Compare the fingerprint if it matters |
+| Red – **Invalid or modified** | The mail was changed after it was signed, or the signature is broken. Be careful |
 
 Clicking the seal shows the certificate or the key's fingerprint.
 
@@ -32,15 +32,15 @@ Franko can also read mail with an OpenPGP block in the middle of the text (`----
 
 ## Sending signed and encrypted mail
 
-The compose window has two toggles: **Signieren** (*Sign*) and **Verschlüsseln** (*Encrypt*).
+The compose window has two toggles: **Sign** and **Encrypt**.
 
-- **Signieren** always works if a key of your own is set up for your identity. Whether mail is signed by default is set in the [identity](../../schreiben/identitaeten-und-signaturen/).
-- **Verschlüsseln** only works if Franko knows a key for **all** recipients. If one is missing, that recipient's chip is highlighted. Franko then offers to search the internet for the key (Web Key Directory) or to **only sign** the mail.
+- **Sign** always works if a key of your own is set up for your identity. Whether mail is signed by default is set in the [identity](../../schreiben/identitaeten-und-signaturen/).
+- **Encrypt** only works if Franko knows a key for **all** recipients. If one is missing, that recipient's chip is highlighted. Franko then offers to search the internet for the key (Web Key Directory) or to **only sign** the mail.
 - If keys are available for all recipients, Franko suggests encryption on its own.
 
-When **Verschlüsseln** is on, Franko never sends the mail unencrypted.
+When **Encrypt** is on, Franko never sends the mail unencrypted.
 
-Franko also encrypts the copy in **Gesendet** (*Sent*) with your own key, so that you can still read it later.
+Franko also encrypts the copy in **Sent** with your own key, so that you can still read it later.
 
 :::note[What is not encrypted]
 With both methods, the subject, sender, recipients and date stay readable, because mail servers need them for delivery. So don't put anything confidential in the subject.

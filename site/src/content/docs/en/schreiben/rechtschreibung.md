@@ -10,16 +10,16 @@ Franko checks your spelling as you type and marks unknown words. It doesn't ship
 ## Using it
 
 - **Right-click** a marked word to see suggestions. Click one to replace the word.
-- **Ignorieren** (*Ignore*) removes the mark in this email.
-- **Zum Wörterbuch hinzufügen** (*Add to dictionary*) remembers the word permanently in Franko's own user dictionary.
+- **Ignore** removes the mark in this email.
+- **Add to dictionary** remembers the word permanently in Franko's own user dictionary.
 
 Quotes, your signature, email and web addresses, and code are not checked.
 
 ## Choosing the language
 
-The language is shown at the bottom of the compose window and can be switched for each email. You set the default per [identity](../identitaeten-und-signaturen/). Languages for which no dictionary is installed on your system are marked **nicht verfügbar** (*not available*) in the list; spell checking stays off for them.
+The language is shown at the bottom of the compose window and can be switched for each email. You set the default per [identity](../identitaeten-und-signaturen/). Languages for which no dictionary is installed on your system are marked **not available** in the list; spell checking stays off for them.
 
-You edit your user dictionary under **Einstellungen → Schreiben → Benutzerwörterbuch** (*Settings → Writing → User dictionary*).
+You edit your user dictionary under **Settings → Writing → User dictionary**.
 
 ## Installing dictionaries
 

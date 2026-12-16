@@ -7,18 +7,18 @@ sidebar:
 
 ## Identitäten
 
-Eine **Identität** ist eine Absenderadresse mit Namen. Jedes Konto hat mindestens eine. Wenn du über ein Konto mit mehreren Adressen schreibst – etwa `info@` und `vorname@` –, lege für jede eine Identität an: **Einstellungen → Konten →** Konto wählen **→ Identitäten → Identität hinzufügen**.
+Eine **Identität** ist eine Absenderadresse mit Namen. Jedes Konto hat mindestens eine. Wenn du über ein Konto mit mehreren Adressen schreibst – etwa `info@` und `vorname@` –, lege für jede eine Identität an: In den **Einstellungen** links unter **KONTEN** beim Konto auf **Konto**, dann im Abschnitt **Identitäten** auf **Identität hinzufügen**. Name und Signaturen übernimmt die neue Identität von der ersten. **Entfernen** löscht eine Identität ohne Rückfrage; **Rückgängig** holt sie zurück.
 
 | Feld | Bedeutung |
 | --- | --- |
 | **Name** | So erscheinst du beim Empfänger |
 | **Adresse** | Die Absenderadresse |
 | **Antwort an** | Optional: Adresse, an die Antworten gehen sollen |
-| **Signatur für neue Mails** | Eine Signatur aus deiner Liste oder „keine“ |
+| **Signatur für neue Mails** | Eine Signatur aus deiner Liste oder **Keine** |
 | **Signatur für Antworten und Weiterleitungen** | Ebenso; oft eine kürzere |
 | **Antwort über / unter dem Zitat** | Wo dein Text beim Antworten steht |
 | **Editor-Modus** | Startet neue Mails in **Nur Text** oder **Formatiert** |
-| **Rechtschreibung** | Vorgabesprache der Rechtschreibprüfung |
+| **Rechtschreibung** | Vorgabesprache der Rechtschreibprüfung; **Wie das System** nimmt die Sprache des Systems |
 | **Signieren / Verschlüsseln** | Verfahren (S/MIME oder OpenPGP) und ob standardmäßig signiert wird |
 
 Beim Antworten wählt Franko automatisch die Identität, an die die Mail gerichtet war.
@@ -31,9 +31,11 @@ Viele Server lassen nur Absenderadressen zu, die zu deinem Konto gehören. Träg
 
 Signaturen pflegst du zentral unter **Einstellungen → Signaturen** als Liste mit Namen, etwa „Firma lang“, „Firma kurz“, „Privat“. Jede Signatur kann **Nur Text** oder **Formatiert** sein; der Editor ist derselbe wie beim Schreiben.
 
+![Einstellungsseite Signaturen mit geöffneter Signatur „Privat“ und der Trennzeile](../../../assets/screens/franko-signaturen-hell.png)
+
 In den Identitäten legst du fest, welche Signatur bei neuen Mails und welche bei Antworten eingefügt wird.
 
-Im Verfassen-Fenster kannst du die Signatur jederzeit über die Auswahl unten wechseln. Wechselst du die Absender-Identität, tauscht Franko die Signatur automatisch mit aus – es sei denn, du hast sie von Hand geändert.
+Im Verfassen-Fenster kannst du die Signatur jederzeit über die Auswahl unten wechseln. Wechselst du die Absender-Identität, tauscht Franko die Signatur automatisch mit aus – es sei denn, du hast sie von Hand geändert oder unten von Hand eine andere gewählt. Bei Antworten steht die Signatur über dem Zitat, wenn du über dem Zitat antwortest, sonst unter dem Zitat.
 
 **Trennzeile:** Auf Wunsch stellt Franko die übliche Trennzeile `-- ` vor die Signatur. Viele Mailprogramme erkennen daran die Signatur und blenden sie beim Antworten aus. Einstellbar unter **Einstellungen → Signaturen**.
 

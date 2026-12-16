@@ -16,7 +16,7 @@ Die Einstellungen öffnest du mit **Strg+,** (macOS: **Cmd+,**). Änderungen gel
 
 - **Farbschema:** wie das System, hell, dunkel.
 - **Sprache:** wie das System, Deutsch, English. „Wie das System“ heißt Deutsch, wenn dein System auf Deutsch eingestellt ist, sonst Englisch. Die Sprache gilt sofort, auch für Datumsangaben und für den Zitatkopf in Antworten.
-- **Fensterleiste des Systems:** aus (Franko zeichnet die Leiste selbst) oder an.
+- **Fensterleiste des Systems verwenden:** aus (Franko zeichnet die Leiste selbst) oder an.
 - **Ordnerleiste:** links, rechts, ausgeblendet.
 - **Liste und Vorschau:** nebeneinander, untereinander, nur Liste.
 - **Listenzeilen:** zweizeilig oder einzeilig mit Spalten.

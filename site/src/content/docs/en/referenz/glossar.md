@@ -17,13 +17,13 @@ sidebar:
 
 **Conversation (thread)** – Emails that reply to each other, grouped together.
 
-**Standardziel** (*Default destination*) – The one folder of a role that Franko writes to.
+**Default destination** – The one folder of a role that Franko writes to.
 
-**Fingerabdruck** (*Fingerprint*) – A short, unique string of characters that identifies a certificate or key. Used for comparing over a second channel.
+**Fingerprint** – A short, unique string of characters that identifies a certificate or key. Used for comparing over a second channel.
 
 **HTML mail** – An email with formatting, similar to a web page.
 
-**Identität** (*Identity*) – A sender address with a name, signature and defaults. An account can have several.
+**Identity** – A sender address with a name, signature and defaults. An account can have several.
 
 **IMAP** – The protocol Franko uses to access your mailbox. The emails stay on the server; all devices see the same state.
 
@@ -35,15 +35,15 @@ sidebar:
 
 **OpenPGP** – A method for signing and encrypting with keys you create yourself.
 
-**Postausgang** (*Outbox*) – A queue for emails that could not be sent yet.
+**Outbox** – A queue for emails that could not be sent yet.
 
-**Role** – In Franko, a special-folder entry such as **Gesendet** (*Sent*), backed by one or more real folders.
+**Role** – In Franko, a special-folder entry such as **Sent**, backed by one or more real folders.
 
 **S/MIME** – A method for signing and encrypting with certificates issued by certificate authorities.
 
 **SMTP** – The protocol for sending email.
 
-**Sonderordner** (*Special folders*) – Folders with a special job: **Entwürfe** (*Drafts*), **Gesendet**, **Archiv** (*Archive*), **Spam**, **Papierkorb** (*Trash*).
+**Special folders** – Folders with a special job: **Drafts**, **Sent**, **Archive**, **Spam**, **Trash**.
 
 **STARTTLS** – A method for switching a connection that starts out unencrypted over to encryption.
 

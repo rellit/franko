@@ -7,7 +7,7 @@ sidebar:
 
 ## Franko
 
-Franko is released under the **MIT License**. You may use, copy, modify and distribute Franko free of charge — including in your own products — as long as the license notice is kept. You'll find the full text in the [`LICENSE`](https://github.com/rellit/franko/blob/main/LICENSE) file and in the **Über Franko** (*About Franko*) dialog.
+Franko is released under the **MIT License**. You may use, copy, modify and distribute Franko free of charge — including in your own products — as long as the license notice is kept. You'll find the full text in the [`LICENSE`](https://github.com/rellit/franko/blob/main/LICENSE) file and in the **About Franko** dialog.
 
 ## Components used
 
@@ -25,6 +25,6 @@ With every build, a tool automatically checks all components and stops as soon a
 
 ## The list in the app
 
-Open **Über Franko** and switch to the **Lizenzen** (*Licenses*) tab. It lists all included components with their version and license, with a summary per license at the top. You can search the list and filter it by license; clicking an entry shows the full license text.
+Open **About Franko** and switch to the **Licenses** tab. It lists all included components with their version and license, with a summary per license at the top. You can search the list and filter it by license; clicking an entry shows the full license text.
 
 ![About Franko dialog with the license list](../../../../assets/screens/franko-about.png)

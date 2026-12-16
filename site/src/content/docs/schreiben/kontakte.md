@@ -7,9 +7,11 @@ sidebar:
 
 Franko ist keine Kontaktverwaltung, merkt sich aber auf Wunsch Namen und Adressen. Ein Kontakt hat einen **Namen**, eine oder mehrere **Adressen** und eine **Notiz** – mehr nicht.
 
+![Einstellungsseite Kontakte mit Suche, drei Kontakten und den Adressbüchern des Systems](../../../assets/screens/franko-kontakte-hell.png)
+
 ## Kontakte anlegen
 
-- **Aus einer Mail:** Im Mailkopf öffnet **…** ein Menü; **Zu Kontakten hinzufügen** übernimmt den Absender mit Namen. Gibt es die Adresse schon, ändert sich nichts – außer der Kontakt hatte noch keinen Namen.
+- **Aus einer Mail:** Im Mailkopf öffnet **…** ein Menü; **Absender zu Kontakten hinzufügen** übernimmt den Absender mit Namen. Steht er schon in den Kontakten, fehlt der Eintrag. Gibt es die Adresse schon, ändert sich nichts – außer der Kontakt hatte noch keinen Namen.
 - **Von Hand:** Unter **Einstellungen → Kontakte** legst du mit **Kontakt hinzufügen** einen neuen an. Dort änderst du auch Namen, Adressen und Notiz oder entfernst einen Kontakt (mit **Rückgängig**).
 
 ## Beim Schreiben

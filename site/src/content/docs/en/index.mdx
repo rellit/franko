@@ -18,17 +18,19 @@ hero:
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
-import hauptfenster from '../../../assets/screens/franko-hauptfenster-hell.png';
+import light from '../../../assets/screens/en/franko-hauptfenster-light.png';
+import dark from '../../../assets/screens/en/franko-hauptfenster-dark.png';
 
 :::caution[In development]
-Franko hasn't been released yet. This guide describes the planned state of version 1.0 and grows with every milestone. The images are drafts from the concept phase.
+Franko hasn't been released yet. This guide describes the planned state of version 1.0 and grows with every milestone. The images show the real app with made-up accounts.
 :::
 
-:::note[German interface]
-Franko's interface is currently available in German only. This guide names menus and buttons exactly as the app shows them, with the English meaning in parentheses, for example **Einstellungen** (*Settings*).
+:::note[Language]
+Franko speaks English and German. It follows your system language; you can change it under **Settings → Appearance → Language**. This guide names menus and buttons exactly as the English interface shows them.
 :::
 
-<Image src={hauptfenster} alt="Franko main window: folder pane on the left, message list with conversations in the middle, preview pane on the right" />
+<Image class="dark:sl-hidden" src={light} alt="Franko main window: folder pane on the left, message list in the middle, preview pane on the right" />
+<Image class="light:sl-hidden" src={dark} alt="Franko main window in dark mode: folder pane on the left, message list in the middle, preview pane on the right" />
 
 ## What Franko is
 

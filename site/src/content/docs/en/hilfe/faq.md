@@ -39,7 +39,7 @@ Yes. Because IMAP keeps everything on the server, you see the same state everywh
 
 ### Why doesn't Franko ask "Really delete?"
 
-Because you can undo almost every action with **Rückgängig** (*Undo*) or **Ctrl+Z**. Franko only asks for confirmation when you delete permanently and when you move mail between accounts.
+Because you can undo almost every action with **Undo** or **Ctrl+Z**. Franko only asks for confirmation when you delete permanently and when you move mail between accounts.
 
 ### Why does macOS show a warning on first launch?
 

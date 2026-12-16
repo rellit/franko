@@ -42,7 +42,7 @@ Eine Ausnahme: Kennzeichnet dein Server eine Rolle gar nicht und passt **genau e
 
 Öffne in den **Einstellungen** links unter **KONTEN** beim gewünschten Konto **Sonderordner** – oder klicke im Ordnerbaum mit der rechten Maustaste auf das Konto → **Sonderordner …**.
 
-![Einstellungsseite Sonderordner mit Checkboxen und Standardziel](../../../assets/screens/franko-sonderordner.png)
+![Einstellungsseite Sonderordner mit Checkboxen und Standardziel](../../../assets/screens/franko-sonderordner-hell.png)
 
 Für jede Rolle siehst du alle infrage kommenden Ordner mit ihrer **Herkunft**: z. B. „\Sent vom Server“ (der Server kennzeichnet ihn), „Namensvorschlag“ oder „Von dir zugeordnet“.
 

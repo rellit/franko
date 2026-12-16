@@ -18,9 +18,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use common::{Harness, PASSWORD, write_png};
+use franko_app::app::contacts::ContactsMsg;
+use franko_app::app::signatures::SignatureMsg;
 use franko_app::app::{BootConfig, Franko, Message, Pane, WindowKind};
 use franko_app::compose::Kind;
-use franko_app::sync::CacheLocation;
+use franko_app::sync::{CacheLocation, SyncStatus};
 use franko_app::theme::Tokens;
 use franko_app::ui::settings_window::Page;
 use franko_core::account::{Account, AccountId, Protocol};
@@ -54,6 +56,10 @@ struct Lang {
     office: Vec<Demo>,
     /// Betreff der Mail in der Vorschau.
     selected: &'static str,
+    /// Signatur des privaten Kontos: Name und Text.
+    signature: (&'static str, &'static str),
+    /// Weitere Kontakte neben den Absendern (Name, Adresse).
+    contacts: [(&'static str, &'static str); 3],
 }
 
 fn german() -> Lang {
@@ -166,6 +172,12 @@ fn german() -> Lang {
             },
         ],
         selected: "Wanderung am Samstag?",
+        signature: ("Privat", "Kim Berger\nkim.berger@example.org"),
+        contacts: [
+            ("Jonas Weber", "jonas.weber@example.org"),
+            ("Mara Schulz", "mara.schulz@example.org"),
+            ("Lena Hoffmann", "lena.hoffmann@example.org"),
+        ],
     }
 }
 
@@ -279,6 +291,12 @@ fn english() -> Lang {
             },
         ],
         selected: "Hike on Saturday?",
+        signature: ("Personal", "Kim Berger\nkim.berger@example.org"),
+        contacts: [
+            ("Jonas Weber", "jonas.weber@example.org"),
+            ("Mara Schulz", "mara.schulz@example.org"),
+            ("Lena Hoffmann", "lena.hoffmann@example.org"),
+        ],
     }
 }
 
@@ -289,8 +307,11 @@ fn raw(demo: &Demo, to: &str, n: usize) -> (Vec<u8>, i64) {
         .unwrap();
     let date = when.strftime("%a, %d %b %Y %H:%M:%S %z").to_string();
     let head = format!(
-        "From: {}\r\nTo: {to}\r\nSubject: {}\r\nDate: {date}\r\nMessage-ID: <demo-{n}@franko.example>\r\nMIME-Version: 1.0\r\n",
-        demo.from, demo.subject
+        "From: {}\r\nTo: {to}\r\nSubject: {}\r\nDate: {date}\r\nMessage-ID: <demo-{n}.{}@franko.example>\r\nMIME-Version: 1.0\r\n",
+        demo.from,
+        demo.subject,
+        // Je Konto eigene Kennungen, sonst gelten die Mails als dieselbe (gemeinsamer Posteingang).
+        to.split('@').next().unwrap_or_default()
     );
     let mail = match demo.attachment {
         None => format!(
@@ -375,12 +396,23 @@ fn website_screenshots() {
         let personal = server(&rt, &lang.personal, lang.owner.1, lang.code == "en");
         let office = server(&rt, &lang.office, lang.work.1, lang.code == "en");
         let accounts = [
-            account(personal.port, 1, lang.accounts[0], 0, lang.owner),
+            {
+                let mut a = account(personal.port, 1, lang.accounts[0], 0, lang.owner);
+                a.identities[0].signature_new = Some("sig-1".into());
+                a.identities[0].signature_reply = Some("sig-1".into());
+                a
+            },
             account(office.port, 2, lang.accounts[1], 2, lang.work),
         ];
         let secrets = Arc::new(MemoryStore::default());
         let mut settings = Settings::default();
         settings.appearance.color_scheme = scheme;
+        settings.signatures.list = vec![franko_core::signature::Signature {
+            id: "sig-1".into(),
+            name: lang.signature.0.into(),
+            text: lang.signature.1.into(),
+            formatted: false,
+        }];
         for a in &accounts {
             secrets
                 .set(
@@ -403,9 +435,27 @@ fn website_screenshots() {
         })
         .unwrap();
         let mut h = Harness::boot(app, rt);
-        let total = lang.personal.len() + lang.office.len();
+        let main = window::Id::unique();
+        h.send(Message::WindowOpened(main, WindowKind::Main));
+        // Antworten stehen als Konversation in einer Zeile: auf beide Konten warten, nicht auf
+        // eine Zeilenzahl.
+        let ids: Vec<_> = accounts.iter().map(|a| a.id.clone()).collect();
+        let rows: usize = [&lang.personal, &lang.office]
+            .iter()
+            .map(|mails| {
+                mails
+                    .iter()
+                    .map(|m| franko_mime::base_subject(m.subject))
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+            })
+            .sum();
         h.until("beide Konten abgeglichen", move |app| {
-            app.list.ids.len() == total && app.status_entries().is_empty()
+            app.list.ids.len() == rows
+                && app.status_entries().is_empty()
+                && ids
+                    .iter()
+                    .all(|id| matches!(app.sync_status.get(id), Some(SyncStatus::Online(_))))
         });
         let selected = lang.selected;
         let id = h
@@ -427,8 +477,6 @@ fn website_screenshots() {
             app.reader(Pane::Preview)
                 .is_some_and(|r| r.loaded().is_some())
         });
-        let main = window::Id::unique();
-        h.send(Message::WindowOpened(main, WindowKind::Main));
         shoot(&h.app, main, (1440.0, 900.0), lang.code, "hauptfenster");
 
         // Verfassen: Antwort auf die Mail in der Vorschau.
@@ -442,6 +490,35 @@ fn website_screenshots() {
         h.send(Message::WindowOpened(settings, WindowKind::Settings));
         h.send(Message::SettingsPage(Page::Folders(0)));
         shoot(&h.app, settings, (1120.0, 800.0), lang.code, "sonderordner");
+
+        // Kontakte und Signaturen (M11).
+        for (name, email) in lang.contacts {
+            h.send(Message::Contacts(ContactsMsg::AddSender {
+                name: name.into(),
+                email: email.into(),
+            }));
+        }
+        // Erfundenes Adressbuch des Systems (das echte des Rechners bleibt im Test unberührt).
+        h.send(Message::Contacts(ContactsMsg::SystemLoaded(
+            franko_app::system_contacts::SystemContacts {
+                contacts: (1..=42)
+                    .map(|n| {
+                        franko_core::contacts::Contact::new(
+                            &format!("Person {n}"),
+                            &format!("person{n}@example.org"),
+                        )
+                    })
+                    .collect(),
+                sources: vec!["GNOME"],
+            },
+        )));
+        h.send(Message::SettingsPage(Page::Contacts));
+        shoot(&h.app, settings, (1120.0, 800.0), lang.code, "kontakte");
+        h.send(Message::SettingsPage(Page::Signatures));
+        h.send(Message::Signatures(SignatureMsg::Edit(Some(
+            "sig-1".into(),
+        ))));
+        shoot(&h.app, settings, (1120.0, 800.0), lang.code, "signaturen");
         drop((personal, office));
     }
 }

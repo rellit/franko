@@ -18,13 +18,15 @@ hero:
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
-import hauptfenster from '../../assets/screens/franko-hauptfenster-hell.png';
+import hell from '../../assets/screens/franko-hauptfenster-hell.png';
+import dunkel from '../../assets/screens/franko-hauptfenster-dunkel.png';
 
 :::caution[In Entwicklung]
-Franko ist noch nicht veröffentlicht. Diese Hilfe beschreibt den geplanten Stand von Version 1.0 und wächst mit jedem Meilenstein. Abbildungen sind Entwürfe aus der Konzeptphase.
+Franko ist noch nicht veröffentlicht. Diese Hilfe beschreibt den geplanten Stand von Version 1.0 und wächst mit jedem Meilenstein. Die Bilder zeigen die echte App mit ausgedachten Konten.
 :::
 
-<Image src={hauptfenster} alt="Franko-Hauptfenster: Ordnerleiste links, Nachrichtenliste mit Threads in der Mitte, Vorschau rechts" />
+<Image class="dark:sl-hidden" src={hell} alt="Franko-Hauptfenster: Ordnerleiste links, Nachrichtenliste in der Mitte, Vorschau rechts" />
+<Image class="light:sl-hidden" src={dunkel} alt="Franko-Hauptfenster in dunkel: Ordnerleiste links, Nachrichtenliste in der Mitte, Vorschau rechts" />
 
 ## Was Franko ist
 

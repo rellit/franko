@@ -7,7 +7,7 @@ sidebar:
 
 **Neu** (Strg+N, macOS: Cmd+N) öffnet ein leeres Verfassen-Fenster. Du kannst mehrere davon gleichzeitig offen haben.
 
-![Verfassen-Fenster mit Absender, Empfänger-Chips, Formatleiste und Rechtschreibvorschlägen](../../../assets/screens/franko-verfassen.png)
+![Verfassen-Fenster einer Antwort mit Absender, Empfänger-Chip, Formatleiste, Signatur über dem Zitat und Signaturauswahl unten](../../../assets/screens/franko-verfassen-hell.png)
 
 ## Die Felder
 

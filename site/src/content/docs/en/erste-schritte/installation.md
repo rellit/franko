@@ -65,7 +65,7 @@ After that, Franko starts normally. If you want to make sure the file hasn't bee
 
 ## Updating
 
-When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (`winget upgrade rellit.Franko`, your AUR helper, a new AppImage or `.dmg`). You can turn the check off under **Einstellungen → Allgemein** (*Settings → General*).
+When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (`winget upgrade rellit.Franko`, your AUR helper, a new AppImage or `.dmg`). You can turn the check off under **Settings → General**.
 
 ## Uninstalling
 

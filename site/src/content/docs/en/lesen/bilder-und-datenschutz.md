@@ -11,23 +11,23 @@ Images that are part of the email itself (such as a logo in the signature) are a
 
 ## Allowing images for an email
 
-If an email contains external content, a bar appears above it saying “Externe Inhalte wurden blockiert.” (*External content was blocked.*) with three options:
+If an email contains external content, a bar appears above it saying “External content was blocked.” with three options:
 
-- **Einmal laden** (*Load once*)—only for this email, right now.
-- **Immer für diesen Absender** (*Always for this sender*)—automatically from now on for emails from this address.
-- **Immer für diese Domain** (*Always for this domain*)—automatically from now on for all senders of this domain (e.g. all `@example.com` addresses).
+- **Load once**—only for this email, right now.
+- **Always for this sender**—automatically from now on for emails from this address.
+- **Always for this domain**—automatically from now on for all senders of this domain (e.g. all `@example.com` addresses).
 
-You manage what you've allowed under **Einstellungen → Lesen → Freigegebene Absender** (*Settings → Reading → Allowed senders*); the cross next to an entry revokes it. Domains are listed there with a leading `@`.
+You manage what you've allowed under **Settings → Reading → Allowed senders**; the cross next to an entry revokes it. Domains are listed there with a leading `@`.
 
 ## The default setting
 
-Under **Einstellungen → Lesen → Externe Inhalte** (*Settings → Reading → External content*):
+Under **Settings → Reading → External content**:
 
 | Setting | Effect |
 | --- | --- |
-| **Nie automatisch** (*Never automatically*) (default) | Automatically only for senders and domains you've allowed via the bar; otherwise only via the bar |
-| **Vertrauenswürdige Absender** (*Trusted senders*) | Also automatically for addresses you have written to yourself (Franko checks your Sent folders for this) |
-| **Immer** (*Always*) | Automatically for all emails—except spam |
+| **Never automatically** (default) | Automatically only for senders and domains you've allowed via the bar; otherwise only via the bar |
+| **Trusted senders** | Also automatically for addresses you have written to yourself (Franko checks your Sent folders for this) |
+| **Always** | Automatically for all emails—except spam |
 
 In **Spam**, Franko never loads content automatically, no matter what is set or allowed; the bar still works there.
 

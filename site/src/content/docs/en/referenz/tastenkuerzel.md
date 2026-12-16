@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Keys are written as on international keyboards; on German keyboards, **Ctrl** is labeled **Strg** (and **Del** is **Entf**). On the Mac, **Cmd** replaces the **Ctrl** key, and **Del** is **Backspace** (⌫) or **Fn+Backspace**. You can change every shortcut under **Einstellungen → Tastenkürzel** (*Settings → Keyboard shortcuts*); there you can also see whether a shortcut is assigned twice.
+Keys are written as on international keyboards; on German keyboards, **Ctrl** is labeled **Strg** (and **Del** is **Entf**). On the Mac, **Cmd** replaces the **Ctrl** key, and **Del** is **Backspace** (⌫) or **Fn+Backspace**. You can change every shortcut under **Settings → Keyboard shortcuts**; there you can also see whether a shortcut is assigned twice.
 
 ## Handling mail
 

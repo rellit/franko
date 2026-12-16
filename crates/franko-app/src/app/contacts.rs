@@ -357,6 +357,13 @@ impl Franko {
         if !self.settings.contacts.system_address_books {
             return Task::none();
         }
+        // Ohne Datenordner (Tests, Bilder für die Website) bleiben die echten Adressbücher des
+        // Rechners unberührt: Ihre Namen und Zahlen gehören in kein Testprotokoll und kein Bild.
+        if self.contacts.path.is_none() {
+            return Task::done(Message::Contacts(ContactsMsg::SystemLoaded(
+                SystemContacts::default(),
+            )));
+        }
         Task::perform(system_contacts::load(), |found| {
             Message::Contacts(ContactsMsg::SystemLoaded(found))
         })
