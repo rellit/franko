@@ -103,7 +103,7 @@ Plattformpfade kommen aus `etcetera` statt `directories` (MPL-2.0 über `option-
 
 ## Annahmen, die zu prüfen sind
 
-- GitHub-Repo `rellit/franko`, Pages unter `https://rellit.github.io/franko/` (in `site/astro.config.mjs` anpassen, falls anders; bei eigener Domain `base` entfernen und `site/public/CNAME` anlegen).
+- GitHub-Repo `rellit/franko`, Pages mit eigener Domain unter `https://franko-mail.org/` (`site` in `site/astro.config.mjs`, kein `base`; die Domain steht in Settings → Pages, eine `public/CNAME` wird beim Deploy per Actions ignoriert). `https://rellit.github.io/franko/` leitet dorthin um.
 - macOS-Builds vorerst unsigniert (Entscheidung), Signatur später.
 
 ## Offene Entscheidungen (nicht still entscheiden)

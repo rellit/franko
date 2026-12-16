@@ -8,7 +8,7 @@
 Ein schlanker, schneller und vollständiger IMAP-Mailclient für Windows, Linux und macOS – in Rust mit Iced.</p>
 
 <p align="center">
-  <a href="https://rellit.github.io/franko/">Anwenderhilfe</a> ·
+  <a href="https://franko-mail.org/">Anwenderhilfe</a> ·
   <a href="docs/konzept/KONZEPT.md">Konzept</a> ·
   <a href="docs/plan/ROADMAP.md">Roadmap</a> ·
   <a href="README.md">English</a>
@@ -45,7 +45,7 @@ Kein Kalender, kein Adressbuch, keine Aufgaben, keine Plugins – nur Mail. Exch
 
 ## Dokumentation
 
-- **Anwenderhilfe:** <https://rellit.github.io/franko/> – Quellen in [`site/`](site/)
+- **Anwenderhilfe:** <https://franko-mail.org/> – Quellen in [`site/`](site/)
 - **Konzept und Design:** [`docs/konzept/`](docs/konzept/), [`docs/design/`](docs/design/)
 - **Roadmap und Meilensteine:** [`docs/plan/`](docs/plan/)
 - **Architekturentscheidungen:** [`docs/adr/`](docs/adr/)

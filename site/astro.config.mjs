@@ -2,11 +2,11 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
-// GitHub Pages als Projektseite: https://rellit.github.io/franko/
-// Bei eigener Domain: `site` auf die Domain setzen, `base` entfernen und public/CNAME anlegen.
+// GitHub Pages mit eigener Domain: https://franko-mail.org/ (rellit.github.io/franko/ leitet dorthin um).
+// Die Domain steht in den Repo-Einstellungen (Settings → Pages). Beim Deploy über GitHub Actions
+// ignoriert GitHub eine CNAME-Datei, darum gibt es keine public/CNAME. Ohne `base` liegt die Site unter /.
 export default defineConfig({
-	site: 'https://rellit.github.io',
-	base: '/franko',
+	site: 'https://franko-mail.org',
 	integrations: [
 		starlight({
 			title: 'Franko',
