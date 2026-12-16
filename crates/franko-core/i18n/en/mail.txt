@@ -1,0 +1,266 @@
+# Mail lesen und schreiben: Mailkopf, Anhänge, Details/Quelltext, Verlauf (ui/mail_view.rs),
+# Verfassen (ui/compose_window.rs, compose.rs, app/compose.rs), Postausgang (app/outbox.rs).
+
+# --- Mailkopf und Menü „…“
+Weitere Ansichten
+= More views
+
+Details anzeigen
+= Show details
+
+Details ausblenden
+= Hide details
+
+Quelltext anzeigen
+= Show source
+
+Quelltext ausblenden
+= Hide source
+
+Als HTML anzeigen
+= Show as HTML
+
+Als Text anzeigen
+= Show as text
+
+Im eigenen Fenster öffnen
+= Open in its own window
+
+Vorherige Mail
+= Previous email
+
+Nächste Mail
+= Next email
+
+(kein Betreff)
+= (no subject)
+
+(unbekannt)
+= (unknown)
+
+Ich
+= Me
+
+an {who}
+= to {who}
+
+# --- Inhalt
+Wird geladen …
+= Loading …
+
+Inhalt wird vom Server geladen …
+= Loading content from the server …
+
+Diese Mail gibt es auf dem Server nicht mehr.
+= This email no longer exists on the server.
+
+Mail nicht lesbar: {error}
+= Can't read email: {error}
+
+Die HTML-Fassung lässt sich nicht darstellen; hier die Textfassung.
+= The HTML version can't be displayed; showing the text version.
+
+Externe Inhalte wurden blockiert.
+= External content was blocked.
+
+Einmal laden
+= Load once
+
+Immer für diesen Absender
+= Always for this sender
+
+Immer für diese Domain
+= Always for this domain
+
+Externe Inhalte werden geladen …
+= Loading external content …
+
+# --- Anhänge
+Speichern unter …
+= Save as …
+
+Alle speichern
+= Save all
+
+# --- Eingebettete Mails
+Weitergeleitete Nachricht: {subject} · {from}
+= Forwarded message: {subject} · {from}
+
+Von: {who}
+= From: {who}
+
+An: {who}
+= To: {who}
+
+Datum: {date}
+= Date: {date}
+
+# --- Quelltext
+Als Datei speichern
+= Save as file
+
+Die Mail ist {size} groß; hier stehen nur die ersten {limit}. Die ganze Rohmail speicherst du als Datei.
+= This email is {size}; only the first {limit} are shown here. Save it as a file to get the whole raw email.
+
+# --- Verlauf
+1 Nachricht
+= 1 message
+
+{n} Nachrichten
+= {n} messages
+
+# --- Verfassen
+Senden
+= Send
+
+Anhängen
+= Attach
+
+Dateien anhängen (oder auf das Fenster ziehen)
+= Attach files (or drag them onto the window)
+
+Dateien anhängen
+= Attach files
+
+Im Text
+= Inline
+
+Als Anhang
+= As attachment
+
+Von
+= From
+
+An
+= To
+
+Cc
+= Cc
+
+Bcc
+= Bcc
+
+Betreff
+= Subject
+
+Name oder Adresse
+= Name or address
+
+Keine gültige Adresse
+= Not a valid address
+
+Nur Text
+= Plain text
+
+Formatiert
+= Formatted
+
+Fett (Strg+B)
+= Bold (Ctrl+B)
+
+Kursiv (Strg+I)
+= Italic (Ctrl+I)
+
+Aufzählung
+= Bulleted list
+
+Nummerierte Liste
+= Numbered list
+
+Zitat
+= Quote
+
+Link (Strg+K)
+= Link (Ctrl+K)
+
+Markdown · wird als Text und HTML versendet
+= Markdown · sent as text and HTML
+
+Wird als reiner Text versendet
+= Sent as plain text
+
+Anhang entfernen
+= Remove attachment
+
+Entwurf gespeichert
+= Draft saved
+
+Trotzdem senden
+= Send anyway
+
+Entwurf behalten?
+= Keep draft?
+
+Der Entwurf wird im Ordner Entwürfe abgelegt; dort kannst du ihn später mit einem Doppelklick weiter schreiben.
+= The draft is stored in the Drafts folder; double-click it there to continue writing later.
+
+Entwurf behalten
+= Keep draft
+
+Verwerfen
+= Discard
+
+Weiter schreiben
+= Keep writing
+
+Anhang
+= Attachment
+
+Weitergeleitet
+= Forwarded
+
+# --- Prüfungen vor dem Senden
+Der Betreff ist leer.
+= The subject is empty.
+
+Im Text ist von einem Anhang die Rede, aber es ist keine Datei angehängt.
+= The text mentions an attachment, but no file is attached.
+
+Die Mail ist mit {size} größer, als der Server annimmt ({limit}).
+= At {size}, the email is larger than the server accepts ({limit}).
+
+Bitte gib mindestens einen Empfänger an.
+= Please enter at least one recipient.
+
+„{address}“ ist keine gültige Adresse.
+= “{address}” is not a valid address.
+
+Es gibt keine Absenderadresse – lege erst ein Konto an.
+= There is no sender address – add your email account first.
+
+Datei nicht angehängt: {error}
+= File not attached: {error}
+
+Nicht gesendet: {error}
+= Not sent: {error}
+
+Der Entwurf ist noch nicht geladen – ohne Verbindung geht das nicht.
+= The draft isn't loaded yet – that needs a connection.
+
+Den Entwurf gibt es am Server nicht mehr.
+= The draft no longer exists on the server.
+
+# --- Postausgang
+Nicht gesendet: {error} – die Mail wartet im Postausgang.
+= Not sent: {error} – the email is waiting in the Outbox.
+
+Mail gesendet
+= Email sent
+
+{n} Mails gesendet
+= {n} emails sent
+
+Zu spät – die Mail ist schon unterwegs.
+= Too late – the email is already on its way.
+
+Nicht möglich: {error}
+= Not possible: {error}
+
+Mail wird gesendet
+= Sending email
+
+Für den Postausgang ist kein Passwort gespeichert.
+= No password is saved for the outgoing server.
+
+Schlüsselbund: {error}
+= Keyring: {error}

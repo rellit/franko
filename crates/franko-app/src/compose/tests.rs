@@ -244,6 +244,47 @@ fn forward_inline_or_as_attachment() {
 }
 
 #[test]
+fn english_quote_header_and_forward_block() {
+    let parent = franko_mime::parse(PARENT);
+    let tz = berlin();
+    assert_eq!(
+        quote_header_in(Lang::En, &parent, &tz),
+        "On Tue, 15 Dec 2026 at 09:00, Anna <anna@example.org> wrote:"
+    );
+    assert_eq!(
+        quote_header_in(Lang::De, &parent, &tz),
+        "Am Di, 15.12.2026 um 09:00 schrieb Anna <anna@example.org>:"
+    );
+    let anonymous = franko_mime::parse(b"Subject: x\r\n\r\nText\r\n");
+    assert_eq!(quote_header_in(Lang::En, &anonymous, &tz), "someone wrote:");
+    let block = forward_block_in(Lang::En, &parent, &tz);
+    assert!(block.starts_with("-------- Forwarded message --------\nSubject: Angebot\n"));
+    assert!(block.contains("Date: Tue, 15 Dec 2026 at 09:00\n"));
+    assert!(block.contains("From: Anna <anna@example.org>\nTo: Tim <tim@example.org>\n"));
+    assert!(block.contains("Cc: Bernd <bernd@example.org>, info@example.org\n"));
+}
+
+#[test]
+fn own_text_before_a_forward_in_either_language() {
+    assert_eq!(
+        before_forward("Hallo\n\n-------- Weitergeleitete Nachricht --------\nx"),
+        "Hallo\n\n"
+    );
+    assert_eq!(
+        before_forward("Hi\n\n-------- Forwarded message --------\nx"),
+        "Hi\n\n"
+    );
+    assert_eq!(before_forward("nur eigener Text"), "nur eigener Text");
+}
+
+#[test]
+fn english_sizes_use_a_decimal_point() {
+    assert_eq!(human_size_in(Lang::En, 4_200_000), "4.2 MB");
+    assert_eq!(human_size_in(Lang::De, 4_200_000), "4,2 MB");
+    assert_eq!(human_size_in(Lang::En, 312_000), "312 KB");
+}
+
+#[test]
 fn reopening_a_server_draft() {
     let raw = b"From: tim@example.org\r\nTo: Anna <anna@example.org>\r\n\
 Bcc: geheim@example.org, \"B, C\" <bc@example.org>\r\nSubject: Entwurf\r\n\

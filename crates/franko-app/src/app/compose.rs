@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use franko_core::account::{EditorMode, Protocol};
 use franko_core::action::Action;
+use franko_core::i18n::{tr, trf};
 use franko_mime::compose::{self as mime, Purpose};
 use franko_store::{DraftFile, KnownAddress, NewOutgoing, Store};
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -396,7 +397,8 @@ impl Franko {
                 Task::none()
             }
             None => self.show_toast(
-                "Der Entwurf ist noch nicht geladen – ohne Verbindung geht das nicht.".to_owned(),
+                tr("Der Entwurf ist noch nicht geladen – ohne Verbindung geht das nicht.")
+                    .to_owned(),
                 None,
             ),
         }
@@ -417,7 +419,10 @@ impl Franko {
         }
         self.pending_draft = None;
         if !found {
-            return self.show_toast("Den Entwurf gibt es am Server nicht mehr.".to_owned(), None);
+            return self.show_toast(
+                tr("Den Entwurf gibt es am Server nicht mehr.").to_owned(),
+                None,
+            );
         }
         let Some(store) = self.store.clone() else {
             return Task::none();
@@ -576,7 +581,7 @@ impl Franko {
                 Task::perform(
                     async {
                         rfd::AsyncFileDialog::new()
-                            .set_title("Dateien anhängen")
+                            .set_title(tr("Dateien anhängen"))
                             .pick_files()
                             .await
                             .map(|files| files.iter().map(|f| f.path().to_path_buf()).collect())
@@ -608,7 +613,7 @@ impl Franko {
             }
             ComposeMsg::FilesRead(Err(e)) => {
                 changed = false;
-                c.problem = Some(format!("Datei nicht angehängt: {e}"));
+                c.problem = Some(trf("Datei nicht angehängt: {error}", &[("error", &e)]));
                 Task::none()
             }
             ComposeMsg::RemoveFile(file) => {
@@ -824,14 +829,7 @@ impl Franko {
         if let Some(fw) = c.forwarded.as_mut() {
             fw.files = files.iter().map(|f| f.file).collect();
         }
-        let own = c
-            .draft
-            .text
-            .split(compose::FORWARD_MARK)
-            .next()
-            .unwrap_or("")
-            .trim_end()
-            .to_owned();
+        let own = compose::before_forward(&c.draft.text).trim_end().to_owned();
         c.draft.text = if attached {
             own
         } else {
@@ -875,7 +873,7 @@ impl Franko {
                     let name = path
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "Anhang".to_owned());
+                        .unwrap_or_else(|| tr("Anhang").to_owned());
                     let file = DraftFile {
                         file: first + n as i64,
                         mime: mime_for(&name).to_owned(),
@@ -1259,7 +1257,7 @@ impl Franko {
             Err(e) => {
                 if let Some(c) = self.composers.get_mut(&window) {
                     c.sending = false;
-                    c.problem = Some(format!("Nicht gesendet: {e}"));
+                    c.problem = Some(trf("Nicht gesendet: {error}", &[("error", &e)]));
                 }
                 return Task::none();
             }
@@ -1336,7 +1334,7 @@ fn forwarded_files(mut draft: Draft, loaded: &Loaded, attached: bool) -> (Draft,
     if attached {
         let subject = loaded.mail.subject.clone().unwrap_or_default();
         let name = franko_mime::sanitize_file_name(if subject.trim().is_empty() {
-            "Weitergeleitet"
+            tr("Weitergeleitet")
         } else {
             subject.trim()
         });

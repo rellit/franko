@@ -4,11 +4,11 @@
 //! Das Fenster steht in `app/compose.rs` und `ui/compose_window.rs`.
 
 use franko_core::account::{Account, AccountId, EditorMode, Identity};
+use franko_core::i18n::{Lang, current, tr, trf};
 use franko_mime::compose::{self as mime, BodyKind, OutAttachment, Outgoing};
 use franko_mime::{Mailbox, ParsedMail, fold};
 use franko_store::{DraftFile, KnownAddress};
 use jiff::Timestamp;
-use jiff::civil::Weekday;
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +32,7 @@ impl Field {
         }
     }
 
+    /// Beschriftung (deutsch; übersetzt wird beim Anzeigen).
     pub fn label(self) -> &'static str {
         match self {
             Field::To => "An",
@@ -238,15 +239,14 @@ pub enum Warning {
 impl Warning {
     pub fn text(&self) -> String {
         match self {
-            Warning::EmptySubject => "Der Betreff ist leer.".to_owned(),
+            Warning::EmptySubject => tr("Der Betreff ist leer.").to_owned(),
             Warning::MissingAttachment => {
-                "Im Text ist von einem Anhang die Rede, aber es ist keine Datei angehängt."
+                tr("Im Text ist von einem Anhang die Rede, aber es ist keine Datei angehängt.")
                     .to_owned()
             }
-            Warning::TooLarge { size, limit } => format!(
-                "Die Mail ist mit {} größer, als der Server annimmt ({}).",
-                human_size(*size),
-                human_size(*limit)
+            Warning::TooLarge { size, limit } => trf(
+                "Die Mail ist mit {size} größer, als der Server annimmt ({limit}).",
+                &[("size", &human_size(*size)), ("limit", &human_size(*limit))],
             ),
         }
     }
@@ -271,14 +271,23 @@ pub fn warnings(draft: &Draft, limit: Option<u64>) -> Vec<Warning> {
     out
 }
 
-/// Größe lesbar: „312 KB“, „4,2 MB“.
+/// Größe lesbar: „312 KB“, „4,2 MB“ (englisch „4.2 MB“).
 pub fn human_size(bytes: u64) -> String {
+    human_size_in(current(), bytes)
+}
+
+/// Wie [`human_size`], in einer bestimmten Sprache.
+pub fn human_size_in(lang: Lang, bytes: u64) -> String {
     if bytes < 1_000 {
         format!("{bytes} B")
     } else if bytes < 1_000_000 {
         format!("{} KB", bytes.div_ceil(1_000))
     } else {
-        format!("{:.1} MB", bytes as f64 / 1_000_000.0).replace('.', ",")
+        let mb = format!("{:.1} MB", bytes as f64 / 1_000_000.0);
+        match lang {
+            Lang::De => mb.replace('.', ","),
+            Lang::En => mb,
+        }
     }
 }
 
@@ -293,10 +302,10 @@ pub enum Problem {
 impl Problem {
     pub fn text(&self) -> String {
         match self {
-            Problem::NoRecipient => "Bitte gib mindestens einen Empfänger an.".to_owned(),
-            Problem::Invalid(a) => format!("„{a}“ ist keine gültige Adresse."),
+            Problem::NoRecipient => tr("Bitte gib mindestens einen Empfänger an.").to_owned(),
+            Problem::Invalid(a) => trf("„{address}“ ist keine gültige Adresse.", &[("address", a)]),
             Problem::NoIdentity => {
-                "Es gibt keine Absenderadresse – lege erst ein Konto an.".to_owned()
+                tr("Es gibt keine Absenderadresse – lege erst ein Konto an.").to_owned()
             }
         }
     }
@@ -396,61 +405,106 @@ pub enum Kind {
     ForwardAttached,
 }
 
-/// Datum für Zitat und Weiterleitung: „Di, 15.12.2026 um 09:00“.
+/// Datum für Zitat und Weiterleitung: „Di, 15.12.2026 um 09:00“ bzw.
+/// „Tue, 15 Dec 2026 at 09:00“.
 pub fn quote_date(ts: i64, tz: &TimeZone) -> String {
+    quote_date_in(current(), ts, tz)
+}
+
+/// Wie [`quote_date`], in einer bestimmten Sprache.
+pub fn quote_date_in(lang: Lang, ts: i64, tz: &TimeZone) -> String {
     let Ok(t) = Timestamp::from_second(ts) else {
         return String::new();
     };
     let at = t.to_zoned_datetime(tz.clone());
-    let day = match at.weekday() {
-        Weekday::Monday => "Mo",
-        Weekday::Tuesday => "Di",
-        Weekday::Wednesday => "Mi",
-        Weekday::Thursday => "Do",
-        Weekday::Friday => "Fr",
-        Weekday::Saturday => "Sa",
-        Weekday::Sunday => "So",
+    let at_word = match lang {
+        Lang::De => "um",
+        Lang::En => "at",
     };
     format!(
-        "{day}, {:02}.{:02}.{} um {:02}:{:02}",
-        at.day(),
-        at.month(),
-        at.year(),
+        "{}, {} {at_word} {:02}:{:02}",
+        crate::dates::weekday(lang, at.weekday()),
+        crate::dates::day_month_year(lang, &at),
         at.hour(),
         at.minute()
     )
 }
 
 /// Kopfzeile über dem Zitat: „Am Di, 15.12.2026 um 09:00 schrieb Anna <anna@example.org>:“.
+/// Sie steht in der Mail selbst und folgt der Sprache der Oberfläche.
 pub fn quote_header(parent: &ParsedMail, tz: &TimeZone) -> String {
+    quote_header_in(current(), parent, tz)
+}
+
+/// Wie [`quote_header`], in einer bestimmten Sprache
+/// („On Tue, 15 Dec 2026 at 09:00, Anna <anna@example.org> wrote:“).
+pub fn quote_header_in(lang: Lang, parent: &ParsedMail, tz: &TimeZone) -> String {
     let who = franko_mime::join_full(&parent.from);
     let who = if who.is_empty() {
-        "jemand".to_owned()
+        match lang {
+            Lang::De => "jemand".to_owned(),
+            Lang::En => "someone".to_owned(),
+        }
     } else {
         who
     };
-    match parent.date {
-        Some(d) => format!("Am {} schrieb {who}:", quote_date(d, tz)),
-        None => format!("{who} schrieb:"),
+    match (lang, parent.date) {
+        (Lang::De, Some(d)) => format!("Am {} schrieb {who}:", quote_date_in(lang, d, tz)),
+        (Lang::De, None) => format!("{who} schrieb:"),
+        (Lang::En, Some(d)) => format!("On {}, {who} wrote:", quote_date_in(lang, d, tz)),
+        (Lang::En, None) => format!("{who} wrote:"),
     }
 }
 
 /// Erste Zeile einer im Text weitergeleiteten Mail.
 pub const FORWARD_MARK: &str = "-------- Weitergeleitete Nachricht --------";
+/// Dasselbe auf Englisch.
+pub const FORWARD_MARK_EN: &str = "-------- Forwarded message --------";
+
+/// Erste Zeile einer im Text weitergeleiteten Mail in einer Sprache.
+pub fn forward_mark(lang: Lang) -> &'static str {
+    match lang {
+        Lang::De => FORWARD_MARK,
+        Lang::En => FORWARD_MARK_EN,
+    }
+}
+
+/// Der eigene Text vor einer im Text weitergeleiteten Mail (Markierung in beiden Sprachen,
+/// falls die Sprache seit dem Weiterleiten gewechselt hat).
+pub fn before_forward(text: &str) -> &str {
+    let at = [FORWARD_MARK, FORWARD_MARK_EN]
+        .iter()
+        .filter_map(|mark| text.find(mark))
+        .min()
+        .unwrap_or(text.len());
+    &text[..at]
+}
 
 /// Block über einer im Text weitergeleiteten Mail.
 pub fn forward_block(parent: &ParsedMail, tz: &TimeZone) -> String {
-    let mut out = format!("{FORWARD_MARK}\n");
+    forward_block_in(current(), parent, tz)
+}
+
+/// Wie [`forward_block`], in einer bestimmten Sprache.
+pub fn forward_block_in(lang: Lang, parent: &ParsedMail, tz: &TimeZone) -> String {
+    let [subject, date, from, to] = match lang {
+        Lang::De => ["Betreff", "Datum", "Von", "An"],
+        Lang::En => ["Subject", "Date", "From", "To"],
+    };
+    let mut out = format!("{}\n", forward_mark(lang));
     out.push_str(&format!(
-        "Betreff: {}\n",
+        "{subject}: {}\n",
         parent.subject.as_deref().unwrap_or("")
     ));
     if let Some(d) = parent.date {
-        out.push_str(&format!("Datum: {}\n", quote_date(d, tz)));
+        out.push_str(&format!("{date}: {}\n", quote_date_in(lang, d, tz)));
     }
-    out.push_str(&format!("Von: {}\n", franko_mime::join_full(&parent.from)));
+    out.push_str(&format!(
+        "{from}: {}\n",
+        franko_mime::join_full(&parent.from)
+    ));
     if !parent.to.is_empty() {
-        out.push_str(&format!("An: {}\n", franko_mime::join_full(&parent.to)));
+        out.push_str(&format!("{to}: {}\n", franko_mime::join_full(&parent.to)));
     }
     if !parent.cc.is_empty() {
         out.push_str(&format!("Cc: {}\n", franko_mime::join_full(&parent.cc)));
