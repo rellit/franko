@@ -777,3 +777,66 @@ async fn bodies_are_fetched_on_demand() {
     assert!(store.body(inbox, older).unwrap().is_some());
     engine.stop().await;
 }
+
+/// M07: Opt-in „Standardziele am Server markieren“ – die Warteschlange setzt
+/// `/private/specialuse` per METADATA, die Ordnerliste übernimmt das Attribut. Ohne METADATA
+/// geht kein Befehl an den Server.
+#[tokio::test]
+async fn special_use_is_set_via_metadata_only_when_supported() {
+    for metadata in [true, false] {
+        let server = MockServer::start(MockConfig {
+            metadata,
+            ..MockConfig::default()
+        })
+        .await;
+        seed(&server);
+        server.create_folder("Gesendete Objekte", None, true);
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let mut engine = Engine::start(&server, &store, scope(2, 3600));
+        let features = engine.until(5, |e| matches!(e, Event::Features(_))).await;
+        assert!(matches!(
+            features,
+            Event::Features(f) if f.mark_special_use == metadata
+        ));
+        engine.synced().await;
+        assert_eq!(folder(&store, "Gesendete Objekte").info.special_use, None);
+        server.clear_commands();
+
+        store
+            .enqueue(
+                &account(),
+                &Action::SetSpecialUse {
+                    folder: "Gesendete Objekte".into(),
+                    attribute: "\\Sent".into(),
+                },
+                now(),
+            )
+            .unwrap();
+        engine.handle.send(EngineCommand::QueueChanged);
+        eventually(5, || store.queued(&account()).unwrap().is_empty()).await;
+        let sent = server
+            .commands()
+            .iter()
+            .filter(|c| c.starts_with("SETMETADATA"))
+            .count();
+        if metadata {
+            assert_eq!(sent, 1);
+            assert_eq!(
+                server.special_use("Gesendete Objekte").as_deref(),
+                Some("\\Sent")
+            );
+            eventually(5, || {
+                folder(&store, "Gesendete Objekte")
+                    .info
+                    .special_use
+                    .as_deref()
+                    == Some("\\Sent")
+            })
+            .await;
+        } else {
+            assert_eq!(sent, 0, "ohne METADATA nichts an den Server");
+            assert_eq!(server.special_use("Gesendete Objekte"), None);
+        }
+        engine.stop().await;
+    }
+}

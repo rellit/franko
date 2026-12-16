@@ -8,13 +8,13 @@ Die Anwenderhilfe in `site/` beschreibt den geplanten V1-Stand. An einigen Stell
 - [ ] Senden mit **Strg+Enter**; Fett/Kursiv/Link mit **Strg+B / Strg+I / Strg+K** im Modus *Formatiert* (M10).
 - [ ] **Esc** beendet die Suche und stellt die vorherige Ansicht her (M09).
 - [ ] Dialog **Über Franko** ist erreichbar (Ort, z. B. über das „…“-Menü, in M14 festlegen und in der Hilfe nennen).
-- [ ] Kontextmenü Konto: **Sonderordner …**, **Alle Ordner anzeigen** (M07).
+- [x] Kontextmenü Konto: **Sonderordner …**, **Alle Ordner anzeigen** mit Häkchen (M07).
 - [x] Kontextmenü Ordner (Rechtsklick, auch auf gemeinsame Ansichten): **Als Konversationen anzeigen** mit Häkchen (M06).
 - [x] Konversationen (M06): Pfeil in der Thread-Zeile bzw. →/← klappt auf/zu; Ungelesen-Zahl als „2 neu“; eigene Antworten mit Markierung **Gesendet** und als „ich“/„Ich“; Vorschau als Verlauf, Klick auf eine Mail klappt sie auf/zu; **Einstellungen → Lesen**: **Mails als Konversationen zeigen**, **Eigene Antworten in Konversationen zeigen** (`settings.toml`: `[reading] threads`, `own-replies`, `thread-exceptions`) (`lesen/threads.md`).
 - [ ] Postausgang erscheint im Ordnerbaum nur, wenn er etwas enthält; fehlgeschlagene Mails tragen die Server-Meldung (M10).
 - [ ] Verfassen-Fenster schließen fragt **Verwerfen** / Entwurf behalten (M10).
 - [ ] Verschiebe-Knöpfe: Icon-Auswahl mit Suche, Ausblenden per Auge-Symbol (M08).
-- [ ] Sonderordner-Seite: Knopf **Ordner hinzufügen**, Option **Standardziele auch am Server markieren**, Abschnitt **Gemeinsame Ansicht** (M07).
+- [x] Sonderordner-Seite (M07), erreichbar über **Einstellungen → KONTEN → <Konto> → Sonderordner**: Herkunft „\Sent vom Server“ / „Namensvorschlag“ / „Von dir zugeordnet“, Radio **Ziel**; statt eines Knopfs **Ordner hinzufügen** wie im Mockup **Weiteren Ordner einer Rolle zuordnen** mit Rolle, Ordner und **Zuordnen**; **Zugeordnete Ordner im Ordnerbaum nicht noch einmal zeigen**; **Standardziele auch am Server markieren** (gesperrt mit „Dein Server unterstützt das nicht.“ ohne METADATA); Abschnitt **Gemeinsame Ansicht** (Vorgabe Gesendet, Entwürfe). `settings.toml`: `[account.folders]` (`hide-assigned`, `mark-on-server`, `show-all`; je Rolle `[account.folders.sent]` usw. mit `added`, `removed`, `target`, nur wenn geändert), `[shared] roles` (`ordnen/sonderordner.md`).
 - [ ] Sprache der Rechtschreibprüfung unten im Verfassen-Fenster; nicht installierte Sprachen als „nicht verfügbar“ markiert (M11).
 - [ ] OpenPGP-Schlüssel: **Als überprüft markieren**, **Öffentlichen Schlüssel exportieren**, **An Mail anhängen**, **Exportieren → Mit privatem Schlüssel** (M12).
 - [ ] OAuth2 mit eigenen Endpunkten unter **Server → Anmeldung → OAuth2 → Erweitert** (M13).

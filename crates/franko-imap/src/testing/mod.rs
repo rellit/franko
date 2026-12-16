@@ -68,6 +68,8 @@ pub struct MockConfig {
     pub notify: bool,
     pub special_use: bool,
     pub list_extended: bool,
+    /// METADATA (RFC 5464) mit `/private/specialuse` (RFC 6154).
+    pub metadata: bool,
 }
 
 impl Default for MockConfig {
@@ -91,6 +93,7 @@ impl Default for MockConfig {
             notify: false,
             special_use: true,
             list_extended: true,
+            metadata: false,
         }
     }
 }
@@ -360,6 +363,11 @@ impl MockServer {
             Some(f.messages[f.seq_of(uid)? - 1].flags.clone())
         })
     }
+
+    /// Special-Use-Attribut eines Ordners am Server.
+    pub fn special_use(&self, folder: &str) -> Option<String> {
+        self.with_mailstore(|s| s.folder(folder)?.special_use.clone())
+    }
 }
 
 struct Conn {
@@ -403,6 +411,7 @@ impl Conn {
                 (c.special_use, "SPECIAL-USE"),
                 (c.list_extended, "LIST-EXTENDED"),
                 (c.notify, "NOTIFY"),
+                (c.metadata, "METADATA"),
                 (true, "NAMESPACE"),
             ] {
                 if on {

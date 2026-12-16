@@ -4,9 +4,10 @@
 
 use franko_core::account::AccountId;
 use franko_core::action::Action;
+use franko_core::roles::SpecialRole;
 use franko_store::Store;
 
-use super::SyncError;
+use super::{Caps, SyncError};
 use crate::command::Command;
 use crate::error::ImapError;
 use crate::proto::SelectInfo;
@@ -25,13 +26,23 @@ fn valid_flag(flag: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'$' | b'_' | b'-' | b'.'))
 }
 
-/// Spielt alle Aktionen eines Kontos ab; liefert die Zahl der erledigten.
+/// Ergebnis von [`replay`].
+#[derive(Debug, Default)]
+pub(crate) struct Replayed {
+    /// Erledigte Aktionen.
+    pub done: usize,
+    /// Ordnerattribute geändert: Ordnerliste neu holen.
+    pub folders: bool,
+}
+
+/// Spielt alle Aktionen eines Kontos ab.
 pub(crate) async fn replay(
     s: &mut Session,
     store: &Store,
     account: &AccountId,
-) -> Result<usize, SyncError> {
-    let mut done = 0;
+    caps: Caps,
+) -> Result<Replayed, SyncError> {
+    let mut out = Replayed::default();
     for entry in store.queued(account)? {
         let result = match &entry.action {
             Action::SetFlags {
@@ -41,11 +52,15 @@ pub(crate) async fn replay(
                 add,
                 remove,
             } => set_flags(s, folder, *uidvalidity, *uid, add, remove).await,
+            Action::SetSpecialUse { folder, attribute } => {
+                set_special_use(s, caps, folder, attribute).await
+            }
         };
         match result {
             Ok(Outcome::Done) => {
                 store.dequeue(entry.id)?;
-                done += 1;
+                out.done += 1;
+                out.folders |= matches!(entry.action, Action::SetSpecialUse { .. });
             }
             Ok(Outcome::Discard(why)) => {
                 tracing::info!(
@@ -67,7 +82,34 @@ pub(crate) async fn replay(
             Err(e) => return Err(e.into()),
         }
     }
-    Ok(done)
+    Ok(out)
+}
+
+/// `SETMETADATA <ordner> (/private/specialuse "\Sent")`. Ohne METADATA oder bei Ablehnung
+/// verworfen: Die Zuordnung in Franko gilt trotzdem, nur andere Programme sehen sie nicht.
+async fn set_special_use(
+    s: &mut Session,
+    caps: Caps,
+    folder: &str,
+    attribute: &str,
+) -> Result<Outcome, ImapError> {
+    let Some(role) = SpecialRole::from_attribute(attribute) else {
+        return Ok(Outcome::Discard("unbekanntes Attribut"));
+    };
+    if !caps.metadata {
+        return Ok(Outcome::Discard("Server ohne METADATA"));
+    }
+    // Das Attribut ist eine feste Konstante; im Quoted-String wird der Backslash verdoppelt.
+    let value = role.attribute().replace('\\', "\\\\");
+    let cmd = Command::new("SETMETADATA")
+        .astring(folder)
+        .raw(&format!("(/private/specialuse \"{value}\")"));
+    let done = s.run(cmd).await?;
+    if done.status.status != Status::Ok {
+        tracing::warn!("Sonderordner am Server abgelehnt");
+        return Ok(Outcome::Discard("vom Server abgelehnt"));
+    }
+    Ok(Outcome::Done)
 }
 
 enum Outcome {

@@ -5,7 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 /// Eine Aktion an genau einer Mail, adressiert über Ordnername, UIDVALIDITY und UID. Stimmt die
-/// UIDVALIDITY nicht mehr oder ist die Mail am Server weg, wird die Aktion verworfen.
+/// UIDVALIDITY nicht mehr oder ist die Mail am Server weg, wird die Aktion verworfen. Dazu
+/// Aktionen an Ordnern (Sonderordner am Server markieren).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "art", rename_all = "kebab-case")]
 pub enum Action {
@@ -19,6 +20,13 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         remove: Vec<String>,
     },
+    /// Ordner am Server als Sonderordner kennzeichnen (RFC 6154 über `/private/specialuse`,
+    /// RFC 5464). Nur nach ausdrücklicher Zustimmung des Nutzers (M07).
+    SetSpecialUse {
+        folder: String,
+        /// Attribut, z. B. `\Sent`.
+        attribute: String,
+    },
 }
 
 impl Action {
@@ -26,6 +34,7 @@ impl Action {
     pub fn label(&self) -> &'static str {
         match self {
             Action::SetFlags { .. } => "flags",
+            Action::SetSpecialUse { .. } => "special-use",
         }
     }
 }

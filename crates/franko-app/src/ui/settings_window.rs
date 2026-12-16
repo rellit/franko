@@ -17,6 +17,8 @@ pub enum Page {
     #[default]
     Appearance,
     Reading,
+    /// Sonderordner eines Kontos (Index).
+    Folders(usize),
 }
 
 /// Beschriftungen der Optionen „Als gelesen markieren“ (auch für Tests).
@@ -49,8 +51,13 @@ pub const OWN_REPLIES: &str = "Eigene Antworten in Konversationen zeigen";
 pub const NO_APPROVALS: &str =
     "Noch keine Freigaben – sie entstehen über die Leiste in einer Mail.";
 
-/// Inhalt des Einstellungsfensters.
-pub fn view<'a>(ui: Ui<'a>, settings: &Settings, page: Page) -> Element<'a, Message> {
+/// Inhalt des Einstellungsfensters. `folders`: was die Seite „Sonderordner“ zusätzlich braucht.
+pub fn view<'a>(
+    ui: Ui<'a>,
+    settings: &'a Settings,
+    page: Page,
+    folders: super::roles_page::Context<'a>,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -93,7 +100,7 @@ pub fn view<'a>(ui: Ui<'a>, settings: &Settings, page: Page) -> Element<'a, Mess
         .on_press(Message::SettingsPage(target))
         .style(style::nav_item(p, selected, t.radius.medium))
     };
-    let nav = column![
+    let mut nav = column![
         container(ui.text("Einstellungen", scale.section, p.text).size(17.0))
             .padding([ui.gap(3), ui.gap(2)]),
         entry(Icon::Monitor, "Darstellung", Page::Appearance),
@@ -101,6 +108,27 @@ pub fn view<'a>(ui: Ui<'a>, settings: &Settings, page: Page) -> Element<'a, Mess
     ]
     .spacing(2)
     .padding([0.0, ui.gap(2)]);
+    if !settings.accounts.is_empty() {
+        nav = nav.push(
+            container(ui.text("KONTEN", scale.label, p.text_tertiary)).padding(iced::Padding {
+                top: ui.gap(3),
+                right: ui.gap(2),
+                bottom: ui.gap(1),
+                left: ui.gap(2),
+            }),
+        );
+        for (i, account) in settings.accounts.iter().enumerate() {
+            nav = nav.push(
+                container(ui.text(account.display_name.as_str(), scale.list_unread, p.text))
+                    .padding([ui.gap(1), ui.gap(2)]),
+            );
+            nav = nav.push(entry(
+                Icon::Folder,
+                super::roles_page::TITLE,
+                Page::Folders(i),
+            ));
+        }
+    }
 
     // Eigene Optionszeile statt `radio`: Iceds Radio gibt seine Beschriftung nicht an
     // Widget-Operationen weiter (Tests, später Barrierefreiheit); so ist die ganze Zeile klickbar.
@@ -154,6 +182,7 @@ pub fn view<'a>(ui: Ui<'a>, settings: &Settings, page: Page) -> Element<'a, Mess
     };
 
     let content = match page {
+        Page::Folders(i) => super::roles_page::view(ui, settings, i, folders),
         Page::Appearance => column![
             ui.text("Darstellung", scale.preview_subject, p.text),
             column![

@@ -113,6 +113,8 @@ pub enum Event {
     BodyMissing(FolderId, u32),
     /// Abgleich samt Vorabladen fertig, die Engine wartet.
     Idle,
+    /// Fähigkeiten des Servers (nach jeder Anmeldung).
+    Features(Features),
 }
 
 /// Befehle an die Engine.
@@ -158,6 +160,15 @@ pub(crate) struct Caps {
     pub notify: bool,
     pub list_extended: bool,
     pub special_use: bool,
+    /// METADATA (RFC 5464): Sonderordner am Server setzen.
+    pub metadata: bool,
+}
+
+/// Was der Server kann und die Oberfläche anbieten darf.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Features {
+    /// Sonderordner am Server markieren (METADATA, `/private/specialuse`).
+    pub mark_special_use: bool,
 }
 
 /// Verbindet, meldet an und schaltet QRESYNC ein, wenn möglich.
@@ -176,6 +187,7 @@ pub(crate) async fn connect(
         notify: c.has("NOTIFY"),
         list_extended: c.has("LIST-EXTENDED"),
         special_use: c.has("SPECIAL-USE"),
+        metadata: c.has("METADATA"),
     };
     if c.has("QRESYNC") && c.has("ENABLE") {
         let done = s.run(Command::new("ENABLE").raw("QRESYNC")).await?;
@@ -293,7 +305,10 @@ async fn online(
 
     // Erst die Warteschlange, dann der Abgleich: sonst überschriebe der Server-Stand die
     // Änderungen, die der Nutzer offline gemacht hat.
-    queue::replay(&mut work, &store, &cfg.account).await?;
+    let _ = events.send(Event::Features(Features {
+        mark_special_use: caps.metadata,
+    }));
+    queue::replay(&mut work, &store, &cfg.account, caps).await?;
     // Wer gerade auf eine Mail wartet, bekommt sie vor dem Abgleich.
     while let Some((folder, uid)) = wanted.first().copied() {
         fetch_wanted(&mut work, &store, cfg, events, folder, uid).await?;
@@ -349,7 +364,12 @@ async fn online(
                         let _ = events.send(Event::Idle);
                     }
                     Some(EngineCommand::QueueChanged) => {
-                        queue::replay(&mut work, &store, &cfg.account).await?;
+                        let replayed = queue::replay(&mut work, &store, &cfg.account, caps).await?;
+                        if replayed.folders
+                            && folder::sync_list(&mut work, &store, &cfg.account, caps).await?
+                        {
+                            let _ = events.send(Event::FoldersChanged);
+                        }
                     }
                     Some(EngineCommand::SetPassword(p)) => cfg.password = p,
                     Some(EngineCommand::FetchBody(folder, uid)) => {

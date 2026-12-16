@@ -588,7 +588,7 @@ fn reading_settings_page() {
         let mut ui = iced_test::Simulator::with_size(
             franko_app::iced_settings(&tokens),
             (760.0, 520.0),
-            settings_window::view(app.ui(), &app.settings, page),
+            settings_window::view(app.ui(), &app.settings, page, Default::default()),
         );
         ui.click(label).unwrap();
         ui.into_messages().collect()

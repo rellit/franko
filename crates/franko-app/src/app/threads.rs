@@ -9,7 +9,7 @@ use franko_store::{FolderId, MessageSummary};
 use iced::Task;
 
 use super::{Franko, Message};
-use crate::folders::{self, Role};
+use crate::folders::Role;
 use crate::reader::{self, Conversation, Fetched, MailState, Source, ThreadEntry, is_thread};
 use crate::sync as engines;
 
@@ -110,6 +110,11 @@ impl Franko {
     pub(super) fn source_key(&self, source: Source) -> Option<String> {
         match source {
             Source::Shared(role) => Some(format!("gemeinsam:{role:?}").to_lowercase()),
+            Source::Role(i, role) => self
+                .settings
+                .accounts
+                .get(i)
+                .map(|a| format!("{}:rolle:{role:?}", a.id.as_str()).to_lowercase()),
             Source::Folder(id) => self
                 .folder_by_id(id)
                 .map(|(a, f)| format!("{}:{}", a.as_str(), f.info.name)),
@@ -132,22 +137,18 @@ impl Franko {
             return Vec::new();
         }
         match source {
-            Source::Shared(Role::Sent | Role::Drafts) => Vec::new(),
-            Source::Shared(_) => self.source_folders(Source::Shared(Role::Sent)),
+            Source::Shared(Role::Sent | Role::Drafts)
+            | Source::Role(_, Role::Sent | Role::Drafts) => Vec::new(),
+            Source::Shared(_) => self.role_folders(None, Role::Sent),
+            Source::Role(i, _) => self.role_folders(Some(i), Role::Sent),
             Source::Folder(id) => {
-                let Some((account, folder)) = self.folder_by_id(id) else {
-                    return Vec::new();
-                };
-                if matches!(folders::role(folder), Role::Sent | Role::Drafts) {
+                if matches!(self.folder_role(id), Role::Sent | Role::Drafts) {
                     return Vec::new();
                 }
-                self.folders
-                    .get(account)
-                    .into_iter()
-                    .flatten()
-                    .filter(|f| f.info.selectable && folders::role(f) == Role::Sent)
-                    .map(|f| f.id)
-                    .collect()
+                match self.folder_account.get(&id) {
+                    Some(i) => self.role_folders(Some(*i), Role::Sent),
+                    None => Vec::new(),
+                }
             }
         }
     }

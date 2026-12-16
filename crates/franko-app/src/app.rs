@@ -32,8 +32,10 @@ use crate::ui::{mail_view, main_window, virtual_list};
 use crate::wizard::{self, Wizard, WizardMessage};
 
 mod html;
+mod roles;
 mod threads;
 pub use html::{HtmlMsg, Release};
+pub use roles::{AssignForm, RoleMsg};
 pub use threads::ThreadMsg;
 
 /// Welche Art Fenster eine Fenster-ID ist.
@@ -142,6 +144,8 @@ pub enum Message {
     Html(Pane, HtmlMsg),
     /// Konversationen (auf-/zuklappen, Verlauf, Einstellungen).
     Thread(ThreadMsg),
+    /// Sonderordner-Rollen, gemeinsame Ansicht, Kontextmenü eines Kontos.
+    Roles(RoleMsg),
     /// Skalierung des Bildschirms (beim Öffnen und bei Änderung).
     ScaleFactor(f32),
     /// Link aus einer Mail im Browser öffnen.
@@ -219,6 +223,16 @@ pub struct Franko {
     folders_stale: BTreeSet<AccountId>,
     /// Ordner → Index des Kontos in `settings.accounts`.
     folder_account: HashMap<FolderId, usize>,
+    /// Ordner → Anzeigename (Etikett in Rollen mit mehreren Quellen).
+    folder_names: HashMap<FolderId, String>,
+    /// Sonderordner-Rollen je Konto (aus Ordnerliste und Einstellungen).
+    pub roles: HashMap<AccountId, folders::AccountRoles>,
+    /// Fähigkeiten der Server (nach der Anmeldung gemeldet).
+    pub features: HashMap<AccountId, franko_imap::sync::Features>,
+    /// Offenes Kontextmenü eines Kontos (Index).
+    pub account_menu: Option<usize>,
+    /// Formular „Weiteren Ordner zuordnen“.
+    pub assign: AssignForm,
     /// Zugeklappte Konten in der Ordnerleiste.
     pub collapsed: BTreeSet<AccountId>,
     pub list: ListState,
@@ -272,6 +286,11 @@ impl Franko {
             folders_loading: BTreeSet::new(),
             folders_stale: BTreeSet::new(),
             folder_account: HashMap::new(),
+            folder_names: HashMap::new(),
+            roles: HashMap::new(),
+            features: HashMap::new(),
+            account_menu: None,
+            assign: AssignForm::default(),
             collapsed: BTreeSet::new(),
             list: ListState::default(),
             preview: None,
@@ -580,6 +599,7 @@ impl Franko {
             Message::Reader(pane, msg) => self.reader_update(pane, msg),
             Message::Html(pane, msg) => self.html_update(pane, msg),
             Message::Thread(msg) => self.thread_update(msg),
+            Message::Roles(msg) => self.roles_update(msg),
             Message::ScaleFactor(scale) => {
                 if (scale - self.scale).abs() < 0.01 || !(0.5..=4.0).contains(&scale) {
                     return Task::none();
@@ -688,11 +708,18 @@ impl Franko {
     /// Ordner → Konto neu aufbauen.
     fn index_folders(&mut self) {
         self.folder_account.clear();
+        self.folder_names.clear();
+        self.roles.clear();
         for (index, account) in self.settings.accounts.iter().enumerate() {
             if let Some(list) = self.folders.get(&account.id) {
                 for f in list {
                     self.folder_account.insert(f.id, index);
+                    self.folder_names.insert(f.id, f.display_name());
                 }
+                self.roles.insert(
+                    account.id.clone(),
+                    folders::AccountRoles::new(list, &account.folders),
+                );
             }
         }
     }
@@ -701,13 +728,8 @@ impl Franko {
     fn source_folders(&self, source: Source) -> Vec<FolderId> {
         match source {
             Source::Folder(id) => vec![id],
-            Source::Shared(role) => self
-                .folders
-                .values()
-                .flatten()
-                .filter(|f| f.info.selectable && folders::role(f) == role)
-                .map(|f| f.id)
-                .collect(),
+            Source::Role(account, role) => self.role_folders(Some(account), role),
+            Source::Shared(role) => self.role_folders(None, role),
         }
     }
 
@@ -721,7 +743,9 @@ impl Franko {
     /// Überschrift der Liste.
     pub fn list_title(&self) -> String {
         match self.list.source {
-            Source::Shared(role) => main_window::role_title(role).to_owned(),
+            Source::Shared(role) | Source::Role(_, role) => {
+                main_window::role_title(role).to_owned()
+            }
             Source::Folder(id) => self
                 .folder_by_id(id)
                 .map(|(_, f)| f.display_name())
@@ -903,22 +927,31 @@ impl Franko {
 
     /// Einträge der Ordnerleiste in Reihenfolge (für ↑/↓).
     fn source_order(&self) -> Vec<Source> {
-        let mut out = vec![
-            Source::Shared(Role::Inbox),
-            Source::Shared(Role::Sent),
-            Source::Shared(Role::Drafts),
-        ];
-        for account in &self.settings.accounts {
+        let mut out = vec![Source::Shared(Role::Inbox)];
+        out.extend(
+            self.settings
+                .shared
+                .roles
+                .iter()
+                .map(|r| Source::Shared((*r).into())),
+        );
+        for (index, account) in self.settings.accounts.iter().enumerate() {
             if self.collapsed.contains(&account.id) {
                 continue;
             }
-            if let Some(list) = self.folders.get(&account.id) {
-                out.extend(
-                    folders::visible_tree(list)
-                        .into_iter()
-                        .filter(|f| f.info.selectable)
-                        .map(|f| Source::Folder(f.id)),
-                );
+            let (Some(list), Some(roles)) =
+                (self.folders.get(&account.id), self.roles.get(&account.id))
+            else {
+                continue;
+            };
+            for item in folders::account_tree(list, roles, &account.folders) {
+                match item {
+                    folders::TreeItem::Role { role, .. } => out.push(Source::Role(index, role)),
+                    folders::TreeItem::Folder { folder, .. } if folder.info.selectable => {
+                        out.push(Source::Folder(folder.id));
+                    }
+                    folders::TreeItem::Folder { .. } => {}
+                }
             }
         }
         out
@@ -1588,6 +1621,14 @@ impl Franko {
                     Event::FoldersChanged | Event::Idle => {
                         return self.load_folders(account);
                     }
+                    Event::Features(features) => {
+                        self.features.insert(account.clone(), features);
+                        // Zustimmung schon gegeben: Ziele nachholen, die offline gewählt wurden.
+                        return match self.settings.accounts.iter().position(|a| a.id == account) {
+                            Some(i) => self.mark_targets(i),
+                            None => Task::none(),
+                        };
+                    }
                     Event::FolderSynced(folder) => {
                         let mut tasks = vec![self.load_folders(account)];
                         if self.list.folders.contains(&folder) || self.list.own.contains(&folder) {
@@ -1709,9 +1750,12 @@ impl Franko {
 
     pub fn view(&self, window: window::Id) -> Element<'_, Message> {
         match self.windows.get(&window) {
-            Some(WindowKind::Settings) => {
-                ui::settings_window::view(self.ui(), &self.settings, self.settings_page)
-            }
+            Some(WindowKind::Settings) => ui::settings_window::view(
+                self.ui(),
+                &self.settings,
+                self.settings_page,
+                self.roles_context(),
+            ),
             Some(WindowKind::AccountWizard) => match &self.wizard {
                 Some(w) => ui::account_window::view(self.ui(), w),
                 None => iced::widget::space().into(),
@@ -1741,12 +1785,33 @@ impl Franko {
                 preview: self.preview.as_ref(),
                 conversation: self.conversation.as_ref(),
                 folder_menu: self.folder_menu,
+                account_menu: self.account_menu,
+                roles: &self.roles,
+                shared_roles: &self.settings.shared.roles,
+                folder_names: &self.folder_names,
+                labels: self.list_labels(),
                 threads_on: self.folder_menu.is_some_and(|s| self.threads_on(s)),
                 folder_account: &self.folder_account,
                 now: self.now(),
                 monospace: self.settings.reading.monospace,
             },
         )
+    }
+
+    /// Was die Einstellungsseite „Sonderordner“ des gewählten Kontos braucht.
+    fn roles_context(&self) -> ui::roles_page::Context<'_> {
+        let ui::settings_window::Page::Folders(i) = self.settings_page else {
+            return ui::roles_page::Context::default();
+        };
+        let Some(account) = self.settings.accounts.get(i) else {
+            return ui::roles_page::Context::default();
+        };
+        ui::roles_page::Context {
+            roles: self.roles.get(&account.id),
+            folders: self.folders.get(&account.id).map(Vec::as_slice),
+            mark_supported: self.features.get(&account.id).map(|f| f.mark_special_use),
+            assign: Some(&self.assign),
+        }
     }
 
     /// Inhalt eines Mail-Fensters.

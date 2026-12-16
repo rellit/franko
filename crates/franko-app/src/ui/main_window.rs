@@ -9,15 +9,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 use franko_core::account::{Account, AccountId};
+use franko_core::roles::SpecialRole;
 use franko_store::{Folder, FolderId, MessageSummary, SortKey};
 use iced::widget::{Space, button, column, container, mouse_area, pick_list, row, scrollable};
 use iced::{Alignment, Element, Length, mouse};
 use jiff::ZonedDateTime;
 
 use super::{Ui, mail_view, style, virtual_list};
-use crate::app::{Message, Pane, ThreadMsg};
+use crate::app::{Message, Pane, RoleMsg, ThreadMsg};
 use crate::dates;
-use crate::folders::{self, Role};
+use crate::folders::{self, AccountRoles, Role, TreeItem};
 use crate::icons::Icon;
 use crate::reader::{Conversation, Filter, ListState, Reader, Source, ThreadEntry, is_thread};
 use crate::sync::SyncStatus;
@@ -53,6 +54,13 @@ pub const NO_SELECTION: &str = "Keine Nachricht ausgewählt";
 /// Kontextmenü einer Ansicht: Konversationen ein/aus (auch für Tests).
 pub const MENU_THREADS: &str = "Als Konversationen anzeigen";
 
+/// Kontextmenü eines Kontos.
+pub const MENU_SPECIAL_FOLDERS: &str = "Sonderordner …";
+pub const MENU_ALL_FOLDERS: &str = "Alle Ordner anzeigen";
+
+/// Tooltip am Ebenen-Symbol einer Rolle mit mehreren Quellordnern.
+pub const SEVERAL_SOURCES: &str = "Mehrere Ordner";
+
 /// Markierung eigener Antworten in Konversationen.
 pub const SENT_TAG: &str = "Gesendet";
 
@@ -82,6 +90,16 @@ pub struct MainData<'a> {
     /// Ansicht mit offenem Kontextmenü und ob sie Konversationen zeigt.
     pub folder_menu: Option<Source>,
     pub threads_on: bool,
+    /// Offenes Kontextmenü eines Kontos (Index).
+    pub account_menu: Option<usize>,
+    /// Sonderordner-Rollen je Konto.
+    pub roles: &'a HashMap<AccountId, AccountRoles>,
+    /// Rollen im Bereich „Gemeinsam“ (außer dem Posteingang).
+    pub shared_roles: &'a [SpecialRole],
+    /// Ordner → Anzeigename (Etikett des Quellordners).
+    pub folder_names: &'a HashMap<FolderId, String>,
+    /// Liste zeigt das Etikett des Quellordners (Rolle mit mehreren Quellen).
+    pub labels: bool,
     /// Ordner → Index des Kontos in `accounts` (Kontostreifen, Konto-Chip).
     pub folder_account: &'a HashMap<FolderId, usize>,
     pub now: ZonedDateTime,
@@ -134,7 +152,7 @@ const SORTS: [SortChoice; 4] = [
     SortChoice(SortKey::Size),
 ];
 
-fn role_icon(role: Role) -> Icon {
+pub fn role_icon(role: Role) -> Icon {
     match role {
         Role::Inbox => Icon::Inbox,
         Role::Drafts => Icon::FilePenLine,
@@ -222,12 +240,18 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     };
 
     let current = data.list.source;
+    // Rollen summieren über alle Quellordner aller Konten.
     let role_unseen = |role: Role| -> u32 {
-        data.folders
-            .values()
-            .flatten()
-            .filter(|f| folders::role(f) == role)
-            .map(|f| f.unseen)
+        data.accounts
+            .iter()
+            .filter_map(|a| Some((data.roles.get(&a.id)?, data.folders.get(&a.id)?)))
+            .flat_map(|(r, list)| {
+                r.sources(role)
+                    .into_iter()
+                    .filter_map(|id| list.iter().find(|f| f.id == id))
+                    .map(|f| f.unseen)
+                    .collect::<Vec<_>>()
+            })
             .sum()
     };
     let mut shared = column![
@@ -235,7 +259,10 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
             .padding([ui.gap(1), ui.gap(2)]),
     ]
     .spacing(2);
-    for role in [Role::Inbox, Role::Sent, Role::Drafts] {
+    let shared_list: Vec<Role> = std::iter::once(Role::Inbox)
+        .chain(data.shared_roles.iter().map(|r| Role::from(*r)))
+        .collect();
+    for role in shared_list {
         let source = Source::Shared(role);
         let unread = if role == Role::Sent {
             0
@@ -267,8 +294,8 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                 .padding([ui.gap(1), ui.gap(2)])
         ]
         .spacing(2);
-        for account in data.accounts {
-            col = col.push(account_section(ui, account, data));
+        for (index, account) in data.accounts.iter().enumerate() {
+            col = col.push(account_section(ui, index, account, data));
         }
         container(col).padding([ui.gap(2), 0.0]).into()
     };
@@ -329,6 +356,7 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
 /// Ein Konto: Kopf mit Farbe und Name, Verbindungshinweis, abonnierte Ordner als Baum.
 fn account_section<'a>(
     ui: Ui<'a>,
+    index: usize,
     account: &'a Account,
     data: &MainData<'a>,
 ) -> Element<'a, Message> {
@@ -379,7 +407,47 @@ fn account_section<'a>(
     .padding([0.0, ui.gap(2)])
     .on_press(Message::ToggleAccount(account.id.clone()))
     .style(style::nav_item(p, false, t.radius.medium));
+    let head = mouse_area(head).on_right_press(Message::Roles(RoleMsg::Menu(Some(index))));
     let mut col = column![head].spacing(2);
+    if data.account_menu == Some(index) {
+        let item = |label: &'a str, checked: Option<bool>, message: Message| {
+            let mark: Element<'a, Message> = match checked {
+                Some(true) => ui
+                    .icon(Icon::Check, t.size.icon_small, p.accent_text)
+                    .into(),
+                _ => Space::new().width(t.size.icon_small).into(),
+            };
+            button(
+                row![mark, ui.text(label, scale.list, p.text)]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([ui.gap(1), ui.gap(2)])
+            .on_press(message)
+            .style(style::flat_button(p, t.radius.small))
+        };
+        col = col.push(
+            container(
+                column![
+                    item(
+                        MENU_SPECIAL_FOLDERS,
+                        None,
+                        Message::Roles(RoleMsg::Open(index))
+                    ),
+                    item(
+                        MENU_ALL_FOLDERS,
+                        Some(account.folders.show_all),
+                        Message::Roles(RoleMsg::ShowAll(index))
+                    ),
+                ]
+                .spacing(2),
+            )
+            .padding(ui.gap(1))
+            .width(Length::Fill)
+            .style(style::card(p.background, p.border, t.radius.medium)),
+        );
+    }
 
     if let Some(status) = data.status.get(&account.id)
         && let Some((text, problem)) = status.note()
@@ -419,10 +487,31 @@ fn account_section<'a>(
     if collapsed {
         return col.into();
     }
-    for folder in folders::visible_tree(list) {
-        let role = folders::role(folder);
-        let selectable = folder.info.selectable;
-        let unread = folder.unseen > 0 && selectable;
+    let Some(roles) = data.roles.get(&account.id) else {
+        return col.into();
+    };
+    for item in folders::account_tree(list, roles, &account.folders) {
+        let (icon_role, label, source, selectable, unseen, depth, several) = match &item {
+            TreeItem::Role { role, sources } => (
+                *role,
+                role_title(*role).to_owned(),
+                Source::Role(index, *role),
+                true,
+                item.unseen(),
+                0,
+                sources.len() > 1,
+            ),
+            TreeItem::Folder { folder, depth } => (
+                roles.role_of(folder),
+                folder.display_name(),
+                Source::Folder(folder.id),
+                folder.info.selectable,
+                folder.unseen,
+                *depth,
+                false,
+            ),
+        };
+        let unread = unseen > 0 && selectable;
         let name_color = if selectable { p.text } else { p.text_tertiary };
         let icon_color = if selectable {
             p.text_secondary
@@ -430,37 +519,42 @@ fn account_section<'a>(
             p.text_tertiary
         };
         let count: Element<'a, Message> = if unread {
-            ui.text(
-                folders::counter(folder.unseen),
-                scale.list_unread,
-                p.accent_text,
-            )
-            .into()
+            ui.text(folders::counter(unseen), scale.list_unread, p.accent_text)
+                .into()
         } else {
             Space::new().into()
         };
-        let indent = ui.gap(3) * folder.depth() as f32;
-        let selected = data.list.source == Source::Folder(folder.id);
+        let layers: Element<'a, Message> = if several {
+            ui.tip(
+                ui.icon(Icon::Layers, t.size.icon_small, p.text_tertiary),
+                SEVERAL_SOURCES,
+            )
+        } else {
+            Space::new().width(0).into()
+        };
+        let indent = ui.gap(3) * depth as f32;
+        let selected = data.list.source == source;
         let label_color = if selected { p.accent_text } else { name_color };
         let entry = button(
             container(
                 row![
                     Space::new().width(indent),
                     ui.icon(
-                        role_icon(role),
+                        role_icon(icon_role),
                         t.size.icon_regular,
                         if selected { p.accent_text } else { icon_color }
                     ),
                     ui.text(
-                        folder.display_name(),
+                        label,
                         if unread || selected {
                             scale.list_unread
                         } else {
                             scale.list
                         },
                         label_color
-                    )
-                    .width(Length::Fill),
+                    ),
+                    layers,
+                    Space::new().width(Length::Fill),
                     count,
                 ]
                 .spacing(ui.gap(2))
@@ -476,10 +570,8 @@ fn account_section<'a>(
             with_menu(
                 ui,
                 data,
-                Source::Folder(folder.id),
-                entry
-                    .on_press(Message::SelectSource(Source::Folder(folder.id)))
-                    .into(),
+                source,
+                entry.on_press(Message::SelectSource(source)).into(),
             )
         } else {
             entry.into()
@@ -868,7 +960,17 @@ fn list_row<'a>(
         .internal_date
         .map(|d| dates::list_date(d, &data.now))
         .unwrap_or_default();
-    let mut icons = row![].spacing(ui.gap(1));
+    let mut icons = row![].spacing(ui.gap(1)).align_y(Alignment::Center);
+    // Rolle mit mehreren Quellen: dezentes Etikett des Ordners, aus dem die Mail stammt.
+    if data.labels
+        && let Some(name) = data.folder_names.get(&m.folder)
+    {
+        icons = icons.push(
+            container(ui.text(name.as_str(), scale.meta, p.text_tertiary))
+                .padding([0.0, ui.gap(1)])
+                .style(style::card(p.background, p.border_soft, t.radius.small)),
+        );
+    }
     if m.flagged {
         icons = icons.push(ui.icon(Icon::Star, t.size.icon_small, p.warning));
     }

@@ -40,7 +40,7 @@ Pro Konto:
 
 ## Sonderordner
 
-Zuordnung der Ordner zu den Rollen pro Konto, Standardziele, Anzeige zugeordneter Ordner im Baum, Rollen in der gemeinsamen Ansicht. Siehe [Sonderordner](../../ordnen/sonderordner/).
+Pro Konto unter **KONTEN**: Zuordnung der Ordner zu den Rollen, Standardziele, Anzeige zugeordneter Ordner im Baum, Standardziele auch am Server markieren (aus); dazu die Rollen der gemeinsamen Ansicht (für alle Konten). Siehe [Sonderordner](../../ordnen/sonderordner/).
 
 ## Aktionsleiste
 

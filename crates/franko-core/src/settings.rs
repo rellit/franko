@@ -36,6 +36,8 @@ pub struct Settings {
     pub appearance: Appearance,
     /// Lesen.
     pub reading: Reading,
+    /// Gemeinsame Ansicht über alle Konten.
+    pub shared: Shared,
     /// Konten in der Reihenfolge des Ordnerbaums. Passwörter stehen nie hier, sondern im
     /// Schlüsselbund.
     #[serde(rename = "account", skip_serializing_if = "Vec::is_empty")]
@@ -48,7 +50,24 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             appearance: Appearance::default(),
             reading: Reading::default(),
+            shared: Shared::default(),
             accounts: Vec::new(),
+        }
+    }
+}
+
+/// Bereich „Gemeinsam“ im Ordnerbaum: Posteingang aller Konten und diese Rollen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Shared {
+    pub roles: Vec<crate::roles::SpecialRole>,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        use crate::roles::SpecialRole;
+        Self {
+            roles: vec![SpecialRole::Sent, SpecialRole::Drafts],
         }
     }
 }
@@ -310,6 +329,40 @@ mod tests {
         let text = s.to_toml().unwrap();
         assert!(text.contains("thread-exceptions"), "{text}");
         assert!(text.contains("own-replies"), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn folder_roles_default_and_roundtrip() {
+        use crate::roles::SpecialRole;
+        // Datei von vor M07: gemeinsam Gesendet und Entwürfe, Zugeordnete nicht doppelt, nichts
+        // am Server markieren.
+        let mut s = Settings::default();
+        assert_eq!(s.shared.roles, [SpecialRole::Sent, SpecialRole::Drafts]);
+        s.upsert_account(crate::account::Account::default());
+        let old = Settings::from_toml(&s.to_toml().unwrap()).unwrap();
+        let folders = &old.accounts[0].folders;
+        assert!(folders.hide_assigned && !folders.mark_on_server && !folders.show_all);
+
+        let account = &mut s.accounts[0];
+        account.folders.sent.added.push("Gesendet".into());
+        account.folders.sent.target = Some("Sent".into());
+        account.folders.junk.removed.push("Spam".into());
+        account.folders.mark_on_server = true;
+        s.shared.roles = vec![SpecialRole::Archive];
+        let text = s.to_toml().unwrap();
+        for key in [
+            "[account.folders.sent]",
+            "mark-on-server",
+            "hide-assigned",
+            "[shared]",
+        ] {
+            assert!(text.contains(key), "{key} fehlt in\n{text}");
+        }
+        assert!(
+            !text.contains("[account.folders.drafts]"),
+            "leere Rollen nicht schreiben"
+        );
         assert_eq!(Settings::from_toml(&text).unwrap(), s);
     }
 

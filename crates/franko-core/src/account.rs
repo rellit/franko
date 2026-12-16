@@ -262,6 +262,8 @@ pub struct Account {
     pub sync: SyncScope,
     /// Kopie gesendeter Mails im Gesendet-Ordner ablegen.
     pub save_sent_copy: bool,
+    /// Sonderordner-Rollen und Ordnerbaum (`[account.folders]`).
+    pub folders: crate::roles::FolderSettings,
 }
 
 impl Default for Account {
@@ -276,6 +278,7 @@ impl Default for Account {
             images: ImageRule::Global,
             sync: SyncScope::default(),
             save_sent_copy: true,
+            folders: crate::roles::FolderSettings::default(),
         }
     }
 }

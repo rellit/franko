@@ -399,3 +399,96 @@ async fn dovecot_append_reply_joins_thread() {
     other.logout().await;
     engine.stop().await;
 }
+
+/// Rollen aus dem echten Server-Zustand: Name- und Special-Use-Angaben wie geliefert.
+fn roles_of(
+    store: &Store,
+    settings: &franko_core::roles::FolderSettings,
+) -> Vec<franko_core::roles::Resolved> {
+    let folders = store.folders(&common::account()).unwrap();
+    let refs: Vec<franko_core::roles::FolderRef<'_>> = folders
+        .iter()
+        .map(|f| franko_core::roles::FolderRef {
+            name: &f.info.name,
+            delimiter: f.info.delimiter,
+            special_use: f.info.special_use.as_deref(),
+            selectable: f.info.selectable,
+        })
+        .collect();
+    franko_core::roles::resolve(&refs, settings)
+}
+
+/// M07, Kriterium 1 (und 3, vorbereitet für M08): `Sent` trägt `\Sent`, `Gesendet` ist nur ein
+/// Name. `Sent` ist Quelle und Standardziel, `Gesendet` Vorschlag; nach dem Anhaken zeigt die
+/// Rolle Mails aus beiden, das Ziel bleibt `Sent`.
+#[tokio::test]
+#[ignore = "braucht docker compose (tests/docker-compose.yml)"]
+async fn dovecot_sent_and_gesendet_form_one_role() {
+    use franko_core::roles::{FolderSettings, Origin, SpecialRole};
+
+    let user = user();
+    let cfg = full(&user);
+    let mut other = client(&cfg).await;
+    for cmd in ["CREATE", "SUBSCRIBE"] {
+        other
+            .run_ok(Command::new(cmd).astring("Gesendet"))
+            .await
+            .unwrap();
+    }
+    append(&mut other, "Sent", "Aus Franko", "\\Seen").await;
+    append(&mut other, "Gesendet", "Vom Handy", "").await;
+
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::spawn(cfg.clone(), PW, &store, scope(2, 2));
+    engine.synced().await;
+    assert_eq!(subjects(&store, "Gesendet"), vec!["Vom Handy"]);
+    assert_eq!(
+        folder(&store, "Sent").info.special_use.as_deref(),
+        Some("\\Sent")
+    );
+
+    let mut settings = FolderSettings::default();
+    let roles = roles_of(&store, &settings);
+    let sent = roles.iter().find(|r| r.role == SpecialRole::Sent).unwrap();
+    assert_eq!(sent.sources().collect::<Vec<_>>(), ["Sent"]);
+    assert_eq!(
+        sent.target.as_deref(),
+        Some("Sent"),
+        "Server-Ordner ist Standardziel"
+    );
+    let gesendet = sent
+        .candidates
+        .iter()
+        .find(|c| c.name == "Gesendet")
+        .unwrap();
+    assert_eq!(
+        (gesendet.origin, gesendet.source),
+        (Origin::Suggestion, false)
+    );
+
+    // Anhaken: beide Ordner sind Quelle, das Ziel bleibt der Server-Ordner.
+    settings.set_source(sent, "Gesendet", true);
+    let roles = roles_of(&store, &settings);
+    let sent = roles.iter().find(|r| r.role == SpecialRole::Sent).unwrap();
+    assert_eq!(sent.sources().collect::<Vec<_>>(), ["Sent", "Gesendet"]);
+    assert_eq!(sent.target.as_deref(), Some("Sent"));
+    let mut mails: Vec<String> = sent.sources().flat_map(|f| subjects(&store, f)).collect();
+    mails.sort();
+    assert_eq!(
+        mails,
+        ["Aus Franko", "Vom Handy"],
+        "Rolle zeigt Mails aus beiden"
+    );
+
+    // Die übrigen Rollen kommen aus den Server-Attributen der Testinstanz.
+    for (role, name) in [
+        (SpecialRole::Drafts, "Drafts"),
+        (SpecialRole::Archive, "Archive"),
+        (SpecialRole::Junk, "Junk"),
+        (SpecialRole::Trash, "Trash"),
+    ] {
+        let r = roles.iter().find(|r| r.role == role).unwrap();
+        assert_eq!(r.target.as_deref(), Some(name), "{role:?}");
+    }
+    engine.stop().await;
+}
