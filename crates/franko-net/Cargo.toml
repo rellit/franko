@@ -19,6 +19,7 @@ tokio-rustls.workspace = true
 rustls-platform-verifier.workspace = true
 x509-cert.workspace = true
 sha2.workspace = true
+reqwest.workspace = true
 
 [features]
 # Test-Server mit den Zertifikaten aus tests/fixtures/tls, auch für Tests anderer Crates.

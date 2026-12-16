@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::external::{Approved, ExternalContent};
+
 use crate::account::{Account, AccountId};
 
 /// Aktuelle Version des Dateiformats.
@@ -95,6 +97,21 @@ pub struct Reading {
     pub mark_read: MarkRead,
     /// Textmails in einer Schrift mit fester Zeichenbreite zeigen.
     pub monospace: bool,
+    /// Bevorzugte Fassung bei `multipart/alternative`.
+    pub prefer: Preferred,
+    /// Externe Inhalte (global; pro Konto überschreibbar).
+    pub external: ExternalContent,
+    /// Freigegebene Absender und Domains.
+    pub approved: Approved,
+}
+
+/// Bevorzugte Fassung einer Mail mit HTML- und Textteil.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Preferred {
+    #[default]
+    Html,
+    Text,
 }
 
 impl Default for Reading {
@@ -102,6 +119,9 @@ impl Default for Reading {
         Self {
             mark_read: MarkRead::Immediately,
             monospace: false,
+            prefer: Preferred::Html,
+            external: ExternalContent::Never,
+            approved: Approved::default(),
         }
     }
 }

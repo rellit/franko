@@ -162,3 +162,108 @@ mod tests {
         }
     }
 }
+
+/// Eine Anfrage an den [`HttpServer`].
+#[derive(Debug, Clone)]
+pub struct HttpRequest {
+    pub path: String,
+    /// Anfragezeile und Kopfzeilen, wie gesendet.
+    pub head: String,
+}
+
+/// Kleiner HTTP/1.1-Server für Tests externer Inhalte: zählt Anfragen, zeichnet Kopfzeilen auf,
+/// setzt bei jeder Antwort ein Cookie.
+///
+/// Pfade: eigene Inhalte über [`HttpServer::put`]; sonst `/weiter` (302 nach `/ziel`), `/gross`
+/// (1000 Bytes), `/fehlt` (404), `/langsam` (antwortet nach 2 s), alles andere `bild:<pfad>`.
+pub struct HttpServer {
+    port: u16,
+    requests: Arc<std::sync::Mutex<Vec<HttpRequest>>>,
+    bodies: Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>>,
+}
+
+impl HttpServer {
+    pub async fn start() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let bodies = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let (log, content) = (requests.clone(), bodies.clone());
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (log, content) = (log.clone(), content.clone());
+                tokio::spawn(async move {
+                    let _ = serve(stream, log, content).await;
+                });
+            }
+        });
+        Self {
+            port,
+            requests,
+            bodies,
+        }
+    }
+
+    pub fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.port)
+    }
+
+    /// Liefert unter `path` künftig `body`.
+    pub fn put(&self, path: &str, body: Vec<u8>) {
+        self.bodies.lock().unwrap().insert(path.to_owned(), body);
+    }
+
+    pub fn requests(&self) -> Vec<HttpRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    pub fn count(&self) -> usize {
+        self.requests.lock().unwrap().len()
+    }
+}
+
+async fn serve(
+    mut stream: TcpStream,
+    log: Arc<std::sync::Mutex<Vec<HttpRequest>>>,
+    bodies: Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>>,
+) -> std::io::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 2048];
+    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let head = String::from_utf8_lossy(&buf).into_owned();
+    let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
+    log.lock().unwrap().push(HttpRequest {
+        path: path.clone(),
+        head: head.clone(),
+    });
+    let stored = bodies.lock().unwrap().get(&path).cloned();
+    let (status, extra, body): (&str, String, Vec<u8>) = match (stored, path.as_str()) {
+        (Some(body), _) => ("200 OK", String::new(), body),
+        (None, "/weiter") => ("302 Found", "Location: /ziel\r\n".into(), Vec::new()),
+        (None, "/gross") => ("200 OK", String::new(), vec![b'x'; 1000]),
+        (None, "/fehlt") => ("404 Not Found", String::new(), Vec::new()),
+        (None, "/langsam") => {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            ("200 OK", String::new(), b"spaet".to_vec())
+        }
+        (None, other) => (
+            "200 OK",
+            String::new(),
+            format!("bild:{other}").into_bytes(),
+        ),
+    };
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nSet-Cookie: sitzung=geheim; Path=/\r\n{extra}Connection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(response.as_bytes()).await?;
+    stream.write_all(&body).await?;
+    stream.shutdown().await
+}

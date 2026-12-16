@@ -1,4 +1,5 @@
-//! Verbindungsaufbau für IMAP und SMTP: DNS, TCP, TLS.
+//! Verbindungsaufbau für IMAP und SMTP: DNS, TCP, TLS – dazu der HTTP-Abruf externer Inhalte
+//! ([`http::Fetcher`]).
 //!
 //! - Zertifikate werden gegen den Trust-Store des Betriebssystems geprüft
 //!   (`rustls-platform-verifier`), damit Firmen-CAs ohne Extra-Schritt funktionieren.
@@ -11,6 +12,7 @@
 //! nur [`Stream::upgrade`].
 
 mod cert;
+pub mod http;
 mod stream;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
