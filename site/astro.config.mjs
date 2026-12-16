@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 // Die Domain steht in den Repo-Einstellungen (Settings → Pages). Beim Deploy über GitHub Actions
 // ignoriert GitHub eine CNAME-Datei, darum gibt es keine public/CNAME. Ohne `base` liegt die Site unter /.
 // Sprachen: Deutsch (Quelle) unter /, Englisch unter /en/ (src/content/docs/en/, gleiche Dateinamen).
-// src/lang-redirect.js leitet Besucher ohne deutschen Browser auf Englisch um.
+// src/lang-redirect.js leitet Besucher ohne deutschen Browser auf Englisch um, src/routeData.ts setzt
+// hreflang="x-default" passend dazu auf die englische Seite.
 export default defineConfig({
 	site: 'https://franko-mail.org',
 	integrations: [
@@ -22,6 +23,7 @@ export default defineConfig({
 				en: { label: 'English', lang: 'en' },
 			},
 			head: [{ tag: 'script', content: readFileSync(new URL('./src/lang-redirect.js', import.meta.url), 'utf8') }],
+			routeMiddleware: './src/routeData.ts',
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/rellit/franko' }],
 			editLink: { baseUrl: 'https://github.com/rellit/franko/edit/main/site/' },
 			customCss: ['./src/styles/custom.css'],
