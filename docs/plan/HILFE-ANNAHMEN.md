@@ -8,7 +8,9 @@ Die Anwenderhilfe in `site/` beschreibt den geplanten V1-Stand. An einigen Stell
 - [ ] Senden mit **Strg+Enter**; Fett/Kursiv/Link mit **Strg+B / Strg+I / Strg+K** im Modus *Formatiert* (M10).
 - [ ] **Esc** beendet die Suche und stellt die vorherige Ansicht her (M09).
 - [ ] Dialog **Über Franko** ist erreichbar (Ort, z. B. über das „…“-Menü, in M14 festlegen und in der Hilfe nennen).
-- [ ] Kontextmenü Ordner: **Als Konversationen anzeigen** (M06); Konto: **Sonderordner …**, **Alle Ordner anzeigen** (M07).
+- [ ] Kontextmenü Konto: **Sonderordner …**, **Alle Ordner anzeigen** (M07).
+- [x] Kontextmenü Ordner (Rechtsklick, auch auf gemeinsame Ansichten): **Als Konversationen anzeigen** mit Häkchen (M06).
+- [x] Konversationen (M06): Pfeil in der Thread-Zeile bzw. →/← klappt auf/zu; Ungelesen-Zahl als „2 neu“; eigene Antworten mit Markierung **Gesendet** und als „ich“/„Ich“; Vorschau als Verlauf, Klick auf eine Mail klappt sie auf/zu; **Einstellungen → Lesen**: **Mails als Konversationen zeigen**, **Eigene Antworten in Konversationen zeigen** (`settings.toml`: `[reading] threads`, `own-replies`, `thread-exceptions`) (`lesen/threads.md`).
 - [ ] Postausgang erscheint im Ordnerbaum nur, wenn er etwas enthält; fehlgeschlagene Mails tragen die Server-Meldung (M10).
 - [ ] Verfassen-Fenster schließen fragt **Verwerfen** / Entwurf behalten (M10).
 - [ ] Verschiebe-Knöpfe: Icon-Auswahl mit Suche, Ausblenden per Auge-Symbol (M08).

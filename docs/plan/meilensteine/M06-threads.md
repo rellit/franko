@@ -14,11 +14,11 @@
 
 ## Abnahmekriterien
 
-- [ ] JWZ-Testfälle (fehlende Eltern, Zyklen, „Re:/AW:/Fwd:“-Präfixe, gleiche Betreffs ohne Bezug) liefern die erwarteten Bäume (Unit).
-- [ ] Neue Antwort per `APPEND` hängt sich in den bestehenden Thread (Integration).
-- [ ] Eigene Antwort aus „Gesendet“ erscheint im Posteingangs-Thread, wenn die Option an ist, und nicht, wenn sie aus ist.
-- [ ] Aktion auf zugeklappter Thread-Zeile (z. B. Gelesen) wirkt auf alle Mails des Threads in der Ansicht, nicht auf Mails in Gesendet.
-- [ ] Threading von 100.000 Mails < 1 s (Benchmark).
+- [x] JWZ-Testfälle (fehlende Eltern, Zyklen, „Re:/AW:/Fwd:“-Präfixe, gleiche Betreffs ohne Bezug) liefern die erwarteten Bäume (Unit). — `franko-core` `thread::tests::{chain_by_references_and_in_reply_to, missing_parents, cycles_do_not_hang_and_stay_together, reply_prefixes_without_headers_use_the_subject, same_subject_without_relation_stays_apart, replies_only_join_the_oldest, duplicate_message_ids_share_a_thread, order_newest_thread_first_replies_by_date, subjects_and_ids}`; `References` aus `BODY[HEADER.FIELDS (REFERENCES)]`: `franko-imap` `proto::tests::fetch_references_section`, Cache: `franko-store` `references_are_stored_for_threads`.
+- [x] Neue Antwort per `APPEND` hängt sich in den bestehenden Thread (Integration). — Dovecot: `franko-imap/tests/dovecot_sync.rs::dovecot_append_reply_joins_thread` (CI-Job „integration“); Oberfläche gegen den Mock-Server: `franko-app/tests/threads.rs::appended_reply_joins_the_thread` (Konversation rückt nach oben, Verlauf in der Vorschau wird nachgeführt).
+- [x] Eigene Antwort aus „Gesendet“ erscheint im Posteingangs-Thread, wenn die Option an ist, und nicht, wenn sie aus ist. — `threads.rs::own_replies_in_inbox_thread_and_option_off`; Markierung **Gesendet** in der aufgeklappten Liste: `threads.rs::expand_and_collapse`.
+- [x] Aktion auf zugeklappter Thread-Zeile (z. B. Gelesen) wirkt auf alle Mails des Threads in der Ansicht, nicht auf Mails in Gesendet. — `threads.rs::seen_on_collapsed_thread_spares_sent` (Gelesen und zurück, Flags am Server geprüft); automatisches Gelesen im Verlauf: `threads.rs::preview_shows_the_history`.
+- [x] Threading von 100.000 Mails < 1 s (Benchmark). — `franko-core` `thread::tests::threading_100k` (Release, ignoriert): 86 ms; ganze Ansicht aus dem Cache als Konversationen (`reader::load_threaded`, IDs + Thread-Zeilen + JWZ + Gruppieren): `franko-app/tests/reading.rs::list_100k` 290 ms.
 
 ## Tests
 
@@ -29,3 +29,10 @@ Unit (Fixtures für Threading), Integration, Benchmark.
 `lesen/threads.md`.
 
 ## Offene Punkte
+
+- **Ordnerwechsel mit Konversationen:** Bei 100.000 Mails dauert das Laden als Konversationen ca. 290 ms (IDs 36 ms, Thread-Zeilen 73 ms, JWZ und Gruppieren 145 ms), flach weiterhin ca. 40 ms. Das M04-Ziel „Ordnerwechsel < 100 ms“ gilt damit nur für die flache Liste. Weg dorthin: Thread-Zuordnung beim Abgleich im Cache vorberechnen (Union-Find über Message-IDs, Betreff-Fallback nur für Antworten ohne Verweise). Zu prüfen spätestens mit den Zielwerten in M15.
+- **Vorhandene Caches:** Mails, die vor M06 im Cache lagen, haben keine `References` (Migration 3 fügt nur die Spalte hinzu). Sie werden über `In-Reply-To` und den Betreff zugeordnet, bis der Cache neu aufgebaut wird. Vor 1.0 ohne Folgen.
+- **Aktionen:** Auf einer zugeklappten Konversation gibt es bisher nur **Gelesen** (Knopf, **M**). Archivieren, Verschieben, Spam und Löschen folgen mit M08 und nutzen `ThreadEntry::targets()` (ohne eigene Antworten).
+- **Ungelesen-Zahl:** Das Mockup zeigt sie nicht ausdrücklich; die Zeile zeigt den Punkt und, wenn nur ein Teil ungelesen ist, „N neu“ neben der Anzahl.
+- **Vorschau:** Der Verlauf zeigt jede Mail als Text (Zitate, Links); die HTML-Fassung gibt es für eine einzelne Mail (aufklappen und auswählen oder Symbol „Im eigenen Fenster öffnen“). Antworten-Knöpfe unter der offenen Mail folgen mit M10.
+- **Kontextmenü:** Iced hat kein natives Kontextmenü; das Menü erscheint als Karte direkt unter dem Ordner (Rechtsklick öffnet, Klick auf den Eintrag oder Esc schließt). Weitere Einträge (Konto: Sonderordner …) folgen mit M07.

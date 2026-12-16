@@ -5,7 +5,10 @@ use std::borrow::Cow;
 use std::ops::RangeInclusive;
 
 use franko_store::{Address, Envelope, FolderInfo, MessageHeader, Part};
-use imap_proto::{AttributeValue, BodyStructure, MailboxDatum, NameAttribute, StatusAttribute};
+use imap_proto::{
+    AttributeValue, BodyStructure, MailboxDatum, MessageSection, NameAttribute, SectionPath,
+    StatusAttribute,
+};
 
 use crate::response::{Response, Status};
 
@@ -202,6 +205,8 @@ pub(crate) struct Fetched {
     pub envelope: Option<Envelope>,
     pub structure: Option<Part>,
     pub body: Option<Vec<u8>>,
+    /// Message-IDs aus `References` (`BODY[HEADER.FIELDS (REFERENCES)]`).
+    pub references: Option<Vec<String>>,
 }
 
 impl Fetched {
@@ -215,6 +220,7 @@ impl Fetched {
             size: self.size.unwrap_or(0),
             envelope: self.envelope.unwrap_or_default(),
             structure: self.structure,
+            references: self.references.unwrap_or_default(),
         })
     }
 }
@@ -242,10 +248,40 @@ pub(crate) fn fetch(r: &Response) -> Option<Fetched> {
                 ..
             }
             | AttributeValue::Rfc822(Some(d)) => out.body = Some(d.into_owned()),
+            AttributeValue::BodySection {
+                section: Some(SectionPath::Full(MessageSection::Header)),
+                data,
+                ..
+            } => out.references = Some(references(data.as_deref().unwrap_or_default())),
             _ => {}
         }
     }
     Some(out)
+}
+
+/// Message-IDs aus der (gefalteten) Kopfzeile `References`.
+fn references(head: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(head);
+    let mut value = String::new();
+    let mut inside = false;
+    for line in text.split("\r\n").flat_map(|l| l.split('\n')) {
+        if line.starts_with([' ', '\t']) {
+            if inside {
+                value.push(' ');
+                value.push_str(line.trim());
+            }
+            continue;
+        }
+        inside = false;
+        if let Some((name, v)) = line.split_once(':')
+            && name.trim().eq_ignore_ascii_case("references")
+        {
+            inside = true;
+            value.push(' ');
+            value.push_str(v.trim());
+        }
+    }
+    franko_core::thread::message_ids(&value)
 }
 
 fn text(b: &Option<Cow<'_, [u8]>>) -> Option<String> {
@@ -566,6 +602,21 @@ mod tests {
         assert!(!s.nomodseq);
         s.note(&r("* OK [NOMODSEQ] Sorry\r\n"));
         assert!(s.nomodseq);
+    }
+
+    #[test]
+    fn fetch_references_section() {
+        let section = "References: <a@x>\r\n <b@x>\r\n\t<c@x>\r\n\r\n";
+        let line = format!(
+            "* 3 FETCH (UID 7 BODY[HEADER.FIELDS (REFERENCES)] {{{}}}\r\n{section})\r\n",
+            section.len()
+        );
+        let h = fetch(&r(&line)).unwrap().into_header().unwrap();
+        assert_eq!(h.uid, 7);
+        assert_eq!(h.references, ["a@x", "b@x", "c@x"]);
+        let line = "* 3 FETCH (UID 8 BODY[HEADER.FIELDS (REFERENCES)] {2}\r\n\r\n)\r\n";
+        let h = fetch(&r(line)).unwrap().into_header().unwrap();
+        assert!(h.references.is_empty());
     }
 
     #[test]

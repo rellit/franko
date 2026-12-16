@@ -74,6 +74,12 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX messages_by_subject ON messages (folder, subject_sort, internal_date DESC, uid DESC);
     CREATE INDEX messages_by_size ON messages (folder, size DESC, internal_date DESC, uid DESC);
     ",
+    // 3 – M06: `References` für Konversationen (Message-IDs, durch Leerzeichen getrennt). Ältere
+    // Zeilen bleiben leer, bis der Ordner neu abgeglichen wird; `In-Reply-To` und Betreff
+    // tragen bis dahin.
+    r"
+    ALTER TABLE messages ADD COLUMN references_ TEXT;
+    ",
 ];
 
 /// Neueste Schema-Version.

@@ -8,7 +8,7 @@ use iced::widget::{button, column, container, row, scrollable};
 use iced::{Alignment, Element, Length};
 
 use super::{Ui, style};
-use crate::app::Message;
+use crate::app::{Message, ThreadMsg};
 use crate::icons::Icon;
 
 /// Seiten des Einstellungsfensters.
@@ -40,6 +40,10 @@ pub const EXTERNAL_OPTIONS: [(&str, ExternalContent); 3] = [
     ),
     ("Immer", ExternalContent::Always),
 ];
+
+/// Beschriftungen „Konversationen“.
+pub const THREADS_DEFAULT: &str = "Mails als Konversationen zeigen";
+pub const OWN_REPLIES: &str = "Eigene Antworten in Konversationen zeigen";
 
 /// Hinweis, wenn nichts freigegeben ist.
 pub const NO_APPROVALS: &str =
@@ -117,6 +121,27 @@ pub fn view<'a>(ui: Ui<'a>, settings: &Settings, page: Page) -> Element<'a, Mess
         ));
         button(
             row![dot, ui.text(label, scale.mail_body, p.text)]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+        )
+        .padding([ui.gap(0), ui.gap(1)])
+        .on_press(message)
+        .style(style::flat_button(p, t.radius.small))
+    };
+    // Ankreuzfeld als ganze klickbare Zeile (wie `option`).
+    let check = move |label: &'a str, on: bool, message: Message| {
+        let mark: Element<'a, Message> = if on {
+            ui.icon(Icon::Check, 12.0, p.on_accent).into()
+        } else {
+            iced::widget::space().into()
+        };
+        let boxed = container(mark).center(16).style(style::card(
+            if on { p.accent } else { p.background },
+            if on { p.accent } else { p.border },
+            4.0,
+        ));
+        button(
+            row![boxed, ui.text(label, scale.mail_body, p.text)]
                 .spacing(ui.gap(2))
                 .align_y(Alignment::Center),
         )
@@ -220,11 +245,31 @@ pub fn view<'a>(ui: Ui<'a>, settings: &Settings, page: Page) -> Element<'a, Mess
             if !any {
                 list = list.push(ui.text(NO_APPROVALS, scale.meta, p.text_tertiary));
             }
+            let threads = column![
+                ui.text("KONVERSATIONEN", scale.label, p.text_tertiary),
+                check(
+                    THREADS_DEFAULT,
+                    settings.reading.threads,
+                    Message::Thread(ThreadMsg::Default(!settings.reading.threads)),
+                ),
+                check(
+                    OWN_REPLIES,
+                    settings.reading.own_replies,
+                    Message::Thread(ThreadMsg::OwnReplies(!settings.reading.own_replies)),
+                ),
+                ui.text(
+                    "Für einzelne Ordner: Rechtsklick auf den Ordner → „Als Konversationen anzeigen“.",
+                    scale.meta,
+                    p.text_tertiary,
+                ),
+            ]
+            .spacing(ui.gap(2));
             column![
                 ui.text("Lesen", scale.preview_subject, p.text),
                 marks,
                 prefer,
                 font,
+                threads,
                 external,
                 list
             ]

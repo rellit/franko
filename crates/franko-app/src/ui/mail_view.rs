@@ -1,7 +1,7 @@
 //! Eine Mail anzeigen – in der Vorschau und im eigenen Fenster: Kopf, Anhänge, Text mit farbigen
 //! Zitatebenen und Links, eingebettete Mails, „Details“ und „Quelltext“, Statuszeile.
 
-use iced::widget::{Space, button, column, container, row, scrollable, text};
+use iced::widget::{Space, button, column, container, mouse_area, row, scrollable, text};
 use iced::{Alignment, Color, Element, Font, Length};
 use jiff::ZonedDateTime;
 
@@ -425,6 +425,17 @@ fn blocks<'a>(
     pane: Pane,
     monospace: bool,
 ) -> Element<'a, Message> {
+    text_blocks(ui, blocks, monospace, move |target| {
+        Message::Reader(pane, ReaderMsg::Hover(target))
+    })
+}
+
+fn text_blocks<'a>(
+    ui: Ui<'a>,
+    blocks: &'a [Block],
+    monospace: bool,
+    hover: impl Fn(Option<String>) -> Message + Copy + 'a,
+) -> Element<'a, Message> {
     let p = ui.p;
     let scale = &ui.t.typography.scale;
     let mut col = column![].spacing(ui.gap(2));
@@ -441,7 +452,7 @@ fn blocks<'a>(
             color,
             p.accent_text,
             Message::OpenLink,
-            move |target| Message::Reader(pane, ReaderMsg::Hover(target)),
+            hover,
         );
         if block.depth == 0 {
             col = col.push(text);
@@ -592,4 +603,244 @@ fn source<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane) -> Element<'a, Message> {
             .color(p.text),
     )
     .into()
+}
+
+// ------------------------------------------------------------------------------------------------
+// Verlauf einer Konversation (M06)
+
+/// Scroll-ID des Verlaufs.
+pub const CONVERSATION_SCROLL: &str = "vorschau-verlauf";
+
+/// Anzahl der Mails im Kopf des Verlaufs.
+pub fn message_count(n: usize) -> String {
+    if n == 1 {
+        "1 Nachricht".to_owned()
+    } else {
+        format!("{n} Nachrichten")
+    }
+}
+
+/// Erste Textzeile (für eingeklappte Mails im Verlauf).
+pub fn snippet(l: &Loaded) -> String {
+    let text: String = l
+        .body
+        .iter()
+        .filter(|b| b.depth == 0)
+        .flat_map(|b| b.spans.iter().map(|(t, _)| t.as_str()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.chars().take(160).collect()
+}
+
+/// Kürzel für den Avatar („Markus Brandt“ → „MB“).
+pub fn initials(name: &str) -> String {
+    let mut out: String = name
+        .split_whitespace()
+        .filter_map(|w| w.chars().find(|c| c.is_alphanumeric()))
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect();
+    if out.is_empty() {
+        out.push('?');
+    }
+    out
+}
+
+fn avatar<'a>(ui: Ui<'a>, name: &str) -> Element<'a, Message> {
+    let hash = name
+        .bytes()
+        .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
+    let color = quote_color(ui, (hash % 6) as u8 + 1);
+    let background = Color { a: 0.16, ..color };
+    container(ui.text(initials(name), ui.t.typography.scale.meta, color))
+        .center(32)
+        .style(style::card(background, background, 16.0))
+        .into()
+}
+
+/// Verlauf: alle Mails untereinander, älteste zuerst; eingeklappte Mails als eine Zeile.
+pub fn conversation<'a>(
+    ui: Ui<'a>,
+    c: &'a crate::reader::Conversation,
+    account: Option<(&'a str, Color)>,
+    now: ZonedDateTime,
+) -> Element<'a, Message> {
+    use crate::app::ThreadMsg;
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let subject = if c.entry.subject.trim().is_empty() {
+        "(kein Betreff)".to_owned()
+    } else {
+        c.entry.subject.clone()
+    };
+    let count = message_count(c.entry.members.len());
+    let chip_text = match account {
+        Some((name, _)) => format!("{name} · {count}"),
+        None => count,
+    };
+    let dot_color = account.map_or(p.text_tertiary, |(_, color)| color);
+    let chip = container(
+        row![
+            container(Space::new())
+                .width(8)
+                .height(8)
+                .style(style::card(dot_color, dot_color, 4.0)),
+            ui.text(chip_text, scale.meta, p.text_secondary)
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center),
+    )
+    .padding([ui.gap(0), ui.gap(2)])
+    .style(style::card(p.background, p.border, 999.0));
+    let title = row![
+        ui.text(subject, scale.preview_subject, p.text)
+            .width(Length::Fill),
+        chip
+    ]
+    .spacing(ui.gap(2))
+    .align_y(Alignment::Center);
+
+    let mut cards = column![title].spacing(ui.gap(3));
+    for id in &c.entry.members {
+        let Some(mail) = c.mails.get(id) else {
+            continue;
+        };
+        let own = c.entry.own.contains(id);
+        let loaded = match &mail.state {
+            MailState::Ready(l) => Some(l),
+            _ => None,
+        };
+        let sender = loaded
+            .and_then(|l| l.mail.from.first())
+            .map(|m| m.short().to_owned())
+            .or_else(|| mail.summary.as_ref().map(|s| s.from_text.clone()))
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "(unbekannt)".to_owned());
+        let name = if own {
+            super::main_window::ME_TITLE.to_owned()
+        } else {
+            sender.clone()
+        };
+        let date = loaded
+            .and_then(|l| l.mail.date)
+            .or_else(|| mail.summary.as_ref().and_then(|s| s.internal_date))
+            .map(|d| dates::full_date(d, &now))
+            .unwrap_or_default();
+        let mut who = row![
+            avatar(ui, &sender),
+            ui.text(name.clone(), scale.list_unread, p.text)
+                .wrapping(iced::widget::text::Wrapping::None),
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center);
+        if own {
+            who = who.push(super::main_window::sent_tag(ui));
+        }
+        let open = c.open.contains(id);
+        let toggle = Message::Thread(ThreadMsg::ToggleMail(*id));
+        let card: Element<'a, Message> = if open {
+            let address = loaded
+                .and_then(|l| l.mail.from.first())
+                .and_then(|m| m.email.clone());
+            let mut head_line = row![who].spacing(ui.gap(1)).align_y(Alignment::Center);
+            if let Some(address) = address {
+                head_line =
+                    head_line.push(ui.text(format!("<{address}>"), scale.list, p.text_tertiary));
+            }
+            let mut meta = Vec::new();
+            if let Some(l) = loaded
+                && !l.mail.to.is_empty()
+            {
+                meta.push(format!("an {}", franko_mime::join_full(&l.mail.to)));
+            }
+            meta.push(date);
+            let head = row![
+                mouse_area(
+                    column![
+                        head_line,
+                        row![
+                            Space::new().width(32.0 + ui.gap(2)),
+                            ui.text(meta.join(" · "), scale.meta, p.text_secondary)
+                        ],
+                    ]
+                    .spacing(ui.gap(0))
+                    .width(Length::Fill)
+                )
+                .on_press(toggle)
+                .interaction(iced::mouse::Interaction::Pointer),
+                ui.tip(
+                    button(ui.icon(Icon::ExternalLink, t.size.icon_regular, p.text_secondary))
+                        .padding(ui.gap(1))
+                        .on_press(Message::OpenWindow(*id))
+                        .style(style::flat_button(p, t.radius.small)),
+                    OPEN_IN_WINDOW,
+                ),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Start);
+            let body: Element<'a, Message> = match &mail.state {
+                MailState::Ready(l) => text_blocks(ui, &l.body, false, |target| {
+                    Message::Thread(ThreadMsg::Hover(target))
+                }),
+                MailState::Loading => ui
+                    .text("Wird geladen …", scale.meta, p.text_tertiary)
+                    .into(),
+                MailState::Fetching => ui.text(FETCHING, scale.meta, p.text_tertiary).into(),
+                MailState::Missing => ui.text(MISSING, scale.meta, p.warning_text).into(),
+                MailState::Failed(e) => ui
+                    .text(
+                        format!("Mail nicht lesbar: {e}"),
+                        scale.meta,
+                        p.warning_text,
+                    )
+                    .into(),
+            };
+            container(column![head, body].spacing(ui.gap(3)))
+                .padding([ui.gap(3), ui.gap(4)])
+                .width(Length::Fill)
+                .style(style::card(p.background, p.border, t.radius.large))
+                .into()
+        } else {
+            let snippet = loaded.map(|l| snippet(l)).unwrap_or_default();
+            mouse_area(
+                container(
+                    row![
+                        who,
+                        ui.text(snippet, scale.list, p.text_secondary)
+                            .width(Length::Fill)
+                            .wrapping(iced::widget::text::Wrapping::None),
+                        ui.text(date, scale.meta, p.text_tertiary),
+                    ]
+                    .spacing(ui.gap(3))
+                    .align_y(Alignment::Center),
+                )
+                .padding([ui.gap(2), ui.gap(4)])
+                .width(Length::Fill)
+                .clip(true)
+                .style(style::card(p.background, p.border, t.radius.large)),
+            )
+            .on_press(toggle)
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into()
+        };
+        cards = cards.push(card);
+    }
+
+    let mut outer = column![
+        scrollable(container(cards).padding([ui.gap(4), ui.gap(5)]))
+            .id(CONVERSATION_SCROLL)
+            .height(Length::Fill)
+    ];
+    if let Some(status) = c.hover.as_deref() {
+        outer = outer.push(ui.hline());
+        outer = outer.push(
+            container(ui.text(status, scale.meta, p.text_secondary))
+                .padding([ui.gap(1), ui.gap(3)])
+                .width(Length::Fill)
+                .style(style::surface(p.sidebar, p.text)),
+        );
+    }
+    outer.height(Length::Fill).into()
 }

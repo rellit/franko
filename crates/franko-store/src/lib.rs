@@ -248,15 +248,16 @@ impl Store {
                 "INSERT INTO messages (folder, uid, modseq, flags, seen, flagged, answered, \
                  deleted, draft, internal_date, size, date, subject, from_, sender, reply_to, \
                  to_, cc, bcc, in_reply_to, message_id, structure, has_attachments, \
-                 subject_text, from_text, subject_sort, from_sort) \
+                 subject_text, from_text, subject_sort, from_sort, references_) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                 ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27) \
+                 ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28) \
                  ON CONFLICT(folder, uid) DO UPDATE SET modseq = ?3, flags = ?4, seen = ?5, \
                  flagged = ?6, answered = ?7, deleted = ?8, draft = ?9, internal_date = ?10, \
                  size = ?11, date = ?12, subject = ?13, from_ = ?14, sender = ?15, \
                  reply_to = ?16, to_ = ?17, cc = ?18, bcc = ?19, in_reply_to = ?20, \
                  message_id = ?21, structure = ?22, has_attachments = ?23, \
-                 subject_text = ?24, from_text = ?25, subject_sort = ?26, from_sort = ?27",
+                 subject_text = ?24, from_text = ?25, subject_sort = ?26, from_sort = ?27, \
+                 references_ = ?28",
             )?;
             for h in headers {
                 let e = &h.envelope;
@@ -291,6 +292,7 @@ impl Store {
                     t.from,
                     t.subject_sort,
                     t.from_sort,
+                    (!h.references.is_empty()).then(|| h.references.join(" ")),
                 ])?;
             }
             Ok(())
@@ -497,6 +499,44 @@ impl Store {
         let conn = self.conn();
         let mut q = conn.prepare_cached(&sql)?;
         let rows = q.query_map([], |r| r.get::<_, i64>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Alle Mails dieser Ordner mit den Angaben für Konversationen (ohne gelöschte).
+    pub fn thread_rows(&self, folders: &[FolderId]) -> Result<Vec<ThreadRow>> {
+        if folders.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = folders
+            .iter()
+            .map(|f| f.0.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let sql = format!(
+            "SELECT id, folder, message_id, in_reply_to, references_, subject_text, from_text, \
+             internal_date, seen, flagged, has_attachments \
+             FROM messages WHERE folder IN ({list}) AND deleted = 0"
+        );
+        let conn = self.conn();
+        let mut q = conn.prepare(&sql)?;
+        let rows = q.query_map([], |r| {
+            let references: Option<String> = r.get(4)?;
+            Ok(ThreadRow {
+                id: r.get(0)?,
+                folder: FolderId(r.get(1)?),
+                message_id: r.get(2)?,
+                in_reply_to: r.get(3)?,
+                references: references
+                    .map(|v| v.split_whitespace().map(str::to_owned).collect())
+                    .unwrap_or_default(),
+                subject_text: r.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                from_text: r.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                internal_date: r.get(7)?,
+                seen: r.get(8)?,
+                flagged: r.get(9)?,
+                has_attachments: r.get(10)?,
+            })
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

@@ -246,9 +246,11 @@ async fn fetch_headers(
     condstore: bool,
 ) -> Result<usize, SyncError> {
     let items = if condstore {
-        "(UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE MODSEQ)"
+        "(UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE MODSEQ \
+         BODY.PEEK[HEADER.FIELDS (REFERENCES)])"
     } else {
-        "(UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE)"
+        "(UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE \
+         BODY.PEEK[HEADER.FIELDS (REFERENCES)])"
     };
     let mut batch: Vec<MessageHeader> = Vec::with_capacity(BATCH);
     let mut written = 0;

@@ -103,6 +103,12 @@ pub struct Reading {
     pub external: ExternalContent,
     /// Freigegebene Absender und Domains.
     pub approved: Approved,
+    /// Mails als Konversationen zeigen (Vorgabe für alle Ordner).
+    pub threads: bool,
+    /// Ansichten, in denen es umgekehrt ist (`gemeinsam:<rolle>` bzw. `<konto>:<ordner>`).
+    pub thread_exceptions: std::collections::BTreeSet<String>,
+    /// Eigene Antworten aus Gesendet in Konversationen zeigen.
+    pub own_replies: bool,
 }
 
 /// Bevorzugte Fassung einer Mail mit HTML- und Textteil.
@@ -122,6 +128,9 @@ impl Default for Reading {
             prefer: Preferred::Html,
             external: ExternalContent::Never,
             approved: Approved::default(),
+            threads: true,
+            thread_exceptions: std::collections::BTreeSet::new(),
+            own_replies: true,
         }
     }
 }
@@ -285,6 +294,23 @@ mod tests {
             Some(2)
         );
         assert_eq!(MarkRead::Never.delay_secs(), None);
+    }
+
+    #[test]
+    fn thread_settings_default_and_roundtrip() {
+        // Datei von vor M06: Konversationen an, eigene Antworten an, keine Ausnahmen.
+        let old = Settings::from_toml("version = 1\n[reading]\nmonospace = true\n").unwrap();
+        assert!(old.reading.threads && old.reading.own_replies);
+        assert!(old.reading.thread_exceptions.is_empty());
+
+        let mut s = Settings::default();
+        s.reading.threads = false;
+        s.reading.own_replies = false;
+        s.reading.thread_exceptions.insert("gemeinsam:inbox".into());
+        let text = s.to_toml().unwrap();
+        assert!(text.contains("thread-exceptions"), "{text}");
+        assert!(text.contains("own-replies"), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap(), s);
     }
 
     #[test]

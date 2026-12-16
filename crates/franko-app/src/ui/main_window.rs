@@ -15,11 +15,11 @@ use iced::{Alignment, Element, Length, mouse};
 use jiff::ZonedDateTime;
 
 use super::{Ui, mail_view, style, virtual_list};
-use crate::app::{Message, Pane};
+use crate::app::{Message, Pane, ThreadMsg};
 use crate::dates;
 use crate::folders::{self, Role};
 use crate::icons::Icon;
-use crate::reader::{Filter, ListState, Reader, Source};
+use crate::reader::{Conversation, Filter, ListState, Reader, Source, ThreadEntry, is_thread};
 use crate::sync::SyncStatus;
 
 /// Text der leeren Liste (auch für Tests).
@@ -50,6 +50,20 @@ pub const FILTER_ATTACHMENTS: &str = "Anhang";
 /// Text der leeren Vorschau.
 pub const NO_SELECTION: &str = "Keine Nachricht ausgewählt";
 
+/// Kontextmenü einer Ansicht: Konversationen ein/aus (auch für Tests).
+pub const MENU_THREADS: &str = "Als Konversationen anzeigen";
+
+/// Markierung eigener Antworten in Konversationen.
+pub const SENT_TAG: &str = "Gesendet";
+
+/// „ich“ als eigene Zeile (großgeschrieben).
+pub const ME_TITLE: &str = "Ich";
+
+/// Ungelesen-Zahl einer Konversation („2 neu“).
+pub fn unread_label(n: usize) -> String {
+    format!("{n} neu")
+}
+
 /// Was das Hauptfenster anzeigt.
 pub struct MainData<'a> {
     pub accounts: &'a [Account],
@@ -63,6 +77,11 @@ pub struct MainData<'a> {
     /// Überschrift der Liste (Name der Ansicht).
     pub title: String,
     pub preview: Option<&'a Reader>,
+    /// Verlauf einer Konversation (statt `preview`).
+    pub conversation: Option<&'a Conversation>,
+    /// Ansicht mit offenem Kontextmenü und ob sie Konversationen zeigt.
+    pub folder_menu: Option<Source>,
+    pub threads_on: bool,
     /// Ordner → Index des Kontos in `accounts` (Kontostreifen, Konto-Chip).
     pub folder_account: &'a HashMap<FolderId, usize>,
     pub now: ZonedDateTime,
@@ -223,12 +242,18 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         } else {
             role_unseen(role)
         };
-        shared = shared.push(entry(
-            role_icon(role),
-            role_title(role),
+        shared = shared.push(with_menu(
+            ui,
+            data,
             source,
-            current == source,
-            unread,
+            entry(
+                role_icon(role),
+                role_title(role),
+                source,
+                current == source,
+                unread,
+            )
+            .into(),
         ));
     }
 
@@ -448,12 +473,55 @@ fn account_section<'a>(
         .padding([0.0, ui.gap(2)])
         .style(style::nav_item(p, selected, t.radius.medium));
         col = col.push(if selectable {
-            entry.on_press(Message::SelectSource(Source::Folder(folder.id)))
+            with_menu(
+                ui,
+                data,
+                Source::Folder(folder.id),
+                entry
+                    .on_press(Message::SelectSource(Source::Folder(folder.id)))
+                    .into(),
+            )
         } else {
-            entry
+            entry.into()
         });
     }
     col.into()
+}
+
+/// Eintrag der Ordnerleiste mit Kontextmenü (Rechtsklick); das Menü erscheint direkt darunter.
+fn with_menu<'a>(
+    ui: Ui<'a>,
+    data: &MainData<'a>,
+    source: Source,
+    entry: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let area = mouse_area(entry).on_right_press(Message::Thread(ThreadMsg::Menu(Some(source))));
+    if data.folder_menu != Some(source) {
+        return area.into();
+    }
+    let check: Element<'a, Message> = if data.threads_on {
+        ui.icon(Icon::Check, t.size.icon_small, p.accent_text)
+            .into()
+    } else {
+        Space::new().width(t.size.icon_small).into()
+    };
+    let item = button(
+        row![check, ui.text(MENU_THREADS, scale.list, p.text)]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding([ui.gap(1), ui.gap(2)])
+    .on_press(Message::Thread(ThreadMsg::ToggleSource(source)))
+    .style(style::flat_button(p, t.radius.small));
+    let menu = container(item)
+        .padding(ui.gap(1))
+        .width(Length::Fill)
+        .style(style::card(p.background, p.border, t.radius.medium));
+    column![area, menu].spacing(2).into()
 }
 
 fn toolbar<'a>(ui: Ui<'a>, has_mail: bool) -> Element<'a, Message> {
@@ -608,13 +676,14 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     .align_y(Alignment::Center);
 
     let count = state.ids.len();
+    let messages = state.count;
     let sort = row![
         ui.text(
             if state.loaded {
                 format!(
                     "{} {}",
-                    count,
-                    if count == 1 {
+                    messages,
+                    if messages == 1 {
                         "Nachricht"
                     } else {
                         "Nachrichten"
@@ -680,23 +749,48 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         let range = state.range(row_height);
         let shared = matches!(state.source, Source::Shared(_));
         let rows = state.ids[range.clone()].iter().map(move |id| {
-            list_row(
-                ui,
-                data,
-                *id,
-                state.rows.get(id),
-                state.selected == Some(*id),
-                shared,
-            )
+            let selected = state.selected == Some(*id);
+            if is_thread(*id) {
+                match state.threads.entries.get(id) {
+                    Some(entry) => thread_row(
+                        ui,
+                        data,
+                        entry,
+                        state.expanded.contains(id),
+                        selected,
+                        shared,
+                    ),
+                    None => Space::new().height(row_height).into(),
+                }
+            } else if let Some(key) = state.parent_of(*id) {
+                let own = state
+                    .threads
+                    .entries
+                    .get(&key)
+                    .is_some_and(|e| e.own.contains(id));
+                member_row(ui, data, *id, state.rows.get(id), selected, own)
+            } else {
+                list_row(ui, data, *id, state.rows.get(id), selected, shared)
+            }
         });
-        virtual_list::view(
-            ids::LIST_SCROLL,
-            count,
-            row_height,
-            range,
-            rows.collect::<Vec<_>>(),
-            Message::ListScrolled,
-        )
+        if state.has_offsets() {
+            virtual_list::view_at(
+                ids::LIST_SCROLL,
+                &state.offsets,
+                range,
+                rows.collect::<Vec<_>>(),
+                Message::ListScrolled,
+            )
+        } else {
+            virtual_list::view(
+                ids::LIST_SCROLL,
+                count,
+                row_height,
+                range,
+                rows.collect::<Vec<_>>(),
+                Message::ListScrolled,
+            )
+        }
     };
 
     let body = column![
@@ -849,9 +943,281 @@ fn list_row<'a>(
     .into()
 }
 
+/// Zeile einer Konversation: Pfeil, Beteiligte, Anzahl, letzte Aktivität, Betreff.
+fn thread_row<'a>(
+    ui: Ui<'a>,
+    data: &MainData<'a>,
+    entry: &'a ThreadEntry,
+    expanded: bool,
+    selected: bool,
+    shared: bool,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let height = t.size.list_row_two_line;
+    let unread = entry.unread > 0;
+    let stripe: Element<'a, Message> = match (shared, data.folder_account.get(&entry.folder)) {
+        (true, Some(i)) => container(Space::new())
+            .width(t.size.account_stripe)
+            .height(Length::Fill)
+            .style(style::fill(account_color(
+                ui,
+                data.accounts.get(*i).map_or(0, |a| a.color),
+            )))
+            .into(),
+        _ => Space::new().width(t.size.account_stripe).into(),
+    };
+    let dot: Element<'a, Message> = if unread {
+        container(Space::new())
+            .width(8)
+            .height(8)
+            .style(style::card(p.accent, p.accent, 4.0))
+            .into()
+    } else {
+        Space::new().width(8).into()
+    };
+    // Pfeil links vor den Namen; der Betreff steht bündig mit den Betreffs einzelner Mails.
+    let chevron = button(ui.icon(
+        if expanded {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        },
+        t.size.icon_small,
+        p.text_secondary,
+    ))
+    .padding(0)
+    .on_press(Message::Thread(ThreadMsg::Toggle(entry.key)))
+    .style(style::flat_button(p, t.radius.small));
+    let weight = if unread {
+        scale.list_unread
+    } else {
+        scale.list
+    };
+    let names = entry
+        .participants
+        .iter()
+        .take(3)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let badge = container(ui.text(
+        entry.members.len().to_string(),
+        scale.meta,
+        p.text_secondary,
+    ))
+    .padding([0.0, ui.gap(1)])
+    .style(style::card(p.background, p.border, 999.0));
+    // Ungelesen-Zahl nur, wenn nicht ohnehin alle Mails ungelesen sind.
+    let fresh: Element<'a, Message> = if unread && entry.unread < entry.targets().count() {
+        ui.text(unread_label(entry.unread), scale.meta, p.accent_text)
+            .wrapping(iced::widget::text::Wrapping::None)
+            .into()
+    } else {
+        Space::new().width(0).into()
+    };
+    let date = entry
+        .latest
+        .map(|d| dates::list_date(d, &data.now))
+        .unwrap_or_default();
+    let mut icons = row![].spacing(ui.gap(1));
+    if entry.flagged {
+        icons = icons.push(ui.icon(Icon::Star, t.size.icon_small, p.warning));
+    }
+    if entry.attachments {
+        icons = icons.push(ui.icon(Icon::Paperclip, t.size.icon_small, p.text_tertiary));
+    }
+    let subject = if entry.subject.trim().is_empty() {
+        "(kein Betreff)"
+    } else {
+        entry.subject.as_str()
+    };
+    let lines = column![
+        row![
+            chevron,
+            ui.text(names, weight, p.text)
+                .wrapping(iced::widget::text::Wrapping::None),
+            badge,
+            fresh,
+            Space::new().width(Length::Fill),
+            ui.text(
+                date,
+                scale.meta,
+                if unread {
+                    p.accent_text
+                } else {
+                    p.text_tertiary
+                }
+            ),
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center),
+        row![
+            ui.text(
+                subject,
+                scale.list,
+                if unread { p.text } else { p.text_secondary }
+            )
+            .width(Length::Fill)
+            .wrapping(iced::widget::text::Wrapping::None),
+            icons,
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+    ]
+    .spacing(ui.gap(0));
+    let content = row![
+        stripe,
+        container(dot)
+            .center_y(Length::Fill)
+            .padding([0.0, ui.gap(2)]),
+        container(lines)
+            .center_y(Length::Fill)
+            .padding([0.0, ui.gap(3)])
+            .clip(true),
+    ];
+    row_frame(ui, content.into(), height, selected, entry.key)
+}
+
+/// Einzeilige Zeile einer Mail in einer aufgeklappten Konversation.
+fn member_row<'a>(
+    ui: Ui<'a>,
+    data: &MainData<'a>,
+    id: i64,
+    row: Option<&'a MessageSummary>,
+    selected: bool,
+    own: bool,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let height = t.size.list_row_one_line;
+    let Some(m) = row else {
+        return container(Space::new())
+            .height(height)
+            .width(Length::Fill)
+            .into();
+    };
+    let unread = !m.seen && !own;
+    let dot: Element<'a, Message> = if unread {
+        container(Space::new())
+            .width(6)
+            .height(6)
+            .style(style::card(p.accent, p.accent, 3.0))
+            .into()
+    } else {
+        Space::new().width(6).into()
+    };
+    let name = if own {
+        ME_TITLE
+    } else if m.from_text.is_empty() {
+        "(unbekannt)"
+    } else {
+        m.from_text.as_str()
+    };
+    let mut who = row![
+        ui.text(
+            name,
+            if unread {
+                scale.list_unread
+            } else {
+                scale.list
+            },
+            p.text
+        )
+        .wrapping(iced::widget::text::Wrapping::None)
+    ]
+    .spacing(ui.gap(1))
+    .align_y(Alignment::Center);
+    if own {
+        who = who.push(sent_tag(ui));
+    }
+    let date = m
+        .internal_date
+        .map(|d| dates::full_date(d, &data.now))
+        .unwrap_or_default();
+    // Eingerückt bis unter die Namen der Konversationszeile (Streifen, Punktspalte, Pfeil).
+    let indent =
+        t.size.account_stripe + 8.0 + ui.gap(2) * 2.0 + ui.gap(3) + t.size.icon_small - 6.0;
+    let content = row![
+        Space::new().width(indent),
+        container(dot).center_y(Length::Fill),
+        container(
+            row![
+                who,
+                Space::new().width(Length::Fill),
+                ui.text(date, scale.meta, p.text_tertiary)
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center)
+        )
+        .center_y(Length::Fill)
+        .padding(iced::Padding {
+            top: 0.0,
+            right: ui.gap(3),
+            bottom: 0.0,
+            left: ui.gap(1) + 2.0,
+        })
+        .clip(true),
+    ];
+    row_frame(ui, content.into(), height, selected, id)
+}
+
+/// Markierung „Gesendet“ für eigene Antworten.
+pub fn sent_tag<'a>(ui: Ui<'a>) -> Element<'a, Message> {
+    let p = ui.p;
+    container(ui.text(SENT_TAG, ui.t.typography.scale.meta, p.text_secondary))
+        .padding([0.0, ui.gap(1) + 2.0])
+        .style(style::card(p.background, p.border, 999.0))
+        .into()
+}
+
+/// Rahmen einer Listenzeile: Trennlinie, Auswahl, Klick und Doppelklick.
+fn row_frame<'a>(
+    ui: Ui<'a>,
+    content: Element<'a, Message>,
+    height: f32,
+    selected: bool,
+    key: i64,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let cell = column![
+        container(content)
+            .height(height - 1.0)
+            .width(Length::Fill)
+            .clip(true),
+        container(Space::new())
+            .height(1)
+            .width(Length::Fill)
+            .style(style::fill(p.border_soft)),
+    ];
+    mouse_area(
+        container(cell)
+            .height(height)
+            .width(Length::Fill)
+            .style(style::list_row(p, selected)),
+    )
+    .on_press(Message::SelectMessage(key))
+    .on_double_click(Message::OpenWindow(key))
+    .interaction(mouse::Interaction::Pointer)
+    .into()
+}
+
 fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let scale = &ui.t.typography.scale;
+    if let Some(c) = data.conversation {
+        let account = data
+            .account_of(c.entry.folder)
+            .map(|a| (a.display_name.as_str(), account_color(ui, a.color)));
+        return container(mail_view::conversation(ui, c, account, data.now.clone()))
+            .id(ids::PREVIEW)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(style::surface(p.background, p.text))
+            .into();
+    }
     let content: Element<'a, Message> = match data.preview {
         Some(reader) => {
             let account = reader

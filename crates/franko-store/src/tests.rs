@@ -53,6 +53,7 @@ fn header(uid: u32, flags: &[&str], date: i64) -> MessageHeader {
             ],
             ..Part::default()
         }),
+        references: Vec::new(),
     }
 }
 
@@ -505,4 +506,30 @@ fn wrote_to_finds_recipients_in_sent_folders() {
     );
     assert!(!s.wrote_to(&[], "bob@example.org").unwrap());
     assert!(!s.wrote_to(&[sent], "kein-at").unwrap());
+}
+
+#[test]
+fn references_are_stored_for_threads() {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    s.sync_folder_list(&a, &[folder("INBOX")]).unwrap();
+    let f = s.folder_id(&a, "INBOX").unwrap().unwrap();
+    let mut first = header(1, &["\\Seen"], 10);
+    first.envelope.message_id = Some("<a@x>".into());
+    let mut reply = header(2, &[], 20);
+    reply.envelope.message_id = Some("<b@x>".into());
+    reply.envelope.in_reply_to = Some("<a@x>".into());
+    reply.references = vec!["root@x".into(), "a@x".into()];
+    s.upsert_headers(f, &[first, reply]).unwrap();
+    let mut rows = s.thread_rows(&[f]).unwrap();
+    rows.sort_by_key(|r| r.internal_date);
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].references.is_empty());
+    assert!(rows[0].seen);
+    assert_eq!(rows[1].references, ["root@x", "a@x"]);
+    assert_eq!(rows[1].in_reply_to.as_deref(), Some("<a@x>"));
+    assert_eq!(rows[1].subject_text, "Betreff 2");
+    assert_eq!(rows[1].from_text, "Anna");
+    assert!(rows[1].has_attachments);
+    assert!(s.thread_rows(&[]).unwrap().is_empty());
 }
