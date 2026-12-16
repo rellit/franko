@@ -29,7 +29,7 @@ Bei Widersprüchen gilt: Entscheidungstabelle im Konzept > Konzepttext > Meilens
 
 ## Harte Regeln
 
-- **Lizenzen:** nur MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, 0BSD, Unicode-3.0, CDLA-Permissive-2.0 (und OFL-1.1 nur für Schriften). **Verboten:** GPL, LGPL, AGPL, SSPL, proprietär – also z. B. kein `sequoia-openpgp`, kein gebündeltes Hunspell/Enchant, keine mitgelieferten Rechtschreib-Wörterbücher. **MPL-2.0 nur nach Freigabe** (offene Frage, betrifft Blitz/Stylo und `spellbook`). `cargo deny check` muss grün sein; neue Abhängigkeiten im PR begründen.
+- **Lizenzen:** nur MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, 0BSD, Unicode-3.0, CDLA-Permissive-2.0 (und OFL-1.1 nur für Schriften). **Verboten:** GPL, LGPL, AGPL, SSPL, proprietär – also z. B. kein `sequoia-openpgp`, kein gebündeltes Hunspell/Enchant, keine mitgelieferten Rechtschreib-Wörterbücher. **MPL-2.0 nur nach Freigabe** (freigegeben für die Stylo-Familie in Blitz, ADR 0002; offen für `spellbook`). `cargo deny check` muss grün sein; neue Abhängigkeiten im PR begründen.
 - **UI liest nur aus dem Cache.** Kein Netzwerkzugriff aus dem UI-Thread; alles Netz läuft über die Sync-Engine bzw. klar abgegrenzte Dienste (Autodiscovery, Abruf externer Inhalte).
 - **Geheimnisse** (Passwörter, Tokens, private Schlüssel) nur im Schlüsselbund des Systems oder passphrasegeschützt; nie im Klartext, nie im Log.
 - **Entschlüsselte Inhalte** nie in Cache oder Volltextindex schreiben.
@@ -44,7 +44,7 @@ Bei Widersprüchen gilt: Entscheidungstabelle im Konzept > Konzepttext > Meilens
 
 - Rust stable, Edition 2024, `rust-version` im Workspace festlegen.
 - **Iced 0.14** (Version pinnen, Upgrades bewusst als eigener Schritt), Mehrfenster über `iced::daemon`.
-- Async: `tokio`. IMAP: eigene Sitzungsschicht in `franko-imap`, Parser `imap-proto` (ADR 0003). MIME: `mail-parser`. SMTP und Mail bauen: `lettre`. TLS: `rustls` + `rustls-platform-verifier`. HTTP: `reqwest` (rustls). DNS: `hickory-resolver`. OAuth2: `oauth2`. Secrets: `keyring`. Cache: `rusqlite` (bundled, FTS5). HTML: `ammonia`, `html2text`, Darstellung litehtml oder Blitz (Entscheidungsvorlage ADR 0002). Markdown: `pulldown-cmark`. OpenPGP: `pgp` (rPGP). S/MIME: `cms` (RustCrypto) mit eigener Prüf-/MIME-Schicht (ADR 0009); rPGP ohne Feature `bzip2`. Rechtschreibung: Windows-API über `windows`, macOS über `objc2-app-kit`, Linux über System-Hunspell-Wörterbücher (ADR 0008); nur `franko-spell` darf `unsafe` (FFI) mit `// SAFETY:`-Kommentar.
+- Async: `tokio`. IMAP: eigene Sitzungsschicht in `franko-imap`, Parser `imap-proto` (ADR 0003). MIME: `mail-parser`. SMTP und Mail bauen: `lettre`. TLS: `rustls` + `rustls-platform-verifier`. HTTP: `reqwest` (rustls). DNS: `hickory-resolver`. OAuth2: `oauth2`. Secrets: `keyring`. Cache: `rusqlite` (bundled, FTS5). HTML: `ammonia`, `html2text`, Darstellung mit Blitz (ADR 0002). Markdown: `pulldown-cmark`. OpenPGP: `pgp` (rPGP). S/MIME: `cms` (RustCrypto) mit eigener Prüf-/MIME-Schicht (ADR 0009); rPGP ohne Feature `bzip2`. Rechtschreibung: Windows-API über `windows`, macOS über `objc2-app-kit`, Linux über System-Hunspell-Wörterbücher (ADR 0008); nur `franko-spell` darf `unsafe` (FFI) mit `// SAFETY:`-Kommentar.
 - Fehler: `thiserror` in Bibliotheks-Crates, `anyhow` nur in `franko-app`. Kein `unwrap()`/`expect()` außerhalb von Tests, außer mit Begründungskommentar.
 - Logging: `tracing`; keine Mail-Inhalte, Adressen nur gekürzt, keine Secrets.
 
@@ -108,4 +108,4 @@ Plattformpfade kommen aus `etcetera` statt `directories` (MPL-2.0 über `option-
 
 ## Offene Entscheidungen (nicht still entscheiden)
 
-HTML-Engine (litehtml vs. Blitz, Vorlage ADR 0002) · MPL-2.0 zulassen (Blitz, `spellbook`)? · Lizenz `bzip2-1.0.6` (ADR 0009)? · OAuth2-Client-IDs für Google/Microsoft · eigene Domain · Lokale Filterregeln/Sieve nach V1 · OpenPGP-Smartcards/GnuPG nach V1 · Markenrecherche „Franko“ vor erster öffentlicher Version.
+MPL-2.0 für `spellbook` (ADR 0008)? · Lizenz `bzip2-1.0.6` (ADR 0009)? · OAuth2-Client-IDs für Google/Microsoft · eigene Domain · Lokale Filterregeln/Sieve nach V1 · OpenPGP-Smartcards/GnuPG nach V1 · Markenrecherche „Franko“ vor erster öffentlicher Version.
