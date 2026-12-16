@@ -18,7 +18,7 @@ pub enum ThreadMsg {
     /// Konversation auf- bzw. zuklappen.
     Toggle(i64),
     /// Mail im Verlauf geladen (Konversation, Mail, Ergebnis).
-    Loaded(i64, i64, Result<Fetched, String>),
+    Loaded(i64, i64, Box<Result<Fetched, String>>),
     /// Mail im Verlauf auf- bzw. zuklappen.
     ToggleMail(i64),
     /// Verzögerung „als gelesen markieren“ für eine Mail im Verlauf abgelaufen.
@@ -41,7 +41,7 @@ impl Franko {
     pub(super) fn thread_update(&mut self, msg: ThreadMsg) -> Task<Message> {
         match msg {
             ThreadMsg::Toggle(key) => self.toggle_thread(key, None),
-            ThreadMsg::Loaded(key, id, result) => self.conversation_loaded(key, id, result),
+            ThreadMsg::Loaded(key, id, result) => self.conversation_loaded(key, id, *result),
             ThreadMsg::ToggleMail(id) => {
                 if let Some(c) = self.conversation.as_mut()
                     && !c.open.remove(&id)
@@ -205,7 +205,7 @@ impl Franko {
         };
         Task::perform(
             engines::blocking(move || reader::fetch(&store, id, &[])),
-            move |r| Message::Thread(ThreadMsg::Loaded(key, id, r)),
+            move |r| Message::Thread(ThreadMsg::Loaded(key, id, Box::new(r))),
         )
     }
 
