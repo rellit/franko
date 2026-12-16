@@ -41,7 +41,7 @@ Passwörter und Zugangsschlüssel speichert Franko ausschließlich im Schlüssel
 - **macOS:** Schlüsselbund
 - **Linux:** Secret Service (GNOME Keyring, KWallet)
 
-Die Einträge heißen „franko: <Kontoname> (IMAP)“ bzw. „(SMTP)“.
+Die Einträge heißen `franko: <Kontoname> (IMAP)` bzw. `franko: <Kontoname> (SMTP)`.
 
 Franko schreibt Passwörter nie in eine Datei und nie ins Protokoll. Gibt es keinen Schlüsselbund, öffnet Franko beim Start das Fenster **Kein Schlüsselbund verfügbar**. Dort gibst du die Passwörter deiner Konten ein und klickst auf **Übernehmen**. Franko behält sie dann nur im Arbeitsspeicher, bis du es beendest. Unten in der Ordnerleiste steht in dieser Zeit „Kein Schlüsselbund – Passwörter gelten nur bis zum Beenden.“
 

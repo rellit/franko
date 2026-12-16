@@ -1,0 +1,65 @@
+---
+title: Keyboard shortcuts
+description: All of Franko's default keyboard shortcuts and how to change them.
+sidebar:
+  order: 1
+---
+
+Keys are written as on international keyboards; on German keyboards, **Ctrl** is labeled **Strg** (and **Del** is **Entf**). On the Mac, **Cmd** replaces the **Ctrl** key, and **Del** is **Backspace** (⌫) or **Fn+Backspace**. You can change every shortcut under **Einstellungen → Tastenkürzel** (*Settings → Keyboard shortcuts*); there you can also see whether a shortcut is assigned twice.
+
+## Handling mail
+
+| Action | Shortcut |
+| --- | --- |
+| New email | Ctrl+N |
+| Reply | Ctrl+R |
+| Reply all | Ctrl+Shift+R |
+| Forward | Ctrl+L |
+| Archive | A |
+| Spam | J |
+| Not spam | Shift+J |
+| Delete (move to Trash) | Del |
+| Delete permanently | Shift+Del |
+| Read / unread | M |
+| Flag / remove flag | S |
+| Move button 1 to 9 | Alt+1 … Alt+9 |
+| Undo | Ctrl+Z |
+
+## Navigation
+
+The arrow keys work in the area you last clicked or selected with **Tab**: in the folder pane they select the folder, in the list the email, and in the preview pane they scroll. In the mail window, **↓** and **↑** go to the next or previous email.
+
+| Action | Shortcut |
+| --- | --- |
+| Next / previous email | ↓ / ↑ |
+| One page down / up in the list | Page Down / Page Up |
+| First / last email in the list | Home / End |
+| Expand / collapse conversation | → / ← |
+| Open email in its own window | Enter |
+| Switch between folder pane, list and preview pane | Tab / Shift+Tab |
+| Close mail window | Esc |
+| Search | Ctrl+F |
+| Exit search | Esc |
+
+## Selection
+
+| Action | Shortcut |
+| --- | --- |
+| Select all | Ctrl+A |
+| Extend selection | Shift+↑ / Shift+↓ |
+| Add or remove a single email | Ctrl+click |
+| Select a range | Shift+click |
+
+## Compose
+
+| Action | Shortcut |
+| --- | --- |
+| Send | Ctrl+Enter |
+| Bold / Italic / Link | Ctrl+B / Ctrl+I / Ctrl+K |
+
+## Application
+
+| Action | Shortcut |
+| --- | --- |
+| Settings | Ctrl+, |
+| Help for the current view | F1 |

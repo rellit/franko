@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "astro build && node scripts/check-sitemap.mjs",
+    "build": "node scripts/check-i18n.mjs && astro build && node scripts/check-sitemap.mjs && node scripts/check-links.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },

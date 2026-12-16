@@ -1,0 +1,67 @@
+---
+title: Franko
+description: A lean, complete IMAP mail client for Windows, Linux and macOS. User guide.
+template: splash
+hero:
+  tagline: Your mail, postage paid. A lean mail client that still does everything you need day to day.
+  image:
+    file: ../../../assets/logo.svg
+  actions:
+    - text: Get started
+      link: erste-schritte/installation/
+      icon: right-arrow
+    - text: Source code on GitHub
+      link: https://github.com/rellit/franko
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import hauptfenster from '../../../assets/screens/franko-hauptfenster-hell.png';
+
+:::caution[In development]
+Franko hasn't been released yet. This guide describes the planned state of version 1.0 and grows with every milestone. The images are drafts from the concept phase.
+:::
+
+:::note[German interface]
+Franko's interface is currently available in German only. This guide names menus and buttons exactly as the app shows them, with the English meaning in parentheses, for example **Einstellungen** (*Settings*).
+:::
+
+<Image src={hauptfenster} alt="Franko main window: folder pane on the left, message list with conversations in the middle, preview pane on the right" />
+
+## What Franko is
+
+Franko is a pure email program for **IMAP** mailboxes. No calendar, no tasks, no feed reader — instead, a tidy window that responds quickly, also works offline and gives you the tools to really get your mail under control.
+
+<CardGrid>
+	<Card title="One inbox for all accounts" icon="email">
+		The unified inbox shows all your accounts together, and a colored stripe tells you where each message belongs.
+	</Card>
+	<Card title="Special folders that think ahead" icon="list-format">
+		Does your server have both "Sent" and "Sent Items"? Franko merges them into one entry and files new messages wherever you want.
+	</Card>
+	<Card title="Tidy up in one click" icon="rocket">
+		A spam button, your own move buttons with icons, drag and drop, keyboard shortcuts — and everything can be undone.
+	</Card>
+	<Card title="Secure and private" icon="approve-check">
+		TLS without silent downgrades, passwords in the keyring, images only after you allow them, S/MIME and OpenPGP built in.
+	</Card>
+	<Card title="Writing without clutter" icon="pencil">
+		Plain text or formatted with Markdown, your system's spell checker, signatures per sender.
+	</Card>
+	<Card title="Free and open source" icon="open-book">
+		MIT License, written in Rust. For Windows, Linux and macOS.
+	</Card>
+</CardGrid>
+
+## Where to start?
+
+<CardGrid>
+	<LinkCard title="Installation" href="erste-schritte/installation/" description="Install Franko on Windows, Linux or macOS." />
+	<LinkCard title="Setting up an account" href="erste-schritte/konto-einrichten/" description="Connect your first mailbox — automatically or manually." />
+	<LinkCard title="The interface" href="erste-schritte/oberflaeche/" description="Folder pane, list, preview pane and action bar at a glance." />
+	<LinkCard title="Keyboard shortcuts" href="referenz/tastenkuerzel/" description="Everything important without a mouse." />
+</CardGrid>
+
+And in case you're wondering why a mail program is called "Franko": [here's the story](ueber/name/).

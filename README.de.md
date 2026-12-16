@@ -45,7 +45,7 @@ Kein Kalender, kein Adressbuch, keine Aufgaben, keine Plugins – nur Mail. Exch
 
 ## Dokumentation
 
-- **Anwenderhilfe:** <https://franko-mail.org/> – Quellen in [`site/`](site/)
+- **Anwenderhilfe (Deutsch und Englisch):** <https://franko-mail.org/> – Quellen in [`site/`](site/)
 - **Konzept und Design:** [`docs/konzept/`](docs/konzept/), [`docs/design/`](docs/design/)
 - **Roadmap und Meilensteine:** [`docs/plan/`](docs/plan/)
 - **Architekturentscheidungen:** [`docs/adr/`](docs/adr/)

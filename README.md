@@ -8,7 +8,7 @@
 A lean, fast and complete IMAP mail client for Windows, Linux and macOS – written in Rust with Iced.</p>
 
 <p align="center">
-  <a href="https://franko-mail.org/">User guide</a> ·
+  <a href="https://franko-mail.org/en/">User guide</a> ·
   <a href="docs/konzept/KONZEPT.md">Concept (German)</a> ·
   <a href="docs/plan/ROADMAP.md">Roadmap</a> ·
   <a href="README.de.md">Deutsch</a>
@@ -45,7 +45,7 @@ No calendar, no contacts app, no tasks, no plugins. Just mail. Exchange/EWS, Mic
 
 ## Documentation
 
-- **User guide (German):** <https://franko-mail.org/> – sources in [`site/`](site/)
+- **User guide (English and German):** <https://franko-mail.org/en/> – sources in [`site/`](site/)
 - **Concept and design:** [`docs/konzept/`](docs/konzept/), [`docs/design/`](docs/design/)
 - **Roadmap and milestones:** [`docs/plan/`](docs/plan/)
 - **Architecture decisions:** [`docs/adr/`](docs/adr/)
