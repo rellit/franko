@@ -108,6 +108,24 @@ pub(crate) fn search(r: &Response) -> Option<Vec<u32>> {
     }
 }
 
+/// `* ESEARCH (TAG "…") UID ALL 1:3,7` (RFC 4731); ohne Treffer fehlt `ALL`.
+pub(crate) fn esearch(r: &Response) -> Option<Vec<u32>> {
+    let line = String::from_utf8_lossy(r.bytes());
+    let rest = line.trim_end().strip_prefix("* ESEARCH")?;
+    let mut words = rest.split_whitespace();
+    let mut out = Vec::new();
+    while let Some(w) = words.next() {
+        if w.eq_ignore_ascii_case("ALL")
+            && let Some(set) = words.next()
+        {
+            for range in parse_set(set, u32::MAX) {
+                out.extend(range);
+            }
+        }
+    }
+    Some(out)
+}
+
 /// `* n EXISTS`
 pub(crate) fn exists(r: &Response) -> Option<u32> {
     match r.parsed()? {
@@ -496,7 +514,6 @@ pub(crate) fn uid_set(uids: &[u32]) -> String {
 }
 
 /// Liest eine Menge (`1:5,7,9:*`); `*` steht für `max`.
-#[cfg(any(test, feature = "testing"))]
 pub(crate) fn parse_set(set: &str, max: u32) -> Vec<RangeInclusive<u32>> {
     set.split(',')
         .filter_map(|part| {
@@ -560,6 +577,15 @@ mod tests {
         );
         assert_eq!(search(&r("* SEARCH 2 4 9\r\n")).unwrap(), vec![2, 4, 9]);
         assert_eq!(search(&r("* SEARCH\r\n")).unwrap(), Vec::<u32>::new());
+        assert_eq!(
+            esearch(&r("* ESEARCH (TAG \"A5\") UID ALL 2:4,9\r\n")).unwrap(),
+            vec![2, 3, 4, 9]
+        );
+        assert_eq!(
+            esearch(&r("* ESEARCH (TAG \"A5\") UID\r\n")).unwrap(),
+            Vec::<u32>::new()
+        );
+        assert!(esearch(&r("* SEARCH 1\r\n")).is_none());
         assert_eq!(exists(&r("* 23 EXISTS\r\n")), Some(23));
         assert_eq!(
             vanished(&r("* VANISHED (EARLIER) 1:3,7\r\n")).unwrap(),

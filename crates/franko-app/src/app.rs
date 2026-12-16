@@ -36,6 +36,7 @@ use crate::wizard::{self, Wizard, WizardMessage};
 mod actions;
 mod html;
 mod roles;
+mod search;
 mod threads;
 pub use actions::{
     ActionMsg, Applied, CANCEL, CONFIRM_DELETE, CONFIRM_MOVE, Confirm, DragMsg, FolderForm,
@@ -43,6 +44,9 @@ pub use actions::{
 };
 pub use html::{HtmlMsg, Release};
 pub use roles::{AssignForm, RoleMsg};
+pub use search::{
+    ALL_ACCOUNTS, AccountChoice, PERIODS, Period, SCOPES, Scope, SearchMsg, SearchState,
+};
 pub use threads::ThreadMsg;
 
 /// Welche Art Fenster eine Fenster-ID ist.
@@ -151,6 +155,8 @@ pub enum Message {
     Html(Pane, HtmlMsg),
     /// Konversationen (auf-/zuklappen, Verlauf, Einstellungen).
     Thread(ThreadMsg),
+    /// Suche (M09).
+    Search(SearchMsg),
     /// Sonderordner-Rollen, gemeinsame Ansicht, Kontextmenü eines Kontos.
     Roles(RoleMsg),
     /// Skalierung des Bildschirms (beim Öffnen und bei Änderung).
@@ -294,6 +300,11 @@ pub struct Franko {
     /// Einstellungen → Aktionsleiste: aufgeklappter Knopf und Icon-Suche.
     pub toolbar_open: Option<usize>,
     pub icon_search: String,
+    /// Suche (M09).
+    pub search: SearchState,
+    /// Die Indexierung läuft; `index_again`: danach noch einmal (neue Inhalte).
+    pub indexing: bool,
+    index_again: bool,
 }
 
 impl Franko {
@@ -361,6 +372,9 @@ impl Franko {
             waiting: Vec::new(),
             toolbar_open: None,
             icon_search: String::new(),
+            search: SearchState::default(),
+            indexing: false,
+            index_again: false,
         })
     }
 
@@ -523,6 +537,7 @@ impl Franko {
                 let mut tasks: Vec<Task<Message>> =
                     ids.into_iter().map(|id| self.load_folders(id)).collect();
                 tasks.push(self.start_engines());
+                tasks.push(self.start_indexing());
                 Task::batch(tasks)
             }
             Message::StoreReady(Err(e)) => {
@@ -654,6 +669,7 @@ impl Franko {
             Message::Reader(pane, msg) => self.reader_update(pane, msg),
             Message::Html(pane, msg) => self.html_update(pane, msg),
             Message::Thread(msg) => self.thread_update(msg),
+            Message::Search(msg) => self.search_update(msg),
             Message::Roles(msg) => self.roles_update(msg),
             Message::ScaleFactor(scale) => {
                 if (scale - self.scale).abs() < 0.01 || !(0.5..=4.0).contains(&scale) {
@@ -828,6 +844,8 @@ impl Franko {
     }
 
     fn select_source(&mut self, source: Source) -> Task<Message> {
+        // Ein anderer Ordner beendet die Suche (ohne die vorige Ansicht).
+        let _ = self.end_search(false);
         self.focus = Area::Folders;
         self.list.source = source;
         self.list.selected = None;
@@ -880,15 +898,32 @@ impl Franko {
             self.list.stale = true;
             return Task::none();
         }
-        let folders = self.source_folders(self.list.source);
+        let searching = self.search.active();
+        let folders = if searching {
+            self.search_folders()
+        } else {
+            self.source_folders(self.list.source)
+        };
         self.list.folders = folders.clone();
         self.list.loading = true;
         self.list.stale = false;
         self.list.generation += 1;
         let generation = self.list.generation;
-        let query = self.list.query;
+        let mut query = self.list.query;
         let range = self.list.range(self.tokens.size.list_row_two_line);
         let window = range.start.saturating_sub(32)..range.end + 32;
+        if searching {
+            query.since = self.search.period.since(self.now().timestamp().as_second());
+            let search = self.search.query.clone();
+            let server = self.search.server.clone();
+            self.list.own = Vec::new();
+            return Task::perform(
+                engines::blocking(move || {
+                    reader::load_search(&store, &folders, &search, query, &server, window)
+                }),
+                move |r| Message::ListLoaded(generation, r),
+            );
+        }
         let threaded = self.threads_on(self.list.source);
         let own = if threaded {
             self.own_reply_folders(self.list.source)
@@ -1423,6 +1458,9 @@ impl Franko {
                 self.folder_form = None;
                 return Task::none();
             }
+            if self.search.active() && self.windows.get(&window) == Some(&WindowKind::Main) {
+                return self.search_update(SearchMsg::Clear);
+            }
         }
         match self.windows.get(&window) {
             Some(WindowKind::Mail) => {
@@ -1738,8 +1776,9 @@ impl Franko {
                     Event::Offline { reason, retry_in } => SyncStatus::Offline { reason, retry_in },
                     Event::NeedsAttention(Attention::AuthRejected(_)) => SyncStatus::AuthRejected,
                     Event::NeedsAttention(Attention::Untrusted(_)) => SyncStatus::Untrusted,
-                    Event::FoldersChanged | Event::Idle => {
-                        return self.load_folders(account);
+                    Event::FoldersChanged => return self.load_folders(account),
+                    Event::Idle => {
+                        return Task::batch([self.load_folders(account), self.start_indexing()]);
                     }
                     Event::Features(features) => {
                         self.features.insert(account.clone(), features);
@@ -1750,13 +1789,18 @@ impl Franko {
                         };
                     }
                     Event::FolderSynced(folder) => {
-                        let mut tasks = vec![self.load_folders(account)];
+                        let mut tasks = vec![self.load_folders(account), self.start_indexing()];
                         if self.list.folders.contains(&folder) || self.list.own.contains(&folder) {
                             tasks.push(self.reload_list(false));
                         }
                         return Task::batch(tasks);
                     }
-                    Event::BodyLoaded(folder, uid) => return self.body_arrived(folder, uid, true),
+                    Event::BodyLoaded(folder, uid) => {
+                        return Task::batch([
+                            self.body_arrived(folder, uid, true),
+                            self.start_indexing(),
+                        ]);
+                    }
                     Event::BodyMissing(folder, uid) => {
                         return self.body_arrived(folder, uid, false);
                     }
@@ -1930,6 +1974,7 @@ impl Franko {
                 drag: &self.drag,
                 selected_count: self.selected_count(),
                 width: self.main_width,
+                search: &self.search,
             },
         )
     }
@@ -2011,6 +2056,7 @@ impl Franko {
                     now: self.now(),
                     nav: Some(nav),
                     monospace: self.settings.reading.monospace,
+                    needles: &[],
                 },
                 Pane::Window(window),
             )
@@ -2083,6 +2129,15 @@ fn key_event(
         (
             iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
             iced::event::Status::Ignored,
+        ) => Some(Message::Key(window, key, modifiers)),
+        // Esc auch aus dem Suchfeld (das Feld verbraucht die Taste sonst still).
+        (
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: key @ Key::Named(Named::Escape),
+                modifiers,
+                ..
+            }),
+            _,
         ) => Some(Message::Key(window, key, modifiers)),
         (iced::Event::Window(window::Event::Rescaled(scale)), _) => {
             Some(Message::ScaleFactor(scale))

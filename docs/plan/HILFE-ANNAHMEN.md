@@ -6,7 +6,8 @@ Die Anwenderhilfe in `site/` beschreibt den geplanten V1-Stand. An einigen Stell
 
 - [ ] Einstellungen öffnen mit **Strg+,** (macOS: Cmd+,); F1 öffnet die Hilfe zur aktuellen Ansicht (M14).
 - [ ] Senden mit **Strg+Enter**; Fett/Kursiv/Link mit **Strg+B / Strg+I / Strg+K** im Modus *Formatiert* (M10).
-- [ ] **Esc** beendet die Suche und stellt die vorherige Ansicht her (M09).
+- [x] **Esc** beendet die Suche und stellt die vorherige Ansicht her (M09).
+- [x] Suche (M09): Feld rechts in der Aktionsleiste, daneben der Bereich **Dieser Ordner** / **Dieses Konto** / **Alle Konten** (im gemeinsamen Posteingang: Konto der gewählten Mail, sonst das erste); Liste mit Überschrift **Suchergebnisse**, Chips **Ungelesen**, **Markiert**, **Mit Anhang**, **Zeitraum** (Jederzeit, Letzte 7 Tage, Letzte 30 Tage, Letztes Jahr), **Konto** (ab zwei Konten) über den Treffern; Treffer einzeln statt als Konversationen; Server-Treffer mit Server-Symbol, Zählzeile „N Treffer · M vom Server“, „Server wird durchsucht …“; **Enter** im Feld fragt den Server sofort; Suche nach Wortanfängen, Akzente und ß/ss egal; × im Feld wie Esc; anderer Ordner beendet die Suche ohne Rückkehr (`ordnen/suche.md`, `referenz/tastenkuerzel.md`).
 - [ ] Dialog **Über Franko** ist erreichbar (Ort, z. B. über das „…“-Menü, in M14 festlegen und in der Hilfe nennen).
 - [x] Kontextmenü Konto: **Sonderordner …**, **Alle Ordner anzeigen** mit Häkchen (M07).
 - [x] Kontextmenü Ordner (Rechtsklick, auch auf gemeinsame Ansichten): **Als Konversationen anzeigen** mit Häkchen (M06).

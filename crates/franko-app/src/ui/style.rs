@@ -206,6 +206,18 @@ pub fn input(p: Palette, radius: f32) -> impl Fn(&Theme, text_input::Status) -> 
     }
 }
 
+/// Eingabe ohne eigenen Rahmen, in einem Feld-Container (Suchfeld).
+pub fn bare_input(p: Palette) -> impl Fn(&Theme, text_input::Status) -> text_input::Style {
+    move |_, _| text_input::Style {
+        background: Background::Color(Color::TRANSPARENT),
+        border: Border::default(),
+        icon: p.text_tertiary,
+        placeholder: p.text_tertiary,
+        value: p.text,
+        selection: p.selection,
+    }
+}
+
 /// Auswahlliste im Stil der Eingabefelder.
 pub fn select(p: Palette, radius: f32) -> impl Fn(&Theme, pick_list::Status) -> pick_list::Style {
     move |_, status| pick_list::Style {

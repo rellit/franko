@@ -24,6 +24,165 @@ fn in_set(set: &[std::ops::RangeInclusive<u32>], uid: u32) -> bool {
     set.iter().any(|r| r.contains(&uid))
 }
 
+/// Wert einer Kopfzeile (entfaltet, klein geschrieben), leer, wenn sie fehlt.
+fn header_value(raw: &[u8], name: &str) -> String {
+    let text = String::from_utf8_lossy(raw);
+    let head = text.split("\r\n\r\n").next().unwrap_or_default();
+    let mut out = String::new();
+    let mut inside = false;
+    for line in head.split("\r\n") {
+        if line.starts_with([' ', '\t']) {
+            if inside {
+                out.push_str(line);
+            }
+            continue;
+        }
+        inside = line
+            .split_once(':')
+            .is_some_and(|(k, _)| k.eq_ignore_ascii_case(name));
+        if inside {
+            out.push(' ');
+            out.push_str(line.split_once(':').map(|(_, v)| v).unwrap_or_default());
+        }
+    }
+    out.to_lowercase()
+}
+
+/// Ein Suchschlüssel (RFC 3501 6.4.4), so weit Franko ihn braucht.
+enum Key {
+    All,
+    Uids(Vec<std::ops::RangeInclusive<u32>>),
+    Header(&'static str, String),
+    Text(String),
+    Body(String),
+    Flag(String, bool),
+    Or(Box<Key>, Box<Key>),
+    Not(Box<Key>),
+    And(Vec<Key>),
+}
+
+impl Key {
+    fn matches(&self, m: &super::mailstore::MockMessage) -> bool {
+        let has_flag = |f: &str| m.flags.iter().any(|x| x.eq_ignore_ascii_case(f));
+        match self {
+            Key::All => true,
+            Key::Uids(set) => in_set(set, m.uid),
+            Key::Header(name, v) => header_value(&m.raw, name).contains(v.as_str()),
+            Key::Text(v) => String::from_utf8_lossy(&m.raw)
+                .to_lowercase()
+                .contains(v.as_str()),
+            Key::Body(v) => {
+                let text = String::from_utf8_lossy(&m.raw);
+                text.split_once("\r\n\r\n")
+                    .is_some_and(|(_, b)| b.to_lowercase().contains(v.as_str()))
+            }
+            Key::Flag(f, set) => has_flag(f) == *set,
+            Key::Or(a, b) => a.matches(m) || b.matches(m),
+            Key::Not(k) => !k.matches(m),
+            Key::And(keys) => keys.iter().all(|k| k.matches(m)),
+        }
+    }
+}
+
+/// Liest einen Schlüssel; `None` bei Unbekanntem.
+fn search_key(args: &mut std::slice::Iter<'_, Vec<u8>>, max: u32) -> Option<Key> {
+    let word = text(args.next()?);
+    let mut value = || args.next().map(|v| text(v).to_lowercase());
+    Some(match word.to_ascii_uppercase().as_str() {
+        "ALL" => Key::All,
+        "UID" => Key::Uids(parse_set(&value()?, max)),
+        "FROM" => Key::Header("from", value()?),
+        "TO" => Key::Header("to", value()?),
+        "CC" => Key::Header("cc", value()?),
+        "SUBJECT" => Key::Header("subject", value()?),
+        "TEXT" => Key::Text(value()?),
+        "BODY" => Key::Body(value()?),
+        "UNSEEN" => Key::Flag("\\Seen".into(), false),
+        "SEEN" => Key::Flag("\\Seen".into(), true),
+        "FLAGGED" => Key::Flag("\\Flagged".into(), true),
+        "OR" => {
+            let a = search_key(args, max)?;
+            let b = search_key(args, max)?;
+            Key::Or(Box::new(a), Box::new(b))
+        }
+        "NOT" => Key::Not(Box::new(search_key(args, max)?)),
+        n if n.chars().next().is_some_and(|c| c.is_ascii_digit()) => {
+            // Sequenznummern: Franko sucht nur per UID; als UID-Menge gelesen genügt das.
+            Key::Uids(parse_set(&word, max))
+        }
+        _ => return None,
+    })
+}
+
+/// `UID SEARCH [RETURN (…)] [CHARSET x] Schlüssel…`; mit ESEARCH-Antwort, wenn verlangt.
+async fn search(c: &mut Conn, tag: &str, args: &[Vec<u8>]) -> io::Result<()> {
+    let Some(sel) = c.selected.clone() else {
+        return c.finish(tag, "BAD Kein Ordner gewählt").await;
+    };
+    let mut it = args.iter();
+    let mut esearch = false;
+    let mut keys = Vec::new();
+    let max = {
+        let store = c.shared.store();
+        store.folder(&sel).map_or(0, |f| f.max_uid())
+    };
+    let mut rest = it.clone();
+    while let Some(a) = rest.next() {
+        let w = text(a).to_ascii_uppercase();
+        if w == "RETURN" {
+            if !c.cfg.esearch {
+                return c.finish(tag, "BAD ESEARCH unbekannt").await;
+            }
+            esearch = true;
+            rest.next();
+            it = rest.clone();
+        } else if w == "CHARSET" {
+            if !rest
+                .next()
+                .is_some_and(|cs| text(cs).eq_ignore_ascii_case("UTF-8"))
+            {
+                return c
+                    .finish(tag, "NO [BADCHARSET (UTF-8)] Zeichensatz unbekannt")
+                    .await;
+            }
+            it = rest.clone();
+        } else {
+            break;
+        }
+    }
+    while it.len() > 0 {
+        match search_key(&mut it, max) {
+            Some(k) => keys.push(k),
+            None => return c.finish(tag, "BAD Suchschlüssel unbekannt").await,
+        }
+    }
+    let key = Key::And(keys);
+    let uids: Vec<u32> = {
+        let store = c.shared.store();
+        let f = store.folder(&sel).expect("gewählt");
+        f.messages
+            .iter()
+            .filter(|m| key.matches(m))
+            .map(|m| m.uid)
+            .collect()
+    };
+    let line = if esearch {
+        let mut l = format!("* ESEARCH (TAG \"{tag}\") UID");
+        if !uids.is_empty() {
+            l.push_str(&format!(" ALL {}", uid_set(&uids)));
+        }
+        l
+    } else {
+        let mut l = String::from("* SEARCH");
+        for u in &uids {
+            l.push_str(&format!(" {u}"));
+        }
+        l
+    };
+    c.send(&format!("{line}\r\n")).await?;
+    c.finish(tag, "OK SEARCH erledigt").await
+}
+
 /// Zahl nach einem Schlüsselwort, z. B. `CHANGEDSINCE 7`.
 fn number_after(text: &str, key: &str) -> Option<u64> {
     let start = text.find(key)? + key.len();
@@ -115,32 +274,7 @@ pub(super) async fn mailbox(
             }
         }
         "UID FETCH" => fetch(c, tag, &arg(0), &rest(1)).await,
-        "UID SEARCH" => {
-            let Some(sel) = c.selected.clone() else {
-                return c.finish(tag, "BAD Kein Ordner gewählt").await;
-            };
-            let query = rest(0).to_ascii_uppercase();
-            let uids: Vec<String> = {
-                let store = c.shared.store();
-                let f = store.folder(&sel).expect("gewählt");
-                let set = query
-                    .strip_prefix("UID ")
-                    .map(|s| parse_set(s.trim(), f.max_uid()));
-                f.messages
-                    .iter()
-                    .filter(|m| set.as_ref().is_none_or(|s| in_set(s, m.uid)))
-                    .map(|m| m.uid.to_string())
-                    .collect()
-            };
-            let mut line = String::from("* SEARCH");
-            for u in uids {
-                line.push(' ');
-                line.push_str(&u);
-            }
-            line.push_str("\r\n");
-            c.send(&line).await?;
-            c.finish(tag, "OK SEARCH erledigt").await
-        }
+        "UID SEARCH" => search(c, tag, args).await,
         "UID STORE" => store(c, tag, &arg(0), &arg(1), &rest(2)).await,
         "APPEND" => append(c, tag, args).await,
         "NOTIFY" => {

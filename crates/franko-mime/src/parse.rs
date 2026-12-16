@@ -184,6 +184,34 @@ fn mime_of(part: &MessagePart<'_>) -> String {
     }
 }
 
+/// Ist die Mail verschlüsselt (PGP/MIME, S/MIME oder Inline-PGP)? Solche Inhalte kommen nicht in
+/// den Suchindex (M09): Ihr Klartext gehört nicht unverschlüsselt auf die Festplatte, und der
+/// Geheimtext taugt nicht zum Suchen.
+pub fn is_encrypted(raw: &[u8]) -> bool {
+    let Some(msg) = MessageParser::new().parse(raw) else {
+        return false;
+    };
+    let root = msg.root();
+    if let Some(ct) = root.content_type() {
+        let sub = ct.subtype().unwrap_or_default().to_ascii_lowercase();
+        let kind = ct.ctype().to_ascii_lowercase();
+        if kind == "multipart" && sub == "encrypted" {
+            return true;
+        }
+        if kind == "application" && (sub == "pkcs7-mime" || sub == "x-pkcs7-mime") {
+            // Nur signiert (`smime-type=signed-data`) ist lesbar; alles andere ist verschlüsselt.
+            let signed = ct
+                .attribute("smime-type")
+                .is_some_and(|t| t.eq_ignore_ascii_case("signed-data"));
+            return !signed;
+        }
+    }
+    root.text_body().any(|part| {
+        part.text()
+            .is_some_and(|t| t.trim_start().starts_with("-----BEGIN PGP MESSAGE-----"))
+    })
+}
+
 /// Name für Anhänge ohne Dateinamen: Betreff bei Mails, sonst „Anhang N“ mit Endung.
 fn default_name(part: &MessagePart<'_>, nested: Option<&ParsedMail>, index: usize) -> String {
     if let Some(mail) = nested {
@@ -238,6 +266,32 @@ pub fn sanitize_file_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encrypted_mails_are_recognized() {
+        let head = "From: a@example.org\r\nSubject: Geheim\r\nMIME-Version: 1.0\r\n";
+        let pgp_mime = format!(
+            "{head}Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; \
+             boundary=b\r\n\r\n--b\r\nContent-Type: application/pgp-encrypted\r\n\r\n\
+             Version: 1\r\n--b\r\nContent-Type: application/octet-stream\r\n\r\n\
+             -----BEGIN PGP MESSAGE-----\r\nxx\r\n-----END PGP MESSAGE-----\r\n--b--\r\n"
+        );
+        assert!(is_encrypted(pgp_mime.as_bytes()));
+        let smime = format!(
+            "{head}Content-Type: application/pkcs7-mime; smime-type=enveloped-data; \
+             name=smime.p7m\r\nContent-Transfer-Encoding: base64\r\n\r\nMIAGCSqG\r\n"
+        );
+        assert!(is_encrypted(smime.as_bytes()));
+        let signed_only = smime.replace("enveloped-data", "signed-data");
+        assert!(!is_encrypted(signed_only.as_bytes()));
+        let inline = format!(
+            "{head}Content-Type: text/plain\r\n\r\n-----BEGIN PGP MESSAGE-----\r\nxx\r\n\
+             -----END PGP MESSAGE-----\r\n"
+        );
+        assert!(is_encrypted(inline.as_bytes()));
+        let plain = format!("{head}Content-Type: text/plain\r\n\r\nHallo Größe\r\n");
+        assert!(!is_encrypted(plain.as_bytes()));
+    }
 
     #[test]
     fn simple_mail() {

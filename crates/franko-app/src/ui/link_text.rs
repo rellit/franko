@@ -71,6 +71,51 @@ impl<'a, Message> LinkText<'a, Message> {
         }
     }
 
+    /// Hebt Bereiche hervor (Suchtreffer): Byte-Bereiche im ganzen Text, an Zeichengrenzen.
+    pub fn mark(mut self, marks: &[std::ops::Range<usize>], background: Color) -> Self {
+        if marks.is_empty() {
+            return self;
+        }
+        let mut hasher = DefaultHasher::new();
+        self.hash.hash(&mut hasher);
+        let mut out = Vec::with_capacity(self.spans.len() + 2 * marks.len());
+        let mut start = 0;
+        for span in std::mem::take(&mut self.spans) {
+            let len = span.text.len();
+            let end = start + len;
+            let mut cuts = vec![0, len];
+            for m in marks {
+                for at in [m.start, m.end] {
+                    if at > start && at < end {
+                        cuts.push(at - start);
+                    }
+                }
+            }
+            cuts.sort_unstable();
+            cuts.dedup();
+            for w in cuts.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let mut piece = span.clone();
+                piece.text = match &span.text {
+                    std::borrow::Cow::Borrowed(t) => std::borrow::Cow::Borrowed(&t[a..b]),
+                    std::borrow::Cow::Owned(t) => std::borrow::Cow::Owned(t[a..b].to_owned()),
+                };
+                if marks
+                    .iter()
+                    .any(|m| m.start <= start + a && start + b <= m.end)
+                {
+                    (start + a, start + b).hash(&mut hasher);
+                    piece = piece.background(background);
+                }
+                out.push(piece);
+            }
+            start = end;
+        }
+        self.spans = out;
+        self.hash = hasher.finish();
+        self
+    }
+
     fn link_at(&self, state: &State, point: Point) -> Option<usize> {
         let span = state.paragraph.hit_span(point)?;
         self.spans.get(span)?.link.as_ref().map(|_| span)
@@ -155,6 +200,22 @@ impl<Message> Widget<Message, Theme, Renderer> for LinkText<'_, Message> {
         let translation = bounds.position() - Point::ORIGIN;
         let line_height = LineHeight::default().to_absolute(Pixels(self.size)).0;
         let baseline = self.size + (line_height - self.size) / 2.0;
+        // Hervorhebungen hinter dem Text.
+        for (index, span) in self.spans.iter().enumerate() {
+            let Some(highlight) = span.highlight else {
+                continue;
+            };
+            for region in state.paragraph.span_bounds(index) {
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle::new(region.position() + translation, region.size()),
+                        border: highlight.border,
+                        ..renderer::Quad::default()
+                    },
+                    highlight.background,
+                );
+            }
+        }
         for (index, span) in self.spans.iter().enumerate() {
             if span.link.is_none() {
                 continue;

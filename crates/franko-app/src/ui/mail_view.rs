@@ -41,6 +41,8 @@ pub struct MailCtx<'a> {
     pub nav: Option<(bool, bool)>,
     /// Text in fester Zeichenbreite (Einstellung).
     pub monospace: bool,
+    /// Suchbegriffe zum Hervorheben (M09; leer: keine).
+    pub needles: &'a [String],
 }
 
 /// Scroll-ID des Inhalts.
@@ -82,7 +84,7 @@ pub fn view<'a>(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "(kein Betreff)".to_owned());
     let mut title = row![
-        ui.text(subject, scale.preview_subject, p.text)
+        ui.marked(&subject, ctx.needles, scale.preview_subject, p.text)
             .width(Length::Fill)
     ]
     .spacing(ui.gap(2))
@@ -424,8 +426,9 @@ fn blocks<'a>(
     blocks: &'a [Block],
     pane: Pane,
     monospace: bool,
+    needles: &[String],
 ) -> Element<'a, Message> {
-    text_blocks(ui, blocks, monospace, move |target| {
+    text_blocks(ui, blocks, monospace, needles, move |target| {
         Message::Reader(pane, ReaderMsg::Hover(target))
     })
 }
@@ -434,6 +437,7 @@ fn text_blocks<'a>(
     ui: Ui<'a>,
     blocks: &'a [Block],
     monospace: bool,
+    needles: &[String],
     hover: impl Fn(Option<String>) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
     let p = ui.p;
@@ -454,6 +458,16 @@ fn text_blocks<'a>(
             Message::OpenLink,
             hover,
         );
+        // Suchtreffer hervorheben (M09).
+        let text = if needles.is_empty() {
+            text
+        } else {
+            let plain: String = block.spans.iter().map(|(t, _)| t.as_str()).collect();
+            text.mark(
+                &franko_store::search::highlight(&plain, needles),
+                p.warning_background,
+            )
+        };
         if block.depth == 0 {
             col = col.push(text);
         } else {
@@ -485,7 +499,7 @@ fn body<'a>(
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
-    let mut col = column![blocks(ui, &l.body, pane, ctx.monospace)].spacing(ui.gap(4));
+    let mut col = column![blocks(ui, &l.body, pane, ctx.monospace, ctx.needles)].spacing(ui.gap(4));
     for (i, embedded) in l.mail.embedded.iter().enumerate() {
         let open = reader.expanded.contains(&i);
         let mail = &embedded.mail;
@@ -533,6 +547,7 @@ fn body<'a>(
                             l.embedded.get(i).map_or(&[][..], Vec::as_slice),
                             pane,
                             ctx.monospace,
+                            ctx.needles,
                         ),
                     ]
                     .spacing(ui.gap(2)),
@@ -781,7 +796,7 @@ pub fn conversation<'a>(
             .spacing(ui.gap(2))
             .align_y(Alignment::Start);
             let body: Element<'a, Message> = match &mail.state {
-                MailState::Ready(l) => text_blocks(ui, &l.body, false, |target| {
+                MailState::Ready(l) => text_blocks(ui, &l.body, false, &[], |target| {
                     Message::Thread(ThreadMsg::Hover(target))
                 }),
                 MailState::Loading => ui

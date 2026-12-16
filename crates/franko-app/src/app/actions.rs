@@ -658,12 +658,11 @@ impl Franko {
                 self.focus = Area::List;
                 Task::none()
             }
-            // Verfassen (M10) und Suche (M09) folgen.
-            Command::NewMail
-            | Command::Reply
-            | Command::ReplyAll
-            | Command::Forward
-            | Command::Search => Task::none(),
+            Command::Search => self.search_update(super::SearchMsg::Focus),
+            // Verfassen folgt mit M10.
+            Command::NewMail | Command::Reply | Command::ReplyAll | Command::Forward => {
+                Task::none()
+            }
             other => match other.move_button() {
                 Some(n) => {
                     let index = self.settings.toolbar.visible().nth(n).map(|(i, _)| i);
