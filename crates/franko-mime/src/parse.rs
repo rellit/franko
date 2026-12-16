@@ -1,5 +1,6 @@
 //! Eine Mail für die Anzeige zerlegen: Kopf, Text, Anhänge, eingebettete Mails.
 
+use franko_core::i18n::trf;
 use mail_parser::{MessageParser, MessagePart, MessageRef, PartKind};
 
 use crate::header::{Mailbox, decode_bytes};
@@ -220,7 +221,7 @@ fn default_name(part: &MessagePart<'_>, nested: Option<&ParsedMail>, index: usiz
             .as_deref()
             .map(sanitize_file_name)
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("Nachricht {}", index + 1));
+            .unwrap_or_else(|| trf("Nachricht {n}", &[("n", &(index + 1))]));
         return format!("{subject}.eml");
     }
     let ext = match mime_of(part).as_str() {
@@ -233,7 +234,7 @@ fn default_name(part: &MessagePart<'_>, nested: Option<&ParsedMail>, index: usiz
         "image/gif" => ".gif",
         _ => "",
     };
-    format!("Anhang {}{ext}", index + 1)
+    format!("{}{ext}", trf("Anhang {n}", &[("n", &(index + 1))]))
 }
 
 /// Macht einen Text zum gültigen Dateinamen auf allen Plattformen.

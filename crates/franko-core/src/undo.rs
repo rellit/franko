@@ -81,10 +81,11 @@ impl<T> UndoStack<T> {
 
 /// Text der Hinweisleiste: „3 Nachrichten nach Archiv verschoben“.
 pub fn message_count(n: usize) -> String {
+    use crate::i18n::{number, tr, trf};
     if n == 1 {
-        "1 Nachricht".to_owned()
+        tr("1 Nachricht").to_owned()
     } else {
-        format!("{n} Nachrichten")
+        trf("{n} Nachrichten", &[("n", &number(n as u64))])
     }
 }
 

@@ -1,12 +1,15 @@
 //! Tastenkürzel (M08): Befehle mit Standard-Kürzeln laut Konzept, frei belegbar über
 //! `[keys]` in `settings.toml` (nur Abweichungen werden gespeichert). Kürzel werden wie in der
 //! Anwenderhilfe geschrieben: `Strg+Shift+R`, `Alt+1`, `Entf`, `Shift+Entf`. „Strg“ steht auf dem
-//! Mac für Cmd.
+//! Mac für Cmd. In der englischen Oberfläche heißen die Tasten wie in der englischen Hilfe
+//! (`Ctrl+Shift+R`, `Del`).
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+
+use crate::i18n::{Lang, current};
 
 /// Befehle, die ein Tastenkürzel haben.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -118,8 +121,8 @@ const NAMED: &[(&str, &[&str])] = &[
     ("Leertaste", &["space", "leertaste", "leer"]),
     ("Pos1", &["home", "pos1"]),
     ("Ende", &["end", "ende"]),
-    ("Bild↑", &["pageup", "bild↑", "bildauf"]),
-    ("Bild↓", &["pagedown", "bild↓", "bildab"]),
+    ("Bild↑", &["pageup", "page up", "bild↑", "bildauf"]),
+    ("Bild↓", &["pagedown", "page down", "bild↓", "bildab"]),
     ("↑", &["up", "↑", "arrowup"]),
     ("↓", &["down", "↓", "arrowdown"]),
     ("←", &["left", "←", "arrowleft"]),
@@ -172,18 +175,49 @@ impl Shortcut {
     }
 }
 
-impl fmt::Display for Shortcut {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+/// Englische Namen der Tasten, die im Deutschen anders heißen (englische Hilfe).
+const ENGLISH: &[(&str, &str)] = &[
+    ("Entf", "Del"),
+    ("Rückschritt", "Backspace"),
+    ("Leertaste", "Space"),
+    ("Pos1", "Home"),
+    ("Ende", "End"),
+    ("Bild↑", "Page Up"),
+    ("Bild↓", "Page Down"),
+];
+
+impl Shortcut {
+    /// Schreibweise in der Oberfläche einer Sprache: `Strg+Entf` bzw. `Ctrl+Del`.
+    pub fn label_in(&self, lang: Lang) -> String {
+        let mut out = String::new();
         if self.command {
-            f.write_str("Strg+")?;
+            out.push_str(match lang {
+                Lang::De => "Strg+",
+                Lang::En => "Ctrl+",
+            });
         }
         if self.alt {
-            f.write_str("Alt+")?;
+            out.push_str("Alt+");
         }
         if self.shift {
-            f.write_str("Shift+")?;
+            out.push_str("Shift+");
         }
-        f.write_str(&self.key)
+        let key = match lang {
+            Lang::De => None,
+            Lang::En => ENGLISH
+                .iter()
+                .find(|(de, _)| *de == self.key)
+                .map(|(_, en)| *en),
+        };
+        out.push_str(key.unwrap_or(&self.key));
+        out
+    }
+}
+
+/// In der Sprache der Oberfläche ([`Shortcut::label_in`]).
+impl fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.label_in(current()))
     }
 }
 
@@ -263,6 +297,26 @@ mod tests {
         }
         for bad in ["", "Hyper+A", "Strg+", "F99", "AB"] {
             assert_eq!(Shortcut::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn english_names_like_the_english_help() {
+        for (text, de, en) in [
+            ("Strg+Shift+R", "Strg+Shift+R", "Ctrl+Shift+R"),
+            ("Shift+Entf", "Shift+Entf", "Shift+Del"),
+            ("Alt+1", "Alt+1", "Alt+1"),
+            ("Pos1", "Pos1", "Home"),
+            ("Strg+Bild↓", "Strg+Bild↓", "Ctrl+Page Down"),
+            ("Leertaste", "Leertaste", "Space"),
+            ("Rückschritt", "Rückschritt", "Backspace"),
+            ("Esc", "Esc", "Esc"),
+        ] {
+            let s = Shortcut::parse(text).unwrap();
+            assert_eq!(s.label_in(Lang::De), de, "{text}");
+            assert_eq!(s.label_in(Lang::En), en, "{text}");
+            // Was die englische Oberfläche zeigt, lässt sich auch wieder eingeben.
+            assert_eq!(Shortcut::parse(&s.label_in(Lang::En)), Some(s), "{text}");
         }
     }
 

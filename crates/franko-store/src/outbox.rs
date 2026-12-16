@@ -81,7 +81,8 @@ pub struct KnownAddress {
 }
 
 /// Meldung für Mails, deren Versand mitten drin abbrach (Absturz): Ob sie angekommen sind, weiß
-/// niemand; automatisch erneut senden könnte sie doppelt zustellen.
+/// niemand; automatisch erneut senden könnte sie doppelt zustellen. Gespeichert wird sie wie die
+/// übrigen Versandfehler in der Sprache der Oberfläche.
 pub const INTERRUPTED: &str = "Versand unterbrochen – unklar, ob die Mail angekommen ist. Prüfe es und sende sie bei Bedarf erneut.";
 
 impl Store {
@@ -276,7 +277,7 @@ impl Store {
     pub fn outbox_recover(&self) -> Result<usize> {
         Ok(self.conn().execute(
             "UPDATE outbox SET sending = 0, permanent = 1, error = ?1 WHERE sending = 1",
-            [INTERRUPTED],
+            [franko_core::i18n::tr(INTERRUPTED)],
         )?)
     }
 

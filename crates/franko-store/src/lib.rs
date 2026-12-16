@@ -24,20 +24,22 @@ pub use moves::Moved;
 pub use outbox::{DraftFile, INTERRUPTED, KnownAddress, NewOutgoing, OutboxItem, OutboxSummary};
 
 use blob::Blobs;
+use franko_core::i18n::{tr, trf};
 use model::has_flag;
 
 /// Fehler des Caches. Enthält nie Mail-Inhalte.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("Cache-Datenbank: {0}")]
+    #[error("{}", trf("Cache-Datenbank: {error}", &[("error", .0)]))]
     Sql(#[from] rusqlite::Error),
-    #[error("Cache-Dateien: {0}")]
+    #[error("{}", trf("Cache-Dateien: {error}", &[("error", .0)]))]
     Io(#[from] std::io::Error),
-    #[error(
-        "Der Cache stammt von einer neueren Franko-Version (Schema {found}, unterstützt {supported})"
-    )]
+    #[error("{}", trf(
+        "Der Cache stammt von einer neueren Franko-Version (Schema {found}, unterstützt {supported})",
+        &[("found", .found), ("supported", .supported)]
+    ))]
     TooNew { found: i64, supported: i64 },
-    #[error("Eintrag der Warteschlange unlesbar")]
+    #[error("{}", tr("Eintrag der Warteschlange unlesbar"))]
     BadAction,
 }
 

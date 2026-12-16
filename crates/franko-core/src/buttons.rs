@@ -39,7 +39,8 @@ pub struct MoveButton {
 impl Default for MoveButton {
     fn default() -> Self {
         Self {
-            label: "Später".into(),
+            // Vorschlag für einen neuen Knopf, danach Daten des Nutzers.
+            label: crate::i18n::tr("Später").into(),
             icon: "folder".into(),
             target: ButtonTarget::Inbox,
             copy: false,

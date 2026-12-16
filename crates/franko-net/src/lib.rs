@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use franko_core::account::CertFingerprint;
+use franko_core::i18n::{tr, trf};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
@@ -67,32 +68,41 @@ pub enum Stage {
 
 impl std::fmt::Display for Stage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
+        f.write_str(tr(match self {
             Stage::Connect => "Verbindungsaufbau",
             Stage::Tls => "TLS-Handshake",
             Stage::Response => "Warten auf den Server",
-        })
+        }))
     }
 }
 
 /// Fehler beim Verbinden. Die Texte sind für Menschen geschrieben und landen so im Dialog.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum NetError {
-    #[error("Server „{host}“ nicht gefunden ({detail})")]
+    #[error("{}", trf(
+        "Server „{host}“ nicht gefunden ({detail})",
+        &[("host", .host), ("detail", .detail)]
+    ))]
     Dns { host: String, detail: String },
-    #[error("Keine Verbindung zu {host}, Port {port} ({detail})")]
+    #[error("{}", trf(
+        "Keine Verbindung zu {host}, Port {port} ({detail})",
+        &[("host", .host), ("port", .port), ("detail", .detail)]
+    ))]
     Tcp {
         host: String,
         port: u16,
         detail: String,
     },
-    #[error("Zeitüberschreitung beim {0}")]
+    #[error("{}", trf("Zeitüberschreitung beim {stage}", &[("stage", .0)]))]
     Timeout(Stage),
-    #[error("TLS-Verbindung fehlgeschlagen ({0})")]
+    #[error("{}", trf("TLS-Verbindung fehlgeschlagen ({detail})", &[("detail", .0)]))]
     Tls(String),
-    #[error("Zertifikat nicht vertrauenswürdig: {}", .0.problem)]
+    #[error("{}", trf(
+        "Zertifikat nicht vertrauenswürdig: {problem}",
+        &[("problem", &.0.problem)]
+    ))]
     Untrusted(Box<CertInfo>),
-    #[error("Verbindung unterbrochen ({0})")]
+    #[error("{}", trf("Verbindung unterbrochen ({detail})", &[("detail", .0)]))]
     Io(String),
 }
 
@@ -118,7 +128,7 @@ pub async fn connect_tcp(host: &str, port: u16, timeouts: Timeouts) -> Result<Tc
     if addrs.is_empty() {
         return Err(NetError::Dns {
             host: host.to_owned(),
-            detail: "keine Adresse".into(),
+            detail: tr("keine Adresse").into(),
         });
     }
     let mut last = None;
@@ -130,7 +140,7 @@ pub async fn connect_tcp(host: &str, port: u16, timeouts: Timeouts) -> Result<Tc
                 return Ok(stream);
             }
             Ok(Err(e)) => last = Some(e.kind().to_string()),
-            Err(_) => last = Some("Zeitüberschreitung".into()),
+            Err(_) => last = Some(tr("Zeitüberschreitung").into()),
         }
     }
     Err(NetError::Tcp {
@@ -181,7 +191,7 @@ pub(crate) async fn tls_handshake(
         .with_custom_certificate_verifier(Arc::new(verifier))
         .with_no_client_auth();
     let name = ServerName::try_from(host.to_owned())
-        .map_err(|_| NetError::Tls(format!("ungültiger Servername „{host}“")))?;
+        .map_err(|_| NetError::Tls(trf("ungültiger Servername „{host}“", &[("host", &host)])))?;
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
     match tokio::time::timeout(timeouts.tls, connector.connect(name, tcp)).await {
         Err(_) => Err(NetError::Timeout(Stage::Tls)),

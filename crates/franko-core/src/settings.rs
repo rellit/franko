@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::external::{Approved, ExternalContent};
 
 use crate::account::{Account, AccountId};
+use crate::i18n::trf;
 
 /// Aktuelle Version des Dateiformats.
 pub const SETTINGS_VERSION: u32 = 1;
@@ -16,13 +17,17 @@ pub const SETTINGS_VERSION: u32 = 1;
 /// Fehler beim Lesen oder Schreiben der Einstellungen.
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-    #[error("Einstellungsdatei ist kein gültiges TOML: {0}")]
+    #[error("{}", trf("Einstellungsdatei ist kein gültiges TOML: {error}", &[("error", .0)]))]
     Parse(#[from] toml::de::Error),
-    #[error("Einstellungen lassen sich nicht als TOML schreiben: {0}")]
+    #[error("{}", trf(
+        "Einstellungen lassen sich nicht als TOML schreiben: {error}",
+        &[("error", .0)]
+    ))]
     Serialize(#[from] toml::ser::Error),
-    #[error(
-        "Einstellungsdatei hat Version {found}, diese Franko-Version kennt nur bis {supported}"
-    )]
+    #[error("{}", trf(
+        "Einstellungsdatei hat Version {found}, diese Franko-Version kennt nur bis {supported}",
+        &[("found", .found), ("supported", .supported)]
+    ))]
     TooNew { found: u32, supported: u32 },
 }
 

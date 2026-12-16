@@ -314,3 +314,11 @@ async fn offline_is_transient_missing_confirmation_is_not() {
     assert!(err.is_permanent(), "nicht von selbst erneut senden");
     assert_eq!(dropping.messages().len(), 1);
 }
+
+#[test]
+fn megabytes_with_the_decimal_mark_of_the_language() {
+    use franko_core::i18n::Lang;
+    assert_eq!(crate::megabytes_in(Lang::De, 2_500_000), "2,5");
+    assert_eq!(crate::megabytes_in(Lang::En, 2_500_000), "2.5");
+    assert_eq!(crate::megabytes_in(Lang::En, 25_000_000), "25");
+}

@@ -3,6 +3,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use franko_core::account::{AuthMethod, Security, ServerConfig};
+use franko_core::i18n::{tr, trf};
 use franko_core::sasl::{
     self, ChannelBinding, Mechanism, SaslExchange, ScramError, SelectContext, ServerOffer,
 };
@@ -98,7 +99,7 @@ impl Session {
         let greeting = s.read().await?;
         let status = match (greeting.kind(), greeting.status()) {
             (Kind::Untagged, Some(status)) => status,
-            _ => return Err(ImapError::Protocol("keine IMAP-Begrüßung".into())),
+            _ => return Err(ImapError::Protocol(tr("keine IMAP-Begrüßung").into())),
         };
         match status.status {
             Status::Ok => {}
@@ -110,7 +111,7 @@ impl Session {
             }
             Status::Bye => return Err(ImapError::Bye(status.text)),
             Status::No | Status::Bad => {
-                return Err(ImapError::Protocol("Begrüßung mit Fehlerstatus".into()));
+                return Err(ImapError::Protocol(tr("Begrüßung mit Fehlerstatus").into()));
             }
         }
         if let Some(caps) = greeting.capabilities() {
@@ -141,7 +142,7 @@ impl Session {
         if self.framer.buffered() > 0 {
             // Was vor dem Handshake im Klartext nachkam, könnte eingeschleust sein (CVE-2011-0411).
             return Err(ImapError::Protocol(
-                "Daten nach STARTTLS vor dem TLS-Handshake".into(),
+                tr("Daten nach STARTTLS vor dem TLS-Handshake").into(),
             ));
         }
         let stream = self.stream.take().ok_or(ImapError::Closed)?;
@@ -265,7 +266,7 @@ impl Session {
     fn complete(&mut self, r: &Response) -> Result<StatusLine, ImapError> {
         let status = r
             .status()
-            .ok_or_else(|| ImapError::Protocol("Abschluss ohne Status".into()))?;
+            .ok_or_else(|| ImapError::Protocol(tr("Abschluss ohne Status").into()))?;
         if let Some(caps) = r.capabilities() {
             self.caps = caps;
         }
@@ -534,7 +535,7 @@ impl Session {
                         Vec::new()
                     } else {
                         B64.decode(text)
-                            .map_err(|_| ImapError::Protocol("ungültiges Base64".into()))?
+                            .map_err(|_| ImapError::Protocol(tr("ungültiges Base64").into()))?
                     };
                     match machine.respond(&challenge) {
                         Ok(resp) => {
@@ -586,15 +587,16 @@ impl Session {
                 Err(ImapError::AuthRejected(done.text))
             }
             Status::Bye => Err(ImapError::Bye(done.text)),
-            Status::Bad | Status::PreAuth => {
-                Err(ImapError::Protocol(format!("Anmeldung: {}", done.text)))
-            }
+            Status::Bad | Status::PreAuth => Err(ImapError::Protocol(trf(
+                "Anmeldung: {text}",
+                &[("text", &done.text)],
+            ))),
         }
     }
 }
 
 fn foreign_tag() -> ImapError {
-    ImapError::Protocol("Antwort mit fremdem Tag".into())
+    ImapError::Protocol(tr("Antwort mit fremdem Tag").into())
 }
 
 fn command_name(cmd: &Command) -> String {

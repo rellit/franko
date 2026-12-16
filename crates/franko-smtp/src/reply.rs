@@ -1,5 +1,7 @@
 //! SMTP-Antworten lesen: `250-…` setzt fort, `250 …` beendet (RFC 5321, 4.2).
 
+use franko_core::i18n::tr;
+
 /// Eine vollständige Antwort.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
@@ -38,7 +40,7 @@ impl ReplyReader {
         loop {
             let Some(end) = self.buf.windows(2).position(|w| w == b"\r\n") else {
                 if self.buf.len() > MAX_LINE {
-                    return Err("Antwortzeile zu lang".into());
+                    return Err(tr("Antwortzeile zu lang").into());
                 }
                 return Ok(None);
             };
@@ -48,15 +50,15 @@ impl ReplyReader {
                 .get(..3)
                 .filter(|c| c.bytes().all(|b| b.is_ascii_digit()))
                 .and_then(|c| c.parse::<u16>().ok())
-                .ok_or_else(|| "Antwort ohne Code".to_string())?;
+                .ok_or_else(|| tr("Antwort ohne Code").to_owned())?;
             if self.pending_code.is_some_and(|p| p != code) {
-                return Err("wechselnder Antwortcode".into());
+                return Err(tr("wechselnder Antwortcode").into());
             }
             let sep = line.as_bytes().get(3).copied();
             self.pending
                 .push(line.get(4..).unwrap_or_default().to_owned());
             if self.pending.len() > MAX_LINES {
-                return Err("Antwort zu lang".into());
+                return Err(tr("Antwort zu lang").into());
             }
             match sep {
                 Some(b'-') => self.pending_code = Some(code),
@@ -67,7 +69,7 @@ impl ReplyReader {
                         lines: std::mem::take(&mut self.pending),
                     }));
                 }
-                Some(_) => return Err("ungültiges Trennzeichen".into()),
+                Some(_) => return Err(tr("ungültiges Trennzeichen").into()),
             }
         }
     }

@@ -94,7 +94,11 @@ async fn watch(
                     ended_by_server = true;
                     break;
                 }
-                Kind::Tagged(_) => return Err(ImapError::Protocol("fremdes Tag im IDLE".into())),
+                Kind::Tagged(_) => {
+                    return Err(ImapError::Protocol(
+                        franko_core::i18n::tr("fremdes Tag im IDLE").into(),
+                    ));
+                }
                 _ => forward(&r, tx),
             }
         }

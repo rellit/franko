@@ -13,6 +13,7 @@ use hmac::digest::{Digest, KeyInit};
 use hmac::{Mac, SimpleHmac};
 
 use crate::account::AuthMethod;
+use crate::i18n::{tr, trf};
 use crate::secret::Secret;
 
 /// Ein SASL-Verfahren bzw. der IMAP-`LOGIN`-Befehl.
@@ -124,13 +125,22 @@ const AUTOMATIC_ORDER: [Mechanism; 7] = [
 /// Warum kein Verfahren gewählt werden konnte.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SelectError {
-    #[error("Der Server bietet kein passendes Anmeldeverfahren an")]
+    #[error("{}", tr("Der Server bietet kein passendes Anmeldeverfahren an"))]
     NothingSuitable,
-    #[error("Der Server bietet das gewählte Verfahren {0} nicht an")]
+    #[error("{}", trf(
+        "Der Server bietet das gewählte Verfahren {mechanism} nicht an",
+        &[("mechanism", .0)]
+    ))]
     NotOffered(Mechanism),
-    #[error("{0} braucht Channel Binding, das diese Verbindung nicht liefert (TLS 1.3 nötig)")]
+    #[error("{}", trf(
+        "{mechanism} braucht Channel Binding, das diese Verbindung nicht liefert (TLS 1.3 nötig)",
+        &[("mechanism", .0)]
+    ))]
     NoChannelBinding(Mechanism),
-    #[error("{0} würde das Passwort unverschlüsselt senden")]
+    #[error("{}", trf(
+        "{mechanism} würde das Passwort unverschlüsselt senden",
+        &[("mechanism", .0)]
+    ))]
     CleartextRefused(Mechanism),
 }
 
@@ -223,19 +233,32 @@ impl ChannelBinding {
 /// Fehler im SCRAM-Ablauf.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ScramError {
-    #[error("Server-Nachricht ist kein gültiges SCRAM: {0}")]
+    /// Was fehlt oder nicht passt (deutsch, übersetzt bei der Anzeige).
+    #[error("{}", trf(
+        "Server-Nachricht ist kein gültiges SCRAM: {detail}",
+        &[("detail", &tr(.0))]
+    ))]
     Malformed(&'static str),
-    #[error("Server-Nonce passt nicht zur Client-Nonce")]
+    #[error("{}", tr("Server-Nonce passt nicht zur Client-Nonce"))]
     NonceMismatch,
-    #[error("Iterationszahl {0} liegt außerhalb des erlaubten Bereichs")]
+    #[error("{}", trf(
+        "Iterationszahl {n} liegt außerhalb des erlaubten Bereichs",
+        &[("n", .0)]
+    ))]
     Iterations(u32),
-    #[error("Server meldet Fehler: {0}")]
+    #[error("{}", trf("Server meldet Fehler: {error}", &[("error", .0)]))]
     Server(String),
-    #[error("Server konnte seine Kenntnis des Passworts nicht nachweisen")]
+    #[error(
+        "{}",
+        tr("Server konnte seine Kenntnis des Passworts nicht nachweisen")
+    )]
     ServerSignature,
-    #[error("Passwort oder Benutzername enthält unzulässige Zeichen (SASLprep)")]
+    #[error(
+        "{}",
+        tr("Passwort oder Benutzername enthält unzulässige Zeichen (SASLprep)")
+    )]
     Prep,
-    #[error("Ablauf in falscher Reihenfolge")]
+    #[error("{}", tr("Ablauf in falscher Reihenfolge"))]
     State,
 }
 
@@ -449,9 +472,9 @@ pub fn uses_channel_binding(mechanism: Mechanism) -> bool {
 /// Fehler im SASL-Ablauf.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SaslError {
-    #[error("Unerwartete Rückfrage des Servers bei der Anmeldung")]
+    #[error("{}", tr("Unerwartete Rückfrage des Servers bei der Anmeldung"))]
     Unexpected,
-    #[error("Kein SASL-Verfahren")]
+    #[error("{}", tr("Kein SASL-Verfahren"))]
     NotSasl,
     #[error(transparent)]
     Scram(#[from] ScramError),
