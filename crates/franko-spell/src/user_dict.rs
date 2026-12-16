@@ -107,7 +107,10 @@ mod tests {
         let again = UserDictionary::load(&path).unwrap();
         assert_eq!(again.words().collect::<Vec<_>>(), ["Franko", "imap"]);
         assert!(again.contains("Imap"), "Satzanfang");
-        assert!(!again.contains("franko"), "eingetragen groß, getippt klein: Fehler");
+        assert!(
+            !again.contains("franko"),
+            "eingetragen groß, getippt klein: Fehler"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

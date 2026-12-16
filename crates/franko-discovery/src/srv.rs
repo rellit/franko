@@ -31,7 +31,11 @@ pub fn names(domain: &str, imap: bool) -> [(String, Security); 2] {
 /// Bester Eintrag: niedrigste Priorität, dann höchstes Gewicht. `None`, wenn der Dienst laut DNS
 /// nicht angeboten wird (Ziel „.“) oder es keine Einträge gibt.
 pub fn best(records: &[Record]) -> Option<(String, u16)> {
-    if records.iter().any(|r| r.target == "." || r.target.is_empty()) && records.len() == 1 {
+    if records
+        .iter()
+        .any(|r| r.target == "." || r.target.is_empty())
+        && records.len() == 1
+    {
         return None;
     }
     records

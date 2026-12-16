@@ -220,6 +220,15 @@ pub struct Identity {
     pub editor: EditorMode,
     /// Beim Antworten steht der eigene Text unter dem Zitat (Standard: darüber).
     pub reply_below: bool,
+    /// Signatur für neue Mails (Kennung aus der Liste, `None` = keine).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature_new: Option<String>,
+    /// Signatur für Antworten und Weiterleitungen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature_reply: Option<String>,
+    /// Vorgabesprache der Rechtschreibprüfung (`de-DE`); `None` = Sprache des Systems.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spell_language: Option<String>,
 }
 
 /// Modus des Editors im Verfassen-Fenster.

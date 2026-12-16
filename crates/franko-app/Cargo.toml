@@ -23,6 +23,7 @@ franko-secrets.workspace = true
 franko-store.workspace = true
 franko-mime.workspace = true
 franko-html.workspace = true
+franko-spell.workspace = true
 # Iceds Standard-Features plus SVG, Bilder, Tokio, Advanced. `web-colors` gehört zum Standard und
 # mischt Text wie ein Browser; ohne wirkt Schrift auf hellem Grund dünn und unscharf.
 iced = { workspace = true, features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "x11", "wayland", "svg", "image-without-codecs", "tokio", "advanced"] }

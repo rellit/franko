@@ -127,6 +127,28 @@ pub fn flat_button(p: Palette, radius: f32) -> impl Fn(&Theme, button::Status) -
     }
 }
 
+/// Farbfeld (Kontofarbe): runder Knopf in der Farbe, gewählt mit Ring in Textfarbe.
+pub fn swatch(
+    p: Palette,
+    color: Color,
+    selected: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: Some(Background::Color(color)),
+        text_color: p.on_accent,
+        border: Border {
+            radius: 14.0.into(),
+            width: if selected || matches!(status, button::Status::Hovered) {
+                2.0
+            } else {
+                0.0
+            },
+            color: if selected { p.text } else { p.border },
+        },
+        ..button::Style::default()
+    }
+}
+
 /// Eintrag in einer Navigation (Ordnerleiste, Einstellungen).
 pub fn nav_item(
     p: Palette,

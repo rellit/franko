@@ -44,10 +44,8 @@ impl Franko {
             SignatureMsg::Add => {
                 let list = &mut self.settings.signatures.list;
                 let id = signature::new_id(list);
-                let name = franko_core::i18n::trf(
-                    "Signatur {n}",
-                    &[("n", &(list.len() + 1).to_string())],
-                );
+                let name =
+                    franko_core::i18n::trf("Signatur {n}", &[("n", &(list.len() + 1).to_string())]);
                 list.push(Signature {
                     id: id.clone(),
                     name,

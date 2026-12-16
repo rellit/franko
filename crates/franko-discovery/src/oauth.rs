@@ -96,15 +96,13 @@ fn decode(s: &str) -> String {
     while i < bytes.len() {
         match bytes[i] {
             b'+' => out.push(b' '),
-            b'%' if i + 2 < bytes.len() => {
-                match u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                    Ok(v) => {
-                        out.push(v);
-                        i += 2;
-                    }
-                    Err(_) => out.push(b'%'),
+            b'%' if i + 2 < bytes.len() => match u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                Ok(v) => {
+                    out.push(v);
+                    i += 2;
                 }
-            }
+                Err(_) => out.push(b'%'),
+            },
             b => out.push(b),
         }
         i += 1;
@@ -143,7 +141,11 @@ pub fn authorize_url(
     if let Some(hint) = login_hint {
         pairs.push(("login_hint", hint));
     }
-    let sep = if provider.auth_url.contains('?') { '&' } else { '?' };
+    let sep = if provider.auth_url.contains('?') {
+        '&'
+    } else {
+        '?'
+    };
     format!("{}{sep}{}", provider.auth_url, form(&pairs))
 }
 
@@ -250,7 +252,11 @@ pub async fn loopback() -> Result<(TcpListener, String), Error> {
 }
 
 /// Wartet auf die Weiterleitung des Browsers und liefert den Code.
-pub async fn receive_code(listener: TcpListener, state: &str, wait: Duration) -> Result<String, Error> {
+pub async fn receive_code(
+    listener: TcpListener,
+    state: &str,
+    wait: Duration,
+) -> Result<String, Error> {
     let accept = async {
         loop {
             let (mut socket, _) = listener
@@ -267,7 +273,9 @@ pub async fn receive_code(listener: TcpListener, state: &str, wait: Duration) ->
             // Browser fragen gern nach /favicon.ico; das ist nicht die Weiterleitung.
             if !line.contains('?') {
                 let _ = socket
-                    .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
                     .await;
                 continue;
             }
@@ -312,8 +320,16 @@ mod tests {
 
     #[test]
     fn authorize_url_carries_everything() {
-        let url = authorize_url(&provider(), "http://127.0.0.1:4711/", "st", "ver", Some("a@b.de"));
-        assert!(url.starts_with("https://login.example/authorize?response_type=code&client_id=franko-test"));
+        let url = authorize_url(
+            &provider(),
+            "http://127.0.0.1:4711/",
+            "st",
+            "ver",
+            Some("a@b.de"),
+        );
+        assert!(url.starts_with(
+            "https://login.example/authorize?response_type=code&client_id=franko-test"
+        ));
         assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A4711%2F"));
         assert!(url.contains("scope=imap%20smtp%20send"));
         assert!(url.contains("code_challenge_method=S256"));
@@ -322,8 +338,14 @@ mod tests {
 
     #[test]
     fn redirect_checks_state_and_errors() {
-        assert_eq!(parse_redirect("GET /?code=abc%2F1&state=st HTTP/1.1", "st"), Ok("abc/1".into()));
-        assert_eq!(parse_redirect("GET /?code=abc&state=other HTTP/1.1", "st"), Err(Error::State));
+        assert_eq!(
+            parse_redirect("GET /?code=abc%2F1&state=st HTTP/1.1", "st"),
+            Ok("abc/1".into())
+        );
+        assert_eq!(
+            parse_redirect("GET /?code=abc&state=other HTTP/1.1", "st"),
+            Err(Error::State)
+        );
         assert_eq!(
             parse_redirect("GET /?error=access_denied&state=st HTTP/1.1", "st"),
             Err(Error::Denied("access_denied".into()))
@@ -332,17 +354,33 @@ mod tests {
 
     #[test]
     fn token_responses() {
-        let t = parse_tokens(r#"{"access_token":"A","refresh_token":"R","expires_in":3600}"#, 1000, None).unwrap();
-        assert_eq!((t.access.as_str(), t.refresh.as_deref(), t.expires_at), ("A", Some("R"), Some(4600)));
+        let t = parse_tokens(
+            r#"{"access_token":"A","refresh_token":"R","expires_in":3600}"#,
+            1000,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            (t.access.as_str(), t.refresh.as_deref(), t.expires_at),
+            ("A", Some("R"), Some(4600))
+        );
         assert!(t.expiring(4400, Duration::from_secs(300)));
         assert!(!t.expiring(4000, Duration::from_secs(300)));
-        let renewed = parse_tokens(r#"{"access_token":"B","expires_in":"60"}"#, 0, Some("R")).unwrap();
-        assert_eq!(renewed.refresh.as_deref(), Some("R"), "altes Refresh-Token bleibt");
+        let renewed =
+            parse_tokens(r#"{"access_token":"B","expires_in":"60"}"#, 0, Some("R")).unwrap();
+        assert_eq!(
+            renewed.refresh.as_deref(),
+            Some("R"),
+            "altes Refresh-Token bleibt"
+        );
         assert_eq!(
             parse_tokens(r#"{"error":"invalid_grant"}"#, 0, None),
             Err(Error::Denied("invalid_grant".into()))
         );
-        assert!(!format!("{t:?}").contains("\"A\""), "kein Token im Debug-Text");
+        assert!(
+            !format!("{t:?}").contains("\"A\""),
+            "kein Token im Debug-Text"
+        );
     }
 
     #[test]
@@ -352,18 +390,30 @@ mod tests {
             f,
             "grant_type=authorization_code&code=c%20d&redirect_uri=http%3A%2F%2F127.0.0.1%3A1%2F&client_id=franko-test&code_verifier=v"
         );
-        assert!(refresh_form(&provider(), "R").starts_with("grant_type=refresh_token&refresh_token=R"));
+        assert!(
+            refresh_form(&provider(), "R").starts_with("grant_type=refresh_token&refresh_token=R")
+        );
     }
 
     #[tokio::test]
     async fn loopback_receives_the_code() {
         let (listener, redirect) = loopback().await.unwrap();
-        let port: u16 = redirect.trim_end_matches('/').rsplit(':').next().unwrap().parse().unwrap();
+        let port: u16 = redirect
+            .trim_end_matches('/')
+            .rsplit(':')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
         let waiter = tokio::spawn(receive_code(listener, "st", Duration::from_secs(5)));
         // Erst ein Favicon-Abruf, dann die Weiterleitung.
         for path in ["/favicon.ico", "/?code=xyz&state=st"] {
-            let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-            s.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes()).await.unwrap();
+            let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            s.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
             let mut answer = String::new();
             s.read_to_string(&mut answer).await.unwrap();
             assert!(answer.starts_with("HTTP/1.1"));

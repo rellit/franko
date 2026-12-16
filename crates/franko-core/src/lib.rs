@@ -15,5 +15,6 @@ pub mod roles;
 pub mod sasl;
 pub mod secret;
 pub mod settings;
+pub mod signature;
 pub mod thread;
 pub mod undo;

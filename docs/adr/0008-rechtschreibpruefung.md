@@ -1,6 +1,6 @@
 # 0008 – Rechtschreibprüfung: System-APIs und Hunspell unter Linux
 
-- **Status:** vorgeschlagen – Entscheidungsvorlage; die MPL-2.0-Freigabe für `spellbook` liegt beim Maintainer
+- **Status:** umgesetzt mit Weg L2 (ohne MPL-Freigabe, M11); die MPL-2.0-Freigabe für `spellbook` (L1) liegt weiter beim Maintainer
 - **Datum:** 2026-12-15
 - **Meilenstein:** M01
 
@@ -61,3 +61,14 @@ Bis zur Entscheidung bleibt `deny.toml` unverändert (MPL-2.0 nicht erlaubt).
   `/usr/share/myspell/dicts`, `/usr/local/share/hunspell`; die Anwenderhilfe nennt Pakete wie
   `hunspell-de`.
 - Prüfen läuft außerhalb des UI-Threads; Ergebnisse gehen per Nachricht an den Editor (ADR 0007).
+
+## Umsetzung (M11)
+
+Ohne Freigabe gilt L2: `franko-spell::hunspell` lädt `libhunspell` zur Laufzeit (`libloading`, ISC –
+steckt über wgpu schon im Baum) und sucht die Wörterbücher in den oben genannten Ordnern. Fehlen
+Bibliothek oder Wörterbuch, gibt es keine Sprachen; der Verfassen-Dialog sagt das. Kodierung des
+Wörterbuchs (UTF-8 oder ISO-8859-x) wird beachtet. Der Test „Feher“ → „Fehler“ läuft mit der echten
+Bibliothek und einem kleinen Wörterbuch und wird übersprungen, wenn `libhunspell` fehlt.
+
+Gibt der Maintainer MPL-2.0 für `spellbook` frei, ersetzt ein zweites Backend hinter demselben Trait
+die Bibliothek; Benutzerwörterbuch, Ausklammern und Oberfläche bleiben gleich.

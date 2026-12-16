@@ -85,11 +85,7 @@ pub fn find_dictionaries(dirs: &[PathBuf]) -> Vec<Dictionary> {
         found.sort();
         for dic in found {
             let aff = dic.with_extension("aff");
-            let Some(lang) = dic
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .and_then(lang_tag)
-            else {
+            let Some(lang) = dic.file_stem().and_then(|s| s.to_str()).and_then(lang_tag) else {
                 continue;
             };
             if aff.is_file() && !out.iter().any(|d| d.lang == lang) {
@@ -170,7 +166,10 @@ impl Hunspell {
             // SAFETY: gültiges Handle; die Kodierung gehört Hunspell und lebt so lange wie das
             // Handle, wir kopieren sie sofort.
             let encoding = unsafe {
-                let get = self.lib.get::<Encoding>(b"Hunspell_get_dic_encoding\0").ok()?;
+                let get = self
+                    .lib
+                    .get::<Encoding>(b"Hunspell_get_dic_encoding\0")
+                    .ok()?;
                 let raw = get(ptr);
                 if raw.is_null() {
                     String::new()
@@ -330,7 +329,10 @@ mod tests {
         assert!(h.check_word("de-DE", "Grüße"));
         assert!(!h.check_word("de-DE", "Feher"));
         assert!(h.suggest("de-DE", "Feher").iter().any(|s| s == "Fehler"));
-        assert!(h.check_word("fr-FR", "nimporte"), "ohne Wörterbuch kein Fehler");
+        assert!(
+            h.check_word("fr-FR", "nimporte"),
+            "ohne Wörterbuch kein Fehler"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

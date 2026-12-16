@@ -97,6 +97,40 @@ pub fn insert(body: &str, block: &str, below_quote: bool) -> String {
     }
 }
 
+/// Setzt eine nachträglich gewählte Signatur in einen Text, der noch keine hat.
+///
+/// - Neue Mail und Antwort unter dem Zitat: ans Ende.
+/// - Antwort über dem Zitat: vor das Zitat, also vor die Zeile „… schrieb:“ über dem ersten `>`;
+///   steht der eigene Text noch leer über dem Zitat, wie [`insert`].
+pub fn add(body: &str, block: &str, reply_above: bool) -> String {
+    let at_end = |body: &str| {
+        let own = body.trim_end();
+        if own.is_empty() {
+            format!("\n\n{block}")
+        } else {
+            format!("{own}\n\n{block}")
+        }
+    };
+    if !reply_above {
+        return at_end(body);
+    }
+    if body.starts_with("\n\n") {
+        return insert(body, block, false);
+    }
+    let lines: Vec<&str> = body.split('\n').collect();
+    let Some(quote) = lines.iter().position(|l| l.starts_with('>')) else {
+        return at_end(body);
+    };
+    let start = if quote > 0 && !lines[quote - 1].trim().is_empty() {
+        quote - 1
+    } else {
+        quote
+    };
+    let head = lines[..start].join("\n");
+    let tail = lines[start..].join("\n");
+    format!("{}\n\n{block}\n\n{tail}", head.trim_end_matches('\n'))
+}
+
 /// Tauscht den Block `old` gegen `new` (oder entfernt ihn). `None`, wenn `old` nicht mehr
 /// unverändert im Text steht – dann bleibt alles, wie es ist.
 pub fn swap(body: &str, old: &str, new: Option<&str>) -> Option<String> {
@@ -138,6 +172,25 @@ pub fn new_id(list: &[Signature]) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn add_later_lands_before_the_quote_or_at_the_end() {
+        let block = "-- \nTim";
+        assert_eq!(add("", block, false), "\n\n-- \nTim");
+        assert_eq!(add("Hallo\n\n", block, false), "Hallo\n\n-- \nTim");
+        // Antwort oben, eigener Text schon geschrieben: zwischen Text und „schrieb“-Zeile.
+        assert_eq!(
+            add("Danke!\n\nAm Montag schrieb Anna:\n> Hallo", block, true),
+            "Danke!\n\n-- \nTim\n\nAm Montag schrieb Anna:\n> Hallo"
+        );
+        // Noch nichts getippt: wie beim Öffnen.
+        assert_eq!(
+            add("\n\nAnna schrieb:\n> Hallo", block, true),
+            "\n\n-- \nTim\n\nAnna schrieb:\n> Hallo"
+        );
+        // Kein Zitat (z. B. alles gelöscht): ans Ende.
+        assert_eq!(add("Nur Text", block, true), "Nur Text\n\n-- \nTim");
+    }
+
     fn sig(text: &str) -> Signature {
         Signature {
             id: "a".into(),
@@ -169,7 +222,8 @@ mod tests {
 
     #[test]
     fn swap_keeps_own_text() {
-        let body = "Hallo Anna,\n\nbis morgen!\n\n-- \nTim Privat\n\nAm Montag schrieb Anna:\n> Hallo";
+        let body =
+            "Hallo Anna,\n\nbis morgen!\n\n-- \nTim Privat\n\nAm Montag schrieb Anna:\n> Hallo";
         assert_eq!(
             swap(body, "-- \nTim Privat", Some("-- \nTim Büro")).as_deref(),
             Some("Hallo Anna,\n\nbis morgen!\n\n-- \nTim Büro\n\nAm Montag schrieb Anna:\n> Hallo")
@@ -180,12 +234,19 @@ mod tests {
     fn changed_signature_stays() {
         let body = "Text\n\n-- \nTim Privat, jetzt mit Handy";
         assert_eq!(swap(body, "-- \nTim Privat", Some("-- \nTim Büro")), None);
-        assert_eq!(swap("Text\n\n-- \nTim", "-- \nTi", Some("x")), None, "nur ganze Zeilen");
+        assert_eq!(
+            swap("Text\n\n-- \nTim", "-- \nTi", Some("x")),
+            None,
+            "nur ganze Zeilen"
+        );
     }
 
     #[test]
     fn swap_to_none_removes_block_and_blank_lines() {
-        assert_eq!(swap("Text\n\n-- \nTim", "-- \nTim", None).as_deref(), Some("Text"));
+        assert_eq!(
+            swap("Text\n\n-- \nTim", "-- \nTim", None).as_deref(),
+            Some("Text")
+        );
         assert_eq!(
             swap("\n\n-- \nTim\n\nZitat", "-- \nTim", None).as_deref(),
             Some("\n\nZitat")
@@ -201,7 +262,10 @@ mod tests {
         let text = toml::to_string(&s).unwrap();
         assert!(text.contains("[[signature]]"), "{text}");
         assert_eq!(toml::from_str::<Signatures>(&text).unwrap(), s);
-        assert!(toml::from_str::<Signatures>("").unwrap().separator, "Trennzeile ist Standard");
+        assert!(
+            toml::from_str::<Signatures>("").unwrap().separator,
+            "Trennzeile ist Standard"
+        );
         assert_eq!(s.block(Some("a")).as_deref(), Some("Tim"));
         assert_eq!(s.block(None), None);
     }

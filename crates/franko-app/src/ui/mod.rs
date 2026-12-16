@@ -1,18 +1,23 @@
 //! Ansichten der Fenster.
 
 pub mod account_window;
+pub mod compose_highlight;
 pub mod compose_window;
+pub mod contacts_page;
+pub mod controls;
 pub mod focus;
 pub mod html_view;
+pub mod identities;
 pub mod link_text;
 pub mod mail_view;
 pub mod main_window;
 pub mod markdown;
 pub mod menu_button;
-pub mod scroll_grip;
 pub mod passwords_window;
 pub mod roles_page;
+pub mod scroll_grip;
 pub mod settings_window;
+pub mod signatures_page;
 pub mod style;
 pub mod toolbar_page;
 pub mod virtual_list;
@@ -99,6 +104,17 @@ impl Ui<'_> {
             .width(1)
             .height(Length::Fill)
             .style(style::fill(self.p.border))
+    }
+
+    /// Senkrechte Bildlaufleiste mit Griff von mindestens 24 px ([`scroll_grip`]).
+    pub fn grip<'b, M: 'b>(&self, content: iced::widget::Scrollable<'b, M>) -> Element<'b, M> {
+        scroll_grip::grip(
+            content,
+            scroll_grip::Colors {
+                grip: self.p.border,
+                active: self.p.text_tertiary,
+            },
+        )
     }
 
     /// Waagerechte Trennlinie (1 px).

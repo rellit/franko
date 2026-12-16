@@ -118,10 +118,7 @@ pub fn view<'a>(ui: Ui<'a>, contacts: &'a Contacts, system_on: bool) -> Element<
         page = page.push(ui.text(notice.as_str(), scale.meta, p.text_secondary));
     }
     if let Some(removed) = &contacts.removed {
-        let label = trf(
-            "„{name}“ entfernt",
-            &[("name", &removed.label())],
-        );
+        let label = trf("„{name}“ entfernt", &[("name", &removed.label())]);
         page = page.push(
             container(
                 row![
@@ -135,7 +132,11 @@ pub fn view<'a>(ui: Ui<'a>, contacts: &'a Contacts, system_on: bool) -> Element<
                 .align_y(Alignment::Center),
             )
             .padding([ui.gap(1), ui.gap(3)])
-            .style(style::card(p.toast_background, p.toast_background, t.radius.medium)),
+            .style(style::card(
+                p.toast_background,
+                p.toast_background,
+                t.radius.medium,
+            )),
         );
     }
 
@@ -143,11 +144,12 @@ pub fn view<'a>(ui: Ui<'a>, contacts: &'a Contacts, system_on: bool) -> Element<
     let mut list = column![].spacing(ui.gap(1));
     for contact in shown.iter().take(MAX_ROWS) {
         if contacts.editing.as_deref() == Some(contact.uid.as_str()) {
-            let labelled = move |label: &'static str, field: iced::widget::TextInput<'a, Message>| {
-                column![ui.text(tr(label), scale.meta, p.text_secondary), field]
-                    .spacing(ui.gap(0))
-                    .width(Length::Fill)
-            };
+            let labelled =
+                move |label: &'static str, field: iced::widget::TextInput<'a, Message>| {
+                    column![ui.text(tr(label), scale.meta, p.text_secondary), field]
+                        .spacing(ui.gap(0))
+                        .width(Length::Fill)
+                };
             let editor = column![
                 labelled(
                     NAME,
@@ -181,11 +183,11 @@ pub fn view<'a>(ui: Ui<'a>, contacts: &'a Contacts, system_on: bool) -> Element<
                 .spacing(ui.gap(2)),
             ]
             .spacing(ui.gap(2));
-            list = list.push(
-                container(editor)
-                    .padding(ui.gap(3))
-                    .style(style::card(p.background, p.border, t.radius.medium)),
-            );
+            list = list.push(container(editor).padding(ui.gap(3)).style(style::card(
+                p.background,
+                p.border,
+                t.radius.medium,
+            )));
         } else {
             let name = if contact.name.trim().is_empty() {
                 tr(NO_NAME)
@@ -193,9 +195,10 @@ pub fn view<'a>(ui: Ui<'a>, contacts: &'a Contacts, system_on: bool) -> Element<
                 contact.name.as_str()
             };
             let mut lines = column![
-                super::main_window::clipped(ui.text(name, scale.list_unread, p.text).wrapping(
-                    iced::widget::text::Wrapping::None
-                )),
+                super::main_window::clipped(
+                    ui.text(name, scale.list_unread, p.text)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                ),
                 super::main_window::clipped(
                     ui.text(contact.emails.join(", "), scale.meta, p.text_secondary)
                         .wrapping(iced::widget::text::Wrapping::None)

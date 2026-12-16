@@ -61,6 +61,10 @@ pub struct Settings {
     /// Abweichende Tastenkürzel (Befehl → Kürzel wie `Strg+Shift+R`, leer = keins).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub keys: crate::keys::KeyOverrides,
+    /// Signaturen (M11).
+    pub signatures: crate::signature::Signatures,
+    /// Kontakte (ADR 0015).
+    pub contacts: Contacts,
     /// Konten in der Reihenfolge des Ordnerbaums. Passwörter stehen nie hier, sondern im
     /// Schlüsselbund.
     #[serde(rename = "account", skip_serializing_if = "Vec::is_empty")]
@@ -77,6 +81,8 @@ impl Default for Settings {
             writing: Writing::default(),
             toolbar: crate::buttons::Toolbar::default(),
             keys: crate::keys::KeyOverrides::new(),
+            signatures: crate::signature::Signatures::default(),
+            contacts: Contacts::default(),
             accounts: Vec::new(),
         }
     }
@@ -134,6 +140,24 @@ pub struct Appearance {
     pub color_scheme: ColorScheme,
     /// Sprache der Oberfläche: wie das System, Deutsch oder Englisch.
     pub language: crate::i18n::Language,
+    /// Fensterleiste des Systems statt der eigenen (ADR 0014).
+    pub system_titlebar: bool,
+}
+
+/// Seite „Kontakte“ (ADR 0015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Contacts {
+    /// Adressbücher des Systems beim Schreiben vorschlagen.
+    pub system_address_books: bool,
+}
+
+impl Default for Contacts {
+    fn default() -> Self {
+        Self {
+            system_address_books: true,
+        }
+    }
 }
 
 /// Einstellungsseite „Lesen“.

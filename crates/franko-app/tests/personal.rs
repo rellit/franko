@@ -1,0 +1,266 @@
+//! Persönliches in der Oberfläche (M11, ADR 0014/0015): Signaturen beim Schreiben (Identität,
+//! Antwort, Wechsel, von Hand geändert), Identitäten bearbeiten mit Rückgängig, Kontofarbe,
+//! Kontakte als erste Vorschläge, eigene Fensterleiste ein- und ausschalten.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::{Harness, PASSWORD, account, now, secrets_with};
+use franko_app::app::contacts::ContactsMsg;
+use franko_app::app::identities::IdentityMsg;
+use franko_app::app::{ComposeMsg, Franko, Message, Pane, WindowKind};
+use franko_app::compose::{Field, Kind};
+use franko_app::folders::Role;
+use franko_app::sync::CacheLocation;
+use franko_app::theme::Tokens;
+use franko_app::ui::settings_window::{self, Page};
+use franko_core::account::{AccountId, Identity};
+use franko_core::signature::Signature;
+use franko_imap::testing::{MockConfig, MockServer};
+use iced::widget::text_editor::{Action, Edit, Motion};
+use iced::window;
+use iced_test::Simulator;
+
+const PARENT: &str = "From: Anna Groß <anna@example.org>\r\nTo: Tim <tim@example.org>\r\n\
+Subject: Angebot\r\nDate: Tue, 15 Dec 2026 09:00:00 +0100\r\n\
+Message-ID: <angebot-1@example.org>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n\
+Hallo Tim,\r\n\r\nwie besprochen.\r\n";
+
+struct Setup {
+    h: Harness,
+    id: AccountId,
+    _imap: MockServer,
+}
+
+/// Ein Konto mit zwei Identitäten und drei Signaturen.
+fn setup() -> Setup {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let imap = rt.block_on(MockServer::start(MockConfig::default()));
+    imap.append("INBOX", PARENT.as_bytes(), &[], now() - 60);
+    let mut account = account(imap.port);
+    account.identities[0].signature_new = Some("privat".into());
+    account.identities[0].signature_reply = Some("kurz".into());
+    account.identities.push(Identity {
+        name: "Tim Haller".into(),
+        address: "tim@work.example".into(),
+        signature_new: Some("buero".into()),
+        ..Identity::default()
+    });
+    let secrets = secrets_with(&account, PASSWORD);
+    let id = account.id.clone();
+    let mut app = common::app(&account, &secrets, CacheLocation::Memory);
+    app.settings.signatures.list = vec![
+        signature("privat", "Privat", "Tim\nPrivat"),
+        signature("buero", "Büro", "Tim Haller\nBeispiel GmbH"),
+        signature("kurz", "Kurz", "Gruß, Tim"),
+    ];
+    let mut h = Harness::boot(app, rt);
+    h.send(Message::WindowOpened(
+        window::Id::unique(),
+        WindowKind::Main,
+    ));
+    h.until("Liste und Rollen", |app| {
+        !app.list.ids.is_empty() && app.roles.values().any(|r| r.target(Role::Drafts).is_some())
+    });
+    Setup { h, id, _imap: imap }
+}
+
+fn signature(id: &str, name: &str, text: &str) -> Signature {
+    Signature {
+        id: id.into(),
+        name: name.into(),
+        text: text.into(),
+        formatted: false,
+    }
+}
+
+fn composer(app: &Franko) -> window::Id {
+    *app.composers
+        .keys()
+        .next()
+        .expect("Verfassen-Fenster offen")
+}
+
+fn text(app: &Franko, w: window::Id) -> String {
+    let c = &app.composers[&w];
+    assert_eq!(c.editor.text(), c.draft.text, "Editor und Entwurf gleich");
+    c.draft.text.clone()
+}
+
+#[test]
+fn signature_follows_the_identity_until_edited_by_hand() {
+    let Setup { mut h, .. } = setup();
+    h.send(Message::NewMail);
+    h.until("Fenster offen", |app| app.composers.len() == 1);
+    let w = composer(&h.app);
+    assert_eq!(text(&h.app, w), "\n\n-- \nTim\nPrivat");
+
+    // Andere Identität: Ihre Signatur ersetzt die alte, der eigene Text bleibt.
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Edit(Action::Move(Motion::DocumentStart)),
+    ));
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Edit(Action::Edit(Edit::Paste("Hallo Bernd,".to_owned().into()))),
+    ));
+    h.send(Message::Compose(w, ComposeMsg::From(1)));
+    assert_eq!(
+        text(&h.app, w),
+        "Hallo Bernd,\n\n-- \nTim Haller\nBeispiel GmbH"
+    );
+    assert_eq!(
+        h.app.composers[&w].draft.signature.as_deref(),
+        Some("buero")
+    );
+
+    // Signatur von Hand geändert: Ein Wechsel lässt sie stehen.
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Edit(Action::Move(Motion::DocumentEnd)),
+    ));
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Edit(Action::Edit(Edit::Paste(" · Raum 4".to_owned().into()))),
+    ));
+    h.send(Message::Compose(w, ComposeMsg::From(0)));
+    assert_eq!(
+        text(&h.app, w),
+        "Hallo Bernd,\n\n-- \nTim Haller\nBeispiel GmbH · Raum 4"
+    );
+
+    // Von Hand „Keine“ geht nicht, solange der Block geändert ist; „Kurz“ auch nicht.
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Signature(Some("kurz".into())),
+    ));
+    assert!(text(&h.app, w).ends_with("Raum 4"));
+}
+
+#[test]
+fn reply_gets_the_reply_signature_above_the_quote_and_a_later_pick_too() {
+    let Setup { mut h, .. } = setup();
+    let mail = h.app.list.ids[0];
+    h.send(Message::SelectMessage(mail));
+    h.until("Vorschau geladen", |app| {
+        app.preview.as_ref().is_some_and(|r| r.loaded().is_some())
+    });
+    h.send(Message::Respond(Kind::Reply, Pane::Preview));
+    h.until("Fenster offen", |app| app.composers.len() == 1);
+    let w = composer(&h.app);
+    let t = text(&h.app, w);
+    assert!(t.starts_with("\n\n-- \nGruß, Tim\n\n"), "{t:?}");
+    assert!(t.contains("> Hallo Tim,"), "{t:?}");
+
+    // Von Hand entfernen und eine andere wählen: wieder über dem Zitat.
+    h.send(Message::Compose(w, ComposeMsg::Signature(None)));
+    let t = text(&h.app, w);
+    assert!(!t.contains("Gruß, Tim"), "{t:?}");
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Signature(Some("privat".into())),
+    ));
+    let t = text(&h.app, w);
+    let sig = t.find("-- \nTim\nPrivat").expect("Signatur eingesetzt");
+    let quote = t.find("> Hallo Tim,").unwrap();
+    assert!(sig < quote, "Signatur über dem Zitat: {t:?}");
+    // Von Hand gewählt: Ein Identitätswechsel tauscht sie nicht mehr.
+    h.send(Message::Compose(w, ComposeMsg::From(1)));
+    assert!(text(&h.app, w).contains("-- \nTim\nPrivat"));
+}
+
+#[test]
+fn identities_account_color_and_titlebar_in_settings() {
+    let Setup { mut h, id, .. } = setup();
+    let settings = window::Id::unique();
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    h.send(Message::SettingsPage(Page::Account(0)));
+
+    h.send(Message::AccountColor(id.clone(), 3));
+    assert_eq!(h.app.settings.accounts[0].color, 3);
+
+    h.send(Message::Identity(IdentityMsg::Add(id.clone())));
+    assert_eq!(h.app.settings.accounts[0].identities.len(), 3);
+    h.send(Message::Identity(IdentityMsg::Address(
+        id.clone(),
+        2,
+        " tim@alias.example ".into(),
+    )));
+    assert_eq!(
+        h.app.settings.accounts[0].identities[2].address,
+        "tim@alias.example"
+    );
+
+    // Entfernen ohne Rückfrage, Rückgängig auf der Seite.
+    h.send(Message::Identity(IdentityMsg::Remove(id.clone(), 1)));
+    assert_eq!(h.app.settings.accounts[0].identities.len(), 2);
+    {
+        let tokens = Tokens::bundled().unwrap();
+        let mut ui = Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (900.0, 1400.0),
+            h.app.view(settings),
+        );
+        ui.find("„tim@work.example“ entfernt").unwrap();
+        ui.find("KONTOFARBE").unwrap();
+        ui.click("Rückgängig").unwrap();
+        for m in ui.into_messages().collect::<Vec<_>>() {
+            h.send(m);
+        }
+    }
+    let addresses: Vec<_> = h.app.settings.accounts[0]
+        .identities
+        .iter()
+        .map(|i| i.address.as_str())
+        .collect();
+    assert_eq!(
+        addresses,
+        ["tim@example.org", "tim@work.example", "tim@alias.example"]
+    );
+
+    // Fensterleiste des Systems: Schalter auf der Seite Darstellung.
+    assert!(!h.app.settings.appearance.system_titlebar);
+    h.send(Message::SettingsPage(Page::Appearance));
+    {
+        let tokens = Tokens::bundled().unwrap();
+        let mut ui = Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (900.0, 900.0),
+            settings_window::view(
+                h.app.ui(),
+                &h.app.settings,
+                Page::Appearance,
+                Default::default(),
+            ),
+        );
+        ui.click(settings_window::SYSTEM_TITLEBAR).unwrap();
+        for m in ui.into_messages().collect::<Vec<_>>() {
+            h.send(m);
+        }
+    }
+    assert!(h.app.settings.appearance.system_titlebar);
+}
+
+#[test]
+fn contacts_come_first_in_suggestions() {
+    let Setup { mut h, .. } = setup();
+    // Bekannt aus Mails ist nur Anna; Zoe kommt aus den Kontakten.
+    h.send(Message::Contacts(ContactsMsg::AddSender {
+        name: "Zoe Beispiel".into(),
+        email: "zoe@example.net".into(),
+    }));
+    assert!(h.app.is_contact("ZOE@example.net"));
+    h.send(Message::NewMail);
+    h.until("Fenster offen", |app| app.composers.len() == 1);
+    let w = composer(&h.app);
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Input(Field::To, "zo".into()),
+    ));
+    let suggestions: Vec<_> = h.app.composers[&w]
+        .suggestions
+        .iter()
+        .map(|s| s.email.as_str())
+        .collect();
+    assert_eq!(suggestions.first(), Some(&"zoe@example.net"));
+}

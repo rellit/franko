@@ -56,7 +56,8 @@ impl Net for SystemNet {
         let Some(dns) = &self.dns else {
             return Vec::new();
         };
-        let Ok(Ok(lookup)) = tokio::time::timeout(TIMEOUT, dns.srv_lookup(format!("{name}."))).await
+        let Ok(Ok(lookup)) =
+            tokio::time::timeout(TIMEOUT, dns.srv_lookup(format!("{name}."))).await
         else {
             return Vec::new();
         };
@@ -79,7 +80,8 @@ impl Net for SystemNet {
         let Some(dns) = &self.dns else {
             return Vec::new();
         };
-        let Ok(Ok(lookup)) = tokio::time::timeout(TIMEOUT, dns.mx_lookup(format!("{domain}."))).await
+        let Ok(Ok(lookup)) =
+            tokio::time::timeout(TIMEOUT, dns.mx_lookup(format!("{domain}."))).await
         else {
             return Vec::new();
         };

@@ -1,0 +1,102 @@
+//! Identitäten eines Kontos bearbeiten (M11): Name, Adresse, Antwort an, Signaturen, Zitat-
+//! Position, Sprache der Rechtschreibprüfung. Entfernen ohne Rückfrage, mit Rückgängig.
+
+use franko_core::account::{AccountId, Identity};
+use iced::Task;
+
+use super::{Franko, Message};
+
+#[derive(Debug, Clone)]
+pub enum IdentityMsg {
+    Add(AccountId),
+    Remove(AccountId, usize),
+    Restore,
+    Name(AccountId, usize, String),
+    Address(AccountId, usize, String),
+    ReplyTo(AccountId, usize, String),
+    SignatureNew(AccountId, usize, Option<String>),
+    SignatureReply(AccountId, usize, Option<String>),
+    ReplyBelow(AccountId, usize, bool),
+    Language(AccountId, usize, Option<String>),
+}
+
+impl Franko {
+    fn identity_mut(&mut self, account: &AccountId, n: usize) -> Option<&mut Identity> {
+        self.settings
+            .accounts
+            .iter_mut()
+            .find(|a| &a.id == account)
+            .and_then(|a| a.identities.get_mut(n))
+    }
+
+    pub fn identities_update(&mut self, m: IdentityMsg) -> Task<Message> {
+        match m {
+            IdentityMsg::Add(account) => {
+                if let Some(a) = self.settings.accounts.iter_mut().find(|a| a.id == account) {
+                    // Name und Signaturen der ersten Identität als Vorlage.
+                    let template = a.identities.first().cloned().unwrap_or_default();
+                    a.identities.push(Identity {
+                        address: String::new(),
+                        reply_to: None,
+                        ..template
+                    });
+                }
+            }
+            IdentityMsg::Remove(account, n) => {
+                if let Some(a) = self.settings.accounts.iter_mut().find(|a| a.id == account)
+                    && a.identities.len() > 1
+                    && n < a.identities.len()
+                {
+                    let removed = a.identities.remove(n);
+                    self.identity_removed = Some((account, n, removed));
+                }
+            }
+            IdentityMsg::Restore => {
+                if let Some((account, n, identity)) = self.identity_removed.take()
+                    && let Some(a) = self.settings.accounts.iter_mut().find(|a| a.id == account)
+                {
+                    let at = n.min(a.identities.len());
+                    a.identities.insert(at, identity);
+                }
+            }
+            IdentityMsg::Name(a, n, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    i.name = v;
+                }
+            }
+            IdentityMsg::Address(a, n, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    i.address = v.trim().to_owned();
+                }
+            }
+            IdentityMsg::ReplyTo(a, n, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    let v = v.trim();
+                    i.reply_to = (!v.is_empty()).then(|| v.to_owned());
+                }
+            }
+            IdentityMsg::SignatureNew(a, n, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    i.signature_new = v;
+                }
+            }
+            IdentityMsg::SignatureReply(a, n, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    i.signature_reply = v;
+                }
+            }
+            IdentityMsg::ReplyBelow(a, n, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    i.reply_below = v;
+                }
+            }
+            IdentityMsg::Language(a, n, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    i.spell_language = v;
+                }
+            }
+        }
+        self.save_settings();
+        Task::none()
+    }
+}

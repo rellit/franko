@@ -120,10 +120,17 @@ impl Highlighter for ComposeHighlighter {
         }
 
         // Fehlerwörter, aber nicht in Code oder Links.
-        let spelled = spelling(body, state.fence, state.signature, &self.settings.misspelled);
+        let spelled = spelling(
+            body,
+            state.fence,
+            state.signature,
+            &self.settings.misspelled,
+        );
         for r in spelled {
             let blocked = out.iter().any(|(o, h)| {
-                matches!(h, Hl::Markdown(Mark::Code | Mark::Link)) && o.start < r.end && r.start < o.end
+                matches!(h, Hl::Markdown(Mark::Code | Mark::Link))
+                    && o.start < r.end
+                    && r.start < o.end
             });
             if !blocked {
                 out.push((r, Hl::Spelling));
@@ -193,7 +200,11 @@ mod tests {
     fn marks_errors_but_not_in_quotes_code_or_signature() {
         let text = "Ein Feher hier.\n> Feher im Zitat\n```\nFeher im Code\n```\n`Feher` inline\n-- \nFeher in der Signatur";
         assert_eq!(spelled(&run(text, true, &["Feher"])), ["Feher"]);
-        assert_eq!(spelled(&run(text, false, &["Feher"])), ["Feher"], "auch in Nur Text");
+        assert_eq!(
+            spelled(&run(text, false, &["Feher"])),
+            ["Feher"],
+            "auch in Nur Text"
+        );
     }
 
     #[test]

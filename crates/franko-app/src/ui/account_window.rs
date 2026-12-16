@@ -304,7 +304,7 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
     .align_y(Alignment::Center);
 
     let page = column![
-        scrollable(body).height(Length::Fill),
+        ui.grip(scrollable(body).height(Length::Fill)),
         ui.hline(),
         container(footer).padding([ui.gap(3), ui.gap(5)]),
     ];

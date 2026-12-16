@@ -122,6 +122,26 @@ impl Default for Mailstore {
 }
 
 impl Mailstore {
+    /// Wie [`Default`], mit englischen Ordnernamen (englische Screenshots und Tests).
+    pub fn english() -> Self {
+        let mut parent = MockFolder::new("Projects", None, true);
+        parent.selectable = false;
+        Self {
+            folders: vec![
+                MockFolder::new("INBOX", None, true),
+                MockFolder::new("Sent", Some("\\Sent"), true),
+                MockFolder::new("Drafts", Some("\\Drafts"), true),
+                MockFolder::new("Trash", Some("\\Trash"), true),
+                MockFolder::new("Archive", Some("\\Archive"), true),
+                MockFolder::new("Archive/2025", None, true),
+                parent,
+                MockFolder::new("Projects/Franko", None, true),
+                MockFolder::new("Old", None, false),
+            ],
+            delimiter: '/',
+        }
+    }
+
     pub fn folder(&self, name: &str) -> Option<&MockFolder> {
         self.folders.iter().find(|f| same_name(&f.name, name))
     }

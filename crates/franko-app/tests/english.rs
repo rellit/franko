@@ -18,7 +18,7 @@ use franko_app::theme::Tokens;
 use franko_app::ui::settings_window::Page;
 use franko_core::i18n;
 use franko_core::settings::Settings;
-use franko_imap::testing::{MockConfig, MockServer, sample_mail};
+use franko_imap::testing::{Mailstore, MockConfig, MockServer, sample_mail};
 use iced::window;
 use iced_test::Simulator;
 use iced_test::selector::Candidate;
@@ -187,8 +187,11 @@ impl Check {
 }
 
 fn english_server(rt: &tokio::runtime::Runtime) -> MockServer {
-    let server = rt.block_on(MockServer::start(MockConfig::default()));
-    server.create_folder("Projects", None, true);
+    // Ordnernamen kommen vom Server; ein englischer Server hat englische.
+    let server = rt.block_on(MockServer::start_with(
+        MockConfig::default(),
+        Mailstore::english(),
+    ));
     let t = now();
     for (folder, subject, from, flags) in [
         (
@@ -210,7 +213,7 @@ fn english_server(rt: &tokio::runtime::Runtime) -> MockServer {
             &["\\Flagged"],
         ),
         (
-            "Projects",
+            "Projects/Franko",
             "Kickoff notes",
             "Dave Brown <dave@example.org>",
             &[],
@@ -335,8 +338,26 @@ fn every_window_speaks_english() {
         Page::Toolbar,
         Page::Account(0),
         Page::Folders(0),
+        Page::Signatures,
+        Page::Contacts,
     ] {
         h.send(Message::SettingsPage(page));
+        // Leere Seiten und Editor: je ein Eintrag zum Bearbeiten.
+        match page {
+            Page::Signatures => {
+                check.screen("Signaturen leer", &h.app, settings, (900.0, 900.0));
+                h.send(Message::Signatures(
+                    franko_app::app::signatures::SignatureMsg::Add,
+                ));
+            }
+            Page::Contacts => {
+                check.screen("Kontakte leer", &h.app, settings, (900.0, 900.0));
+                h.send(Message::Contacts(
+                    franko_app::app::contacts::ContactsMsg::Add,
+                ));
+            }
+            _ => {}
+        }
         check.screen(
             &format!("Einstellungen {page:?}"),
             &h.app,

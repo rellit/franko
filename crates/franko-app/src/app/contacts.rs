@@ -136,7 +136,10 @@ pub enum ContactsMsg {
     System(bool),
     SystemLoaded(SystemContacts),
     /// Absender einer Mail übernehmen.
-    AddSender { name: String, email: String },
+    AddSender {
+        name: String,
+        email: String,
+    },
     Noop,
 }
 
@@ -154,10 +157,7 @@ pub fn parse_emails(input: &str) -> Vec<String> {
 
 /// Meldung nach einem Import.
 pub fn import_text(r: Imported) -> String {
-    let mut parts = vec![trf(
-        "{count} Kontakte importiert",
-        &[("count", &r.added)],
-    )];
+    let mut parts = vec![trf("{count} Kontakte importiert", &[("count", &r.added)])];
     if r.merged > 0 {
         parts.push(trf("{count} ergänzt", &[("count", &r.merged)]));
     }
@@ -312,14 +312,8 @@ impl Franko {
                         let path = file.path().to_path_buf();
                         let count = book.contacts.len();
                         Some(match contacts_file::export(&path, &book) {
-                            Ok(()) => Ok(trf(
-                                "{count} Kontakte exportiert",
-                                &[("count", &count)],
-                            )),
-                            Err(e) => Err(trf(
-                                "Export fehlgeschlagen: {error}",
-                                &[("error", &e)],
-                            )),
+                            Ok(()) => Ok(trf("{count} Kontakte exportiert", &[("count", &count)])),
+                            Err(e) => Err(trf("Export fehlgeschlagen: {error}", &[("error", &e)])),
                         })
                     },
                     |r| match r {
@@ -434,7 +428,11 @@ mod tests {
             emails,
             ["anna@example.org", "bob@example.org", "carol@example.org"]
         );
-        assert_eq!(pool[0].name.as_deref(), Some("Anna Smith"), "eigener Kontakt gewinnt");
+        assert_eq!(
+            pool[0].name.as_deref(),
+            Some("Anna Smith"),
+            "eigener Kontakt gewinnt"
+        );
         assert_eq!(pool[1].name.as_deref(), Some("Bob"), "Name aus dem System");
     }
 }

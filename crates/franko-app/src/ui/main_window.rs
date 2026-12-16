@@ -141,6 +141,8 @@ pub fn unread_label(n: usize) -> String {
 /// Was das Hauptfenster anzeigt.
 pub struct MainData<'a> {
     pub accounts: &'a [Account],
+    /// Eigene Kontakte (Menü der Vorschau).
+    pub contacts: Option<&'a franko_core::contacts::AddressBook>,
     /// Hinweis unten in der Ordnerleiste, z. B. „Kein Schlüsselbund“.
     pub note: Option<String>,
     /// Ordner je Konto aus dem Cache.
@@ -194,6 +196,8 @@ pub struct MainData<'a> {
     /// Statusleiste: was gerade läuft; leer = nichts, dann `status_idle`.
     pub status_bar: Vec<crate::status::Entry>,
     pub status_idle: String,
+    /// Eigene Fensterleiste (ADR 0014); `None` = Leiste des Systems.
+    pub chrome: Option<super::window_bar::Chrome>,
 }
 
 impl<'a> MainData<'a> {
@@ -639,8 +643,28 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     .spacing(ui.gap(1));
 
     let content = column![
-        container(brand).padding([ui.gap(3), ui.gap(1)]),
-        scrollable(column![shared, accounts]).height(Length::Fill),
+        {
+            // Unter macOS stehen die Ampelknöpfe über dem Logo: Platz lassen.
+            let lead = if data.chrome.is_some() && super::window_bar::SYSTEM_BUTTONS {
+                super::window_bar::SYSTEM_BUTTONS_WIDTH
+            } else {
+                ui.gap(1)
+            };
+            let brand = container(brand).padding(iced::Padding {
+                top: ui.gap(3),
+                bottom: ui.gap(3),
+                left: lead,
+                right: ui.gap(1),
+            });
+            match data.chrome {
+                Some(chrome) => {
+                    let window = chrome.window;
+                    super::window_bar::drag_area(brand, move |cmd| Message::Window(window, cmd))
+                }
+                None => brand.into(),
+            }
+        },
+        ui.grip(scrollable(column![shared, accounts]).height(Length::Fill)),
         note,
         ui.hline(),
         container(footer).padding([ui.gap(2), 0.0]),
@@ -1304,7 +1328,10 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
         - search_width
         - ui.gap(1)
         - scope_width
-        - ui.gap(3);
+        - ui.gap(3)
+        - data
+            .chrome
+            .map_or(0.0, |_| super::window_bar::controls_width() + ui.gap(2));
     let mut bar = row![new_mail].spacing(ui.gap(1)).align_y(Alignment::Center);
     let mut overflowed = Vec::new();
     for tool in all {
@@ -1330,14 +1357,34 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
     );
     bar = bar.push(Space::new().width(Length::Fill)).push(search);
 
+    let mut padding = iced::Padding::from([0.0, ui.gap(3)]);
+    if let Some(chrome) = data.chrome {
+        // Knöpfe bündig in der Ecke; leere Flächen der Leiste ziehen das Fenster.
+        let window = chrome.window;
+        bar = bar
+            .push(Space::new().width(ui.gap(1)))
+            .push(super::window_bar::controls(
+                &ui,
+                chrome.maximized,
+                t.size.toolbar_height,
+                move |cmd| Message::Window(window, cmd),
+            ));
+        padding.right = 0.0;
+    }
+    let bar = container(bar)
+        .id(ids::TOOLBAR)
+        .padding(padding)
+        .center_y(t.size.toolbar_height)
+        .width(Length::Fill)
+        .style(style::surface(p.background, p.text));
     (
-        container(bar)
-            .id(ids::TOOLBAR)
-            .padding([0.0, ui.gap(3)])
-            .center_y(t.size.toolbar_height)
-            .width(Length::Fill)
-            .style(style::surface(p.background, p.text))
-            .into(),
+        match data.chrome {
+            Some(chrome) => {
+                let window = chrome.window;
+                super::window_bar::drag_area(bar, move |cmd| Message::Window(window, cmd))
+            }
+            None => bar.into(),
+        },
         overflowed,
     )
 }
@@ -1687,9 +1734,10 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         let empty = column![ui.text(label, scale.section, p.text_secondary), hint,]
             .spacing(ui.gap(1))
             .align_x(Alignment::Center);
-        scrollable(container(empty).center_x(Length::Fill).padding(ui.gap(5)))
-            .height(Length::Fill)
-            .into()
+        ui.grip(
+            scrollable(container(empty).center_x(Length::Fill).padding(ui.gap(5)))
+                .height(Length::Fill),
+        )
     } else {
         let row_height = t.size.list_row_two_line;
         let range = state.range(row_height);
@@ -1719,7 +1767,7 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                 list_row(ui, data, *id, state.rows.get(id), selected, shared)
             }
         });
-        if state.has_offsets() {
+        ui.grip(if state.has_offsets() {
             virtual_list::view_at(
                 ids::LIST_SCROLL,
                 &state.offsets,
@@ -1736,7 +1784,7 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                 rows.collect::<Vec<_>>(),
                 Message::ListScrolled,
             )
-        }
+        })
     };
 
     let rows: Element<'a, Message> = match data.row_menu.and_then(|key| row_menu(ui, data, key)) {
@@ -2306,6 +2354,7 @@ fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                     nav: None,
                     monospace: data.monospace,
                     needles: &data.search.needles,
+                    contacts: data.contacts,
                 },
                 Pane::Preview,
             )
@@ -2423,8 +2472,9 @@ fn outbox_view<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                 .style(style::card(p.background, p.border, t.radius.medium)),
         );
     }
-    scrollable(container(col).padding([ui.gap(2), ui.gap(4)]))
-        .height(Length::Fill)
-        .width(Length::Fill)
-        .into()
+    ui.grip(
+        scrollable(container(col).padding([ui.gap(2), ui.gap(4)]))
+            .height(Length::Fill)
+            .width(Length::Fill),
+    )
 }

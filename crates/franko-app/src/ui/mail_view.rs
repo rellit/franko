@@ -28,6 +28,7 @@ pub const SAVE_ALL: &str = "Alle speichern";
 pub const PREVIOUS: &str = "Vorherige Mail";
 pub const NEXT: &str = "Nächste Mail";
 pub const OPEN_IN_WINDOW: &str = "Im eigenen Fenster öffnen";
+pub const ADD_CONTACT: &str = "Absender zu Kontakten hinzufügen";
 pub const FETCHING: &str = "Inhalt wird vom Server geladen …";
 pub const MISSING: &str = "Diese Mail gibt es auf dem Server nicht mehr.";
 pub const BLOCKED: &str = "Externe Inhalte wurden blockiert.";
@@ -50,6 +51,8 @@ pub struct MailCtx<'a> {
     pub monospace: bool,
     /// Suchbegriffe zum Hervorheben (M09; leer: keine).
     pub needles: &'a [String],
+    /// Eigene Kontakte (für „Absender zu Kontakten hinzufügen“).
+    pub contacts: Option<&'a franko_core::contacts::AddressBook>,
 }
 
 /// Scroll-ID des Inhalts.
@@ -183,9 +186,11 @@ pub fn view<'a>(
         outer = outer.push(ui.hline());
     }
     outer = outer.push(
-        scrollable(container(content).padding([ui.gap(4), ui.gap(5)]))
-            .id(scroll_id(pane))
-            .height(Length::Fill),
+        ui.grip(
+            scrollable(container(content).padding([ui.gap(4), ui.gap(5)]))
+                .id(scroll_id(pane))
+                .height(Length::Fill),
+        ),
     );
     let status = reader.hover.as_deref().or(reader.note.as_deref());
     if let Some(status) = status {
@@ -302,10 +307,25 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
         meta.push(dates::full_date(d, &ctx.now));
     }
 
-    let items = menu_items(reader, pane)
+    let mut items: Vec<_> = menu_items(reader, pane)
         .into_iter()
         .map(|(icon, label, message)| (icon, tr(label).to_owned(), Some(message)))
         .collect();
+    if let (Some(book), Some(sender)) = (ctx.contacts, loaded.and_then(|l| l.mail.from.first()))
+        && let Some(email) = sender.email.clone()
+        && book.find(&email).is_none()
+    {
+        items.push((
+            Icon::UserPlus,
+            tr(ADD_CONTACT).to_owned(),
+            Some(Message::Contacts(
+                crate::app::contacts::ContactsMsg::AddSender {
+                    name: sender.name.clone().unwrap_or_default(),
+                    email,
+                },
+            )),
+        ));
+    }
     let more = MenuButton::new(
         ui.tip(
             container(ui.icon(Icon::Ellipsis, t.size.icon_regular, p.text_tertiary))
@@ -895,9 +915,11 @@ pub fn conversation<'a>(
     }
 
     let mut outer = column![
-        scrollable(container(cards).padding([ui.gap(4), ui.gap(5)]))
-            .id(CONVERSATION_SCROLL)
-            .height(Length::Fill)
+        ui.grip(
+            scrollable(container(cards).padding([ui.gap(4), ui.gap(5)]))
+                .id(CONVERSATION_SCROLL)
+                .height(Length::Fill)
+        )
     ];
     if let Some(status) = c.hover.as_deref() {
         outer = outer.push(ui.hline());

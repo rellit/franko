@@ -13,7 +13,8 @@ use crate::icons::Icon;
 pub const TITLE: &str = "Signaturen";
 pub const ADD: &str = "Signatur hinzufügen";
 pub const SEPARATOR: &str = "Trennzeile „-- “ vor die Signatur setzen";
-pub const EMPTY: &str = "Noch keine Signaturen. Welche eine Identität nutzt, legst du beim Konto fest.";
+pub const EMPTY: &str =
+    "Noch keine Signaturen. Welche eine Identität nutzt, legst du beim Konto fest.";
 pub const NAME: &str = "Name";
 pub const PLAIN: &str = "Nur Text";
 pub const FORMATTED: &str = "Formatiert";
@@ -83,7 +84,11 @@ pub fn view<'a>(
                 .align_y(Alignment::Center),
             )
             .padding([ui.gap(1), ui.gap(3)])
-            .style(style::card(p.toast_background, p.toast_background, t.radius.medium)),
+            .style(style::card(
+                p.toast_background,
+                p.toast_background,
+                t.radius.medium,
+            )),
         );
     }
 
@@ -93,8 +98,18 @@ pub fn view<'a>(
     for s in &signatures.list {
         if editor.editing.as_deref() == Some(s.id.as_str()) {
             let mode = row![
-                controls::option(ui, tr(PLAIN), !s.formatted, msg(SignatureMsg::Formatted(false))),
-                controls::option(ui, tr(FORMATTED), s.formatted, msg(SignatureMsg::Formatted(true))),
+                controls::option(
+                    ui,
+                    tr(PLAIN),
+                    !s.formatted,
+                    msg(SignatureMsg::Formatted(false))
+                ),
+                controls::option(
+                    ui,
+                    tr(FORMATTED),
+                    s.formatted,
+                    msg(SignatureMsg::Formatted(true))
+                ),
             ]
             .spacing(ui.gap(3));
             let body = text_editor(&editor.content)
@@ -140,11 +155,11 @@ pub fn view<'a>(
                 ],
             ]
             .spacing(ui.gap(2));
-            page = page.push(
-                container(card)
-                    .padding(ui.gap(3))
-                    .style(style::card(p.background, p.border, t.radius.medium)),
-            );
+            page = page.push(container(card).padding(ui.gap(3)).style(style::card(
+                p.background,
+                p.border,
+                t.radius.medium,
+            )));
         } else {
             let preview = s.text.lines().next().unwrap_or("").to_owned();
             page = page.push(

@@ -109,7 +109,7 @@ pub fn view<'a>(ui: Ui<'a>, prompt: &'a PasswordPrompt) -> Element<'a, Message> 
             .style(style::primary_button(p, t.radius.medium)),
     ];
     container(column![
-        scrollable(body).height(Length::Fill),
+        ui.grip(scrollable(body).height(Length::Fill)),
         ui.hline(),
         container(footer).padding([ui.gap(3), ui.gap(5)]),
     ])

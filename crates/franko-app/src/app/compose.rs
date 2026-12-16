@@ -10,6 +10,7 @@ use std::time::Duration;
 use franko_core::account::{EditorMode, Protocol};
 use franko_core::action::Action;
 use franko_core::i18n::{tr, trf};
+use franko_core::signature;
 use franko_mime::compose::{self as mime, Purpose};
 use franko_store::{DraftFile, KnownAddress, NewOutgoing, Store};
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -62,6 +63,8 @@ pub enum CloseChoice {
 pub enum ComposeMsg {
     /// Absender: Index in [`compose::identities`].
     From(usize),
+    /// Signatur von Hand gewählt (Kennung, `None` = keine).
+    Signature(Option<String>),
     Input(Field, String),
     /// Enter im Feld: Vorschlag oder Eingabe wird Chip.
     Submit(Field),
@@ -129,6 +132,8 @@ pub struct Composer {
     server_dirty: bool,
     pub sending: bool,
     pub forwarded: Option<Forwarded>,
+    /// Rechtschreibprüfung (M11).
+    pub spell: super::spell::ComposerSpell,
 }
 
 impl Composer {
@@ -152,6 +157,7 @@ impl Composer {
             server_dirty: false,
             sending: false,
             forwarded: None,
+            spell: super::spell::ComposerSpell::default(),
         }
     }
 
@@ -197,7 +203,7 @@ impl Franko {
         files: Vec<DraftFile>,
         forwarded: Option<Forwarded>,
     ) -> Task<Message> {
-        let (window, open) = window::open(window_settings());
+        let (window, open) = window::open(self.decorate(window_settings()));
         let focus = if draft.recipients[0].is_empty() {
             ids::TO
         } else {
@@ -208,12 +214,24 @@ impl Franko {
         composer.server_dirty = true;
         let save = self.save_draft(&composer, files);
         self.composers.insert(window, composer);
+        // Sprache der Rechtschreibprüfung: von Hand gewählt (wieder geöffneter Entwurf) oder
+        // Vorgabe der Identität.
+        let lang = self
+            .composers
+            .get(&window)
+            .and_then(|c| c.draft.spell_language.clone())
+            .map(|l| (Some(l), true))
+            .unwrap_or_else(|| (self.composer_language(window), false));
+        if let Some(c) = self.composers.get_mut(&window) {
+            (c.spell.lang, c.spell.lang_manual) = lang;
+        }
         let mut tasks = vec![
             open.map(|w| Message::WindowOpened(w, WindowKind::Compose)),
             operation::focus(focus),
             save,
             self.load_known(),
             self.schedule_server_save(window),
+            self.spell_schedule(window),
         ];
         if focus == ids::EDITOR {
             tasks.push(Task::done(Message::Compose(
@@ -236,7 +254,9 @@ impl Franko {
             ),
             None => (None, EditorMode::default()),
         };
-        self.open_composer(Draft::new(compose::unique(), id, 0, mode), Vec::new(), None)
+        let mut draft = Draft::new(compose::unique(), id, 0, mode);
+        self.sign(&mut draft, signature::Use::New);
+        self.open_composer(draft, Vec::new(), None)
     }
 
     /// Antworten, Allen antworten, Weiterleiten auf die angezeigte Mail (Vorschau oder Fenster);
@@ -338,6 +358,8 @@ impl Franko {
             }
             Kind::Reply | Kind::ReplyAll => (draft, Vec::new(), None),
         };
+        let mut draft = draft;
+        self.sign(&mut draft, signature::Use::Reply);
         self.open_composer(draft, files, forwarded)
     }
 
@@ -475,6 +497,8 @@ impl Franko {
             c,
             crate::ui::compose_window::ComposeCtx {
                 accounts: &self.settings.accounts,
+                signatures: &self.settings.signatures,
+                languages: &self.spell.languages,
                 saved,
             },
         )
@@ -484,7 +508,12 @@ impl Franko {
     // Nachrichten
 
     pub(super) fn compose_update(&mut self, window: window::Id, msg: ComposeMsg) -> Task<Message> {
-        let known = self.known.clone();
+        // Vorschläge: Kontakte, Adressbücher des Systems und bekannte Adressen (ADR 0015).
+        let known = if matches!(msg, ComposeMsg::Input(..)) {
+            self.suggestion_pool()
+        } else {
+            Vec::new()
+        };
         let Some(c) = self.composers.get_mut(&window) else {
             return Task::none();
         };
@@ -498,6 +527,26 @@ impl Franko {
                     c.draft.account = Some(account.id.clone());
                     c.draft.identity = i;
                 }
+                // Signatur und Sprache folgen der Identität, solange nicht von Hand gewählt.
+                if !c.draft.signature_manual {
+                    let wanted = self.identity_signature(&self.composers[&window].draft);
+                    self.put_signature(window, wanted);
+                }
+                let manual = self
+                    .composers
+                    .get(&window)
+                    .is_some_and(|c| c.spell.lang_manual);
+                if !manual {
+                    let lang = self.composer_language(window);
+                    if let Some(c) = self.composers.get_mut(&window) {
+                        c.spell.lang = lang;
+                    }
+                }
+                Task::none()
+            }
+            ComposeMsg::Signature(id) => {
+                c.draft.signature_manual = true;
+                self.put_signature(window, id);
                 Task::none()
             }
             ComposeMsg::Input(field, value) => {
@@ -716,7 +765,7 @@ impl Franko {
     }
 
     /// Nach jeder Änderung: Hinweise zurücksetzen, verzögert lokal sichern.
-    fn after_change(&mut self, window: window::Id) -> Task<Message> {
+    pub(super) fn after_change(&mut self, window: window::Id) -> Task<Message> {
         let Some(c) = self.composers.get_mut(&window) else {
             return Task::none();
         };
@@ -725,9 +774,89 @@ impl Franko {
         c.server_dirty = true;
         c.serial += 1;
         let serial = c.serial;
-        Task::perform(async { tokio::time::sleep(SAVE_DELAY).await }, move |()| {
+        let save = Task::perform(async { tokio::time::sleep(SAVE_DELAY).await }, move |()| {
             Message::Compose(window, ComposeMsg::SaveDue(serial))
-        })
+        });
+        Task::batch([save, self.spell_schedule(window)])
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Signaturen (M11)
+
+    /// Identität eines Entwurfs.
+    fn draft_identity(&self, draft: &Draft) -> Option<&franko_core::account::Identity> {
+        let account = draft.account.as_ref()?;
+        self.settings
+            .accounts
+            .iter()
+            .find(|a| &a.id == account)?
+            .identities
+            .get(draft.identity)
+    }
+
+    /// Antwort/Weiterleitung oder neue Mail?
+    fn draft_use(draft: &Draft) -> signature::Use {
+        if draft.in_reply_to.is_some() || draft.origin.is_some() {
+            signature::Use::Reply
+        } else {
+            signature::Use::New
+        }
+    }
+
+    /// Signatur, die die Identität des Entwurfs vorsieht.
+    fn identity_signature(&self, draft: &Draft) -> Option<String> {
+        let identity = self.draft_identity(draft)?;
+        match Self::draft_use(draft) {
+            signature::Use::New => identity.signature_new.clone(),
+            signature::Use::Reply => identity.signature_reply.clone(),
+        }
+    }
+
+    /// Setzt beim Öffnen die Signatur der Identität in den Text.
+    fn sign(&self, draft: &mut Draft, use_: signature::Use) {
+        let Some(identity) = self.draft_identity(draft) else {
+            return;
+        };
+        let id = match use_ {
+            signature::Use::New => identity.signature_new.clone(),
+            signature::Use::Reply => identity.signature_reply.clone(),
+        };
+        let below = use_ == signature::Use::Reply && identity.reply_below;
+        if let Some(block) = self.settings.signatures.block(id.as_deref()) {
+            draft.text = signature::insert(&draft.text, &block, below);
+            draft.signature = id;
+            draft.signature_block = Some(block);
+        }
+    }
+
+    /// Tauscht die Signatur im offenen Fenster. Steht der alte Block nicht mehr unverändert im
+    /// Text, bleibt der Text, wie er ist.
+    fn put_signature(&mut self, window: window::Id, id: Option<String>) {
+        let new_block = self.settings.signatures.block(id.as_deref());
+        let reply_above = self.composers.get(&window).is_some_and(|c| {
+            Self::draft_use(&c.draft) == signature::Use::Reply
+                && !self.draft_identity(&c.draft).is_some_and(|i| i.reply_below)
+        });
+        let Some(c) = self.composers.get_mut(&window) else {
+            return;
+        };
+        if c.draft.signature == id && c.draft.signature_block == new_block {
+            return;
+        }
+        let text = c.editor.text();
+        let replaced = match &c.draft.signature_block {
+            Some(old) => signature::swap(&text, old, new_block.as_deref()),
+            // Noch keine Signatur: einsetzen, wo sie beim Öffnen gestanden hätte.
+            None => new_block
+                .as_ref()
+                .map(|block| signature::add(&text, block, reply_above)),
+        };
+        if let Some(new_text) = replaced {
+            c.editor = text_editor::Content::with_text(&new_text);
+            c.draft.text = new_text;
+            c.draft.signature = id;
+            c.draft.signature_block = new_block;
+        }
     }
 
     fn schedule_server_save(&mut self, window: window::Id) -> Task<Message> {
@@ -754,6 +883,9 @@ impl Franko {
             Key::Named(Named::Escape) => {
                 if c.closing {
                     c.closing = false;
+                    Task::none()
+                } else if c.spell.menu.is_some() {
+                    c.spell.menu = None;
                     Task::none()
                 } else if !c.suggestions.is_empty() {
                     c.suggestions.clear();

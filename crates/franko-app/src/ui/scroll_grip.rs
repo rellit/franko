@@ -160,7 +160,12 @@ fn track(bounds: Rectangle) -> Rectangle {
 }
 
 impl<M> Grip<'_, M> {
-    fn read(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) -> Option<Metrics> {
+    fn read(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+    ) -> Option<Metrics> {
         let mut op = Read(None);
         self.content
             .as_widget_mut()
@@ -345,10 +350,7 @@ impl<M> Widget<M, Theme, Renderer> for Grip<'_, M> {
         );
         let state = tree.state.downcast_ref::<State>();
         let bar = track(layout.bounds());
-        let Some((top, h)) = state
-            .metrics
-            .and_then(|m| grip_span(bar.y, bar.height, m))
-        else {
+        let Some((top, h)) = state.metrics.and_then(|m| grip_span(bar.y, bar.height, m)) else {
             return;
         };
         let active = state.grabbed.is_some() || cursor.is_over(bar);
@@ -408,9 +410,19 @@ mod tests {
 
     #[test]
     fn grip_is_proportional_when_large_enough() {
-        assert_eq!(grip_span(0.0, 400.0, m(400.0, 800.0, 0.0)), Some((0.0, 200.0)));
-        assert_eq!(grip_span(0.0, 400.0, m(400.0, 800.0, 400.0)), Some((200.0, 200.0)));
-        assert_eq!(grip_span(0.0, 400.0, m(400.0, 400.0, 0.0)), None, "nichts zu scrollen");
+        assert_eq!(
+            grip_span(0.0, 400.0, m(400.0, 800.0, 0.0)),
+            Some((0.0, 200.0))
+        );
+        assert_eq!(
+            grip_span(0.0, 400.0, m(400.0, 800.0, 400.0)),
+            Some((200.0, 200.0))
+        );
+        assert_eq!(
+            grip_span(0.0, 400.0, m(400.0, 400.0, 0.0)),
+            None,
+            "nichts zu scrollen"
+        );
     }
 
     #[test]
@@ -420,7 +432,10 @@ mod tests {
         let (top, h) = grip_span(100.0, 800.0, metrics).unwrap();
         assert_eq!((top, h), (100.0, MIN_GRIP));
         let end = m(800.0, 5_600_000.0, 5_599_200.0);
-        assert_eq!(grip_span(100.0, 800.0, end), Some((100.0 + 800.0 - MIN_GRIP, MIN_GRIP)));
+        assert_eq!(
+            grip_span(100.0, 800.0, end),
+            Some((100.0 + 800.0 - MIN_GRIP, MIN_GRIP))
+        );
     }
 
     #[test]
@@ -428,15 +443,35 @@ mod tests {
         let metrics = m(800.0, 5_600_000.0, 0.0);
         let max = 5_600_000.0 - 800.0;
         assert_eq!(offset_for(100.0, 100.0, 800.0, MIN_GRIP, metrics), 0.0);
-        assert_eq!(offset_for(100.0 + 776.0, 100.0, 800.0, MIN_GRIP, metrics), max);
-        assert_eq!(offset_for(100.0 + 388.0, 100.0, 800.0, MIN_GRIP, metrics), max / 2.0);
-        assert_eq!(offset_for(5000.0, 100.0, 800.0, MIN_GRIP, metrics), max, "begrenzt");
-        assert_eq!(offset_for(-5.0, 100.0, 800.0, MIN_GRIP, metrics), 0.0, "begrenzt");
+        assert_eq!(
+            offset_for(100.0 + 776.0, 100.0, 800.0, MIN_GRIP, metrics),
+            max
+        );
+        assert_eq!(
+            offset_for(100.0 + 388.0, 100.0, 800.0, MIN_GRIP, metrics),
+            max / 2.0
+        );
+        assert_eq!(
+            offset_for(5000.0, 100.0, 800.0, MIN_GRIP, metrics),
+            max,
+            "begrenzt"
+        );
+        assert_eq!(
+            offset_for(-5.0, 100.0, 800.0, MIN_GRIP, metrics),
+            0.0,
+            "begrenzt"
+        );
     }
 
     #[test]
     fn a_track_shorter_than_the_minimum_takes_the_whole_track() {
-        assert_eq!(grip_span(0.0, 20.0, m(20.0, 10_000.0, 0.0)), Some((0.0, 20.0)));
-        assert_eq!(offset_for(5.0, 0.0, 20.0, 20.0, m(20.0, 10_000.0, 0.0)), 0.0);
+        assert_eq!(
+            grip_span(0.0, 20.0, m(20.0, 10_000.0, 0.0)),
+            Some((0.0, 20.0))
+        );
+        assert_eq!(
+            offset_for(5.0, 0.0, 20.0, 20.0, m(20.0, 10_000.0, 0.0)),
+            0.0
+        );
     }
 }

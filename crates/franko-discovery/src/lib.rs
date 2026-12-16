@@ -28,10 +28,14 @@ pub const ISPDB: &str = "https://autoconfig.thunderbird.net/v1.1/";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     /// Autoconfig des Anbieters; `secure` = per HTTPS geladen.
-    Provider { secure: bool },
+    Provider {
+        secure: bool,
+    },
     Ispdb,
     /// ISPDB-Eintrag des Mail-Hosters, gefunden über den MX-Eintrag.
-    Mx { hoster: String },
+    Mx {
+        hoster: String,
+    },
     Srv,
     /// Geraten und per Verbindung bestätigt.
     Guess,

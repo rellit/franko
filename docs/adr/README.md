@@ -11,7 +11,7 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0005](0005-virtualisierte-liste.md) | Virtualisierte Nachrichtenliste | angenommen |
 | [0006](0006-drag-and-drop.md) | Drag & Drop: eigener Code, kein Datei-Drop unter Wayland | angenommen |
 | [0007](0007-editor.md) | Editor: farbige Fehlermarkierung, eigenes Kontextmenü | angenommen |
-| [0008](0008-rechtschreibpruefung.md) | Rechtschreibprüfung: System-APIs, Hunspell unter Linux | vorgeschlagen – Entscheidungsvorlage (MPL-Frage) |
+| [0008](0008-rechtschreibpruefung.md) | Rechtschreibprüfung: System-APIs, Hunspell unter Linux | umgesetzt mit `libhunspell` (L2); MPL-Frage für `spellbook` offen |
 | [0009](0009-krypto.md) | OpenPGP mit rPGP, S/MIME mit `cms` | angenommen – offene Punkte: bzip2-Lizenz, RSA-Advisory |
 | [0010](0010-verbindungsschicht.md) | Verbindungsschicht: `franko-net`, eigener SMTP-Client, rustls mit ring | angenommen – offener Punkt: Post-Quanten-Schlüsselaustausch |
 | [0011](0011-sync-engine.md) | Sync-Engine und Cache: Arbeits- und Push-Verbindung, Abgleich mit QRESYNC/CONDSTORE/UID-Vergleich, Cache-Ablage | angenommen |
@@ -19,3 +19,4 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0013](0013-oberflaeche-englisch.md) | Oberfläche auf Deutsch und Englisch: deutscher Text als Schlüssel, eigener Katalog | angenommen |
 | [0014](0014-eigene-fensterleiste.md) | Eigene Fensterleiste mit Minimieren, Maximieren, Schließen; Systemleiste wählbar | angenommen |
 | [0015](0015-kontakte.md) | Kontakte: kleines Adressbuch als vCard, Adressbücher des Systems (Linux, später macOS) | angenommen / Systemadressbücher vorgeschlagen |
+| [0016](0016-autodiscovery-oauth2.md) | Autodiscovery mit hickory-resolver und roxmltree, OAuth2 (PKCE, Loopback) ohne `oauth2`-Crate | angenommen |

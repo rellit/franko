@@ -31,7 +31,9 @@ impl Contact {
 
     /// Hat der Kontakt diese Adresse (Groß-/Kleinschreibung egal)?
     pub fn has(&self, email: &str) -> bool {
-        self.emails.iter().any(|e| e.eq_ignore_ascii_case(email.trim()))
+        self.emails
+            .iter()
+            .any(|e| e.eq_ignore_ascii_case(email.trim()))
     }
 
     /// Name zum Anzeigen: der Name, sonst die erste Adresse.
@@ -264,10 +266,18 @@ fn content_line(line: &str) -> Option<Line> {
     let mut parts = head.split(';');
     let name = parts.next()?;
     // Gruppe vor dem Punkt (`item1.EMAIL`) weglassen.
-    let name = name.rsplit('.').next().unwrap_or(name).trim().to_ascii_uppercase();
+    let name = name
+        .rsplit('.')
+        .next()
+        .unwrap_or(name)
+        .trim()
+        .to_ascii_uppercase();
     let params = parts
         .map(|p| match p.split_once('=') {
-            Some((n, v)) => (n.trim().to_ascii_uppercase(), v.trim().trim_matches('"').to_owned()),
+            Some((n, v)) => (
+                n.trim().to_ascii_uppercase(),
+                v.trim().trim_matches('"').to_owned(),
+            ),
             None => (p.trim().to_ascii_uppercase(), String::new()),
         })
         .collect();
@@ -281,7 +291,11 @@ fn content_line(line: &str) -> Option<Line> {
 fn decode(line: &Line) -> String {
     let raw = if line.quoted_printable() {
         let bytes = qp_decode(&line.value);
-        match line.param("CHARSET").map(str::to_ascii_uppercase).as_deref() {
+        match line
+            .param("CHARSET")
+            .map(str::to_ascii_uppercase)
+            .as_deref()
+        {
             Some("ISO-8859-1" | "LATIN1" | "WINDOWS-1252") => {
                 bytes.iter().map(|&b| char::from(b)).collect()
             }
@@ -360,7 +374,9 @@ fn components(value: &str) -> Vec<String> {
             }
         }
     }
-    out.into_iter().map(|p| unescape(&p).trim().to_owned()).collect()
+    out.into_iter()
+        .map(|p| unescape(&p).trim().to_owned())
+        .collect()
 }
 
 fn parse(text: &str) -> (Vec<Contact>, usize) {
@@ -421,7 +437,10 @@ fn parse(text: &str) -> (Vec<Contact>, usize) {
                         }
                     }
                     "EMAIL" => {
-                        let email = decode(&line).trim().trim_start_matches("mailto:").to_owned();
+                        let email = decode(&line)
+                            .trim()
+                            .trim_start_matches("mailto:")
+                            .to_owned();
                         if !email.is_empty() && !c.has(&email) {
                             c.emails.push(email);
                         }
@@ -507,7 +526,11 @@ mod tests {
         let (book, _) = AddressBook::parse(text);
         let c = &book.contacts[0];
         assert_eq!(c.name, "Mr. John Q. Smith Jr.");
-        assert_eq!(c.emails, ["john@example.org", "js@example.com"], "doppelt ohne Groß/klein");
+        assert_eq!(
+            c.emails,
+            ["john@example.org", "js@example.com"],
+            "doppelt ohne Groß/klein"
+        );
         assert!(c.uid.starts_with("franko-"));
     }
 
@@ -549,7 +572,14 @@ mod tests {
             "BEGIN:VCARD\nFN:Anna Smith\nEMAIL:anna@example.org\nEMAIL:anna@work.example\nNOTE:Kollegin\nEND:VCARD\nBEGIN:VCARD\nFN:Carol\nEMAIL:carol@example.org\nEND:VCARD\nBEGIN:VCARD\nFN:ohne\nEND:VCARD\n",
         );
         let report = book.import(other.contacts, skipped);
-        assert_eq!(report, Imported { added: 1, merged: 1, skipped: 1 });
+        assert_eq!(
+            report,
+            Imported {
+                added: 1,
+                merged: 1,
+                skipped: 1
+            }
+        );
         let anna = book.find("anna@work.example").unwrap();
         assert_eq!(anna.name, "Anna", "vorhandener Name bleibt");
         assert_eq!(anna.note, "Kollegin");
@@ -562,7 +592,8 @@ mod tests {
         book.add("Anna Smith", "anna@example.org");
         book.add("Bob Jones", "bob@smithery.example");
         book.add("Carol White", "carol@example.org");
-        let names = |q: &str| -> Vec<String> { book.suggest(q, 5).into_iter().map(|(_, e)| e).collect() };
+        let names =
+            |q: &str| -> Vec<String> { book.suggest(q, 5).into_iter().map(|(_, e)| e).collect() };
         assert_eq!(names("smi"), ["anna@example.org", "bob@smithery.example"]);
         assert_eq!(names("white"), ["carol@example.org"]);
         assert_eq!(names("CAROL@"), ["carol@example.org"]);

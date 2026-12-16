@@ -2,7 +2,8 @@
 //! und Anhängen, Von (Identität mit Kontofarbe), An/Cc/Bcc als Chips mit Vorschlägen, Hinweise,
 //! Betreff, Modus *Nur Text*/*Formatiert* mit Formatleiste, Editor, Anhänge und Sicherungsstand.
 //!
-//! Signieren, Verschlüsseln, Sprache und Signatur kommen mit M11/M12.
+//! Unten: Signatur und Sprache der Rechtschreibprüfung (M11); Fehler sind im Text markiert,
+//! Rechtsklick zeigt Vorschläge. Signieren und Verschlüsseln kommen mit M12.
 
 use std::fmt;
 
@@ -10,12 +11,14 @@ use franko_core::account::{Account, EditorMode};
 use franko_core::i18n::tr;
 use iced::widget::text_editor::{self, Binding, KeyPress};
 use iced::widget::{
-    Space, button, center, column, container, opaque, pick_list, row, stack, text_editor as editor,
-    text_input,
+    Space, button, center, column, container, mouse_area, opaque, pick_list, pin, row, stack,
+    text_editor as editor, text_input,
 };
-use iced::{Alignment, Background, Border, Color, Element, Length, keyboard, window};
+use iced::{Alignment, Background, Border, Color, Element, Length, Point, keyboard, window};
 
-use super::{Ui, markdown, style};
+use super::identities::Choice;
+use super::{Ui, compose_highlight, style};
+use crate::app::spell::SpellMsg;
 use crate::app::{CloseChoice, ComposeMsg, Composer, Message, compose_ids as ids};
 use crate::compose::{self, Field, Format};
 use crate::icons::Icon;
@@ -40,6 +43,14 @@ pub const KEEP: &str = "Entwurf behalten";
 pub const DISCARD: &str = "Verwerfen";
 pub const CONTINUE: &str = "Weiter schreiben";
 pub const ADDRESS_PLACEHOLDER: &str = "Name oder Adresse";
+pub const SIGNATURE: &str = "Signatur";
+pub const NO_SIGNATURE: &str = "Keine";
+pub const LANGUAGE: &str = "Rechtschreibung";
+pub const NO_CHECK: &str = "Nicht prüfen";
+pub const IGNORE: &str = "Ignorieren";
+pub const ADD_WORD: &str = "Zum Wörterbuch hinzufügen";
+pub const NO_SUGGESTIONS: &str = "Keine Vorschläge";
+pub const LOADING_SUGGESTIONS: &str = "Vorschläge werden gesucht …";
 
 /// Eine Identität in der Auswahl „Von“.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +91,10 @@ pub fn identity_choices(accounts: &[Account]) -> Vec<IdentityChoice> {
 /// Was das Fenster neben dem Zustand braucht.
 pub struct ComposeCtx<'a> {
     pub accounts: &'a [Account],
+    /// Signaturen zur Auswahl (M11).
+    pub signatures: &'a franko_core::signature::Signatures,
+    /// Wörterbücher der Rechtschreibprüfung; leer: keine Auswahl.
+    pub languages: &'a [String],
     /// „Entwurf gespeichert · 10:12“.
     pub saved: Option<String>,
 }
@@ -307,16 +322,24 @@ pub fn view<'a>(
     ));
     let head = column![head, tools].spacing(ui.gap(2));
 
-    // Editor.
+    // Editor: Markdown und Rechtschreibfehler hervorgehoben, Rechtsklick für Vorschläge.
+    let top = ui.gap(3);
     let editor = editor(&c.editor)
         .id(ids::EDITOR)
         .placeholder("Text")
         .on_action(move |a| msg(ComposeMsg::Edit(a)))
-        .highlight_with::<markdown::Markdown>(formatted, markdown::format)
+        .highlight_with::<compose_highlight::ComposeHighlighter>(
+            compose_highlight::Settings {
+                formatted,
+                misspelled: c.spell.misspelled.clone(),
+                generation: c.spell.generation,
+            },
+            compose_highlight::format,
+        )
         .key_binding(move |kp| key_binding(window, formatted, kp))
         .size(scale.mail_body.size)
         .height(Length::Fill)
-        .padding([ui.gap(3), pad])
+        .padding([top, pad])
         .style(move |_, _| text_editor::Style {
             background: Background::Color(p.background),
             border: Border::default(),
@@ -324,6 +347,28 @@ pub fn view<'a>(
             value: p.text,
             selection: p.selection,
         });
+    // Position im Text (ohne Innenabstand), wie der Editor sie für Klicks rechnet.
+    let editor = mouse_area(editor)
+        .on_move(move |at| {
+            Message::Spell(SpellMsg::Pointer(
+                window,
+                Point::new(at.x - pad, at.y - top),
+            ))
+        })
+        .on_right_press(Message::Spell(SpellMsg::Context(window)));
+    let editor: Element<'a, Message> = match &c.spell.menu {
+        Some(menu) => stack![
+            editor,
+            mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+                .on_press(Message::Spell(SpellMsg::CloseMenu(window)))
+                .on_right_press(Message::Spell(SpellMsg::CloseMenu(window))),
+            pin(spell_menu(ui, window, menu))
+                .x(menu.at.x + pad)
+                .y(menu.at.y + top + scale.mail_body.size * 1.5),
+        ]
+        .into(),
+        None => editor.into(),
+    };
 
     // Anhänge und Sicherungsstand.
     let mut files = row![].spacing(ui.gap(2)).align_y(Alignment::Center);
@@ -361,6 +406,7 @@ pub fn view<'a>(
     if let Some(saved) = saved {
         foot = foot.push(saved);
     }
+    let options = options_row(ui, window, c, ctx.signatures, ctx.languages);
 
     let mut page = column![
         bar,
@@ -374,6 +420,9 @@ pub fn view<'a>(
             .push(ui.hline())
             .push(container(foot).padding([ui.gap(2), pad]));
     }
+    page = page
+        .push(ui.hline())
+        .push(container(options).padding([ui.gap(1) + 2.0, pad]));
     let page: Element<'a, Message> = container(page)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -384,6 +433,132 @@ pub fn view<'a>(
     } else {
         page
     }
+}
+
+/// Untere Leiste: Signatur und Sprache der Rechtschreibprüfung.
+fn options_row<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    c: &'a Composer,
+    signatures_list: &'a franko_core::signature::Signatures,
+    languages: &'a [String],
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let picker = move |label: &'static str,
+                       list: Vec<Choice>,
+                       value: Option<&String>,
+                       on: Box<dyn Fn(Option<String>) -> Message + 'a>|
+          -> Element<'a, Message> {
+        let current = list
+            .iter()
+            .find(|c| c.value.as_ref() == value)
+            .or_else(|| list.first())
+            .cloned();
+        row![
+            ui.text(tr(label), scale.meta, p.text_secondary),
+            pick_list(list, current, move |c: Choice| on(c.value))
+                .text_size(scale.meta.size)
+                .padding([ui.gap(0), ui.gap(2)])
+                .style(style::select(p, t.radius.small))
+                .menu_style(style::menu(p, t.radius.small)),
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center)
+        .into()
+    };
+    let mut signatures = vec![Choice {
+        value: None,
+        label: tr(NO_SIGNATURE).to_owned(),
+    }];
+    signatures.extend(signatures_list.list.iter().map(|s| Choice {
+        value: Some(s.id.clone()),
+        label: s.name.clone(),
+    }));
+    let mut out = row![picker(
+        SIGNATURE,
+        signatures,
+        c.draft.signature.as_ref(),
+        Box::new(move |id| Message::Compose(window, ComposeMsg::Signature(id))),
+    )]
+    .spacing(ui.gap(4))
+    .align_y(Alignment::Center);
+    if !languages.is_empty() {
+        let mut langs = vec![Choice {
+            value: None,
+            label: tr(NO_CHECK).to_owned(),
+        }];
+        langs.extend(languages.iter().map(|l| Choice {
+            value: Some(l.clone()),
+            label: l.clone(),
+        }));
+        out = out.push(picker(
+            LANGUAGE,
+            langs,
+            c.spell.lang.as_ref(),
+            Box::new(move |lang| Message::Spell(SpellMsg::Language(window, lang))),
+        ));
+    }
+    out.into()
+}
+
+/// Kontextmenü eines Fehlers: Vorschläge, Ignorieren, ins Wörterbuch.
+fn spell_menu<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    menu: &'a crate::app::spell::SpellMenu,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let entry = move |label: String, color: Color, message: Option<Message>| {
+        button(ui.text(label, scale.list, color))
+            .width(Length::Fill)
+            .padding([ui.gap(1), ui.gap(2)])
+            .on_press_maybe(message)
+            .style(style::flat_button(p, t.radius.small))
+    };
+    let mut col = column![].spacing(2);
+    match &menu.suggestions {
+        None => {
+            col = col.push(entry(
+                tr(LOADING_SUGGESTIONS).to_owned(),
+                p.text_tertiary,
+                None,
+            ))
+        }
+        Some(list) if list.is_empty() => {
+            col = col.push(entry(tr(NO_SUGGESTIONS).to_owned(), p.text_tertiary, None));
+        }
+        Some(list) => {
+            for word in list {
+                col = col.push(entry(
+                    word.clone(),
+                    p.text,
+                    Some(Message::Spell(SpellMsg::Replace(window, word.clone()))),
+                ));
+            }
+        }
+    }
+    col = col
+        .push(ui.hline())
+        .push(entry(
+            tr(IGNORE).to_owned(),
+            p.text,
+            Some(Message::Spell(SpellMsg::Ignore(window))),
+        ))
+        .push(entry(
+            tr(ADD_WORD).to_owned(),
+            p.text,
+            Some(Message::Spell(SpellMsg::AddWord(window))),
+        ));
+    opaque(
+        container(col)
+            .padding(ui.gap(1))
+            .width(240)
+            .style(style::card(p.background, p.border, t.radius.medium)),
+    )
 }
 
 /// Tasten im Editor: Strg+Enter sendet, Strg+B/I/K formatieren (nur *Formatiert*).

@@ -50,13 +50,13 @@ pub struct Spell {
 impl Spell {
     pub fn load(cache: &CacheLocation) -> Self {
         let user = match cache {
-            CacheLocation::Disk { data, .. } => {
-                UserDictionary::load(&data.join(franko_spell::user_dict::FILE_NAME))
-                    .unwrap_or_else(|e| {
-                        tracing::warn!("Wörterbuch nicht lesbar: {e}");
-                        UserDictionary::default()
-                    })
-            }
+            CacheLocation::Disk { data, .. } => UserDictionary::load(
+                &data.join(franko_spell::user_dict::FILE_NAME),
+            )
+            .unwrap_or_else(|e| {
+                tracing::warn!("Wörterbuch nicht lesbar: {e}");
+                UserDictionary::default()
+            }),
             _ => UserDictionary::default(),
         };
         Self {
@@ -113,7 +113,11 @@ fn msg(m: SpellMsg) -> Message {
 }
 
 /// Sprache für ein neues Verfassen-Fenster: die der Identität, sonst die des Systems.
-pub fn default_language(available: &[String], identity: Option<&str>, locale: Option<&str>) -> Option<String> {
+pub fn default_language(
+    available: &[String],
+    identity: Option<&str>,
+    locale: Option<&str>,
+) -> Option<String> {
     identity
         .and_then(|l| franko_spell::best_language(available, l))
         .or_else(|| locale.and_then(|l| franko_spell::best_language(available, l)))
@@ -230,6 +234,7 @@ impl Franko {
             }
             SpellMsg::Language(window, lang) => {
                 if let Some(c) = self.composers.get_mut(&window) {
+                    c.draft.spell_language = lang.clone();
                     c.spell.lang = lang;
                     c.spell.lang_manual = true;
                     c.spell.misspelled = Arc::default();
@@ -264,7 +269,8 @@ impl Franko {
                         )));
                     c.draft.text = c.editor.text();
                 }
-                self.spell_schedule(window)
+                // Sichern und neu prüfen wie nach dem Tippen.
+                self.after_change(window)
             }
             SpellMsg::Ignore(window) => {
                 if let Some(c) = self.composers.get_mut(&window)

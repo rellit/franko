@@ -1,0 +1,248 @@
+# Kontakte, Signaturen, Identitäten, Rechtschreibung, Fensterleiste, Kontofarbe (M11, ADR 0014/0015)
+
+# Fensterleiste
+Minimieren
+= Minimize
+
+Maximieren
+= Maximize
+
+Verkleinern
+= Restore down
+
+FENSTERLEISTE
+= TITLE BAR
+
+Fensterleiste des Systems verwenden
+= Use the system title bar
+
+Aus: Franko zeichnet eine eigene Leiste mit Minimieren, Maximieren und Schließen.
+= Off: Franko draws its own bar with minimize, maximize and close.
+
+# Kontofarbe
+KONTOFARBE
+= ACCOUNT COLOR
+
+Koralle
+= Coral
+
+Violett
+= Violet
+
+Bernstein
+= Amber
+
+Blau
+= Blue
+
+Grün
+= Green
+
+Rosa
+= Pink
+
+Schiefer
+= Slate
+
+Oliv
+= Olive
+
+# Identitäten
+IDENTITÄTEN
+= IDENTITIES
+
+Identität hinzufügen
+= Add identity
+
+„{address}“ entfernt
+= “{address}” removed
+
+Name
+= Name
+
+Adresse
+= Address
+
+name@example.org
+= name@example.org
+
+Antwort an
+= Reply-to
+
+Optional
+= Optional
+
+Rechtschreibung
+= Spelling
+
+Kein Wörterbuch
+= No dictionary
+
+Kein Wörterbuch installiert – die Rechtschreibprüfung bleibt aus. Siehe Hilfe „Rechtschreibprüfung“.
+= No dictionary installed – spell checking stays off. See the help page “Spell checking”.
+
+Keine
+= None
+
+Signatur für neue Mails
+= Signature for new emails
+
+Signatur für Antworten und Weiterleitungen
+= Signature for replies and forwards
+
+Antwort über dem Zitat
+= Reply above the quote
+
+Antwort unter dem Zitat
+= Reply below the quote
+
+# Signaturen
+Signaturen
+= Signatures
+
+Signatur
+= Signature
+
+Signatur hinzufügen
+= Add signature
+
+Signatur {n}
+= Signature {n}
+
+Trennzeile „-- “ vor die Signatur setzen
+= Put the separator line “-- ” before the signature
+
+Noch keine Signaturen. Welche eine Identität nutzt, legst du beim Konto fest.
+= No signatures yet. You choose which signature each identity uses on the account page.
+
+# Rechtschreibung im Verfassen-Fenster
+Nicht prüfen
+= Don't check
+
+Keine Prüfung
+= No checking
+
+Kein Wörterbuch installiert – Prüfung aus
+= No dictionary installed – checking off
+
+Ignorieren
+= Ignore
+
+Zum Wörterbuch hinzufügen
+= Add to dictionary
+
+Keine Vorschläge
+= No suggestions
+
+Vorschläge werden gesucht …
+= Looking for suggestions …
+
+# Kontakte
+Kontakte
+= Contacts
+
+Kontakt hinzufügen
+= Add contact
+
+Zu Kontakten hinzufügen
+= Add to contacts
+
+Absender zu Kontakten hinzufügen
+= Add sender to contacts
+
+Kontakte durchsuchen
+= Search contacts
+
+Name, Adressen und eine Notiz – Franko schlägt sie beim Schreiben zuerst vor.
+= Name, addresses and a note – Franko suggests them first when you write.
+
+Noch keine Kontakte. Im Mailkopf übernimmt „…“ → „Zu Kontakten hinzufügen“ den Absender.
+= No contacts yet. In the email header, “…” → “Add sender to contacts” adds the sender.
+
+Kein Kontakt passt zur Suche.
+= No contact matches the search.
+
+(ohne Namen)
+= (no name)
+
+Adressen
+= Addresses
+
+Notiz
+= Note
+
+anna@example.org, …
+= anna@example.org, …
+
+„{name}“ entfernt
+= “{name}” removed
+
+{count} weitere – die Suche findet sie.
+= {count} more – search finds them.
+
+Importieren …
+= Import …
+
+Exportieren …
+= Export …
+
+Kontakte importieren
+= Import contacts
+
+Kontakte exportieren
+= Export contacts
+
+{count} Kontakte importiert
+= {count} contacts imported
+
+{count} ergänzt
+= {count} merged
+
+{count} ohne Adresse übersprungen
+= {count} without an address skipped
+
+{count} Kontakte exportiert
+= {count} contacts exported
+
+Export fehlgeschlagen: {error}
+= Export failed: {error}
+
+ADRESSBÜCHER DES SYSTEMS
+= SYSTEM ADDRESS BOOKS
+
+Adressbücher des Systems einbeziehen
+= Include the system address books
+
+Wird gelesen …
+= Reading …
+
+Kein Adressbuch gefunden (GNOME oder KDE).
+= No address book found (GNOME or KDE).
+
+Gefunden: {sources} · {count} Adressen
+= Found: {sources} · {count} addresses
+
+Unter Windows nicht möglich: Windows gibt sein Adressbuch nur an Apps aus dem Store heraus.
+= Not possible on Windows: Windows only gives its address book to apps from the Store.
+
+Unter macOS folgt das mit dem signierten App-Paket.
+= On macOS this follows with the signed app package.
+
+# Autodiscovery (M13)
+Einstellungen des Anbieters
+= Provider settings
+
+Einstellungen des Anbieters (unverschlüsselt geladen)
+= Provider settings (loaded unencrypted)
+
+Thunderbird-Datenbank
+= Thunderbird database
+
+Thunderbird-Datenbank, Mail-Hoster {hoster}
+= Thunderbird database, mail host {hoster}
+
+DNS-Einträge der Domain
+= DNS records of the domain
+
+Übliche Servernamen, Verbindung getestet
+= Common server names, connection tested

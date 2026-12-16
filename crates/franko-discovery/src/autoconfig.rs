@@ -74,10 +74,7 @@ pub fn parse(xml: &str, address: &str) -> Result<Config, Error> {
         return Err(Error::NotAutoconfig);
     }
     let mut config = Config::default();
-    let Some(provider) = root
-        .children()
-        .find(|n| n.has_tag_name("emailProvider"))
-    else {
+    let Some(provider) = root.children().find(|n| n.has_tag_name("emailProvider")) else {
         return Ok(config);
     };
     for node in provider.children().filter(roxmltree::Node::is_element) {
@@ -106,15 +103,25 @@ fn text<'a>(node: roxmltree::Node<'a, '_>) -> Option<&'a str> {
 }
 
 fn child<'a>(node: roxmltree::Node<'a, '_>, name: &str) -> Option<&'a str> {
-    node.children().find(|n| n.has_tag_name(name)).and_then(text)
+    node.children()
+        .find(|n| n.has_tag_name(name))
+        .and_then(text)
 }
 
-fn server(node: roxmltree::Node<'_, '_>, address: &str, tls_port: u16, plain_port: u16) -> Option<Server> {
+fn server(
+    node: roxmltree::Node<'_, '_>,
+    address: &str,
+    tls_port: u16,
+    plain_port: u16,
+) -> Option<Server> {
     let host = fill(child(node, "hostname")?, address).to_ascii_lowercase();
     if host.is_empty() || host.contains(char::is_whitespace) {
         return None;
     }
-    let security = match child(node, "socketType").map(str::to_ascii_uppercase).as_deref() {
+    let security = match child(node, "socketType")
+        .map(str::to_ascii_uppercase)
+        .as_deref()
+    {
         Some("SSL" | "TLS") => Security::Tls,
         Some("STARTTLS") => Security::StartTls,
         Some("PLAIN") => Security::None,
@@ -212,7 +219,10 @@ mod tests {
     #[test]
     fn placeholders() {
         assert_eq!(fill("%EMAILLOCALPART%", "anna@example.org"), "anna");
-        assert_eq!(fill("mail.%EMAILDOMAIN%", "anna@example.org"), "mail.example.org");
+        assert_eq!(
+            fill("mail.%EMAILDOMAIN%", "anna@example.org"),
+            "mail.example.org"
+        );
         let xml = r#"<clientConfig><emailProvider id="x">
             <incomingServer type="imap"><hostname>IMAP.%EMAILDOMAIN%</hostname>
             <socketType>STARTTLS</socketType><username>%EMAILLOCALPART%</username>
@@ -227,8 +237,14 @@ mod tests {
 
     #[test]
     fn broken_files_are_tolerated_or_rejected_cleanly() {
-        assert!(matches!(parse("<clientConfig><emailProvider>", "a@b"), Err(Error::Xml(_))));
-        assert_eq!(parse("<html><body>404</body></html>", "a@b"), Err(Error::NotAutoconfig));
+        assert!(matches!(
+            parse("<clientConfig><emailProvider>", "a@b"),
+            Err(Error::Xml(_))
+        ));
+        assert_eq!(
+            parse("<html><body>404</body></html>", "a@b"),
+            Err(Error::NotAutoconfig)
+        );
         assert_eq!(parse("<clientConfig/>", "a@b"), Ok(Config::default()));
         let xml = r#"<clientConfig><emailProvider id="x">
             <incomingServer type="imap"><hostname>ok.example</hostname><port>abc</port></incomingServer>

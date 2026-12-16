@@ -12,8 +12,8 @@ use iced::advanced::{Clipboard, Shell, Widget, overlay};
 use iced::widget::{container, mouse_area, row, svg};
 use iced::window::Direction;
 use iced::{
-    Alignment, Background, Color, Element, Event, Length, Point, Rectangle, Renderer, Size,
-    Theme, Vector, mouse, touch,
+    Alignment, Background, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme,
+    Vector, mouse, touch,
 };
 
 use super::Ui;
@@ -41,10 +41,46 @@ pub fn reopen_to_raise() -> bool {
         && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
         && std::env::var("WINIT_UNIX_BACKEND").map_or(true, |b| b != "x11")
 }
+
+/// Fenster-Einstellungen für die eigene Leiste (`system` = Leiste des Systems behalten).
+/// Unter macOS bleibt die Titelleiste, wird aber durchsichtig: Die Ampelknöpfe stehen über dem
+/// Inhalt, der Titel verschwindet.
+pub fn apply(mut settings: iced::window::Settings, system: bool) -> iced::window::Settings {
+    if !system {
+        #[cfg(target_os = "macos")]
+        {
+            settings.platform_specific.title_hidden = true;
+            settings.platform_specific.titlebar_transparent = true;
+            settings.platform_specific.fullsize_content_view = true;
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            settings.decorations = false;
+        }
+    }
+    settings
+}
+
 /// Breite eines Knopfs.
 const BUTTON_WIDTH: f32 = 44.0;
 /// Größe der Icons in den Knöpfen.
 const GLYPH: f32 = 16.0;
+
+/// Eigene Leiste eines Fensters: welches Fenster, ob maximiert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chrome {
+    pub window: iced::window::Id,
+    pub maximized: bool,
+}
+
+/// Breite der drei Knöpfe (0 unter macOS).
+pub fn controls_width() -> f32 {
+    if SYSTEM_BUTTONS {
+        0.0
+    } else {
+        3.0 * BUTTON_WIDTH
+    }
+}
 
 /// Was die Leiste vom Fenster will.
 #[derive(Debug, Clone, Copy)]
@@ -56,6 +92,8 @@ pub enum WindowCmd {
     Close,
     /// Größe an einem Rand oder einer Ecke ziehen.
     Resize(Direction),
+    /// Fenstermenü des Systems (Rechtsklick auf die Leiste).
+    Menu,
 }
 
 /// Die drei Knöpfe (unter macOS nichts).
@@ -114,6 +152,7 @@ pub fn drag_area<'a, M: Clone + 'a>(
     mouse_area(content)
         .on_press(on(WindowCmd::Drag))
         .on_double_click(on(WindowCmd::ToggleMaximize))
+        .on_right_press(on(WindowCmd::Menu))
         .into()
 }
 

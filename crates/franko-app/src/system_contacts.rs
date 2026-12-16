@@ -291,7 +291,10 @@ mod tests {
             newest(names, "org.gnome.evolution.dataserver.AddressBook"),
             Some("org.gnome.evolution.dataserver.AddressBook10")
         );
-        assert_eq!(newest(names, "org.gnome.evolution.dataserver.Calendar"), None);
+        assert_eq!(
+            newest(names, "org.gnome.evolution.dataserver.Calendar"),
+            None
+        );
     }
 
     #[test]
@@ -299,7 +302,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("franko-kde-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("a/b/c")).unwrap();
-        let card = |name: &str| format!("BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nEMAIL:{name}@example.org\nEND:VCARD\n");
+        let card = |name: &str| {
+            format!("BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nEMAIL:{name}@example.org\nEND:VCARD\n")
+        };
         std::fs::write(dir.join("one.vcf"), card("one")).unwrap();
         std::fs::write(dir.join("a/two.VCF"), card("two")).unwrap();
         std::fs::write(dir.join("a/b/three.vcf"), card("three")).unwrap();

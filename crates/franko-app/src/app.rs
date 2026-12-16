@@ -36,10 +36,14 @@ use crate::wizard::{self, Wizard, WizardMessage};
 
 mod actions;
 mod compose;
+pub mod contacts;
 mod html;
+pub mod identities;
 mod outbox;
 mod roles;
 mod search;
+pub mod signatures;
+pub mod spell;
 mod threads;
 pub use actions::{
     ActionMsg, Applied, CANCEL, CONFIRM_DELETE, CONFIRM_MOVE, Confirm, DragMsg, FolderForm,
@@ -231,6 +235,21 @@ pub enum Message {
     SaveSentCopy(AccountId, bool),
     /// Einstellungen → Konten: Editor-Modus neuer Mails einer Identität.
     IdentityEditor(AccountId, usize, franko_core::account::EditorMode),
+    /// Einstellungen → Konten: Kontofarbe (Index in `color.accounts`).
+    AccountColor(AccountId, usize),
+    /// Eigene Fensterleiste (ADR 0014).
+    Window(window::Id, ui::window_bar::WindowCmd),
+    WindowMaximized(window::Id, bool),
+    /// Einstellungen → Darstellung: Fensterleiste des Systems.
+    SystemTitlebar(bool),
+    /// Kontakte (ADR 0015).
+    Contacts(contacts::ContactsMsg),
+    /// Einstellungen → Signaturen (M11).
+    Signatures(signatures::SignatureMsg),
+    /// Rechtschreibprüfung (M11).
+    Spell(spell::SpellMsg),
+    /// Einstellungen → Konten → Identitäten (M11).
+    Identity(identities::IdentityMsg),
     Noop,
 }
 
@@ -265,6 +284,12 @@ pub struct Franko {
     settings_path: Option<PathBuf>,
     pub system_mode: Option<Mode>,
     windows: BTreeMap<window::Id, WindowKind>,
+    /// Maximierte Fenster (Symbol des Maximieren-Knopfs).
+    maximized: BTreeSet<window::Id>,
+    pub contacts: contacts::Contacts,
+    pub signature_editor: signatures::SignatureEditor,
+    pub spell: spell::Spell,
+    identity_removed: Option<(AccountId, usize, franko_core::account::Identity)>,
     started: Instant,
     first_frame_seen: bool,
     startup_probe: bool,
@@ -398,6 +423,11 @@ impl Franko {
             settings_path: config.settings_path,
             system_mode: None,
             windows: BTreeMap::new(),
+            maximized: BTreeSet::new(),
+            contacts: contacts::Contacts::load(&config.cache),
+            signature_editor: signatures::SignatureEditor::default(),
+            spell: spell::Spell::load(&config.cache),
+            identity_removed: None,
             started: config.started,
             first_frame_seen: false,
             startup_probe: config.startup_probe,
@@ -471,10 +501,12 @@ impl Franko {
     /// Start: Hauptfenster öffnen, Farbschema des Systems abfragen, Schlüsselbund öffnen; ohne
     /// Konto zusätzlich den Assistenten „Konto hinzufügen“.
     pub fn boot(mut self) -> (Self, Task<Message>) {
-        let (_, open) = window::open(main_window_settings());
+        let (_, open) = window::open(self.decorate(main_window_settings()));
         let mut tasks = vec![
             iced::system::theme().map(Message::SystemTheme),
             open.map(|id| Message::WindowOpened(id, WindowKind::Main)),
+            self.load_system_contacts(),
+            self.spell_boot(),
         ];
         if self.secrets.is_none() {
             tasks.push(Task::perform(open_secrets(), Message::SecretsReady));
@@ -510,6 +542,54 @@ impl Franko {
         self.secrets.as_ref()
     }
 
+    /// Fenster vergessen (beim Schließen); liefert seine Art.
+    fn forget_window(&mut self, id: window::Id) -> Option<WindowKind> {
+        self.maximized.remove(&id);
+        self.windows.remove(&id)
+    }
+
+    /// Fenster-Einstellungen mit eigener oder System-Leiste (ADR 0014).
+    pub(crate) fn decorate(&self, settings: window::Settings) -> window::Settings {
+        ui::window_bar::apply(settings, self.settings.appearance.system_titlebar)
+    }
+
+    /// Eigene Leiste für ein Fenster, wenn sie an ist.
+    pub(crate) fn chrome(&self, window: window::Id) -> Option<ui::window_bar::Chrome> {
+        (!self.settings.appearance.system_titlebar).then(|| ui::window_bar::Chrome {
+            window,
+            maximized: self.maximized.contains(&window),
+        })
+    }
+
+    fn window_bar_command(
+        &mut self,
+        id: window::Id,
+        cmd: ui::window_bar::WindowCmd,
+    ) -> Task<Message> {
+        use ui::window_bar::WindowCmd;
+        match cmd {
+            WindowCmd::Drag => window::drag(id),
+            WindowCmd::Minimize => window::minimize(id, true),
+            WindowCmd::ToggleMaximize => {
+                // Symbol sofort umstellen; die Größenänderung bestätigt es.
+                if !self.maximized.remove(&id) {
+                    self.maximized.insert(id);
+                }
+                window::toggle_maximize(id)
+            }
+            // Wie der Schließen-Knopf des Systems: Verfassen fragt nach.
+            WindowCmd::Close => {
+                if self.composers.contains_key(&id) {
+                    self.compose_update(id, ComposeMsg::CloseRequested)
+                } else {
+                    window::close(id)
+                }
+            }
+            WindowCmd::Resize(direction) => window::drag_resize(id, direction),
+            WindowCmd::Menu => window::show_system_menu(id),
+        }
+    }
+
     fn window_of(&self, kind: WindowKind) -> Option<window::Id> {
         self.windows
             .iter()
@@ -524,7 +604,7 @@ impl Franko {
         if self.wizard.is_none() {
             self.wizard = Some(Wizard::new());
         }
-        let (_, open) = window::open(account_window_settings());
+        let (_, open) = window::open(self.decorate(account_window_settings()));
         open.map(|id| Message::WindowOpened(id, WindowKind::AccountWizard))
     }
 
@@ -569,7 +649,7 @@ impl Franko {
                     Task::none()
                 }
             }
-            Message::WindowClosed(id) => match self.windows.remove(&id) {
+            Message::WindowClosed(id) => match self.forget_window(id) {
                 // Das Hauptfenster schließen beendet Franko.
                 Some(WindowKind::Main) => iced::exit(),
                 Some(WindowKind::AccountWizard) => {
@@ -676,9 +756,17 @@ impl Franko {
                     .iter()
                     .find(|(_, kind)| **kind == WindowKind::Settings)
                 {
-                    return window::gain_focus(*id);
+                    let id = *id;
+                    // Unter Wayland kann Franko sein Fenster nicht nach vorn holen: schließen und
+                    // neu öffnen (die gewählte Seite steht in `settings_page` und bleibt).
+                    if ui::window_bar::reopen_to_raise() {
+                        let (_, open) = window::open(self.decorate(settings_window_settings()));
+                        return window::close::<Message>(id)
+                            .chain(open.map(|id| Message::WindowOpened(id, WindowKind::Settings)));
+                    }
+                    return window::gain_focus(id);
                 }
-                let (_, open) = window::open(settings_window_settings());
+                let (_, open) = window::open(self.decorate(settings_window_settings()));
                 open.map(|id| Message::WindowOpened(id, WindowKind::Settings))
             }
             Message::ColorSchemeSelected(scheme) => {
@@ -895,7 +983,7 @@ impl Franko {
                 if self.windows.get(&window) == Some(&WindowKind::Main) {
                     self.main_width = size.width;
                 }
-                Task::none()
+                window::is_maximized(window).map(move |on| Message::WindowMaximized(window, on))
             }
             Message::Action(msg) => self.action_update(msg),
             Message::SummaryRefreshed(pane, summary) => {
@@ -1005,6 +1093,43 @@ impl Franko {
                 Task::none()
             }
             Message::Noop => Task::none(),
+            Message::AccountColor(id, color) => {
+                if let Some(a) = self.settings.accounts.iter_mut().find(|a| a.id == id) {
+                    a.color = color;
+                    self.save_settings();
+                }
+                Task::none()
+            }
+            Message::Window(id, cmd) => self.window_bar_command(id, cmd),
+            Message::WindowMaximized(id, on) => {
+                if on {
+                    self.maximized.insert(id);
+                } else {
+                    self.maximized.remove(&id);
+                }
+                Task::none()
+            }
+            Message::SystemTitlebar(on) => {
+                self.settings.appearance.system_titlebar = on;
+                self.save_settings();
+                // Offene Fenster wechseln sofort (unter macOS erst beim nächsten Öffnen).
+                if cfg!(target_os = "macos") {
+                    return Task::none();
+                }
+                Task::batch(
+                    self.windows
+                        .keys()
+                        .chain(self.composers.keys())
+                        .copied()
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .map(window::toggle_decorations::<Message>),
+                )
+            }
+            Message::Contacts(m) => self.contacts_update(m),
+            Message::Signatures(m) => self.signatures_update(m),
+            Message::Spell(m) => self.spell_update(m),
+            Message::Identity(m) => self.identities_update(m),
         }
     }
 
@@ -1549,7 +1674,7 @@ impl Franko {
         } else {
             Arc::new(vec![id])
         };
-        let (window, open) = window::open(mail_window_settings());
+        let (window, open) = window::open(self.decorate(mail_window_settings()));
         self.mail_windows.insert(
             window,
             MailWindow {
@@ -1884,7 +2009,7 @@ impl Franko {
             reason: ready.problem.unwrap_or_default(),
             kind: PromptKind::NoKeyring,
         });
-        let (_, open) = window::open(passwords_window_settings());
+        let (_, open) = window::open(self.decorate(passwords_window_settings()));
         open.map(|id| Message::WindowOpened(id, WindowKind::Passwords))
     }
 
@@ -2146,7 +2271,7 @@ impl Franko {
         if let Some(id) = self.window_of(WindowKind::Passwords) {
             return window::gain_focus(id);
         }
-        let (_, open) = window::open(passwords_window_settings());
+        let (_, open) = window::open(self.decorate(passwords_window_settings()));
         open.map(|id| Message::WindowOpened(id, WindowKind::Passwords))
     }
 
@@ -2207,7 +2332,33 @@ impl Franko {
     }
 
     pub fn view(&self, window: window::Id) -> Element<'_, Message> {
-        ui::focus::root(window, self.window_view(window))
+        let content = self.window_view(window);
+        // Nebenfenster bekommen oben die schlanke Leiste, das Hauptfenster hat die Knöpfe in
+        // der Aktionsleiste.
+        let content = match self.chrome(window) {
+            Some(chrome) if matches!(self.windows.get(&window), Some(k) if *k != WindowKind::Main) => {
+                iced::widget::column![
+                    ui::window_bar::bar(
+                        &self.ui(),
+                        self.title(window),
+                        chrome.maximized,
+                        move |c| { Message::Window(window, c) }
+                    ),
+                    content
+                ]
+                .into()
+            }
+            _ => content,
+        };
+        let edges = self
+            .chrome(window)
+            .is_some_and(|c| !c.maximized && !ui::window_bar::SYSTEM_BUTTONS);
+        ui::focus::root(
+            window,
+            ui::window_bar::resize_edges(content, edges, move |d| {
+                Message::Window(window, ui::window_bar::WindowCmd::Resize(d))
+            }),
+        )
     }
 
     fn window_view(&self, window: window::Id) -> Element<'_, Message> {
@@ -2286,6 +2437,10 @@ impl Franko {
                 show_outbox: self.show_outbox,
                 status_bar: self.status_entries(),
                 status_idle: crate::status::idle_text(self.last_synced.as_deref()),
+                contacts: Some(&self.contacts.book),
+                chrome: self
+                    .window_of(WindowKind::Main)
+                    .and_then(|id| self.chrome(id)),
             },
         )
     }
@@ -2320,6 +2475,13 @@ impl Franko {
 
     /// Was die Einstellungsseite „Sonderordner“ des gewählten Kontos braucht.
     fn roles_context(&self) -> ui::roles_page::Context<'_> {
+        let base = ui::roles_page::Context {
+            contacts: Some(&self.contacts),
+            signatures: Some(&self.signature_editor),
+            spell_languages: &self.spell.languages,
+            identity_removed: self.identity_removed.as_ref(),
+            ..ui::roles_page::Context::default()
+        };
         if self.settings_page == ui::settings_window::Page::Toolbar {
             return ui::roles_page::Context {
                 toolbar: Some(ui::toolbar_page::Context {
@@ -2327,21 +2489,21 @@ impl Franko {
                     open: self.toolbar_open,
                     icon_search: &self.icon_search,
                 }),
-                ..ui::roles_page::Context::default()
+                ..base
             };
         }
         let ui::settings_window::Page::Folders(i) = self.settings_page else {
-            return ui::roles_page::Context::default();
+            return base;
         };
         let Some(account) = self.settings.accounts.get(i) else {
-            return ui::roles_page::Context::default();
+            return base;
         };
         ui::roles_page::Context {
             roles: self.roles.get(&account.id),
             folders: self.folders.get(&account.id).map(Vec::as_slice),
             mark_supported: self.features.get(&account.id).map(|f| f.mark_special_use),
             assign: Some(&self.assign),
-            toolbar: None,
+            ..base
         }
     }
 
@@ -2387,6 +2549,7 @@ impl Franko {
                     nav: Some(nav),
                     monospace: self.settings.reading.monospace,
                     needles: &[],
+                    contacts: Some(&self.contacts.book),
                 },
                 Pane::Window(window),
             )

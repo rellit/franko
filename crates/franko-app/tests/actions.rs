@@ -95,6 +95,8 @@ fn setup(buttons: Vec<MoveButton>, settings_path: Option<std::path::PathBuf>) ->
     settings.upsert_account(first);
     settings.upsert_account(second);
     settings.toolbar.buttons = buttons;
+    // Ohne die eigenen Fensterknöpfe: Die Tests zählen auf Platz für alle Verschiebe-Knöpfe.
+    settings.appearance.system_titlebar = true;
     let franko = Franko::new(BootConfig {
         tokens: Tokens::bundled().unwrap(),
         settings,

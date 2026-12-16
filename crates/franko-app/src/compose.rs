@@ -94,6 +94,14 @@ pub struct Draft {
     pub server: Option<ServerCopy>,
     /// Zähler der Fassungen auf dem Server (Teil ihrer Message-ID).
     pub saves: u32,
+    /// Gewählte Signatur (Kennung) und der Block, wie er eingefügt wurde (M11). Steht der Block
+    /// nicht mehr unverändert im Text, hat man ihn von Hand geändert.
+    pub signature: Option<String>,
+    pub signature_block: Option<String>,
+    /// Signatur von Hand gewählt: Ein Identitätswechsel tauscht sie dann nicht mehr.
+    pub signature_manual: bool,
+    /// Sprache der Rechtschreibprüfung, von Hand gewählt (`None` = Vorgabe der Identität).
+    pub spell_language: Option<String>,
 }
 
 impl Draft {

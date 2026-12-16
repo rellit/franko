@@ -60,7 +60,11 @@ pub fn best_language(available: &[String], wanted: &str) -> Option<String> {
     let base = wanted.split('-').next().unwrap_or(&wanted).to_lowercase();
     available
         .iter()
-        .find(|l| l.split('-').next().is_some_and(|b| b.eq_ignore_ascii_case(&base)))
+        .find(|l| {
+            l.split('-')
+                .next()
+                .is_some_and(|b| b.eq_ignore_ascii_case(&base))
+        })
         .cloned()
 }
 

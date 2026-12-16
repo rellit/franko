@@ -3,7 +3,7 @@
 //! Einstellungen kommen in M14.
 
 use franko_core::external::ExternalContent;
-use franko_core::i18n::{Language, tr};
+use franko_core::i18n::{Language, tr, tr_dyn};
 use franko_core::settings::{ColorScheme, MarkRead, Preferred, Settings};
 use iced::widget::{button, column, container, row, scrollable};
 use iced::{Alignment, Element, Length};
@@ -26,7 +26,14 @@ pub enum Page {
     Writing,
     /// Konto: Kopie in Gesendet, Editor-Modus der Identitäten (M10).
     Account(usize),
+    /// Signaturen (M11).
+    Signatures,
+    /// Kontakte (ADR 0015).
+    Contacts,
 }
+
+/// Beschriftung „Fensterleiste des Systems“ (auch für Tests).
+pub const SYSTEM_TITLEBAR: &str = "Fensterleiste des Systems verwenden";
 
 /// Beschriftung „Kopie in Gesendet ablegen“ (auch für Tests).
 pub const SAVE_SENT_COPY: &str = "Kopie in Gesendet ablegen";
@@ -119,6 +126,16 @@ pub fn view<'a>(
         entry(Icon::Monitor, tr("Darstellung"), Page::Appearance),
         entry(Icon::MailOpen, tr("Lesen"), Page::Reading),
         entry(Icon::SquarePen, tr("Schreiben"), Page::Writing),
+        entry(
+            Icon::FilePenLine,
+            tr(super::signatures_page::TITLE),
+            Page::Signatures
+        ),
+        entry(
+            Icon::BookUser,
+            tr(super::contacts_page::TITLE),
+            Page::Contacts
+        ),
         entry(Icon::List, tr(super::toolbar_page::TITLE), Page::Toolbar),
     ]
     .spacing(2)
@@ -199,6 +216,22 @@ pub fn view<'a>(
 
     let content = match page {
         Page::Folders(i) => super::roles_page::view(ui, settings, i, folders),
+        Page::Signatures => match folders.signatures {
+            Some(editor) => column![super::signatures_page::view(
+                ui,
+                &settings.signatures,
+                editor
+            )],
+            None => column![],
+        },
+        Page::Contacts => match folders.contacts {
+            Some(contacts) => column![super::contacts_page::view(
+                ui,
+                contacts,
+                settings.contacts.system_address_books
+            )],
+            None => column![],
+        },
         Page::Writing => {
             let mut delay = column![
                 ui.text(tr("SENDEN VERZÖGERN"), scale.label, p.text_tertiary),
@@ -267,10 +300,46 @@ pub fn view<'a>(
                         ));
                     }
                 }
+                // Kontofarbe: acht Felder aus den Design-Tokens.
+                let mut swatches = row![].spacing(ui.gap(2));
+                for (n, token) in t.color.accounts.iter().enumerate() {
+                    let color = super::main_window::account_color(ui, n);
+                    let selected = account.color == n;
+                    let name = token.name.as_str();
+                    swatches = swatches.push(
+                        ui.tip(
+                            button(
+                                container(if selected {
+                                    Element::from(ui.icon(Icon::Check, 14.0, p.on_accent))
+                                } else {
+                                    iced::widget::space().into()
+                                })
+                                .center(28),
+                            )
+                            .padding(0)
+                            .on_press(Message::AccountColor(id.clone(), n))
+                            .style(style::swatch(p, color, selected)),
+                            tr_dyn(name),
+                        ),
+                    );
+                }
+                let colors = column![
+                    ui.text(tr("KONTOFARBE"), scale.label, p.text_tertiary),
+                    swatches,
+                ]
+                .spacing(ui.gap(2));
                 column![
                     ui.text(account.display_name.as_str(), scale.preview_subject, p.text),
+                    colors,
                     sent,
-                    modes
+                    modes,
+                    super::identities::view(
+                        ui,
+                        settings,
+                        i,
+                        folders.spell_languages,
+                        folders.identity_removed,
+                    ),
                 ]
             }
         },
@@ -306,6 +375,20 @@ pub fn view<'a>(
                     // Sprachnamen in ihrer eigenen Sprache, nicht übersetzt.
                     speak("Deutsch", Language::German),
                     speak("English", Language::English),
+                ]
+                .spacing(ui.gap(2)),
+                column![
+                    ui.text(tr("FENSTERLEISTE"), scale.label, p.text_tertiary),
+                    check(
+                        tr(SYSTEM_TITLEBAR),
+                        settings.appearance.system_titlebar,
+                        Message::SystemTitlebar(!settings.appearance.system_titlebar),
+                    ),
+                    ui.text(
+                        tr("Aus: Franko zeichnet eine eigene Leiste mit Minimieren, Maximieren und Schließen."),
+                        scale.meta,
+                        p.text_tertiary,
+                    ),
                 ]
                 .spacing(ui.gap(2)),
             ]
@@ -440,7 +523,7 @@ pub fn view<'a>(
             .height(Length::Fill)
             .style(style::surface(p.sidebar, p.text)),
         ui.vline(),
-        container(scrollable(page).height(Length::Fill))
+        container(ui.grip(scrollable(page).height(Length::Fill)))
             .width(Length::Fill)
             .height(Length::Fill)
             .style(style::surface(p.background, p.text)),

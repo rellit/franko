@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use iced::widget::{Id, column, scrollable, space};
+use iced::widget::{Id, Scrollable, column, scrollable, space};
 use iced::{Element, Length};
 
 /// Zeilen über und unter dem sichtbaren Bereich, die mitgezeichnet werden.
@@ -101,7 +101,7 @@ pub fn view_at<'a, M: 'a>(
     range: Range<usize>,
     rows: impl IntoIterator<Item = Element<'a, M>>,
     on_scroll: impl Fn(scrollable::Viewport) -> M + 'a,
-) -> Element<'a, M> {
+) -> Scrollable<'a, M> {
     let total = offsets.last().copied().unwrap_or(0.0);
     let above = offsets.get(range.start).copied().unwrap_or(0.0);
     let below = (total - offsets.get(range.end).copied().unwrap_or(total)).max(0.0);
@@ -115,7 +115,6 @@ pub fn view_at<'a, M: 'a>(
         .on_scroll(on_scroll)
         .height(Length::Fill)
         .width(Length::Fill)
-        .into()
 }
 
 /// Baut die Liste. `rows` liefert die Zeilen für `range` (in dieser Reihenfolge).
@@ -126,7 +125,7 @@ pub fn view<'a, M: 'a>(
     range: Range<usize>,
     rows: impl IntoIterator<Item = Element<'a, M>>,
     on_scroll: impl Fn(scrollable::Viewport) -> M + 'a,
-) -> Element<'a, M> {
+) -> Scrollable<'a, M> {
     let above = range.start as f32 * row_height;
     let below = total.saturating_sub(range.end) as f32 * row_height;
     let mut col = column![space().height(above)].width(Length::Fill);
@@ -139,7 +138,6 @@ pub fn view<'a, M: 'a>(
         .on_scroll(on_scroll)
         .height(Length::Fill)
         .width(Length::Fill)
-        .into()
 }
 
 #[cfg(test)]

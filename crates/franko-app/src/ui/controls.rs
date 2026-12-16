@@ -9,7 +9,12 @@ use super::{Ui, style};
 use crate::icons::Icon;
 
 /// Ankreuzfeld mit Beschriftung.
-pub fn check<'a, M: Clone + 'a>(ui: Ui<'a>, label: &'a str, on: bool, message: M) -> Element<'a, M> {
+pub fn check<'a, M: Clone + 'a>(
+    ui: Ui<'a>,
+    label: &'a str,
+    on: bool,
+    message: M,
+) -> Element<'a, M> {
     let p = ui.p;
     let t = ui.t;
     let mark: Element<'a, M> = if on {

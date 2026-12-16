@@ -19,13 +19,14 @@ use std::time::Instant;
 
 use common::{Harness, PASSWORD, write_png};
 use franko_app::app::{BootConfig, Franko, Message, Pane, WindowKind};
+use franko_app::compose::Kind;
 use franko_app::sync::CacheLocation;
 use franko_app::theme::Tokens;
 use franko_app::ui::settings_window::Page;
 use franko_core::account::{Account, AccountId, Protocol};
 use franko_core::secret::Secret;
 use franko_core::settings::{ColorScheme, Settings};
-use franko_imap::testing::{MockConfig, MockServer};
+use franko_imap::testing::{Mailstore, MockConfig, MockServer};
 use franko_secrets::{MemoryStore, SecretKey, SecretStore};
 use iced::window;
 use iced_test::Simulator;
@@ -283,7 +284,7 @@ fn english() -> Lang {
 
 /// Rohmail mit Datum relativ zu jetzt und optional einem kleinen Anhang.
 fn raw(demo: &Demo, to: &str, n: usize) -> (Vec<u8>, i64) {
-    let when = jiff::Zoned::now()
+    let when = jiff::ZonedDateTime::now()
         .checked_sub(jiff::SignedDuration::from_mins(demo.ago))
         .unwrap();
     let date = when.strftime("%a, %d %b %Y %H:%M:%S %z").to_string();
@@ -304,8 +305,14 @@ fn raw(demo: &Demo, to: &str, n: usize) -> (Vec<u8>, i64) {
     (mail.into_bytes(), when.timestamp().as_second())
 }
 
-fn server(rt: &tokio::runtime::Runtime, mails: &[Demo], to: &str) -> MockServer {
-    let server = rt.block_on(MockServer::start(MockConfig::default()));
+fn server(rt: &tokio::runtime::Runtime, mails: &[Demo], to: &str, english: bool) -> MockServer {
+    // Ordnernamen kommen vom Server: für englische Bilder ein Server mit englischen Namen.
+    let store = if english {
+        Mailstore::english()
+    } else {
+        Mailstore::default()
+    };
+    let server = rt.block_on(MockServer::start_with(MockConfig::default(), store));
     for (n, demo) in mails.iter().enumerate() {
         let (bytes, at) = raw(demo, to, n);
         server.append(demo.folder, &bytes, demo.flags, at);
@@ -365,8 +372,8 @@ fn website_screenshots() {
     let lang = if code == "en" { english() } else { german() };
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let personal = server(&rt, &lang.personal, lang.owner.1);
-        let office = server(&rt, &lang.office, lang.work.1);
+        let personal = server(&rt, &lang.personal, lang.owner.1, lang.code == "en");
+        let office = server(&rt, &lang.office, lang.work.1, lang.code == "en");
         let accounts = [
             account(personal.port, 1, lang.accounts[0], 0, lang.owner),
             account(office.port, 2, lang.accounts[1], 2, lang.work),
@@ -425,7 +432,7 @@ fn website_screenshots() {
         shoot(&h.app, main, (1440.0, 900.0), lang.code, "hauptfenster");
 
         // Verfassen: Antwort auf die Mail in der Vorschau.
-        h.send(Message::Reply(Pane::Preview));
+        h.send(Message::Respond(Kind::Reply, Pane::Preview));
         let compose = *h.app.composers.keys().next().expect("Verfassen-Fenster");
         h.send(Message::WindowOpened(compose, WindowKind::Compose));
         shoot(&h.app, compose, (1040.0, 880.0), lang.code, "verfassen");

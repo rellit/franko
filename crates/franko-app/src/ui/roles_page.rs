@@ -43,6 +43,18 @@ pub struct Context<'a> {
     pub assign: Option<&'a AssignForm>,
     /// Für die Seite „Aktionsleiste“.
     pub toolbar: Option<super::toolbar_page::Context<'a>>,
+    /// Für die Seite „Kontakte“.
+    pub contacts: Option<&'a crate::app::contacts::Contacts>,
+    /// Für die Seite „Signaturen“.
+    pub signatures: Option<&'a crate::app::signatures::SignatureEditor>,
+    /// Sprachen der Rechtschreibprüfung (Kontoseite); leer = keine Wörterbücher.
+    pub spell_languages: &'a [String],
+    /// Zuletzt entfernte Identität (Rückgängig auf der Kontoseite).
+    pub identity_removed: Option<&'a (
+        franko_core::account::AccountId,
+        usize,
+        franko_core::account::Identity,
+    )>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

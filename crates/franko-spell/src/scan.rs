@@ -69,7 +69,10 @@ fn line_words(line: &str, base: usize, out: &mut Vec<Range<usize>>) {
         let len = rest.find(char::is_whitespace).unwrap_or(rest.len());
         let token = i..i + len;
         i += len;
-        if code.iter().any(|c| c.start < token.end && token.start < c.end) {
+        if code
+            .iter()
+            .any(|c| c.start < token.end && token.start < c.end)
+        {
             continue;
         }
         let t = &line[token.clone()];
@@ -131,7 +134,9 @@ mod tests {
     fn plain_words_with_punctuation() {
         assert_eq!(
             list("Hallo Welt, wie geht's? Die E-Mail kam (gestern)."),
-            ["Hallo", "Welt", "wie", "geht's", "Die", "E-Mail", "kam", "gestern"]
+            [
+                "Hallo", "Welt", "wie", "geht's", "Die", "E-Mail", "kam", "gestern"
+            ]
         );
     }
 
@@ -144,14 +149,19 @@ mod tests {
     #[test]
     fn urls_addresses_and_numbers_are_skipped() {
         assert_eq!(
-            list("Siehe https://example.org/feher und www.feher.de, schreib an tim@example.org oder <mailto:a@b>. Termin 10Uhr in B2."),
+            list(
+                "Siehe https://example.org/feher und www.feher.de, schreib an tim@example.org oder <mailto:a@b>. Termin 10Uhr in B2."
+            ),
             ["Siehe", "und", "schreib", "an", "oder", "Termin", "in"]
         );
     }
 
     #[test]
     fn hyphens_and_apostrophes_only_inside_words() {
-        assert_eq!(list("-Anfang Ende- 'zitiert' Rock’n’Roll"), ["Anfang", "Ende", "zitiert", "Rock’n’Roll"]);
+        assert_eq!(
+            list("-Anfang Ende- 'zitiert' Rock’n’Roll"),
+            ["Anfang", "Ende", "zitiert", "Rock’n’Roll"]
+        );
     }
 
     #[test]
