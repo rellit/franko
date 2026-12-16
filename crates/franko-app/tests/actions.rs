@@ -428,7 +428,13 @@ fn drag_row(s: &mut Setup, subject: &str, target: Source, copy: bool) {
     drag(s, DragMsg::Moved(300.0, 260.0));
     assert!(s.h.app.drag.active, "Ziehen ab 4 px");
     if copy {
-        s.h.send(Message::Modifiers(Modifiers::CTRL));
+        // Kopieren beim Ablegen: Strg, auf dem Mac Alt.
+        let copy = if cfg!(target_os = "macos") {
+            Modifiers::ALT
+        } else {
+            Modifiers::CTRL
+        };
+        s.h.send(Message::Modifiers(copy));
     }
     drag(s, DragMsg::Enter(target));
     drag(s, DragMsg::Released);
@@ -511,7 +517,8 @@ fn selection_context_menus_and_folder_actions() {
         s.h.send(Message::Modifiers(Modifiers::empty()));
     };
     press(&mut s, ids[0], Modifiers::empty());
-    press(&mut s, ids[2], Modifiers::CTRL);
+    // Strg+Klick, auf dem Mac Cmd+Klick.
+    press(&mut s, ids[2], Modifiers::COMMAND);
     assert_eq!(s.h.app.list.selection(), [ids[0], ids[2]]);
     press(&mut s, ids[1], Modifiers::SHIFT);
     assert_eq!(
