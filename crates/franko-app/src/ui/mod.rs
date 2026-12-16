@@ -6,6 +6,7 @@ pub mod link_text;
 pub mod mail_view;
 pub mod main_window;
 pub mod passwords_window;
+pub mod roles_page;
 pub mod settings_window;
 pub mod style;
 pub mod virtual_list;
@@ -69,6 +70,14 @@ impl Ui<'_> {
             .width(Length::Fill)
             .height(1)
             .style(style::fill(self.p.border))
+    }
+
+    /// Waagerechte Trennlinie in der leisen Randfarbe (innerhalb von Tabellen).
+    pub fn hline_soft<'b, M: 'b>(&self) -> Container<'b, M> {
+        container(iced::widget::space())
+            .width(Length::Fill)
+            .height(1)
+            .style(style::fill(self.p.border_soft))
     }
 
     /// Hängt einen Tooltip an (Pflicht für Icon-Knöpfe ohne Text, siehe DESIGN.md).

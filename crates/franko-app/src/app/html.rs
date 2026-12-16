@@ -11,7 +11,7 @@ use iced::futures::StreamExt as _;
 use iced::widget::image::Handle;
 
 use super::{Franko, Message, Pane};
-use crate::folders::{self, Role};
+use crate::folders::Role;
 use crate::reader::{DocGuard, Format, Loaded, MAX_FETCH_ROUNDS, MailResources};
 use crate::sync as engines;
 
@@ -69,9 +69,7 @@ impl Franko {
             },
             None => return Task::none(),
         };
-        let spam = folder
-            .and_then(|f| self.folder_by_id(f))
-            .is_some_and(|(_, f)| folders::role(f) == Role::Junk);
+        let spam = folder.is_some_and(|f| self.folder_role(f) == Role::Junk);
         let rule = folder
             .and_then(|f| self.folder_account.get(&f))
             .and_then(|i| self.settings.accounts.get(*i))

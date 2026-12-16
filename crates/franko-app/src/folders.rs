@@ -3,12 +3,16 @@
 //! Reihenfolge: Posteingang, dann die Sonderordner (Entwürfe, Gesendet, Archiv, Spam, Papierkorb),
 //! dann alle übrigen alphabetisch; Unterordner folgen direkt ihrem Elternordner. Sichtbar sind
 //! abonnierte Ordner und – damit die Hierarchie stimmt – Elternordner abonnierter Ordner.
+//!
+//! Ab M07 sind Sonderordner **Rollen** ([`AccountRoles`]): Der Baum zeigt pro Konto erst die Rollen
+//! (Mails aller Quellordner), dann die übrigen Ordner; zugeordnete Ordner nicht noch einmal.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use franko_core::mailbox::{decode_mutf7, is_inbox};
-use franko_store::Folder;
+use franko_core::roles::{self, FolderRef, FolderSettings, Resolved, SpecialRole};
+use franko_store::{Folder, FolderId};
 
 /// Rolle eines Ordners (nach Name bzw. RFC 6154).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,6 +28,33 @@ pub enum Role {
     Other,
 }
 
+impl Role {
+    /// Rolle mit Quellordnern und Ziel (ohne Posteingang).
+    pub fn special(self) -> Option<SpecialRole> {
+        match self {
+            Role::Drafts => Some(SpecialRole::Drafts),
+            Role::Sent => Some(SpecialRole::Sent),
+            Role::Archive => Some(SpecialRole::Archive),
+            Role::Junk => Some(SpecialRole::Junk),
+            Role::Trash => Some(SpecialRole::Trash),
+            _ => None,
+        }
+    }
+}
+
+impl From<SpecialRole> for Role {
+    fn from(r: SpecialRole) -> Self {
+        match r {
+            SpecialRole::Drafts => Role::Drafts,
+            SpecialRole::Sent => Role::Sent,
+            SpecialRole::Archive => Role::Archive,
+            SpecialRole::Junk => Role::Junk,
+            SpecialRole::Trash => Role::Trash,
+        }
+    }
+}
+
+/// Rolle nach Name bzw. Server-Attribut allein (ohne Zuordnung des Nutzers).
 pub fn role(f: &Folder) -> Role {
     if is_inbox(&f.info.name) {
         return Role::Inbox;
@@ -85,12 +116,17 @@ fn sort_name(name: &str) -> String {
 
 /// Die sichtbaren Ordner in Baumreihenfolge.
 pub fn visible_tree(folders: &[Folder]) -> Vec<&Folder> {
+    visible_tree_with(folders, |f| f.info.subscribed)
+}
+
+/// Wie [`visible_tree`], mit eigener Bedingung statt „abonniert“.
+fn visible_tree_with(folders: &[Folder], shown: impl Fn(&Folder) -> bool) -> Vec<&Folder> {
     let by_name: HashMap<&str, &Folder> =
         folders.iter().map(|f| (f.info.name.as_str(), f)).collect();
     let visible = |f: &Folder| {
-        f.info.subscribed
+        shown(f)
             || folders.iter().any(|c| {
-                c.info.subscribed
+                shown(c)
                     && f.info
                         .delimiter
                         .is_some_and(|d| c.info.name.starts_with(&format!("{}{d}", f.info.name)))
@@ -106,6 +142,202 @@ pub fn visible_tree(folders: &[Folder]) -> Vec<&Folder> {
             .then_with(|| a.1.info.name.cmp(&b.1.info.name))
     });
     out.into_iter().map(|(_, f)| f).collect()
+}
+
+/// Eine Rolle eines Kontos: aufgelöste Zuordnung samt Ordner-IDs.
+#[derive(Debug, Clone)]
+pub struct RoleEntry {
+    pub resolved: Resolved,
+    pub sources: Vec<FolderId>,
+    pub target: Option<FolderId>,
+}
+
+/// Rollen eines Kontos.
+#[derive(Debug, Clone, Default)]
+pub struct AccountRoles {
+    pub inbox: Option<FolderId>,
+    /// Die fünf Rollen in fester Reihenfolge.
+    pub roles: Vec<RoleEntry>,
+    /// Zugeordneter Ordner → Rolle (auch der Posteingang).
+    pub of: HashMap<FolderId, Role>,
+}
+
+impl AccountRoles {
+    pub fn new(folders: &[Folder], settings: &FolderSettings) -> Self {
+        let refs: Vec<FolderRef<'_>> = folders
+            .iter()
+            .map(|f| FolderRef {
+                name: &f.info.name,
+                delimiter: f.info.delimiter,
+                special_use: f.info.special_use.as_deref(),
+                selectable: f.info.selectable,
+            })
+            .collect();
+        let id_of = |name: &str| folders.iter().find(|f| f.info.name == name).map(|f| f.id);
+        let inbox = folders
+            .iter()
+            .find(|f| is_inbox(&f.info.name) && f.info.selectable)
+            .map(|f| f.id);
+        let mut of = HashMap::new();
+        of.extend(inbox.map(|id| (id, Role::Inbox)));
+        let roles = roles::resolve(&refs, settings)
+            .into_iter()
+            .map(|resolved| {
+                let sources: Vec<FolderId> = resolved.sources().filter_map(id_of).collect();
+                for id in &sources {
+                    of.insert(*id, resolved.role.into());
+                }
+                let target = resolved.target.as_deref().and_then(id_of);
+                RoleEntry {
+                    resolved,
+                    sources,
+                    target,
+                }
+            })
+            .collect();
+        Self { inbox, roles, of }
+    }
+
+    pub fn entry(&self, role: SpecialRole) -> Option<&RoleEntry> {
+        self.roles.iter().find(|e| e.resolved.role == role)
+    }
+
+    /// Quellordner einer Rolle (Posteingang: `INBOX`).
+    pub fn sources(&self, role: Role) -> Vec<FolderId> {
+        match role {
+            Role::Inbox => self.inbox.into_iter().collect(),
+            r => r
+                .special()
+                .and_then(|r| self.entry(r))
+                .map(|e| e.sources.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Standardziel einer Rolle: Wohin „in die Rolle verschieben“ schreibt.
+    pub fn target(&self, role: Role) -> Option<FolderId> {
+        match role {
+            Role::Inbox => self.inbox,
+            r => r
+                .special()
+                .and_then(|r| self.entry(r))
+                .and_then(|e| e.target),
+        }
+    }
+
+    /// Rolle eines Ordners (nicht zugeordnet: `Other`, `\All`/`\Flagged` nach Attribut).
+    pub fn role_of(&self, folder: &Folder) -> Role {
+        match self.of.get(&folder.id) {
+            Some(r) => *r,
+            None => match role(folder) {
+                r @ (Role::All | Role::Flagged) => r,
+                _ => Role::Other,
+            },
+        }
+    }
+}
+
+/// Eintrag der Ordnerleiste eines Kontos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TreeItem<'a> {
+    /// Rolle mit ihren Quellordnern.
+    Role {
+        role: Role,
+        sources: Vec<&'a Folder>,
+    },
+    /// Ein Ordner; `depth` ist die Einrückung.
+    Folder { folder: &'a Folder, depth: usize },
+}
+
+impl TreeItem<'_> {
+    /// Ungelesene: bei Rollen die Summe der Quellen.
+    pub fn unseen(&self) -> u32 {
+        match self {
+            TreeItem::Role { sources, .. } => sources.iter().map(|f| f.unseen).sum(),
+            TreeItem::Folder { folder, .. } => folder.unseen,
+        }
+    }
+}
+
+/// Ordnerleiste eines Kontos: Rollen in fester Reihenfolge (nur mit Quellen), darunter Unterordner
+/// ihrer Quellordner, dann die übrigen Ordner als Baum. Mit `hide_assigned` erscheinen
+/// zugeordnete Ordner nicht noch einmal; `show_all` zeigt auch nicht abonnierte Ordner.
+pub fn account_tree<'a>(
+    folders: &'a [Folder],
+    roles: &AccountRoles,
+    settings: &FolderSettings,
+) -> Vec<TreeItem<'a>> {
+    let by_id: HashMap<FolderId, &Folder> = folders.iter().map(|f| (f.id, f)).collect();
+    let tree: Vec<&Folder> = if settings.show_all {
+        let mut all: Vec<&Folder> = folders.iter().collect();
+        let order: HashMap<FolderId, usize> = visible_tree_with(folders, |_| true)
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.id, i))
+            .collect();
+        all.sort_by_key(|f| order.get(&f.id).copied().unwrap_or(usize::MAX));
+        all
+    } else {
+        visible_tree(folders)
+    };
+    let assigned = |f: &Folder| roles.of.contains_key(&f.id);
+    let below = |child: &Folder, parent: &Folder| {
+        parent.info.delimiter.is_some_and(|d| {
+            child
+                .info
+                .name
+                .strip_prefix(parent.info.name.as_str())
+                .is_some_and(|rest| rest.starts_with(d))
+        })
+    };
+    let mut out = Vec::new();
+    let mut placed: HashSet<FolderId> = HashSet::new();
+    let role_list: Vec<(Role, Vec<FolderId>)> =
+        std::iter::once((Role::Inbox, roles.sources(Role::Inbox)))
+            .chain(
+                roles
+                    .roles
+                    .iter()
+                    .map(|e| (Role::from(e.resolved.role), e.sources.clone())),
+            )
+            .collect();
+    for (role, ids) in role_list {
+        let sources: Vec<&Folder> = ids.iter().filter_map(|id| by_id.get(id).copied()).collect();
+        if sources.is_empty() {
+            continue;
+        }
+        out.push(TreeItem::Role {
+            role,
+            sources: sources.clone(),
+        });
+        if !settings.hide_assigned {
+            continue;
+        }
+        // Unterordner der Quellen direkt unter der Rolle.
+        for f in &tree {
+            if placed.contains(&f.id) || assigned(f) {
+                continue;
+            }
+            if let Some(parent) = sources.iter().find(|s| below(f, s)) {
+                placed.insert(f.id);
+                out.push(TreeItem::Folder {
+                    folder: f,
+                    depth: f.depth().saturating_sub(parent.depth()),
+                });
+            }
+        }
+    }
+    for f in tree {
+        if placed.contains(&f.id) || (settings.hide_assigned && assigned(f)) {
+            continue;
+        }
+        // Liegt der Elternordner unter einer Rolle, ist der Ordner dort schon eingereiht.
+        out.push(TreeItem::Folder {
+            folder: f,
+            depth: f.depth(),
+        });
+    }
+    out
 }
 
 /// Ungelesene im Posteingang (für den Zähler eines Kontos und „Gemeinsam“).
@@ -186,6 +418,108 @@ mod tests {
                 "Projekte/Franko",
                 "Zeug",
             ]
+        );
+    }
+
+    fn ids(n: i64, mut f: Folder) -> Folder {
+        f.id = FolderId(n);
+        f
+    }
+
+    fn mailbox() -> Vec<Folder> {
+        vec![
+            ids(1, f("INBOX", None, true)),
+            ids(2, f("INBOX/Rechnungen", None, true)),
+            ids(3, f("Sent", Some("\\Sent"), true)),
+            ids(4, f("Gesendet", None, true)),
+            ids(5, f("Archive", Some("\\Archive"), true)),
+            ids(6, f("Archive/2025", None, true)),
+            ids(7, f("Trash", Some("\\Trash"), true)),
+            ids(8, f("Projekte", None, true)),
+            ids(9, f("Alt", None, false)),
+        ]
+    }
+
+    fn labels(items: &[TreeItem<'_>]) -> Vec<String> {
+        items
+            .iter()
+            .map(|i| match i {
+                TreeItem::Role { role, sources } => format!(
+                    "{role:?}[{}]",
+                    sources
+                        .iter()
+                        .map(|f| f.info.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
+                TreeItem::Folder { folder, depth } => {
+                    format!("{}{}", "  ".repeat(*depth), folder.info.name)
+                }
+            })
+            .collect()
+    }
+
+    /// Kriterium: Ungelesen-Zähler der Rolle = Summe der Quellen. Dazu der Baum: Rollen in fester
+    /// Reihenfolge, Unterordner unter der Rolle, zugeordnete Ordner nicht doppelt.
+    #[test]
+    fn role_tree_and_counter_sum() {
+        let folders = mailbox();
+        let mut settings = FolderSettings::default();
+        let roles = AccountRoles::new(&folders, &settings);
+        let sent = roles.entry(SpecialRole::Sent).unwrap().resolved.clone();
+        settings.set_source(&sent, "Gesendet", true);
+        let roles = AccountRoles::new(&folders, &settings);
+        assert_eq!(roles.sources(Role::Sent), [FolderId(3), FolderId(4)]);
+        assert_eq!(roles.target(Role::Sent), Some(FolderId(3)));
+        assert_eq!(roles.target(Role::Inbox), Some(FolderId(1)));
+
+        let tree = account_tree(&folders, &roles, &settings);
+        assert_eq!(
+            labels(&tree),
+            [
+                "Inbox[INBOX]",
+                "  INBOX/Rechnungen",
+                "Sent[Sent,Gesendet]",
+                "Archive[Archive]",
+                "  Archive/2025",
+                "Trash[Trash]",
+                "Projekte",
+            ]
+        );
+        // Jeder Ordner hat 3 Ungelesene.
+        let sent_item = tree
+            .iter()
+            .find(|i| {
+                matches!(
+                    i,
+                    TreeItem::Role {
+                        role: Role::Sent,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        assert_eq!(sent_item.unseen(), 6);
+
+        // Doppelt zeigen erlaubt; alle Ordner zeigen.
+        settings.hide_assigned = false;
+        settings.show_all = true;
+        let tree = account_tree(&folders, &roles, &settings);
+        let names = labels(&tree);
+        assert_eq!(
+            &names[..4],
+            [
+                "Inbox[INBOX]",
+                "Sent[Sent,Gesendet]",
+                "Archive[Archive]",
+                "Trash[Trash]"
+            ]
+        );
+        assert!(names.contains(&"Gesendet".to_owned()) && names.contains(&"Alt".to_owned()));
+        assert!(
+            names.contains(&"  Archive/2025".to_owned())
+                || names.contains(&" Archive/2025".to_owned())
+                || names.iter().any(|n| n.trim() == "Archive/2025")
         );
     }
 

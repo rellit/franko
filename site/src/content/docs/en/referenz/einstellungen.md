@@ -44,7 +44,7 @@ Page **Konten**, for each account:
 
 ## Special folders
 
-Page **Sonderordner**: assigning folders to roles for each account, default destinations, showing assigned folders in the tree, roles in the combined view. See [Special folders](../../ordnen/sonderordner/).
+Page **Sonderordner**, for each account under **KONTEN** (*Accounts*): assigning folders to roles, default destinations, showing assigned folders in the tree, also marking default destinations on the server (off); plus the roles of the unified view (for all accounts). See [Special folders](../../ordnen/sonderordner/).
 
 ## Action bar
 

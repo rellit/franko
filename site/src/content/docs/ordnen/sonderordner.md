@@ -16,6 +16,8 @@ Eine Rolle ist ein Eintrag im Ordnerbaum, z. B. **Gesendet**. Hinter ihr können
 
 Ein Beispiel: Deiner Rolle **Gesendet** sind `Sent` und `Gesendet` zugeordnet, `Sent` ist das Standardziel. In der Liste siehst du gesendete Mails aus beiden Ordnern; neue gesendete Mails legt Franko in `Sent` ab. Ein kleines Etikett in der Liste (bzw. die Spalte **Ordner**) zeigt, aus welchem Ordner eine Mail stammt.
 
+Im Ordnerbaum steht jede Rolle eines Kontos genau einmal, immer in derselben Reihenfolge: Posteingang, Entwürfe, Gesendet, Archiv, Spam, Papierkorb – Rollen ohne Ordner fehlen. Hat eine Rolle mehrere Ordner, zeigt ein **Ebenen-Symbol** neben dem Namen das an. Die Zahl der ungelesenen Mails einer Rolle ist die Summe aller ihrer Ordner.
+
 | Rolle | Typische Ordner auf dem Server |
 | --- | --- |
 | Posteingang | INBOX (immer genau dieser) |
@@ -34,30 +36,34 @@ Beim Einrichten eines Kontos ordnet Franko zu:
 1. **Was der Server sagt:** Viele Server kennzeichnen ihre Sonderordner. Diese Ordner werden zugeordnet, der erste wird Standardziel.
 2. **Was der Name verrät:** Ordner mit typischen Namen (siehe Tabelle, in mehreren Sprachen) schlägt Franko zusätzlich vor. Vorschläge werden nie von selbst Standardziel und wirken erst, wenn du sie anhakst.
 
+Eine Ausnahme: Kennzeichnet dein Server eine Rolle gar nicht und passt **genau ein** Ordner zu ihrem Namen, nimmt Franko diesen Ordner gleich – sonst gäbe es zum Beispiel gar kein Gesendet. Passen mehrere, bleibt die Rolle leer, bis du auf der Seite **Sonderordner** einen Ordner anhakst und ein Ziel wählst.
+
 ## Zuordnung ändern
 
-Öffne **Einstellungen → Sonderordner** (oder Rechtsklick auf ein Konto → **Sonderordner …**) und wähle das Konto.
+Öffne in den **Einstellungen** links unter **KONTEN** beim gewünschten Konto **Sonderordner** – oder klicke im Ordnerbaum mit der rechten Maustaste auf das Konto → **Sonderordner …**.
 
 ![Einstellungsseite Sonderordner mit Checkboxen und Standardziel](../../../assets/screens/franko-sonderordner.png)
 
-Für jede Rolle siehst du alle infrage kommenden Ordner mit ihrer Herkunft („Server“ oder „Vorschlag“):
+Für jede Rolle siehst du alle infrage kommenden Ordner mit ihrer **Herkunft**: z. B. „\Sent vom Server“ (der Server kennzeichnet ihn), „Namensvorschlag“ oder „Von dir zugeordnet“.
 
 - **Haken** = der Ordner gehört zur Rolle, seine Mails werden angezeigt.
-- **Runder Knopf** = dieser Ordner ist das Standardziel.
-- Mit **Ordner hinzufügen** ordnest du einen beliebigen weiteren Ordner zu.
+- **Runder Knopf (Ziel)** = dieser Ordner ist das Standardziel. Wählen kannst du nur angehakte Ordner.
+- Mit **Weiteren Ordner einer Rolle zuordnen** wählst du eine Rolle und einen beliebigen Ordner und klickst auf **Zuordnen**.
 
-Ordner, die einer Rolle zugeordnet sind, zeigt Franko nicht noch einmal im normalen Ordnerbaum, damit nichts doppelt steht. Das kannst du in derselben Einstellung abschalten.
+Änderungen gelten sofort. Ordner, die einer Rolle zugeordnet sind, zeigt Franko nicht noch einmal im normalen Ordnerbaum, damit nichts doppelt steht. Das schaltest du mit **Zugeordnete Ordner im Ordnerbaum nicht noch einmal zeigen** ab.
 
 ### Auch am Server festlegen
 
-Unterstützt dein Server es, bietet die Seite die Option **Standardziele auch am Server markieren**. Dann kennzeichnet Franko die gewählten Ordner auf dem Server als Sonderordner. **Achtung:** Das ändert auch das Verhalten deiner anderen Mailprogramme (z. B. auf dem Handy), die diese Kennzeichnung lesen. Deshalb ist die Option standardmäßig aus.
+Die Seite bietet die Option **Standardziele auch am Server markieren**. Dann kennzeichnet Franko die gewählten Standardziele auf dem Server als Sonderordner – auch Ziele, die du später änderst. **Achtung:** Das ändert auch das Verhalten deiner anderen Mailprogramme (z. B. auf dem Handy), die diese Kennzeichnung lesen. Deshalb ist die Option standardmäßig aus.
+
+Dafür muss dein Server Sonderordner nachträglich festlegen können (die Erweiterung METADATA). Kann er das nicht, ist die Option ausgegraut und darunter steht „Dein Server unterstützt das nicht.“ Bevor Franko das erste Mal verbunden war, weiß es das noch nicht.
 
 ## Der gemeinsame Posteingang
 
 Ganz oben im Ordnerbaum steht **Gemeinsam** mit dem **Posteingang** aller Konten. Jede Zeile trägt links den Farbstreifen ihres Kontos. Aktionen wirken immer im richtigen Konto: Ein Klick auf **Spam** verschiebt jede Mail in den Spam-Ordner **ihres eigenen** Kontos.
 
-Welche Rollen außer dem Posteingang unter **Gemeinsam** erscheinen (z. B. Gesendet oder Entwürfe aller Konten), wählst du unter **Einstellungen → Sonderordner → Gemeinsame Ansicht**.
+Welche Rollen außer dem Posteingang unter **Gemeinsam** erscheinen, wählst du auf der Seite **Sonderordner** (bei einem beliebigen Konto) im Abschnitt **Gemeinsame Ansicht**. Anfangs sind es **Gesendet** und **Entwürfe**. Eine gemeinsame Rolle zeigt alle Ordner dieser Rolle aus allen Konten zusammen, nach Datum sortiert.
 
 ## Ordner verwalten
 
-Rechtsklick auf einen Ordner bietet: **Neuer Unterordner**, **Umbenennen**, **Löschen**, **Abonnieren** bzw. **Abbestellen**, **Alle als gelesen markieren** und bei Spam und Papierkorb **Leeren**. Ordner hängst du per Drag & Drop im Baum um. Nicht abonnierte Ordner blendest du über Rechtsklick auf das Konto → **Alle Ordner anzeigen** ein.
+Rechtsklick auf einen Ordner bietet: **Neuer Unterordner**, **Umbenennen**, **Löschen**, **Abonnieren** bzw. **Abbestellen**, **Alle als gelesen markieren** und bei Spam und Papierkorb **Leeren**. Ordner hängst du per Drag & Drop im Baum um. Nicht abonnierte Ordner blendest du über Rechtsklick auf das Konto → **Alle Ordner anzeigen** ein; ein Häkchen zeigt, dass die Option an ist, ein zweiter Klick blendet sie wieder aus.

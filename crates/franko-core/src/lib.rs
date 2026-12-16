@@ -7,6 +7,7 @@ pub mod account;
 pub mod action;
 pub mod external;
 pub mod mailbox;
+pub mod roles;
 pub mod sasl;
 pub mod secret;
 pub mod settings;

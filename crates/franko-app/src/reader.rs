@@ -21,6 +21,8 @@ pub enum Source {
     Shared(Role),
     /// Ein Ordner eines Kontos.
     Folder(FolderId),
+    /// Eine Rolle eines Kontos (Index in den Konten) mit allen ihren Quellordnern.
+    Role(usize, Role),
 }
 
 impl Default for Source {

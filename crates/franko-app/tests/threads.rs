@@ -373,7 +373,12 @@ fn switch_threads_per_view_and_default() {
     let mut ui = iced_test::Simulator::with_size(
         franko_app::iced_settings(&tokens),
         (760.0, 900.0),
-        settings_window::view(h.app.ui(), &h.app.settings, settings_window::Page::Reading),
+        settings_window::view(
+            h.app.ui(),
+            &h.app.settings,
+            settings_window::Page::Reading,
+            Default::default(),
+        ),
     );
     ui.find(settings_window::THREADS_DEFAULT)
         .expect("Einstellung sichtbar");

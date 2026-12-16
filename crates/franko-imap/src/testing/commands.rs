@@ -150,6 +150,43 @@ pub(super) async fn mailbox(
             c.notify = !rest(0).eq_ignore_ascii_case("NONE");
             c.finish(tag, "OK NOTIFY erledigt").await
         }
+        "SETMETADATA" if c.cfg.metadata => {
+            // SETMETADATA <ordner> (/private/specialuse "\\Sent"); NIL entfernt.
+            let folder = arg(0);
+            let entries = rest(1);
+            let Some(value) = entries
+                .to_ascii_lowercase()
+                .find("/private/specialuse")
+                .map(|i| entries[i + "/private/specialuse".len()..].to_owned())
+            else {
+                return c
+                    .finish(tag, "NO [METADATA TOOMANY] Nur /private/specialuse")
+                    .await;
+            };
+            let word: String = value
+                .trim_matches(|ch: char| ch == ' ' || ch == ')' || ch == '"' || ch == '\\')
+                .to_owned();
+            let attribute = if word.eq_ignore_ascii_case("NIL") {
+                None
+            } else {
+                Some(format!("\\{word}"))
+            };
+            let found = {
+                let mut store = c.shared.store();
+                match store.folder_mut(&folder) {
+                    Some(f) => {
+                        f.special_use = attribute;
+                        true
+                    }
+                    None => false,
+                }
+            };
+            if found {
+                c.finish(tag, "OK SETMETADATA erledigt").await
+            } else {
+                c.finish(tag, "NO [NONEXISTENT] Ordner unbekannt").await
+            }
+        }
         "UNSELECT" | "CLOSE" => {
             c.selected = None;
             c.finish(tag, &format!("OK {name} erledigt")).await

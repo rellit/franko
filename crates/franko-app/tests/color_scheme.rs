@@ -68,7 +68,12 @@ fn settings_window_offers_the_three_schemes() {
     let mut ui = Simulator::with_size(
         franko_app::iced_settings(&tokens),
         (760.0, 520.0),
-        settings_window::view(app.ui(), &app.settings, Default::default()),
+        settings_window::view(
+            app.ui(),
+            &app.settings,
+            Default::default(),
+            Default::default(),
+        ),
     );
     if let Some(dir) = std::env::var_os("FRANKO_SNAPSHOT_DIR") {
         let snapshot = ui.snapshot(&app.ui().p.iced_theme()).unwrap();
