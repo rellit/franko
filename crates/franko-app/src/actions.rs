@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use franko_core::account::AccountId;
-use franko_core::undo::message_count;
+use franko_core::i18n::{number, tr, trf};
 use franko_store::FolderId;
 
 use crate::folders::{AccountRoles, Role, role_title};
@@ -196,7 +196,17 @@ fn touched(ops: &[Op]) -> usize {
     ops.iter().map(Op::id).collect::<HashSet<_>>().len()
 }
 
-const IRREVERSIBLE: &str = "Das lässt sich nicht rückgängig machen.";
+/// Rückfrage vor dem endgültigen Löschen.
+const CONFIRM_FOREVER: &str = "{count} endgültig löschen? Das lässt sich nicht rückgängig machen.";
+
+/// „1 Nachricht“, „3 Nachrichten“ (Hinweisleiste, Rückfragen, Mehrfachauswahl).
+pub fn message_count(n: usize) -> String {
+    if n == 1 {
+        tr("1 Nachricht").to_owned()
+    } else {
+        trf("{n} Nachrichten", &[("n", &number(n as u64))])
+    }
+}
 
 /// Plant `verb` für die Auswahl.
 pub fn plan(verb: &Verb, picked: &[Picked], folders: &Folders<'_>) -> Plan {
@@ -213,9 +223,9 @@ pub fn plan(verb: &Verb, picked: &[Picked], folders: &Folders<'_>) -> Plan {
             }
             let n = message_count(touched(&plan.ops));
             plan.text = if seen {
-                format!("{n} als gelesen markiert")
+                trf("{count} als gelesen markiert", &[("count", &n)])
             } else {
-                format!("{n} als ungelesen markiert")
+                trf("{count} als ungelesen markiert", &[("count", &n)])
             };
         }
         Verb::ToggleFlag => {
@@ -229,9 +239,9 @@ pub fn plan(verb: &Verb, picked: &[Picked], folders: &Folders<'_>) -> Plan {
             }
             let n = message_count(touched(&plan.ops));
             plan.text = if flag {
-                format!("{n} markiert")
+                trf("{count} markiert", &[("count", &n)])
             } else {
-                format!("Markierung von {n} entfernt")
+                trf("Markierung von {count} entfernt", &[("count", &n)])
             };
         }
         Verb::Archive => {
@@ -258,7 +268,10 @@ pub fn plan(verb: &Verb, picked: &[Picked], folders: &Folders<'_>) -> Plan {
                 move_with_undo(&mut plan, m, target, &[NOT_JUNK], &[JUNK]);
             }
             let n = message_count(touched(&plan.ops));
-            plan.text = format!("{n} als „Kein Spam“ in den Posteingang");
+            plan.text = trf(
+                "{count} als „Kein Spam“ in den Posteingang",
+                &[("count", &n)],
+            );
         }
         Verb::Delete => {
             let mut forever = Vec::new();
@@ -272,9 +285,9 @@ pub fn plan(verb: &Verb, picked: &[Picked], folders: &Folders<'_>) -> Plan {
             }
             plan.text = moved_text(&plan.ops, Role::Trash, picked.len());
             if !forever.is_empty() {
-                plan.confirm = Some(format!(
-                    "{} endgültig löschen? {IRREVERSIBLE}",
-                    message_count(forever.len())
+                plan.confirm = Some(trf(
+                    CONFIRM_FOREVER,
+                    &[("count", &message_count(forever.len()))],
                 ));
                 plan.undo.clear();
                 for m in forever {
@@ -283,7 +296,10 @@ pub fn plan(verb: &Verb, picked: &[Picked], folders: &Folders<'_>) -> Plan {
                         id: m.id,
                     });
                 }
-                plan.text = format!("{} gelöscht", message_count(touched(&plan.ops)));
+                plan.text = trf(
+                    "{count} gelöscht",
+                    &[("count", &message_count(touched(&plan.ops)))],
+                );
             }
         }
         Verb::DeleteForever => {
@@ -294,12 +310,15 @@ pub fn plan(verb: &Verb, picked: &[Picked], folders: &Folders<'_>) -> Plan {
                 });
             }
             if !plan.ops.is_empty() {
-                plan.confirm = Some(format!(
-                    "{} endgültig löschen? {IRREVERSIBLE}",
-                    message_count(plan.ops.len())
+                plan.confirm = Some(trf(
+                    CONFIRM_FOREVER,
+                    &[("count", &message_count(plan.ops.len()))],
                 ));
             }
-            plan.text = format!("{} endgültig gelöscht", message_count(plan.ops.len()));
+            plan.text = trf(
+                "{count} endgültig gelöscht",
+                &[("count", &message_count(plan.ops.len()))],
+            );
         }
         Verb::ToRole {
             role,
@@ -361,16 +380,22 @@ pub fn plan(verb: &Verb, picked: &[Picked], folders: &Folders<'_>) -> Plan {
             let n = message_count(touched(&plan.ops));
             plan.text = if *copy {
                 plan.undo.clear();
-                format!("{n} nach {name} kopiert")
+                trf(
+                    "{count} nach {folder} kopiert",
+                    &[("count", &n), ("folder", &name)],
+                )
             } else {
-                format!("{n} nach {name} verschoben")
+                trf(
+                    "{count} nach {folder} verschoben",
+                    &[("count", &n), ("folder", &name)],
+                )
             };
             if foreign > 0 && !*copy {
                 plan.undo.clear();
-                plan.confirm = Some(format!(
-                    "{} in ein anderes Konto verschieben? Die Originale kommen dort in den \
+                plan.confirm = Some(trf(
+                    "{count} in ein anderes Konto verschieben? Die Originale kommen dort in den \
                      Papierkorb.",
-                    message_count(foreign)
+                    &[("count", &message_count(foreign))],
                 ));
             }
         }
@@ -410,10 +435,12 @@ fn plan_role(
     }
     if copy {
         plan.undo.clear();
-        plan.text = format!(
-            "{} nach {} kopiert",
-            message_count(touched(&plan.ops)),
-            role_title(role)
+        plan.text = trf(
+            "{count} nach {folder} kopiert",
+            &[
+                ("count", &message_count(touched(&plan.ops))),
+                ("folder", &role_title(role)),
+            ],
         );
     } else {
         plan.text = moved_text(&plan.ops, role, picked.len());
@@ -424,9 +451,15 @@ fn plan_role(
 fn moved_text(ops: &[Op], role: Role, picked: usize) -> String {
     let n = touched(ops);
     if n == 0 && picked > 0 {
-        return format!("Kein Ordner für {} – nichts verschoben", role_title(role));
+        return trf(
+            "Kein Ordner für {folder} – nichts verschoben",
+            &[("folder", &role_title(role))],
+        );
     }
-    format!("{} nach {} verschoben", message_count(n), role_title(role))
+    trf(
+        "{count} nach {folder} verschoben",
+        &[("count", &message_count(n)), ("folder", &role_title(role))],
+    )
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use std::time::Duration;
 use franko_core::account::AccountId;
 use franko_core::action::Action;
 use franko_core::buttons::{ButtonTarget, MoveButton};
+use franko_core::i18n::{tr, trf};
 use franko_core::keys::{Command, Keymap, Shortcut};
 use franko_core::mailbox::{encode_mutf7, leaf_and_depth};
 use franko_imap::sync::EngineCommand;
@@ -212,7 +213,10 @@ impl Franko {
                             let keys = self.list.selection();
                             self.prepare(verb, keys, Origin::List)
                         }
-                        None => self.show_toast(format!("Ziel von „{}“ fehlt", b.label), None),
+                        None => self.show_toast(
+                            trf("Ziel von „{button}“ fehlt", &[("button", &b.label)]),
+                            None,
+                        ),
                     },
                     None => Task::none(),
                 }
@@ -335,7 +339,7 @@ impl Franko {
     pub fn button_state(&self, b: &MoveButton) -> Result<(), String> {
         let accounts = self.selection_accounts();
         if accounts.is_empty() {
-            return Err("Keine Nachricht ausgewählt".to_owned());
+            return Err(tr("Keine Nachricht ausgewählt").to_owned());
         }
         if let ButtonTarget::Folder { account, .. } = &b.target {
             if accounts.iter().any(|a| a != account) {
@@ -344,11 +348,14 @@ impl Franko {
                     .accounts
                     .iter()
                     .find(|a| a.id == *account)
-                    .map_or("einem anderen Konto", |a| a.display_name.as_str());
-                return Err(format!("Wirkt nur auf Mails von {name}"));
+                    .map_or(tr("einem anderen Konto"), |a| a.display_name.as_str());
+                return Err(trf(
+                    "Wirkt nur auf Mails von {account}",
+                    &[("account", &name)],
+                ));
             }
             if self.button_verb(b).is_none() {
-                return Err("Zielordner gibt es nicht mehr".to_owned());
+                return Err(tr("Zielordner gibt es nicht mehr").to_owned());
             }
         }
         Ok(())
@@ -433,7 +440,7 @@ impl Franko {
             };
             self.confirm = Some(Confirm {
                 text,
-                button: button.to_owned(),
+                button: tr(button).to_owned(),
                 pending: Pending::Plan(plan, keys, origin),
             });
             return Task::none();
@@ -534,7 +541,7 @@ impl Franko {
             Ok(a) => a,
             Err(e) => {
                 tracing::error!(error = %e, "Aktion nicht gespeichert");
-                return self.show_toast(format!("Nicht ausgeführt: {e}"), None);
+                return self.show_toast(trf("Nicht ausgeführt: {error}", &[("error", &e)]), None);
             }
         };
         for (op, folder, uid) in applied.waiting {
@@ -593,7 +600,7 @@ impl Franko {
         }
         if !found {
             return self.show_toast(
-                "Inhalt nicht verfügbar – nicht in das andere Konto übertragen".to_owned(),
+                tr("Inhalt nicht verfügbar – nicht in das andere Konto übertragen").to_owned(),
                 None,
             );
         }
@@ -609,7 +616,7 @@ impl Franko {
         let Some(step) = step else {
             return Task::none();
         };
-        let text = format!("Rückgängig: {}", step.text);
+        let text = trf("Rückgängig: {action}", &[("action", &step.text)]);
         let ops = step.items;
         Task::batch([
             self.show_toast(text, None),
@@ -620,13 +627,16 @@ impl Franko {
     /// Rückfrage vor dem Löschen einer ungesendeten Mail (nicht umkehrbar).
     pub(super) fn confirm_outbox_delete(&mut self, id: i64, subject: &str) -> Task<Message> {
         let subject = if subject.trim().is_empty() {
-            "(kein Betreff)"
+            tr("(kein Betreff)")
         } else {
             subject.trim()
         };
         self.confirm = Some(Confirm {
-            text: format!("„{subject}“ wurde noch nicht gesendet. Endgültig löschen?"),
-            button: "Löschen".to_owned(),
+            text: trf(
+                "„{subject}“ wurde noch nicht gesendet. Endgültig löschen?",
+                &[("subject", &subject)],
+            ),
+            button: tr("Löschen").to_owned(),
             pending: Pending::Outbox(id),
         });
         Task::none()
@@ -769,11 +779,12 @@ impl Franko {
             }
             FolderVerb::Delete => {
                 self.confirm = Some(Confirm {
-                    text: format!(
-                        "Ordner „{display}“ mit allen Mails und Unterordnern löschen? Das lässt \
-                         sich nicht rückgängig machen."
+                    text: trf(
+                        "Ordner „{folder}“ mit allen Mails und Unterordnern löschen? Das lässt \
+                         sich nicht rückgängig machen.",
+                        &[("folder", &display)],
                     ),
-                    button: "Ordner löschen".to_owned(),
+                    button: tr("Ordner löschen").to_owned(),
                     pending: Pending::Folder(account, Action::DeleteFolder { name }),
                 });
                 Task::none()
@@ -792,11 +803,12 @@ impl Franko {
             }),
             FolderVerb::Empty => {
                 self.confirm = Some(Confirm {
-                    text: format!(
-                        "Alle Mails in „{display}“ endgültig löschen? Das lässt sich nicht \
-                         rückgängig machen."
+                    text: trf(
+                        "Alle Mails in „{folder}“ endgültig löschen? Das lässt sich nicht \
+                         rückgängig machen.",
+                        &[("folder", &display)],
                     ),
-                    button: "Leeren".to_owned(),
+                    button: tr("Leeren").to_owned(),
                     pending: Pending::Empty(account, folder),
                 });
                 Task::none()

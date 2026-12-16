@@ -7,6 +7,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use franko_core::i18n::tr;
 use franko_imap::sync::EngineCommand;
 use franko_store::FolderId;
 use franko_store::search::Query;
@@ -43,11 +44,11 @@ pub const SCOPES: [Scope; 3] = [Scope::Folder, Scope::Account, Scope::All];
 
 impl fmt::Display for Scope {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        f.write_str(tr(match self {
             Scope::Folder => "Dieser Ordner",
             Scope::Account => "Dieses Konto",
             Scope::All => "Alle Konten",
-        })
+        }))
     }
 }
 
@@ -78,12 +79,12 @@ impl Period {
 
 impl fmt::Display for Period {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        f.write_str(tr(match self {
             Period::Any => "Jederzeit",
             Period::Week => "Letzte 7 Tage",
             Period::Month => "Letzte 30 Tage",
             Period::Year => "Letztes Jahr",
-        })
+        }))
     }
 }
 

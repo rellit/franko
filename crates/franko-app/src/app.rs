@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use franko_core::account::{AccountId, Protocol};
 use franko_core::action::Action;
+use franko_core::i18n::{tr, trf};
 use franko_core::keys::Keymap;
 use franko_core::secret::Secret;
 use franko_core::settings::{ColorScheme, MarkRead, Mode, Settings};
@@ -268,14 +269,15 @@ pub struct Franko {
     first_frame_seen: bool,
     startup_probe: bool,
     secrets: Option<Arc<dyn SecretStore>>,
-    /// Hinweis in der Ordnerleiste, wenn kein Schlüsselbund verfügbar ist.
-    secrets_note: Option<String>,
+    /// Hinweis in der Ordnerleiste, wenn kein Schlüsselbund verfügbar ist (deutsch, übersetzt
+    /// beim Zeichnen).
+    secrets_note: Option<&'static str>,
     pub wizard: Option<Wizard>,
     pub passwords: Option<PasswordPrompt>,
     cache: CacheLocation,
     store: Option<Arc<Store>>,
-    /// Hinweis, wenn der Cache nicht geöffnet werden konnte.
-    cache_note: Option<String>,
+    /// Fehler, wenn der Cache nicht geöffnet werden konnte (Hinweis in der Ordnerleiste).
+    cache_error: Option<String>,
     engines: BTreeMap<AccountId, EngineHandle>,
     /// Konten, deren Engine gerade startet (Passwort wird gelesen).
     starting: BTreeSet<AccountId>,
@@ -371,6 +373,10 @@ pub struct Franko {
     pub show_outbox: bool,
 }
 
+/// Hinweis im Assistenten, solange der Schlüsselbund noch geöffnet wird.
+const KEYRING_BUSY: &str =
+    "Der Schlüsselbund wird noch geöffnet – bitte versuche es gleich noch einmal.";
+
 impl Franko {
     /// Zustand ohne Fenster (für Tests und als Grundlage von [`Franko::boot`]).
     pub fn new(config: BootConfig) -> Result<Self, crate::theme::TokenError> {
@@ -402,7 +408,7 @@ impl Franko {
             passwords: None,
             cache: config.cache,
             store: None,
-            cache_note: None,
+            cache_error: None,
             engines: BTreeMap::new(),
             starting: BTreeSet::new(),
             sync_status: BTreeMap::new(),
@@ -631,7 +637,7 @@ impl Franko {
             }
             Message::StoreReady(Err(e)) => {
                 tracing::error!(error = %e, "Cache nicht geöffnet");
-                self.cache_note = Some(format!("Cache nicht verfügbar: {e}"));
+                self.cache_error = Some(e.to_string());
                 Task::none()
             }
             Message::FoldersLoaded(account, result) => {
@@ -818,7 +824,7 @@ impl Franko {
                 if let Some(r) = self.reader_mut(pane) {
                     r.note = Some(match result {
                         Ok(text) => text,
-                        Err(e) => format!("Nicht gespeichert: {e}"),
+                        Err(e) => trf("Nicht gespeichert: {error}", &[("error", &e)]),
                     });
                 }
                 Task::none()
@@ -910,10 +916,11 @@ impl Franko {
                     ..
                 }) => self.respond_to(kind, summary, mail),
                 Ok(_) => self.show_toast(
-                    "Die Mail ist noch nicht geladen – gleich noch einmal versuchen.".to_owned(),
+                    tr("Die Mail ist noch nicht geladen – gleich noch einmal versuchen.")
+                        .to_owned(),
                     None,
                 ),
-                Err(e) => self.show_toast(format!("Nicht möglich: {e}"), None),
+                Err(e) => self.show_toast(trf("Nicht möglich: {error}", &[("error", &e)]), None),
             },
             Message::DraftFetched(id, result) => match result {
                 Ok(Fetched {
@@ -1591,8 +1598,9 @@ impl Franko {
                             .mail
                             .attachments
                             .get(i)
-                            .ok_or_else(|| "Anhang fehlt".to_owned())?;
-                        reader::open_attachment(a).map(|_| format!("Geöffnet: {}", a.name))
+                            .ok_or_else(|| tr("Anhang fehlt").to_owned())?;
+                        reader::open_attachment(a)
+                            .map(|_| trf("Geöffnet: {name}", &[("name", &a.name)]))
                     }),
                     move |r| Message::FilesWritten(pane, r),
                 )
@@ -1636,7 +1644,7 @@ impl Franko {
                     .as_deref()
                     .map(franko_mime::sanitize_file_name)
                     .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "Nachricht".to_owned());
+                    .unwrap_or_else(|| tr("Nachricht").to_owned());
                 save_dialog(pane, mail, SaveWhat::Source, format!("{subject}.eml"))
             }
             ReaderMsg::Previous | ReaderMsg::Next => {
@@ -1858,8 +1866,7 @@ impl Franko {
         if !memory {
             return self.start_engines();
         }
-        self.secrets_note =
-            Some("Kein Schlüsselbund – Passwörter gelten nur bis zum Beenden.".to_owned());
+        self.secrets_note = Some("Kein Schlüsselbund – Passwörter gelten nur bis zum Beenden.");
         if self.settings.accounts.is_empty() {
             return Task::none();
         }
@@ -1912,10 +1919,7 @@ impl Franko {
                     return Task::none();
                 }
                 let Some(store) = self.secrets.clone() else {
-                    w.problems = vec![
-                        "Der Schlüsselbund wird noch geöffnet – bitte versuche es gleich noch einmal."
-                            .into(),
-                    ];
+                    w.problems = vec![tr(KEYRING_BUSY).into()];
                     return Task::none();
                 };
                 let color = self
@@ -1955,7 +1959,7 @@ impl Franko {
             WizardMessage::Saved(Err(e)) => {
                 w.saving = false;
                 w.pending_account = None;
-                w.problems = vec![format!("Passwort nicht gespeichert: {e}")];
+                w.problems = vec![trf("Passwort nicht gespeichert: {error}", &[("error", &e)])];
             }
             WizardMessage::Cancel => {
                 self.wizard = None;
@@ -2239,7 +2243,11 @@ impl Franko {
             self.ui(),
             ui::main_window::MainData {
                 accounts: &self.settings.accounts,
-                note: self.secrets_note.as_deref().or(self.cache_note.as_deref()),
+                note: self.secrets_note.map(|n| tr(n).to_owned()).or_else(|| {
+                    self.cache_error
+                        .as_ref()
+                        .map(|e| trf("Cache nicht verfügbar: {error}", &[("error", e)]))
+                }),
                 folders: &self.folders,
                 status: &self.sync_status,
                 collapsed: &self.collapsed,
@@ -2391,15 +2399,15 @@ impl Franko {
         if let Some(c) = self.composers.get(&window) {
             let subject = c.draft.subject.trim();
             return if subject.is_empty() {
-                "Neue Mail – Franko".to_owned()
+                tr("Neue Mail – Franko").to_owned()
             } else {
                 format!("{subject} – Franko")
             };
         }
         match self.windows.get(&window) {
-            Some(WindowKind::Settings) => "Einstellungen – Franko".to_owned(),
-            Some(WindowKind::AccountWizard) => "Konto hinzufügen – Franko".to_owned(),
-            Some(WindowKind::Passwords) => "Passwort – Franko".to_owned(),
+            Some(WindowKind::Settings) => tr("Einstellungen – Franko").to_owned(),
+            Some(WindowKind::AccountWizard) => tr("Konto hinzufügen – Franko").to_owned(),
+            Some(WindowKind::Passwords) => tr("Passwort – Franko").to_owned(),
             Some(WindowKind::Mail) => {
                 let subject = self
                     .mail_windows
@@ -2411,7 +2419,7 @@ impl Franko {
                             .or_else(|| w.reader.summary.as_ref().map(|s| s.subject_text.clone()))
                     })
                     .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| "(kein Betreff)".to_owned());
+                    .unwrap_or_else(|| tr("(kein Betreff)").to_owned());
                 format!("{subject} – Franko")
             }
             _ => "Franko".to_owned(),
@@ -2544,22 +2552,28 @@ fn write_files(mail: &Loaded, what: SaveWhat, path: &std::path::Path) -> Result<
                 .mail
                 .attachments
                 .get(i)
-                .ok_or_else(|| "Anhang fehlt".to_owned())?;
+                .ok_or_else(|| tr("Anhang fehlt").to_owned())?;
             reader::save_attachment(a, path).map_err(|e| e.to_string())?;
-            Ok(format!("Gespeichert: {}", path.display()))
+            Ok(trf("Gespeichert: {path}", &[("path", &path.display())]))
         }
         SaveWhat::All => {
             let paths =
                 reader::save_all(&mail.mail.attachments, path).map_err(|e| e.to_string())?;
-            Ok(format!(
-                "{} Anhänge gespeichert in {}",
-                paths.len(),
-                path.display()
-            ))
+            Ok(if paths.len() == 1 {
+                trf(
+                    "1 Anhang gespeichert in {path}",
+                    &[("path", &path.display())],
+                )
+            } else {
+                trf(
+                    "{n} Anhänge gespeichert in {path}",
+                    &[("n", &paths.len()), ("path", &path.display())],
+                )
+            })
         }
         SaveWhat::Source => {
             std::fs::write(path, &mail.raw).map_err(|e| e.to_string())?;
-            Ok(format!("Gespeichert: {}", path.display()))
+            Ok(trf("Gespeichert: {path}", &[("path", &path.display())]))
         }
     }
 }

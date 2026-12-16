@@ -8,6 +8,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use franko_core::i18n::{Lang, current, tr};
 use franko_mime::{Attachment, Line, ParsedMail};
 use franko_store::{FolderId, ListQuery, MessageSummary, Store};
 
@@ -657,9 +658,9 @@ pub fn group(
                 entry.subject = r.subject_text.clone();
             }
             let name = if mine {
-                ME.to_owned()
+                tr(ME).to_owned()
             } else if r.from_text.is_empty() {
-                "(unbekannt)".to_owned()
+                tr("(unbekannt)").to_owned()
             } else {
                 r.from_text.clone()
             };
@@ -1076,7 +1077,7 @@ impl MailWindow {
 pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
     let name = franko_mime::sanitize_file_name(name);
     let name = if name.is_empty() {
-        "Anhang".to_owned()
+        tr("Anhang").to_owned()
     } else {
         name
     };
@@ -1127,8 +1128,13 @@ pub fn open_attachment(attachment: &Attachment) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Größe lesbar: „830 B“, „12 KB“, „3,4 MB“.
+/// Größe lesbar: „830 B“, „12 KB“, „3,4 MB“ (englisch „3.4 MB“).
 pub fn human_size(bytes: usize) -> String {
+    human_size_in(current(), bytes)
+}
+
+/// Wie [`human_size`], für eine bestimmte Sprache (Dezimalkomma bzw. -punkt).
+pub fn human_size_in(lang: Lang, bytes: usize) -> String {
     const KB: f64 = 1024.0;
     let b = bytes as f64;
     if b < KB {
@@ -1136,7 +1142,11 @@ pub fn human_size(bytes: usize) -> String {
     } else if b < KB * KB {
         format!("{:.0} KB", b / KB)
     } else {
-        format!("{:.1} MB", b / KB / KB).replace('.', ",")
+        let mb = format!("{:.1} MB", b / KB / KB);
+        match lang {
+            Lang::De => mb.replace('.', ","),
+            Lang::En => mb,
+        }
     }
 }
 
@@ -1288,5 +1298,13 @@ mod tests {
         assert_eq!(human_size(830), "830 B");
         assert_eq!(human_size(12 * 1024), "12 KB");
         assert_eq!(human_size(3_565_158), "3,4 MB");
+    }
+
+    #[test]
+    fn sizes_follow_the_language() {
+        assert_eq!(human_size_in(Lang::De, 3_565_158), "3,4 MB");
+        assert_eq!(human_size_in(Lang::En, 3_565_158), "3.4 MB");
+        assert_eq!(human_size_in(Lang::En, 12 * 1024), "12 KB");
+        assert_eq!(human_size_in(Lang::En, 830), "830 B");
     }
 }

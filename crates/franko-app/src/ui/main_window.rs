@@ -10,9 +10,9 @@ use std::fmt;
 
 use franko_core::account::{Account, AccountId};
 use franko_core::buttons::MoveButton;
+use franko_core::i18n::{number, tr, trf};
 use franko_core::keys::{Command, Keymap};
 use franko_core::roles::SpecialRole;
-use franko_core::undo::message_count;
 use franko_store::{Folder, FolderId, MessageSummary, SortKey};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, pick_list, pin, row, scrollable, stack,
@@ -22,7 +22,7 @@ use iced::{Alignment, Element, Length, mouse};
 use jiff::ZonedDateTime;
 
 use super::{Ui, mail_view, style, virtual_list};
-use crate::actions::Verb;
+use crate::actions::{Verb, message_count};
 use crate::app::{
     ALL_ACCOUNTS, AccountChoice, ActionMsg, CANCEL, Confirm, DragMsg, FolderForm, FolderVerb,
     Message, OutboxMsg, PERIODS, Pane, RoleMsg, SCOPES, SearchMsg, SearchState, ThreadMsg, Toast,
@@ -70,11 +70,12 @@ pub const FORM_RENAME: &str = "Umbenennen";
 
 /// Vorschau bei Mehrfachauswahl.
 pub fn selected_label(n: usize) -> String {
-    format!("{} ausgewählt", message_count(n))
+    trf("{count} ausgewählt", &[("count", &message_count(n))])
 }
 
-/// Tooltip mit Tastenkürzel: „Archivieren (A)“.
-fn with_key(label: &str, keymap: &Keymap, command: Command) -> String {
+/// Tooltip mit Tastenkürzel: „Archivieren (A)“; `label` ist deutsch und wird übersetzt.
+fn with_key(label: &'static str, keymap: &Keymap, command: Command) -> String {
+    let label = tr(label);
     match keymap.shortcut(command) {
         Some(s) => format!("{label} ({s})"),
         None => label.to_owned(),
@@ -134,14 +135,14 @@ pub const ME_TITLE: &str = "Ich";
 
 /// Ungelesen-Zahl einer Konversation („2 neu“).
 pub fn unread_label(n: usize) -> String {
-    format!("{n} neu")
+    trf("{n} neu", &[("n", &n)])
 }
 
 /// Was das Hauptfenster anzeigt.
 pub struct MainData<'a> {
     pub accounts: &'a [Account],
     /// Hinweis unten in der Ordnerleiste, z. B. „Kein Schlüsselbund“.
-    pub note: Option<&'a str>,
+    pub note: Option<String>,
     /// Ordner je Konto aus dem Cache.
     pub folders: &'a BTreeMap<AccountId, Vec<Folder>>,
     pub status: &'a BTreeMap<AccountId, SyncStatus>,
@@ -211,12 +212,12 @@ pub struct SortChoice(pub SortKey);
 
 impl fmt::Display for SortChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self.0 {
+        f.write_str(tr(match self.0 {
             SortKey::Date => "Datum",
             SortKey::From => "Absender",
             SortKey::Subject => "Betreff",
             SortKey::Size => "Größe",
-        })
+        }))
     }
 }
 
@@ -306,7 +307,7 @@ fn toast_bar<'a>(ui: Ui<'a>, toast: &'a Toast) -> Element<'a, Message> {
     };
     if let Some(undo) = undo {
         line = line.push(
-            button(ui.text(UNDO, scale.list_unread, p.toast_text))
+            button(ui.text(tr(UNDO), scale.list_unread, p.toast_text))
                 .padding([ui.gap(0), ui.gap(1)])
                 .on_press(undo)
                 .style(style::flat_button(p, t.radius.small)),
@@ -381,7 +382,7 @@ fn confirm_dialog<'a>(ui: Ui<'a>, confirm: &'a Confirm) -> Element<'a, Message> 
     let scale = &t.typography.scale;
     let buttons = row![
         Space::new().width(Length::Fill),
-        button(ui.text(CANCEL, scale.list, p.text))
+        button(ui.text(tr(CANCEL), scale.list, p.text))
             .padding([ui.gap(1), ui.gap(3)])
             .on_press(Message::Action(ActionMsg::Confirm(false)))
             .style(style::secondary_button(p, t.radius.medium)),
@@ -416,7 +417,7 @@ fn ghost<'a>(ui: Ui<'a>, data: &MainData<'a>, x: f32, y: f32) -> Element<'a, Mes
     let t = ui.t;
     let scale = &t.typography.scale;
     let text = match data.drag.pressed() {
-        Some(crate::drag::Dragged::Folder(_)) => "Ordner".to_owned(),
+        Some(crate::drag::Dragged::Folder(_)) => tr("Ordner").to_owned(),
         _ => message_count(data.selected_count.max(1)),
     };
     pin(container(
@@ -512,7 +513,7 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
             .sum()
     };
     let mut shared = column![
-        container(ui.text("GEMEINSAM", scale.label, p.text_tertiary))
+        container(ui.text(tr("GEMEINSAM"), scale.label, p.text_tertiary))
             .padding([ui.gap(1), ui.gap(2)]),
     ]
     .spacing(2);
@@ -557,7 +558,7 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                     row![
                         ui.icon(Icon::Send, t.size.icon_regular, color),
                         ui.text(
-                            OUTBOX,
+                            tr(OUTBOX),
                             if selected {
                                 scale.list_unread
                             } else {
@@ -582,12 +583,16 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     }
 
     let accounts: Element<'a, Message> = if data.accounts.is_empty() {
-        container(ui.text("Noch kein Konto eingerichtet.", scale.meta, p.text_tertiary))
-            .padding([ui.gap(2), ui.gap(2)])
-            .into()
+        container(ui.text(
+            tr("Noch kein Konto eingerichtet."),
+            scale.meta,
+            p.text_tertiary,
+        ))
+        .padding([ui.gap(2), ui.gap(2)])
+        .into()
     } else {
         let mut col = column![
-            container(ui.text("KONTEN", scale.label, p.text_tertiary))
+            container(ui.text(tr("KONTEN"), scale.label, p.text_tertiary))
                 .padding([ui.gap(1), ui.gap(2)])
         ]
         .spacing(2);
@@ -596,11 +601,11 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         }
         container(col).padding([ui.gap(2), 0.0]).into()
     };
-    let note: Element<'a, Message> = match data.note {
+    let note: Element<'a, Message> = match &data.note {
         Some(text) => container(
             row![
                 ui.icon(Icon::KeyRound, t.size.icon_small, p.warning_text),
-                ui.text(text, scale.meta, p.warning_text)
+                ui.text(text.clone(), scale.meta, p.warning_text)
                     .width(Length::Fill),
             ]
             .spacing(ui.gap(1)),
@@ -621,14 +626,14 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                 .padding(ui.gap(1) + 2.0)
                 .on_press(Message::OpenSettings)
                 .style(style::flat_button(p, t.radius.small)),
-            "Einstellungen",
+            tr("Einstellungen"),
         ),
         ui.tip(
             button(ui.icon(Icon::Plus, t.size.icon_regular, p.text_secondary))
                 .padding(ui.gap(1) + 2.0)
                 .on_press(Message::OpenAccountWizard)
                 .style(style::flat_button(p, t.radius.small)),
-            ADD_ACCOUNT,
+            tr(ADD_ACCOUNT),
         ),
     ]
     .spacing(ui.gap(1));
@@ -728,12 +733,12 @@ fn account_section<'a>(
             container(
                 column![
                     item(
-                        MENU_SPECIAL_FOLDERS,
+                        tr(MENU_SPECIAL_FOLDERS),
                         None,
                         Message::Roles(RoleMsg::Open(index))
                     ),
                     item(
-                        MENU_ALL_FOLDERS,
+                        tr(MENU_ALL_FOLDERS),
                         Some(account.folders.show_all),
                         Message::Roles(RoleMsg::ShowAll(index))
                     ),
@@ -769,7 +774,7 @@ fn account_section<'a>(
         if status.wants_password() {
             // Eigene Zeile, damit der Hinweis auch in schmalen Leisten nicht überlappt.
             block = block.push(
-                button(ui.text(ENTER_PASSWORD, scale.meta, p.accent_text))
+                button(ui.text(tr(ENTER_PASSWORD), scale.meta, p.accent_text))
                     .padding([2.0, ui.gap(1)])
                     .on_press(Message::AskPassword(account.id.clone()))
                     .style(style::flat_button(p, t.radius.small)),
@@ -824,7 +829,7 @@ fn account_section<'a>(
         let layers: Element<'a, Message> = if several {
             ui.tip(
                 ui.icon(Icon::Layers, t.size.icon_small, p.text_tertiary),
-                SEVERAL_SOURCES,
+                tr(SEVERAL_SOURCES),
             )
         } else {
             Space::new().width(0).into()
@@ -939,7 +944,7 @@ fn with_menu<'a>(
         };
         let mut items = column![item(
             check,
-            MENU_THREADS,
+            tr(MENU_THREADS),
             Message::Thread(ThreadMsg::ToggleSource(source))
         )]
         .spacing(2);
@@ -952,39 +957,43 @@ fn with_menu<'a>(
             items = items.push(ui.hline_soft());
             items = items.push(item(
                 icon(Icon::MailOpen),
-                MENU_ALL_SEEN,
+                tr(MENU_ALL_SEEN),
                 act(FolderVerb::MarkAllSeen),
             ));
             if matches!(role, Role::Junk | Role::Trash) {
-                items = items.push(item(icon(Icon::Trash2), MENU_EMPTY, act(FolderVerb::Empty)));
+                items = items.push(item(
+                    icon(Icon::Trash2),
+                    tr(MENU_EMPTY),
+                    act(FolderVerb::Empty),
+                ));
             }
             if matches!(source, Source::Folder(_)) {
                 items = items.push(item(
                     icon(Icon::Plus),
-                    MENU_NEW_SUBFOLDER,
+                    tr(MENU_NEW_SUBFOLDER),
                     act(FolderVerb::NewSubfolder),
                 ));
                 items = items.push(item(
                     icon(Icon::FilePenLine),
-                    MENU_RENAME,
+                    tr(MENU_RENAME),
                     act(FolderVerb::Rename),
                 ));
                 items = items.push(if f.info.subscribed {
                     item(
                         icon(Icon::EyeOff),
-                        MENU_UNSUBSCRIBE,
+                        tr(MENU_UNSUBSCRIBE),
                         act(FolderVerb::Subscribe(false)),
                     )
                 } else {
                     item(
                         icon(Icon::Eye),
-                        MENU_SUBSCRIBE,
+                        tr(MENU_SUBSCRIBE),
                         act(FolderVerb::Subscribe(true)),
                     )
                 });
                 items = items.push(item(
                     icon(Icon::X),
-                    MENU_DELETE_FOLDER,
+                    tr(MENU_DELETE_FOLDER),
                     act(FolderVerb::Delete),
                 ));
             }
@@ -1001,23 +1010,23 @@ fn with_menu<'a>(
         && form.folder == f.id
         && matches!(source, Source::Folder(_))
     {
-        let input = text_input("Name des Ordners", &form.name)
+        let input = text_input(tr("Name des Ordners"), &form.name)
             .on_input(|s| Message::Action(ActionMsg::FormName(s)))
             .on_submit(Message::Action(ActionMsg::FormSubmit))
             .padding([ui.gap(1), ui.gap(2)])
             .style(style::input(p, t.radius.small));
         let buttons = row![
             Space::new().width(Length::Fill),
-            button(ui.text(CANCEL, scale.meta, p.text))
+            button(ui.text(tr(CANCEL), scale.meta, p.text))
                 .padding([ui.gap(0), ui.gap(2)])
                 .on_press(Message::Action(ActionMsg::FormCancel))
                 .style(style::secondary_button(p, t.radius.small)),
             button(ui.text(
-                if form.rename {
+                tr(if form.rename {
                     FORM_RENAME
                 } else {
                     FORM_CREATE
-                },
+                }),
                 scale.meta,
                 p.on_accent
             ))
@@ -1117,14 +1126,14 @@ fn tools(data: &MainData<'_>) -> Vec<Tool> {
                 with_key(NOT_SPAM, keys, Command::NotSpam),
                 run(Verb::NotSpam),
             )
-            .label(NOT_SPAM)
+            .label(tr(NOT_SPAM))
         } else {
             Tool::new(
                 Icon::ShieldAlert,
                 with_key(SPAM, keys, Command::Spam),
                 run(Verb::Spam),
             )
-            .label(SPAM)
+            .label(tr(SPAM))
         },
         Tool::new(
             Icon::Trash2,
@@ -1217,7 +1226,7 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
     let new_mail = button(
         row![
             ui.icon(Icon::SquarePen, icon_size, p.on_accent),
-            ui.text(NEW_MAIL, scale.section, p.on_accent),
+            ui.text(tr(NEW_MAIL), scale.section, p.on_accent),
         ]
         .spacing(ui.gap(1) + 2.0)
         .align_y(Alignment::Center),
@@ -1229,7 +1238,7 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
     // Suchfeld (M09) mit Bereich daneben.
     let search_width = 260.0;
     let scope_width = 132.0;
-    let field = text_input(SEARCH, &data.search.text)
+    let field = text_input(tr(SEARCH), &data.search.text)
         .id(ids::SEARCH)
         .on_input(|text| Message::Search(SearchMsg::Input(text)))
         .on_submit(Message::Search(SearchMsg::Submit))
@@ -1254,7 +1263,7 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
                 .padding(2)
                 .on_press(Message::Search(SearchMsg::Clear))
                 .style(style::flat_button(p, t.radius.small)),
-            END_SEARCH,
+            tr(END_SEARCH),
         )
     };
     let search = row![
@@ -1316,7 +1325,7 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
                 .padding(ui.gap(1) + 2.0)
                 .on_press(Message::Action(ActionMsg::Overflow(!data.overflow)))
                 .style(style::toggle_button(p, data.overflow, t.radius.small)),
-            MORE,
+            tr(MORE),
         ),
     );
     bar = bar.push(Space::new().width(Length::Fill)).push(search);
@@ -1505,7 +1514,7 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let title = ui
         .text(
             if searching {
-                SEARCH_TITLE.to_owned()
+                tr(SEARCH_TITLE).to_owned()
             } else {
                 data.title.clone()
             },
@@ -1519,17 +1528,17 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         // Suche: Chips unter der Überschrift (Ungelesen, Markiert, Mit Anhang, Zeitraum, Konto).
         let mut chips = row![
             chip(
-                FILTER_UNREAD,
+                tr(FILTER_UNREAD),
                 q.unread,
                 Message::ToggleFilter(Filter::Unread)
             ),
             chip(
-                FILTER_FLAGGED,
+                tr(FILTER_FLAGGED),
                 q.flagged,
                 Message::ToggleFilter(Filter::Flagged)
             ),
             chip(
-                FILTER_WITH_ATTACHMENTS,
+                tr(FILTER_WITH_ATTACHMENTS),
                 q.attachments,
                 Message::ToggleFilter(Filter::Attachments)
             ),
@@ -1546,7 +1555,7 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         if data.accounts.len() > 1 {
             let choices: Vec<AccountChoice> = std::iter::once(AccountChoice {
                 index: None,
-                name: ALL_ACCOUNTS.to_owned(),
+                name: tr(ALL_ACCOUNTS).to_owned(),
             })
             .chain(
                 data.accounts
@@ -1578,19 +1587,19 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     } else {
         row![
             title,
-            chip(FILTER_ALL, !state.has_filter(), Message::ClearFilters),
+            chip(tr(FILTER_ALL), !state.has_filter(), Message::ClearFilters),
             chip(
-                FILTER_UNREAD,
+                tr(FILTER_UNREAD),
                 q.unread,
                 Message::ToggleFilter(Filter::Unread)
             ),
             chip(
-                FILTER_FLAGGED,
+                tr(FILTER_FLAGGED),
                 q.flagged,
                 Message::ToggleFilter(Filter::Flagged)
             ),
             chip(
-                FILTER_ATTACHMENTS,
+                tr(FILTER_ATTACHMENTS),
                 q.attachments,
                 Message::ToggleFilter(Filter::Attachments)
             ),
@@ -1605,25 +1614,25 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let sort = row![
         ui.text(
             if searching {
-                let mut line = format!("{messages} Treffer");
+                let mut line = if messages == 1 {
+                    tr("1 Treffer").to_owned()
+                } else {
+                    trf("{n} Treffer", &[("n", &number(messages as u64))])
+                };
                 if !state.server.is_empty() {
-                    line.push_str(&format!(" · {} vom Server", state.server.len()));
+                    line.push_str(" · ");
+                    line.push_str(&trf(
+                        "{n} vom Server",
+                        &[("n", &number(state.server.len() as u64))],
+                    ));
                 }
                 if data.search.server_running {
                     line.push_str(" · ");
-                    line.push_str(SERVER_RUNNING);
+                    line.push_str(tr(SERVER_RUNNING));
                 }
                 line
             } else if state.loaded {
-                format!(
-                    "{} {}",
-                    messages,
-                    if messages == 1 {
-                        "Nachricht"
-                    } else {
-                        "Nachrichten"
-                    }
-                )
+                message_count(messages)
             } else {
                 String::new()
             },
@@ -1651,7 +1660,7 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
             .padding(ui.gap(1))
             .on_press(Message::ToggleReverse)
             .style(style::toggle_button(p, q.reverse, t.radius.small)),
-            "Reihenfolge umkehren",
+            tr("Reihenfolge umkehren"),
         ),
     ]
     .spacing(ui.gap(1))
@@ -1660,7 +1669,7 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let rows: Element<'a, Message> = if count == 0 {
         let hint: Element<'a, Message> = if data.accounts.is_empty() {
             ui.text(
-                "Sobald ein Konto eingerichtet ist, erscheinen hier die Mails.",
+                tr("Sobald ein Konto eingerichtet ist, erscheinen hier die Mails."),
                 scale.meta,
                 p.text_tertiary,
             )
@@ -1668,13 +1677,13 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         } else {
             Space::new().into()
         };
-        let label = if searching && state.loaded {
+        let label = tr(if searching && state.loaded {
             NO_HITS
         } else if state.loaded || data.accounts.is_empty() {
             EMPTY_LIST_TEXT
         } else {
             "Wird geladen …"
-        };
+        });
         let empty = column![ui.text(label, scale.section, p.text_secondary), hint,]
             .spacing(ui.gap(1))
             .align_x(Alignment::Center);
@@ -1799,12 +1808,12 @@ fn list_row<'a>(
         Space::new().width(8).into()
     };
     let from = if m.from_text.is_empty() {
-        "(unbekannt)"
+        tr("(unbekannt)")
     } else {
         m.from_text.as_str()
     };
     let subject = if m.subject_text.trim().is_empty() {
-        "(kein Betreff)"
+        tr("(kein Betreff)")
     } else {
         m.subject_text.as_str()
     };
@@ -1833,7 +1842,7 @@ fn list_row<'a>(
     if data.list.server.contains(&id) {
         icons = icons.push(ui.tip(
             ui.icon(Icon::Server, t.size.icon_small, p.accent_text),
-            SERVER_HIT,
+            tr(SERVER_HIT),
         ));
     }
     let needles = &data.search.needles;
@@ -1994,7 +2003,7 @@ fn thread_row<'a>(
         icons = icons.push(ui.icon(Icon::Paperclip, t.size.icon_small, p.text_tertiary));
     }
     let subject = if entry.subject.trim().is_empty() {
-        "(kein Betreff)"
+        tr("(kein Betreff)")
     } else {
         entry.subject.as_str()
     };
@@ -2082,9 +2091,9 @@ fn member_row<'a>(
         Space::new().width(6).into()
     };
     let name = if own {
-        ME_TITLE
+        tr(ME_TITLE)
     } else if m.from_text.is_empty() {
-        "(unbekannt)"
+        tr("(unbekannt)")
     } else {
         m.from_text.as_str()
     };
@@ -2135,7 +2144,7 @@ fn member_row<'a>(
 /// Markierung „Gesendet“ für eigene Antworten.
 pub fn sent_tag<'a>(ui: Ui<'a>) -> Element<'a, Message> {
     let p = ui.p;
-    container(ui.text(SENT_TAG, ui.t.typography.scale.meta, p.text_secondary))
+    container(ui.text(tr(SENT_TAG), ui.t.typography.scale.meta, p.text_secondary))
         .padding([0.0, ui.gap(1) + 2.0])
         .style(style::card(p.background, p.border, 999.0))
         .into()
@@ -2257,7 +2266,7 @@ fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                     p.text_secondary
                 ),
                 ui.text(
-                    "Aktionen der Leiste wirken auf alle ausgewählten Nachrichten.",
+                    tr("Aktionen der Leiste wirken auf alle ausgewählten Nachrichten."),
                     scale.meta,
                     p.text_tertiary
                 ),
@@ -2304,7 +2313,7 @@ fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         None => container(
             column![
                 ui.icon(Icon::Mail, 40.0, p.border),
-                ui.text(NO_SELECTION, scale.section, p.text_secondary),
+                ui.text(tr(NO_SELECTION), scale.section, p.text_secondary),
             ]
             .spacing(ui.gap(2))
             .align_x(Alignment::Center),
@@ -2338,31 +2347,37 @@ fn outbox_view<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
             .unwrap_or_default()
     };
     let mut col =
-        column![container(ui.text(OUTBOX, scale.section, p.text)).padding([ui.gap(2), 0.0]),]
+        column![container(ui.text(tr(OUTBOX), scale.section, p.text)).padding([ui.gap(2), 0.0]),]
             .spacing(ui.gap(2));
     for m in data.outbox {
         let (status, color) = if m.sending {
-            ("Wird gesendet …".to_owned(), p.text_secondary)
+            (tr("Wird gesendet …").to_owned(), p.text_secondary)
         } else if m.permanent {
             (
-                format!("Nicht gesendet: {}", m.error.as_deref().unwrap_or("")),
+                trf(
+                    "Nicht gesendet: {error}",
+                    &[("error", &m.error.as_deref().unwrap_or(""))],
+                ),
                 p.danger,
             )
         } else if let Some(error) = &m.error {
             (
-                format!("Neuer Versuch um {} – {error}", at(m.not_before)),
+                trf(
+                    "Neuer Versuch um {time} – {error}",
+                    &[("time", &at(m.not_before)), ("error", error)],
+                ),
                 p.warning_text,
             )
         } else if m.not_before > now {
             (
-                format!("Wird um {} gesendet", at(m.not_before)),
+                trf("Wird um {time} gesendet", &[("time", &at(m.not_before))]),
                 p.text_secondary,
             )
         } else {
-            ("Wartet auf den Versand".to_owned(), p.text_secondary)
+            (tr("Wartet auf den Versand").to_owned(), p.text_secondary)
         };
         let subject = if m.subject.trim().is_empty() {
-            "(kein Betreff)"
+            tr("(kein Betreff)")
         } else {
             m.subject.as_str()
         };
@@ -2371,19 +2386,19 @@ fn outbox_view<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
             let id = m.id;
             buttons = buttons
                 .push(
-                    button(ui.text(OUTBOX_SEND_NOW, scale.list_unread, p.on_accent))
+                    button(ui.text(tr(OUTBOX_SEND_NOW), scale.list_unread, p.on_accent))
                         .padding([ui.gap(1), ui.gap(3)])
                         .on_press(Message::Outbox(OutboxMsg::SendNow(id)))
                         .style(style::primary_button(p, t.radius.medium)),
                 )
                 .push(
-                    button(ui.text(OUTBOX_EDIT, scale.list, p.text))
+                    button(ui.text(tr(OUTBOX_EDIT), scale.list, p.text))
                         .padding([ui.gap(1), ui.gap(3)])
                         .on_press(Message::Outbox(OutboxMsg::Edit(id)))
                         .style(style::secondary_button(p, t.radius.medium)),
                 )
                 .push(
-                    button(ui.text(OUTBOX_DELETE, scale.list, p.danger))
+                    button(ui.text(tr(OUTBOX_DELETE), scale.list, p.danger))
                         .padding([ui.gap(1), ui.gap(3)])
                         .on_press(Message::Outbox(OutboxMsg::Delete(id)))
                         .style(style::flat_button(p, t.radius.medium)),
