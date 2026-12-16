@@ -10,3 +10,4 @@ pub mod mailbox;
 pub mod sasl;
 pub mod secret;
 pub mod settings;
+pub mod thread;

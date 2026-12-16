@@ -46,3 +46,13 @@ ist je Dichte fest (Token `listRowTwoLine`/`listRowOneLine`).
 - Threads: ein- und ausgeklappte Threads ändern nur die Zeilenanzahl, nicht die Zeilenhöhe.
 - Tastaturnavigation (↑/↓, Bild auf/ab) scrollt per `operation::scroll_to`, damit die Auswahl
   sichtbar bleibt.
+
+## Nachtrag M06 (Threads)
+
+Abweichend von „Threads ändern nur die Zeilenanzahl“: Mails einer aufgeklappten Konversation stehen
+wie im Mockup einzeilig (`listRowOneLine`) unter der zweizeiligen Thread-Zeile. Die Liste rechnet
+deshalb mit Präfixsummen der Zeilenhöhen (`virtual_list::offsets`, `visible_at`, `show_at`,
+`view_at`); ohne aufgeklappte Konversation sind alle Zeilen gleich hoch. Die Präfixsummen werden
+nur beim Laden, Auf- und Zuklappen neu gebaut (O(n), bei 100.000 Zeilen unter einer Millisekunde),
+die sichtbaren Zeilen findet eine binäre Suche. Konstant bleibt: nur die sichtbaren Zeilen plus
+Puffer sind Widgets.

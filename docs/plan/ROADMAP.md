@@ -36,7 +36,7 @@ flowchart LR
 | [M03](meilensteine/M03-sync-cache.md) | Sync & Cache | Ordner und Mails landen im Cache, Push per IDLE, Offline-Start aus dem Cache | fertig (manuelle Prüfung mit echtem Konto steht aus) |
 | [M04](meilensteine/M04-lesen.md) | Lesen | Ordnerbaum, Liste, Vorschau für Text-Mails, Anhänge, Quelltext, Mail im eigenen Fenster | fertig |
 | [M05](meilensteine/M05-html.md) | HTML & externe Inhalte | HTML-Mails sicher dargestellt, Bilder nur nach Freigabe | fertig |
-| [M06](meilensteine/M06-threads.md) | Threads | Konversationen in der Liste und in der Vorschau | offen |
+| [M06](meilensteine/M06-threads.md) | Threads | Konversationen in der Liste und in der Vorschau | fertig |
 | [M07](meilensteine/M07-sonderordner.md) | Sonderordner-Rollen | Rollen mit mehreren Quellordnern und Default, gemeinsamer Posteingang, Einstellungsseite | offen |
 | [M08](meilensteine/M08-aktionen.md) | Aktionen | Verschieben, Löschen, Spam, eigene Knöpfe, Drag & Drop, Mehrfachauswahl, Tastenkürzel, Rückgängig | offen |
 | [M09](meilensteine/M09-suche.md) | Suche | Volltextsuche lokal und am Server, Filter-Chips | offen |

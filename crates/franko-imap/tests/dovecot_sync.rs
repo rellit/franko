@@ -293,3 +293,108 @@ async fn dovecot_seen_sync_and_body_on_demand() {
     other.logout().await;
     engine.stop().await;
 }
+
+fn threaded_mail(subject: &str, msgid: &str, references: &[&str]) -> Vec<u8> {
+    let mut head = format!(
+        "From: Markus <markus@example.org>\r\nTo: Tim <tim@example.org>\r\nSubject: {subject}\r\n\
+         Date: Mon, 14 Dec 2026 10:00:00 +0100\r\nMessage-ID: <{msgid}>\r\n"
+    );
+    if let Some(last) = references.last() {
+        head.push_str(&format!("In-Reply-To: <{last}>\r\n"));
+        let refs: Vec<String> = references.iter().map(|r| format!("<{r}>")).collect();
+        head.push_str(&format!("References: {}\r\n", refs.join("\r\n ")));
+    }
+    format!("{head}MIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nText\r\n").into_bytes()
+}
+
+async fn append_raw(s: &mut Session, folder: &str, raw: &[u8]) {
+    s.run_ok(Command::new("APPEND").astring(folder).raw("()").string(raw))
+        .await
+        .unwrap();
+}
+
+/// M06: `References` kommen beim Abgleich mit; eine neue Antwort per APPEND – auch eine, deren
+/// direkte Elternmail fehlt – hängt sich in den bestehenden Thread, eine eigene Antwort aus Sent
+/// gehört dazu.
+#[tokio::test]
+#[ignore = "braucht docker compose (tests/docker-compose.yml)"]
+async fn dovecot_append_reply_joins_thread() {
+    use franko_core::thread::{ThreadInput, build};
+    let user = user();
+    let cfg = full(&user);
+    let mut other = client(&cfg).await;
+    append_raw(&mut other, "INBOX", &threaded_mail("Angebot", "a@x", &[])).await;
+    append_raw(
+        &mut other,
+        "Sent",
+        &threaded_mail("Re: Angebot", "s@x", &["a@x"]),
+    )
+    .await;
+    append_raw(&mut other, "INBOX", &threaded_mail("Anderes", "o@x", &[])).await;
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::spawn(cfg.clone(), PW, &store, scope(2, 300));
+    engine.synced().await;
+    let inbox = folder(&store, "INBOX");
+    let sent = folder(&store, "Sent");
+
+    let trees = || {
+        let rows = store.thread_rows(&[inbox.id, sent.id]).unwrap();
+        let inputs: Vec<ThreadInput> = rows
+            .iter()
+            .map(|r| ThreadInput {
+                id: r.id,
+                message_id: r.message_id.clone(),
+                in_reply_to: r.in_reply_to.clone(),
+                references: r.references.clone(),
+                subject: r.subject_text.clone(),
+                date: r.internal_date.unwrap_or(0),
+            })
+            .collect();
+        let subjects: std::collections::HashMap<i64, String> = rows
+            .iter()
+            .map(|r| (r.id, r.subject_text.clone()))
+            .collect();
+        let mut out: Vec<Vec<String>> = build(&inputs)
+            .iter()
+            .map(|t| {
+                let mut s: Vec<String> = t.ids().iter().map(|id| subjects[id].clone()).collect();
+                s.sort();
+                s
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(
+        trees(),
+        vec![
+            vec!["Anderes".to_owned()],
+            vec!["Angebot".to_owned(), "Re: Angebot".to_owned()]
+        ]
+    );
+
+    // Antwort auf die eigene Antwort; References nennt die Kette, gefaltet.
+    append_raw(
+        &mut other,
+        "INBOX",
+        &threaded_mail("AW: Re: Angebot", "b@x", &["a@x", "s@x"]),
+    )
+    .await;
+    eventually(5, || {
+        subjects(&store, "INBOX").contains(&"AW: Re: Angebot".to_string())
+    })
+    .await;
+    assert_eq!(
+        trees(),
+        vec![
+            vec!["Anderes".to_owned()],
+            vec![
+                "AW: Re: Angebot".to_owned(),
+                "Angebot".to_owned(),
+                "Re: Angebot".to_owned()
+            ]
+        ]
+    );
+    other.logout().await;
+    engine.stop().await;
+}

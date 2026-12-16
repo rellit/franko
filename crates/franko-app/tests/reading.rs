@@ -423,7 +423,8 @@ fn keyboard_sort_and_filters() {
 }
 
 /// Benchmark (Release): 100 000 Mails im Ordner – Ordnerwechsel aus dem Cache < 100 ms, Scrollen
-/// (sichtbare Zeilen nachladen und Ansicht bauen) < 16 ms, Mail anzeigen < 50 ms.
+/// (sichtbare Zeilen nachladen und Ansicht bauen) < 16 ms, Mail anzeigen < 50 ms, als
+/// Konversationen (je vier Mails per References verbunden) < 1 s.
 /// `cargo test --release -p franko-app --test reading -- --ignored --nocapture list_100k`
 #[test]
 #[ignore = "Messung, im Release-Build"]
@@ -470,9 +471,14 @@ fn list_100k() {
                         mailbox: Some("a".into()),
                         host: Some("example.org".into()),
                     }],
+                    message_id: Some(format!("<{uid}@bench>")),
+                    in_reply_to: (uid % 4 != 1).then(|| format!("<{}@bench>", uid - 1)),
                     ..Envelope::default()
                 },
                 structure: None,
+                references: (uid - (uid - 1) % 4..*uid)
+                    .map(|r| format!("{r}@bench"))
+                    .collect(),
             })
             .collect();
         store.upsert_headers(folder, &headers).unwrap();
@@ -500,6 +506,33 @@ fn list_100k() {
     }
     println!("Ordnerwechsel: {switch:?}");
     assert!(switch.iter().all(|d| d.as_millis() < 100), "{switch:?}");
+
+    // M06: dieselbe Ansicht als Konversationen (Cache lesen, JWZ, gruppieren).
+    let start = Instant::now();
+    let page =
+        franko_app::reader::load_threaded(&store, &[folder], &[], ListQuery::default(), 0..60)
+            .unwrap();
+    let threaded = start.elapsed();
+    println!("Als Konversationen: {threaded:?}");
+    if std::env::var_os("FRANKO_PROFILE").is_some() {
+        let t0 = Instant::now();
+        let ids = store.message_ids(&[folder], ListQuery::default()).unwrap();
+        let t1 = Instant::now();
+        let rows = store.thread_rows(&[folder]).unwrap();
+        let t2 = Instant::now();
+        let (order, _) = franko_app::reader::group(&ids, &rows, &[]);
+        let t3 = Instant::now();
+        println!(
+            "ids {:?} rows {:?} group {:?} ({})",
+            t1 - t0,
+            t2 - t1,
+            t3 - t2,
+            order.len()
+        );
+    }
+    assert_eq!(page.ids.len(), 25_000);
+    assert_eq!(page.count, 100_000);
+    assert!(threaded.as_millis() < 1000, "{threaded:?}");
 
     let page =
         franko_app::reader::load_list(&store, &[folder], ListQuery::default(), 0..60).unwrap();

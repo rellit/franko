@@ -295,6 +295,7 @@ async fn fetch(c: &mut Conn, tag: &str, set: &str, items: &str) -> io::Result<()
     );
     let modseq = c.cfg.condstore && (want("MODSEQ") || changed_since.is_some());
     let body = want("BODY[]") || want("BODY.PEEK[]");
+    let references = want("HEADER.FIELDS (REFERENCES)");
     let messages: Vec<(usize, super::MockMessage)> = {
         let store = c.shared.store();
         let f = store.folder(&sel).expect("gewählt");
@@ -332,6 +333,17 @@ async fn fetch(c: &mut Conn, tag: &str, set: &str, items: &str) -> io::Result<()
         }
         if structure {
             out.extend_from_slice(format!(" BODYSTRUCTURE {}", body_structure(&m.raw)).as_bytes());
+        }
+        if references {
+            let section = super::mailstore::references_section(&m.raw);
+            out.extend_from_slice(
+                format!(
+                    " BODY[HEADER.FIELDS (REFERENCES)] {{{}}}\r\n",
+                    section.len()
+                )
+                .as_bytes(),
+            );
+            out.extend_from_slice(section.as_bytes());
         }
         if body {
             out.extend_from_slice(format!(" BODY[] {{{}}}\r\n", m.raw.len()).as_bytes());

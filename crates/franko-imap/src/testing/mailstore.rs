@@ -180,6 +180,15 @@ fn headers(raw: &[u8]) -> Vec<(String, String)> {
     out
 }
 
+/// `BODY[HEADER.FIELDS (REFERENCES)]`: die Kopfzeile (entfaltet) plus Leerzeile.
+pub fn references_section(raw: &[u8]) -> String {
+    let h = headers(raw);
+    match header(&h, "references") {
+        Some(v) => format!("References: {v}\r\n\r\n"),
+        None => "\r\n".to_owned(),
+    }
+}
+
 fn header<'a>(h: &'a [(String, String)], name: &str) -> Option<&'a str> {
     h.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
 }

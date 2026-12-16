@@ -32,7 +32,9 @@ use crate::ui::{mail_view, main_window, virtual_list};
 use crate::wizard::{self, Wizard, WizardMessage};
 
 mod html;
+mod threads;
 pub use html::{HtmlMsg, Release};
+pub use threads::ThreadMsg;
 
 /// Welche Art Fenster eine Fenster-ID ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +140,8 @@ pub enum Message {
     Reader(Pane, ReaderMsg),
     /// HTML-Fassung einer Mail (Layout, Kacheln, externe Inhalte).
     Html(Pane, HtmlMsg),
+    /// Konversationen (auf-/zuklappen, Verlauf, Einstellungen).
+    Thread(ThreadMsg),
     /// Skalierung des Bildschirms (beim Öffnen und bei Änderung).
     ScaleFactor(f32),
     /// Link aus einer Mail im Browser öffnen.
@@ -218,6 +222,10 @@ pub struct Franko {
     pub collapsed: BTreeSet<AccountId>,
     pub list: ListState,
     pub preview: Option<Reader>,
+    /// Verlauf einer Konversation in der Vorschau (statt `preview`).
+    pub conversation: Option<reader::Conversation>,
+    /// Offenes Kontextmenü einer Ansicht in der Ordnerleiste.
+    pub folder_menu: Option<Source>,
     pub mail_windows: BTreeMap<window::Id, MailWindow>,
     pub focus: Area,
     pub settings_page: ui::settings_window::Page,
@@ -266,6 +274,8 @@ impl Franko {
             collapsed: BTreeSet::new(),
             list: ListState::default(),
             preview: None,
+            conversation: None,
+            folder_menu: None,
             mail_windows: BTreeMap::new(),
             focus: Area::default(),
             settings_page: ui::settings_window::Page::default(),
@@ -457,7 +467,15 @@ impl Franko {
                 let mut tasks = Vec::new();
                 // Die Ansicht umfasst andere Ordner als zuletzt geladen (neues Konto, erster
                 // Abgleich): neu laden.
-                if self.source_folders(self.list.source) != self.list.folders || !self.list.loaded {
+                let own = if self.threads_on(self.list.source) {
+                    self.own_reply_folders(self.list.source)
+                } else {
+                    Vec::new()
+                };
+                if self.source_folders(self.list.source) != self.list.folders
+                    || own != self.list.own
+                    || !self.list.loaded
+                {
                     tasks.push(self.reload_list(false));
                 }
                 if self.folders_stale.remove(&account) {
@@ -560,6 +578,7 @@ impl Franko {
             Message::MailLoaded(pane, id, result) => self.mail_loaded(pane, id, result),
             Message::Reader(pane, msg) => self.reader_update(pane, msg),
             Message::Html(pane, msg) => self.html_update(pane, msg),
+            Message::Thread(msg) => self.thread_update(msg),
             Message::ScaleFactor(scale) => {
                 if (scale - self.scale).abs() < 0.01 || !(0.5..=4.0).contains(&scale) {
                     return Task::none();
@@ -708,9 +727,14 @@ impl Franko {
         self.list.source = source;
         self.list.selected = None;
         self.preview = None;
+        self.conversation = None;
+        self.folder_menu = None;
+        self.list.expanded.clear();
         self.list.offset = 0.0;
         self.list.rows.clear();
         self.list.ids = Arc::default();
+        self.list.order = Arc::default();
+        self.list.offsets = Arc::default();
         self.list.loaded = false;
         Task::batch([
             operation::scroll_to(
@@ -758,8 +782,21 @@ impl Franko {
         let query = self.list.query;
         let range = self.list.range(self.tokens.size.list_row_two_line);
         let window = range.start.saturating_sub(32)..range.end + 32;
+        let threaded = self.threads_on(self.list.source);
+        let own = if threaded {
+            self.own_reply_folders(self.list.source)
+        } else {
+            Vec::new()
+        };
+        self.list.own = own.clone();
         Task::perform(
-            engines::blocking(move || reader::load_list(&store, &folders, query, window)),
+            engines::blocking(move || {
+                if threaded {
+                    reader::load_threaded(&store, &folders, &own, query, window)
+                } else {
+                    reader::load_list(&store, &folders, query, window)
+                }
+            }),
             move |r| Message::ListLoaded(generation, r),
         )
     }
@@ -771,13 +808,23 @@ impl Franko {
         self.list.loading = false;
         match result {
             Ok(page) => {
-                self.list.ids = page.ids;
-                self.list.rows.clear();
                 let row_height = self.tokens.size.list_row_two_line;
+                self.list
+                    .set_page(&page, row_height, self.tokens.size.list_row_one_line);
+                self.list.rows.clear();
                 self.list.add_rows(page.rows, row_height);
                 self.list.loaded = true;
-                let max = (self.list.ids.len() as f32 * row_height - self.list.height).max(0.0);
+                let max = (self.list.total_height(row_height) - self.list.height).max(0.0);
                 self.list.offset = self.list.offset.min(max);
+                // Verlauf in der Vorschau aktuell halten (neue Mail in der Konversation).
+                if let Some(c) = self.conversation.as_ref()
+                    && let Some(entry) = self.list.threads.entries.get(&c.key())
+                    && entry.members != c.entry.members
+                {
+                    let key = c.key();
+                    self.conversation = None;
+                    return Task::batch([self.select_thread(key), self.request_rows()]);
+                }
             }
             Err(e) => tracing::error!(error = %e, "Liste nicht gelesen"),
         }
@@ -809,6 +856,11 @@ impl Franko {
 
     /// Wählt eine Mail in der Liste und zeigt sie in der Vorschau.
     fn select_message(&mut self, id: i64) -> Task<Message> {
+        self.folder_menu = None;
+        if reader::is_thread(id) {
+            return self.select_thread(id);
+        }
+        self.conversation = None;
         self.list.selected = Some(id);
         if self.preview.as_ref().is_some_and(|r| r.id == id) {
             return Task::none();
@@ -826,8 +878,7 @@ impl Franko {
         let mut tasks = vec![self.select_message(id)];
         let row_height = self.tokens.size.list_row_two_line;
         if let Some(index) = self.list.index_of(id)
-            && let Some(offset) =
-                virtual_list::scroll_to_show(index, row_height, self.list.offset, self.list.height)
+            && let Some(offset) = self.list.scroll_to_show(index, row_height)
         {
             self.list.offset = offset;
             tasks.push(operation::scroll_to(
@@ -951,7 +1002,7 @@ impl Franko {
 
     /// Die Engine hat einen angeforderten Inhalt geholt (oder nicht).
     fn body_arrived(&mut self, folder: FolderId, uid: u32, found: bool) -> Task<Message> {
-        let mut tasks = Vec::new();
+        let mut tasks = vec![self.conversation_body_arrived(folder, uid, found)];
         for pane in self.panes() {
             let Some(r) = self.reader_mut(pane) else {
                 continue;
@@ -991,16 +1042,24 @@ impl Franko {
 
     /// Zeile einer Mail, wo immer sie gerade bekannt ist.
     fn find_summary(&self, id: i64) -> Option<MessageSummary> {
-        self.list.rows.get(&id).cloned().or_else(|| {
-            self.panes()
-                .into_iter()
-                .filter_map(|p| self.reader(p))
-                .find(|r| r.id == id)
-                .and_then(|r| r.summary.clone())
-        })
+        self.list
+            .rows
+            .get(&id)
+            .cloned()
+            .or_else(|| {
+                self.panes()
+                    .into_iter()
+                    .filter_map(|p| self.reader(p))
+                    .find(|r| r.id == id)
+                    .and_then(|r| r.summary.clone())
+            })
+            .or_else(|| self.conversation_summary(id))
     }
 
     fn toggle_seen(&mut self, id: i64) -> Task<Message> {
+        if reader::is_thread(id) {
+            return self.toggle_thread_seen(id);
+        }
         match self.find_summary(id) {
             Some(s) => self.set_seen(id, !s.seen),
             None => Task::none(),
@@ -1043,6 +1102,7 @@ impl Franko {
                 update(s);
             }
         }
+        self.thread_seen_changed(id, seen);
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
@@ -1077,9 +1137,19 @@ impl Franko {
     }
 
     fn open_mail_window(&mut self, id: i64) -> Task<Message> {
+        let Some(id) = self.mail_for_row(id) else {
+            return Task::none();
+        };
         let summary = self.find_summary(id);
         let order = if self.list.index_of(id).is_some() {
-            self.list.ids.clone()
+            Arc::new(
+                self.list
+                    .ids
+                    .iter()
+                    .copied()
+                    .filter(|i| !reader::is_thread(*i))
+                    .collect(),
+            )
         } else {
             Arc::new(vec![id])
         };
@@ -1278,6 +1348,29 @@ impl Franko {
                 None => Task::none(),
             },
             Key::Character(c) if c.eq_ignore_ascii_case("m") => self.update(Message::ToggleSeen),
+            Key::Named(Named::ArrowRight) if self.focus == Area::List => match self.list.selected {
+                Some(key) if reader::is_thread(key) => self.toggle_thread(key, Some(true)),
+                _ => Task::none(),
+            },
+            Key::Named(Named::ArrowLeft) if self.focus == Area::List => {
+                let Some(selected) = self.list.selected else {
+                    return Task::none();
+                };
+                match self.list.parent_of(selected) {
+                    Some(key) => {
+                        let collapse = self.toggle_thread(key, Some(false));
+                        Task::batch([collapse, self.select_message(key)])
+                    }
+                    None if reader::is_thread(selected) => {
+                        self.toggle_thread(selected, Some(false))
+                    }
+                    None => Task::none(),
+                }
+            }
+            Key::Named(Named::Escape) if self.folder_menu.is_some() => {
+                self.folder_menu = None;
+                Task::none()
+            }
             _ => Task::none(),
         }
     }
@@ -1488,7 +1581,7 @@ impl Franko {
                     }
                     Event::FolderSynced(folder) => {
                         let mut tasks = vec![self.load_folders(account)];
-                        if self.list.folders.contains(&folder) {
+                        if self.list.folders.contains(&folder) || self.list.own.contains(&folder) {
                             tasks.push(self.reload_list(false));
                         }
                         return Task::batch(tasks);
@@ -1637,6 +1730,9 @@ impl Franko {
                 list: &self.list,
                 title: self.list_title(),
                 preview: self.preview.as_ref(),
+                conversation: self.conversation.as_ref(),
+                folder_menu: self.folder_menu,
+                threads_on: self.folder_menu.is_some_and(|s| self.threads_on(s)),
                 folder_account: &self.folder_account,
                 now: self.now(),
                 monospace: self.settings.reading.monospace,

@@ -37,6 +37,60 @@ pub enum Filter {
     Attachments,
 }
 
+/// Eine Konversation in der Liste (M06).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadEntry {
+    /// Schlüssel der Zeile: negativ (`-` kleinste Mail-ID), damit er nie mit einer Mail-ID
+    /// zusammenfällt.
+    pub key: i64,
+    /// Mails, älteste zuerst – einschließlich eigener Antworten aus Gesendet.
+    pub members: Vec<i64>,
+    /// Davon eigene Antworten aus Gesendet (nur angezeigt, Aktionen wirken nicht auf sie).
+    pub own: BTreeSet<i64>,
+    pub subject: String,
+    /// Beteiligte in der Reihenfolge ihres ersten Auftretens („ich“ für eigene Antworten).
+    pub participants: Vec<String>,
+    /// Ungelesene Mails (ohne eigene Antworten).
+    pub unread: usize,
+    /// Datum der neuesten Mail.
+    pub latest: Option<i64>,
+    pub flagged: bool,
+    pub attachments: bool,
+    /// Ordner der neuesten Mail der Ansicht (Kontostreifen).
+    pub folder: FolderId,
+}
+
+impl ThreadEntry {
+    /// Mails, auf die Aktionen wirken: alle außer eigenen Antworten aus Gesendet.
+    pub fn targets(&self) -> impl Iterator<Item = i64> + '_ {
+        self.members
+            .iter()
+            .copied()
+            .filter(|id| !self.own.contains(id))
+    }
+
+    /// Neueste Mail der Ansicht (ohne eigene Antworten).
+    pub fn newest(&self) -> Option<i64> {
+        self.targets().last()
+    }
+}
+
+/// Ist dieser Listenschlüssel eine Konversation?
+pub fn is_thread(key: i64) -> bool {
+    key < 0
+}
+
+/// Konversationen einer Ansicht.
+#[derive(Debug, Clone, Default)]
+pub struct Threads {
+    pub entries: HashMap<i64, ThreadEntry>,
+    /// Mail → Schlüssel ihrer Konversation (nur Konversationen mit mehreren Mails).
+    pub of: HashMap<i64, i64>,
+}
+
+/// „ich“ in der Liste der Beteiligten.
+pub const ME: &str = "ich";
+
 /// Zustand der Nachrichtenliste.
 #[derive(Debug, Default)]
 pub struct ListState {
@@ -44,8 +98,20 @@ pub struct ListState {
     pub query: ListQuery,
     /// Ordner, aus denen die IDs stammen.
     pub folders: Vec<FolderId>,
-    /// Alle IDs der Ansicht in Listenreihenfolge.
+    /// Gesendet-Ordner, deren Mails als eigene Antworten in Konversationen stehen.
+    pub own: Vec<FolderId>,
+    /// Alle Zeilen der Ansicht in Listenreihenfolge: Mail-IDs, Konversationen (negativ) und
+    /// darunter die Mails aufgeklappter Konversationen.
     pub ids: Arc<Vec<i64>>,
+    /// Zeilen der obersten Ebene (Mails und Konversationen).
+    pub order: Arc<Vec<i64>>,
+    pub threads: Arc<Threads>,
+    /// Aufgeklappte Konversationen.
+    pub expanded: std::collections::HashSet<i64>,
+    /// Präfixsummen der Zeilenhöhen zu `ids` (leer: alle Zeilen gleich hoch).
+    pub offsets: Arc<Vec<f32>>,
+    /// Zahl der Mails in der Ansicht (ohne eigene Antworten).
+    pub count: usize,
     /// Zeilen des sichtbaren Bereichs (und was zuletzt sichtbar war).
     pub rows: HashMap<i64, MessageSummary>,
     /// Scrollversatz und sichtbare Höhe in px.
@@ -68,6 +134,14 @@ const MAX_ROWS: usize = 2_000;
 impl ListState {
     /// Zu zeichnende Zeilen.
     pub fn range(&self, row_height: f32) -> Range<usize> {
+        if self.has_offsets() {
+            return virtual_list::visible_at(
+                &self.offsets,
+                self.offset,
+                self.height,
+                virtual_list::BUFFER,
+            );
+        }
         virtual_list::visible(
             self.ids.len(),
             row_height,
@@ -77,16 +151,81 @@ impl ListState {
         )
     }
 
+    pub fn has_offsets(&self) -> bool {
+        self.offsets.len() == self.ids.len() + 1
+    }
+
+    /// Gesamthöhe der Liste.
+    pub fn total_height(&self, row_height: f32) -> f32 {
+        if self.has_offsets() {
+            self.offsets.last().copied().unwrap_or(0.0)
+        } else {
+            self.ids.len() as f32 * row_height
+        }
+    }
+
+    /// Neuer Versatz, damit Zeile `index` sichtbar ist.
+    pub fn scroll_to_show(&self, index: usize, row_height: f32) -> Option<f32> {
+        if self.has_offsets() {
+            virtual_list::show_at(&self.offsets, index, self.offset, self.height)
+        } else {
+            virtual_list::scroll_to_show(index, row_height, self.offset, self.height)
+        }
+    }
+
+    /// Übernimmt eine neu geladene Ansicht (Konversationen bleiben auf- bzw. zugeklappt).
+    pub fn set_page(&mut self, page: &ListPage, row_height: f32, member_height: f32) {
+        self.order = page.ids.clone();
+        self.threads = page.threads.clone();
+        self.count = page.count;
+        let threads = &self.threads;
+        self.expanded.retain(|k| threads.entries.contains_key(k));
+        self.flatten(row_height, member_height);
+    }
+
+    /// Baut `ids` und `offsets` aus `order` und den aufgeklappten Konversationen.
+    pub fn flatten(&mut self, row_height: f32, member_height: f32) {
+        let mut ids = Vec::with_capacity(self.order.len());
+        let mut heights = Vec::with_capacity(self.order.len());
+        for key in self.order.iter() {
+            ids.push(*key);
+            heights.push(row_height);
+            if self.expanded.contains(key)
+                && let Some(entry) = self.threads.entries.get(key)
+            {
+                for id in &entry.members {
+                    ids.push(*id);
+                    heights.push(member_height);
+                }
+            }
+        }
+        self.ids = Arc::new(ids);
+        self.offsets = Arc::new(virtual_list::offsets(heights));
+    }
+
+    /// Konversation, zu der diese Zeile als aufgeklappte Mail gehört.
+    pub fn parent_of(&self, id: i64) -> Option<i64> {
+        self.threads
+            .of
+            .get(&id)
+            .copied()
+            .filter(|k| self.expanded.contains(k))
+    }
+
     /// IDs im Bereich (großzügig erweitert), deren Zeilen noch fehlen.
     pub fn missing(&self, row_height: f32) -> Vec<i64> {
         let range = self.range(row_height);
         let start = range.start.saturating_sub(32);
         let end = (range.end + 32).min(self.ids.len());
-        let wanted = &self.ids[start..end];
+        let wanted: Vec<i64> = self.ids[start..end]
+            .iter()
+            .copied()
+            .filter(|id| !is_thread(*id))
+            .collect();
         if wanted.iter().all(|id| self.rows.contains_key(id)) {
             return Vec::new();
         }
-        wanted.to_vec()
+        wanted
     }
 
     pub fn index_of(&self, id: i64) -> Option<usize> {
@@ -143,8 +282,12 @@ impl ListState {
 /// Ergebnis eines Listen-Ladevorgangs.
 #[derive(Debug, Clone)]
 pub struct ListPage {
+    /// Zeilen der obersten Ebene (Mails, Konversationen als negative Schlüssel).
     pub ids: Arc<Vec<i64>>,
     pub rows: Vec<MessageSummary>,
+    pub threads: Arc<Threads>,
+    /// Zahl der Mails in der Ansicht.
+    pub count: usize,
 }
 
 /// Lädt die IDs einer Ansicht und die Zeilen rund um `around` (Index der Auswahl bzw. erste
@@ -164,9 +307,153 @@ pub fn load_list(
         .summaries(&ids[start..end])
         .map_err(|e| e.to_string())?;
     Ok(ListPage {
+        count: ids.len(),
         ids: Arc::new(ids),
         rows,
+        threads: Arc::default(),
     })
+}
+
+/// Wie [`load_list`], aber zu Konversationen zusammengefasst. `own`: Gesendet-Ordner, deren
+/// Mails als eigene Antworten in die Konversationen kommen (leer = keine).
+pub fn load_threaded(
+    store: &Store,
+    folders: &[FolderId],
+    own: &[FolderId],
+    query: ListQuery,
+    window: Range<usize>,
+) -> Result<ListPage, String> {
+    let ids = store
+        .message_ids(folders, query)
+        .map_err(|e| e.to_string())?;
+    let count = ids.len();
+    let mut all: Vec<FolderId> = folders.to_vec();
+    let own: Vec<FolderId> = own
+        .iter()
+        .copied()
+        .filter(|f| !folders.contains(f))
+        .collect();
+    all.extend(&own);
+    let rows = store.thread_rows(&all).map_err(|e| e.to_string())?;
+    let (order, threads) = group(&ids, &rows, &own);
+    let start = window.start.min(order.len());
+    let end = window.end.min(order.len()).max(start);
+    let wanted: Vec<i64> = order[start..end]
+        .iter()
+        .copied()
+        .filter(|id| !is_thread(*id))
+        .collect();
+    let summaries = store.summaries(&wanted).map_err(|e| e.to_string())?;
+    Ok(ListPage {
+        ids: Arc::new(order),
+        rows: summaries,
+        threads: Arc::new(threads),
+        count,
+    })
+}
+
+/// Fasst die Mails der Ansicht (`ids`, in Listenreihenfolge) zu Konversationen zusammen. Eine
+/// Konversation steht dort, wo ihre erste Mail in `ids` steht; Mails aus `own` (Gesendet) kommen
+/// nur in Konversationen, die schon eine Mail der Ansicht haben.
+pub fn group(
+    ids: &[i64],
+    rows: &[franko_store::ThreadRow],
+    own: &[FolderId],
+) -> (Vec<i64>, Threads) {
+    use franko_core::thread::{ThreadInput, build};
+    let inputs: Vec<ThreadInput> = rows
+        .iter()
+        .map(|r| ThreadInput {
+            id: r.id,
+            message_id: r.message_id.clone(),
+            in_reply_to: r.in_reply_to.clone(),
+            references: r.references.clone(),
+            subject: r.subject_text.clone(),
+            date: r.internal_date.unwrap_or(0),
+        })
+        .collect();
+    let by_id: HashMap<i64, &franko_store::ThreadRow> = rows.iter().map(|r| (r.id, r)).collect();
+    let trees = build(&inputs);
+    let mut tree_of: HashMap<i64, usize> = HashMap::with_capacity(rows.len());
+    let mut members: Vec<Vec<i64>> = Vec::with_capacity(trees.len());
+    for (t, tree) in trees.iter().enumerate() {
+        let mut ids = tree.ids();
+        ids.sort_by_key(|id| {
+            (
+                by_id.get(id).and_then(|r| r.internal_date).unwrap_or(0),
+                *id,
+            )
+        });
+        for id in &ids {
+            tree_of.insert(*id, t);
+        }
+        members.push(ids);
+    }
+    let mut order = Vec::new();
+    let mut threads = Threads::default();
+    let mut seen = std::collections::HashSet::new();
+    for id in ids {
+        let Some(&t) = tree_of.get(id) else {
+            order.push(*id);
+            continue;
+        };
+        if !seen.insert(t) {
+            continue;
+        }
+        let list = &members[t];
+        if list.len() < 2 {
+            order.push(*id);
+            continue;
+        }
+        let mut entry = ThreadEntry {
+            key: -list.iter().copied().min().unwrap_or(*id),
+            members: list.clone(),
+            own: BTreeSet::new(),
+            subject: String::new(),
+            participants: Vec::new(),
+            unread: 0,
+            latest: None,
+            flagged: false,
+            attachments: false,
+            folder: by_id.get(id).map_or(FolderId(0), |r| r.folder),
+        };
+        for m in list {
+            let Some(r) = by_id.get(m) else {
+                continue;
+            };
+            let mine = own.contains(&r.folder);
+            if mine {
+                entry.own.insert(*m);
+            } else {
+                if !r.seen {
+                    entry.unread += 1;
+                }
+                entry.folder = r.folder;
+            }
+            if entry.subject.is_empty() && !r.subject_text.trim().is_empty() {
+                entry.subject = r.subject_text.clone();
+            }
+            let name = if mine {
+                ME.to_owned()
+            } else if r.from_text.is_empty() {
+                "(unbekannt)".to_owned()
+            } else {
+                r.from_text.clone()
+            };
+            if !entry.participants.contains(&name) {
+                entry.participants.push(name);
+            }
+            entry.latest = entry.latest.max(r.internal_date);
+            entry.flagged |= r.flagged;
+            entry.attachments |= r.has_attachments;
+        }
+        for m in list {
+            threads.of.insert(*m, entry.key);
+        }
+        order.push(entry.key);
+        threads.entries.insert(entry.key, entry);
+    }
+    (order, threads)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -419,6 +706,55 @@ impl Loaded {
             .as_deref()
             .map(bare_cid)
             .is_some_and(|id| !id.is_empty() && html.contains(&format!("cid:{id}")))
+    }
+}
+
+/// Verlauf einer Konversation in der Vorschau (M06): alle Mails untereinander, gelesene
+/// eingeklappt, die neueste offen.
+#[derive(Debug, Clone)]
+pub struct Conversation {
+    pub entry: ThreadEntry,
+    pub mails: HashMap<i64, ConversationMail>,
+    /// Aufgeklappte Mails.
+    pub open: BTreeSet<i64>,
+    /// Linkziel unter dem Zeiger.
+    pub hover: Option<String>,
+}
+
+/// Eine Mail im Verlauf.
+#[derive(Debug, Clone)]
+pub struct ConversationMail {
+    pub summary: Option<MessageSummary>,
+    pub state: MailState,
+}
+
+impl Conversation {
+    pub fn new(entry: ThreadEntry) -> Self {
+        let mut open = BTreeSet::new();
+        open.extend(entry.members.last().copied());
+        let mails = entry
+            .members
+            .iter()
+            .map(|id| {
+                (
+                    *id,
+                    ConversationMail {
+                        summary: None,
+                        state: MailState::Loading,
+                    },
+                )
+            })
+            .collect();
+        Self {
+            entry,
+            mails,
+            open,
+            hover: None,
+        }
+    }
+
+    pub fn key(&self) -> i64 {
+        self.entry.key
     }
 }
 

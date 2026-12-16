@@ -145,6 +145,8 @@ pub struct MessageHeader {
     pub size: u32,
     pub envelope: Envelope,
     pub structure: Option<Part>,
+    /// Message-IDs aus `References` (ohne spitze Klammern), älteste zuerst.
+    pub references: Vec<String>,
 }
 
 /// Neue Flags einer Mail.
@@ -175,6 +177,22 @@ pub struct MessageSummary {
     pub subject_text: String,
     /// Absender für die Liste, dekodiert (Name, sonst Adresse).
     pub from_text: String,
+}
+
+/// Was Konversationen brauchen: Verweise, Betreff, Absender und Zustand einer Mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadRow {
+    pub id: i64,
+    pub folder: FolderId,
+    pub message_id: Option<String>,
+    pub in_reply_to: Option<String>,
+    pub references: Vec<String>,
+    pub subject_text: String,
+    pub from_text: String,
+    pub internal_date: Option<i64>,
+    pub seen: bool,
+    pub flagged: bool,
+    pub has_attachments: bool,
 }
 
 /// Sortierung der Liste.

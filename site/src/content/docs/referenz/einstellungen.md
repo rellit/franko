@@ -52,7 +52,7 @@ Eigene Verschiebe-Knöpfe anlegen, sortieren, ausblenden. Siehe [Verschiebe-Knö
 - **Schrift für Textmails:** proportional oder feste Zeichenbreite.
 - **Als gelesen markieren:** sofort, nach einer Verzögerung oder nie automatisch.
 - **Externe Inhalte:** nie automatisch, vertrauenswürdige Absender, immer; Liste der freigegebenen Absender und Domains. Siehe [Bilder und Datenschutz](../../lesen/bilder-und-datenschutz/).
-- **Konversationen:** Vorgabe an/aus; eigene Antworten in Konversationen zeigen.
+- **Konversationen:** **Mails als Konversationen zeigen** (Vorgabe für alle Ordner; einzelne Ordner per Rechtsklick → **Als Konversationen anzeigen**); **Eigene Antworten in Konversationen zeigen**. Siehe [Konversationen](../../lesen/threads/).
 
 ## Schreiben
 
