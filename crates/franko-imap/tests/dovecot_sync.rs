@@ -384,15 +384,16 @@ async fn dovecot_append_reply_joins_thread() {
         subjects(&store, "INBOX").contains(&"AW: Re: Angebot".to_string())
     })
     .await;
+    // Gruppen sind nach ihrem Inhalt sortiert: „AW: …“ vor „Anderes“ (Byte-Reihenfolge).
     assert_eq!(
         trees(),
         vec![
-            vec!["Anderes".to_owned()],
             vec![
                 "AW: Re: Angebot".to_owned(),
                 "Angebot".to_owned(),
                 "Re: Angebot".to_owned()
-            ]
+            ],
+            vec!["Anderes".to_owned()],
         ]
     );
     other.logout().await;
