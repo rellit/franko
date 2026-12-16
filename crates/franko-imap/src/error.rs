@@ -1,5 +1,6 @@
 //! Fehler der IMAP-Sitzung. Die Texte sind für Menschen geschrieben (Verbindungstest, Statuszeile).
 
+use franko_core::i18n::{tr, trf};
 use franko_core::sasl::{SaslError, ScramError, SelectError};
 use franko_net::NetError;
 
@@ -9,40 +10,52 @@ use crate::framing::FrameError;
 pub enum ImapError {
     #[error(transparent)]
     Net(#[from] NetError),
-    #[error(
+    /// Derselbe Text wie bei SMTP, nur mit Port 993.
+    #[error("{}", trf(
         "Der Server bietet kein STARTTLS an. Franko sendet die Anmeldung nicht unverschlüsselt – \
-         wähle „TLS“ (meist Port 993)."
-    )]
+         wähle „TLS“ (meist Port {port}).",
+        &[("port", &993)]
+    ))]
     StartTlsUnavailable,
-    #[error("Der Server hat STARTTLS abgelehnt ({0})")]
+    #[error("{}", trf("Der Server hat STARTTLS abgelehnt ({detail})", &[("detail", .0)]))]
     StartTlsRejected(String),
     #[error(
-        "Der Server hat die Verbindung ohne Verschlüsselung vorab angemeldet (PREAUTH); \
-         STARTTLS ist so nicht möglich"
+        "{}",
+        tr(
+            "Der Server hat die Verbindung ohne Verschlüsselung vorab angemeldet (PREAUTH); \
+             STARTTLS ist so nicht möglich"
+        )
     )]
     PreauthWithoutTls,
-    #[error("Der Server hat die Verbindung beendet: {0}")]
+    #[error("{}", trf("Der Server hat die Verbindung beendet: {text}", &[("text", .0)]))]
     Bye(String),
-    #[error("Anmeldung abgelehnt{}", detail(.0))]
+    #[error("{}", auth_rejected(.0))]
     AuthRejected(String),
     #[error("{0}")]
     NoMechanism(#[from] SelectError),
-    #[error("Anmeldung fehlgeschlagen: {0}")]
+    #[error("{}", trf("Anmeldung fehlgeschlagen: {error}", &[("error", .0)]))]
     Scram(#[from] ScramError),
-    #[error("Befehl {command} fehlgeschlagen: {text}")]
+    #[error("{}", trf(
+        "Befehl {command} fehlgeschlagen: {text}",
+        &[("command", .command), ("text", .text)]
+    ))]
     Command { command: String, text: String },
-    #[error("Unerwartete Antwort des Servers ({0})")]
+    #[error("{}", trf("Unerwartete Antwort des Servers ({detail})", &[("detail", .0)]))]
     Protocol(String),
-    #[error("Der Server hat die Verbindung unerwartet geschlossen")]
+    #[error("{}", tr("Der Server hat die Verbindung unerwartet geschlossen"))]
     Closed,
 }
 
-fn detail(text: &str) -> String {
+/// „Anmeldung abgelehnt“, dazu der Text des Servers, falls er einen schickt.
+fn auth_rejected(text: &str) -> String {
     let text = text.trim();
     if text.is_empty() {
-        String::new()
+        tr("Anmeldung abgelehnt").to_owned()
     } else {
-        format!(" – der Server meldet: {text}")
+        trf(
+            "Anmeldung abgelehnt – der Server meldet: {text}",
+            &[("text", &text)],
+        )
     }
 }
 

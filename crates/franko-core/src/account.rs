@@ -117,7 +117,7 @@ impl AuthMethod {
     /// Anzeigename in der Oberfläche.
     pub fn label(self) -> &'static str {
         match self {
-            AuthMethod::Automatic => "Automatisch",
+            AuthMethod::Automatic => crate::i18n::tr("Automatisch"),
             AuthMethod::ScramSha256Plus => "SCRAM-SHA-256-PLUS",
             AuthMethod::ScramSha256 => "SCRAM-SHA-256",
             AuthMethod::ScramSha1Plus => "SCRAM-SHA-1-PLUS",
@@ -369,18 +369,26 @@ pub enum AccountProblem {
 
 impl fmt::Display for AccountProblem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use crate::i18n::{tr, trf};
         let name = |p: &Protocol| match p {
             Protocol::Imap => "IMAP",
             Protocol::Smtp => "SMTP",
         };
         match self {
-            AccountProblem::MissingAddress => f.write_str("E-Mail-Adresse fehlt"),
-            AccountProblem::InvalidAddress => f.write_str("E-Mail-Adresse ist ungültig"),
-            AccountProblem::InvalidHost(p) => {
-                write!(f, "{}-Server fehlt oder ist ungültig", name(p))
-            }
-            AccountProblem::InvalidPort(p) => write!(f, "{}-Port ist ungültig", name(p)),
-            AccountProblem::MissingUsername(p) => write!(f, "{}-Benutzername fehlt", name(p)),
+            AccountProblem::MissingAddress => f.write_str(tr("E-Mail-Adresse fehlt")),
+            AccountProblem::InvalidAddress => f.write_str(tr("E-Mail-Adresse ist ungültig")),
+            AccountProblem::InvalidHost(p) => f.write_str(&trf(
+                "{protocol}-Server fehlt oder ist ungültig",
+                &[("protocol", &name(p))],
+            )),
+            AccountProblem::InvalidPort(p) => f.write_str(&trf(
+                "{protocol}-Port ist ungültig",
+                &[("protocol", &name(p))],
+            )),
+            AccountProblem::MissingUsername(p) => f.write_str(&trf(
+                "{protocol}-Benutzername fehlt",
+                &[("protocol", &name(p))],
+            )),
         }
     }
 }

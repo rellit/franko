@@ -5,6 +5,7 @@
 
 use std::time::{Duration, SystemTime};
 
+use franko_core::i18n::{tr, trf};
 use lettre::message::header::{ContentDisposition, ContentTransferEncoding, ContentType};
 use lettre::message::{Body, Mailbox as LMailbox, Message, MultiPart, SinglePart};
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
@@ -66,11 +67,11 @@ pub enum Purpose {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ComposeError {
-    #[error("„{0}“ ist keine gültige Adresse")]
+    #[error("{}", trf("„{address}“ ist keine gültige Adresse", &[("address", .0)]))]
     Address(String),
-    #[error("Die Mail hat keinen Empfänger")]
+    #[error("{}", tr("Die Mail hat keinen Empfänger"))]
     NoRecipient,
-    #[error("Die Mail ließ sich nicht bauen: {0}")]
+    #[error("{}", trf("Die Mail ließ sich nicht bauen: {error}", &[("error", .0)]))]
     Build(String),
 }
 

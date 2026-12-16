@@ -15,6 +15,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 
 use franko_core::account::{AccountId, Protocol};
+use franko_core::i18n::{tr, trf};
 use franko_core::secret::Secret;
 
 /// Dienstname aller Einträge.
@@ -58,13 +59,16 @@ pub enum StoreKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SecretError {
-    #[error("Kein Schlüsselbund verfügbar ({0})")]
+    #[error("{}", trf("Kein Schlüsselbund verfügbar ({detail})", &[("detail", .0)]))]
     Unavailable(String),
-    #[error("Zugriff auf den Schlüsselbund verweigert oder gesperrt ({0})")]
+    #[error("{}", trf(
+        "Zugriff auf den Schlüsselbund verweigert oder gesperrt ({detail})",
+        &[("detail", .0)]
+    ))]
     Denied(String),
-    #[error("Eintrag im Schlüsselbund ist beschädigt")]
+    #[error("{}", tr("Eintrag im Schlüsselbund ist beschädigt"))]
     BadData,
-    #[error("Schlüsselbund-Fehler ({0})")]
+    #[error("{}", trf("Schlüsselbund-Fehler ({detail})", &[("detail", .0)]))]
     Platform(String),
 }
 
@@ -74,14 +78,16 @@ impl SecretError {
     fn from_keyring(e: keyring_core::Error) -> Self {
         use keyring_core::Error as K;
         match e {
-            K::NoDefaultStore => SecretError::Unavailable("kein Dienst".into()),
+            K::NoDefaultStore => SecretError::Unavailable(tr("kein Dienst").into()),
             K::NoStorageAccess(p) => SecretError::Denied(p.to_string()),
             K::PlatformFailure(p) => SecretError::Platform(p.to_string()),
             K::BadEncoding(_) | K::BadDataFormat(..) => SecretError::BadData,
             K::BadStoreFormat(s) => SecretError::Platform(s),
-            K::TooLong(field, _) => SecretError::Platform(format!("{field} zu lang")),
+            K::TooLong(field, _) => {
+                SecretError::Platform(trf("{field} zu lang", &[("field", &field)]))
+            }
             K::Invalid(field, why) => SecretError::Platform(format!("{field}: {why}")),
-            K::Ambiguous(_) => SecretError::Platform("mehrdeutiger Eintrag".into()),
+            K::Ambiguous(_) => SecretError::Platform(tr("mehrdeutiger Eintrag").into()),
             other => SecretError::Platform(format!("{:?}", std::mem::discriminant(&other))),
         }
     }
@@ -138,7 +144,7 @@ impl KeyringStore {
 fn short(e: &keyring_core::Error) -> String {
     match e {
         keyring_core::Error::BadEncoding(_) | keyring_core::Error::BadDataFormat(..) => {
-            "beschädigter Eintrag".into()
+            tr("beschädigter Eintrag").into()
         }
         other => other.to_string(),
     }
@@ -219,7 +225,7 @@ impl SecretStore for MemoryStore {
         let map = self
             .entries
             .lock()
-            .map_err(|_| SecretError::Platform("Sperre vergiftet".into()))?;
+            .map_err(|_| SecretError::Platform(tr("Sperre vergiftet").into()))?;
         Ok(map.get(key).cloned())
     }
 
@@ -232,7 +238,7 @@ impl SecretStore for MemoryStore {
         let mut map = self
             .entries
             .lock()
-            .map_err(|_| SecretError::Platform("Sperre vergiftet".into()))?;
+            .map_err(|_| SecretError::Platform(tr("Sperre vergiftet").into()))?;
         map.insert(key.clone(), secret.clone());
         Ok(())
     }
@@ -241,7 +247,7 @@ impl SecretStore for MemoryStore {
         let mut map = self
             .entries
             .lock()
-            .map_err(|_| SecretError::Platform("Sperre vergiftet".into()))?;
+            .map_err(|_| SecretError::Platform(tr("Sperre vergiftet").into()))?;
         map.remove(key);
         Ok(())
     }

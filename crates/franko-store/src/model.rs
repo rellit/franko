@@ -49,7 +49,7 @@ impl Folder {
         let decoded = franko_core::mailbox::decode_mutf7(&self.info.name);
         let (leaf, _) = franko_core::mailbox::leaf_and_depth(&decoded, self.info.delimiter);
         if franko_core::mailbox::is_inbox(&self.info.name) {
-            "Posteingang".to_owned()
+            franko_core::i18n::tr("Posteingang").to_owned()
         } else {
             leaf.to_owned()
         }

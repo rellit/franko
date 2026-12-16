@@ -1,0 +1,323 @@
+# Texte der Bibliotheks-Crates: Fehlermeldungen (Verbindung, TLS, Anmeldung, Versand,
+# Schlüsselbund, Cache, Einstellungen), Namen und Vorgaben aus franko-core.
+
+# franko-core: Konten, Knöpfe, Hinweisleiste
+Automatisch
+= Automatic
+
+Später
+= Later
+
+E-Mail-Adresse fehlt
+= Email address is missing
+
+E-Mail-Adresse ist ungültig
+= Email address is invalid
+
+{protocol}-Server fehlt oder ist ungültig
+= {protocol} server is missing or invalid
+
+{protocol}-Port ist ungültig
+= {protocol} port is invalid
+
+{protocol}-Benutzername fehlt
+= {protocol} username is missing
+
+1 Nachricht
+= 1 message
+
+{n} Nachrichten
+= {n} messages
+
+# franko-core: Einstellungsdatei
+Einstellungsdatei ist kein gültiges TOML: {error}
+= Settings file is not valid TOML: {error}
+
+Einstellungen lassen sich nicht als TOML schreiben: {error}
+= Settings can't be written as TOML: {error}
+
+Einstellungsdatei hat Version {found}, diese Franko-Version kennt nur bis {supported}
+= Settings file has version {found}; this version of Franko only supports up to {supported}
+
+# franko-core: Anmeldeverfahren (SASL, SCRAM)
+Der Server bietet kein passendes Anmeldeverfahren an
+= The server offers no suitable sign-in method
+
+Der Server bietet das gewählte Verfahren {mechanism} nicht an
+= The server doesn't offer the selected method {mechanism}
+
+{mechanism} braucht Channel Binding, das diese Verbindung nicht liefert (TLS 1.3 nötig)
+= {mechanism} needs channel binding, which this connection doesn't provide (TLS 1.3 required)
+
+{mechanism} würde das Passwort unverschlüsselt senden
+= {mechanism} would send the password unencrypted
+
+Server-Nachricht ist kein gültiges SCRAM: {detail}
+= Server message is not valid SCRAM: {detail}
+
+Attribut ohne =
+= attribute without =
+
+Pflicht-Erweiterung m
+= mandatory extension m
+
+Salt
+= salt
+
+Iterationen
+= iterations
+
+Reihenfolge r, s, i
+= order r, s, i
+
+r fehlt
+= r missing
+
+s fehlt
+= s missing
+
+i fehlt
+= i missing
+
+v fehlt
+= v missing
+
+v
+= v
+
+Server-Nonce passt nicht zur Client-Nonce
+= Server nonce doesn't match the client nonce
+
+Iterationszahl {n} liegt außerhalb des erlaubten Bereichs
+= Iteration count {n} is outside the allowed range
+
+Server meldet Fehler: {error}
+= Server reports an error: {error}
+
+Server konnte seine Kenntnis des Passworts nicht nachweisen
+= The server couldn't prove that it knows the password
+
+Passwort oder Benutzername enthält unzulässige Zeichen (SASLprep)
+= Password or username contains invalid characters (SASLprep)
+
+Ablauf in falscher Reihenfolge
+= Steps in the wrong order
+
+Unerwartete Rückfrage des Servers bei der Anmeldung
+= Unexpected challenge from the server during sign-in
+
+Kein SASL-Verfahren
+= Not a SASL method
+
+# franko-store
+Cache-Datenbank: {error}
+= Cache database: {error}
+
+Cache-Dateien: {error}
+= Cache files: {error}
+
+Der Cache stammt von einer neueren Franko-Version (Schema {found}, unterstützt {supported})
+= The cache is from a newer version of Franko (schema {found}, supported {supported})
+
+Eintrag der Warteschlange unlesbar
+= Queue entry is unreadable
+
+Versand unterbrochen – unklar, ob die Mail angekommen ist. Prüfe es und sende sie bei Bedarf erneut.
+= Sending was interrupted – it's unclear whether the email arrived. Check, and send it again if needed.
+
+# franko-net: Verbindung und Zertifikate
+Verbindungsaufbau
+= connecting
+
+TLS-Handshake
+= TLS handshake
+
+Warten auf den Server
+= waiting for the server
+
+Zeitüberschreitung beim {stage}
+= Timeout ({stage})
+
+Zeitüberschreitung
+= Timeout
+
+Server „{host}“ nicht gefunden ({detail})
+= Server “{host}” not found ({detail})
+
+keine Adresse
+= no address
+
+Keine Verbindung zu {host}, Port {port} ({detail})
+= Can't connect to {host}, port {port} ({detail})
+
+TLS-Verbindung fehlgeschlagen ({detail})
+= TLS connection failed ({detail})
+
+ungültiger Servername „{host}“
+= invalid server name “{host}”
+
+Zertifikat nicht vertrauenswürdig: {problem}
+= Certificate not trusted: {problem}
+
+Verbindung unterbrochen ({detail})
+= Connection interrupted ({detail})
+
+abgelaufen
+= expired
+
+noch nicht gültig
+= not yet valid
+
+ausgestellt für einen anderen Servernamen
+= issued for a different server name
+
+selbstsigniert
+= self-signed
+
+unbekannter Aussteller
+= unknown issuer
+
+widerrufen
+= revoked
+
+ungültig ({detail})
+= invalid ({detail})
+
+(nicht lesbar)
+= (unreadable)
+
+# franko-imap und franko-smtp: Sitzung
+Der Server bietet kein STARTTLS an. Franko sendet die Anmeldung nicht unverschlüsselt – wähle „TLS“ (meist Port {port}).
+= The server doesn't offer STARTTLS. Franko won't send your sign-in unencrypted – choose “TLS” (usually port {port}).
+
+Der Server hat STARTTLS abgelehnt ({detail})
+= The server rejected STARTTLS ({detail})
+
+Der Server hat die Verbindung ohne Verschlüsselung vorab angemeldet (PREAUTH); STARTTLS ist so nicht möglich
+= The server pre-authenticated the connection without encryption (PREAUTH); STARTTLS isn't possible this way
+
+Der Server hat die Verbindung beendet: {text}
+= The server closed the connection: {text}
+
+Anmeldung abgelehnt – der Server meldet: {text}
+= Sign-in rejected – the server says: {text}
+
+Anmeldung fehlgeschlagen: {error}
+= Sign-in failed: {error}
+
+Befehl {command} fehlgeschlagen: {text}
+= Command {command} failed: {text}
+
+Unerwartete Antwort des Servers ({detail})
+= Unexpected response from the server ({detail})
+
+Der Server hat die Verbindung unerwartet geschlossen
+= The server closed the connection unexpectedly
+
+Antwort größer als {n} Bytes
+= Response larger than {n} bytes
+
+ungültige Literal-Länge
+= invalid literal length
+
+keine IMAP-Begrüßung
+= no IMAP greeting
+
+Begrüßung mit Fehlerstatus
+= greeting with error status
+
+Daten nach STARTTLS vor dem TLS-Handshake
+= data after STARTTLS before the TLS handshake
+
+Abschluss ohne Status
+= completion without status
+
+ungültiges Base64
+= invalid Base64
+
+Anmeldung: {text}
+= Sign-in: {text}
+
+Antwort mit fremdem Tag
+= response with unknown tag
+
+fremdes Tag im IDLE
+= unknown tag during IDLE
+
+# franko-smtp: Versand
+Der Server nimmt keine Verbindung an ({detail})
+= The server isn't accepting connections ({detail})
+
+Der Server lehnt die Mail ab ({code})
+= The server rejected the email ({code})
+
+Der Server lehnt die Mail ab ({code} – der Server meldet: {text})
+= The server rejected the email ({code} – the server says: {text})
+
+Die Mail ist zu groß: {size} MB, der Server nimmt höchstens {limit} MB an
+= The email is too large: {size} MB, the server accepts at most {limit} MB
+
+Der Server kann keine Adressen mit Umlauten (SMTPUTF8)
+= The server doesn't support addresses with non-ASCII characters (SMTPUTF8)
+
+Der Server hat den Empfang nicht bestätigt – die Mail ist vielleicht schon angekommen
+= The server didn't confirm receipt – the email may already have arrived
+
+Antwortzeile zu lang
+= response line too long
+
+Antwort ohne Code
+= response without code
+
+wechselnder Antwortcode
+= changing response code
+
+Antwort zu lang
+= response too long
+
+ungültiges Trennzeichen
+= invalid separator
+
+# franko-secrets: Schlüsselbund
+Kein Schlüsselbund verfügbar ({detail})
+= No keyring available ({detail})
+
+Zugriff auf den Schlüsselbund verweigert oder gesperrt ({detail})
+= Access to the keyring denied or locked ({detail})
+
+Eintrag im Schlüsselbund ist beschädigt
+= Keyring entry is damaged
+
+Schlüsselbund-Fehler ({detail})
+= Keyring error ({detail})
+
+kein Dienst
+= no service
+
+{field} zu lang
+= {field} too long
+
+mehrdeutiger Eintrag
+= ambiguous entry
+
+beschädigter Eintrag
+= damaged entry
+
+Sperre vergiftet
+= lock poisoned
+
+# franko-mime: Verfassen und Anhänge ohne Namen
+„{address}“ ist keine gültige Adresse
+= “{address}” is not a valid address
+
+Die Mail hat keinen Empfänger
+= The email has no recipient
+
+Die Mail ließ sich nicht bauen: {error}
+= The email couldn't be built: {error}
+
+Nachricht {n}
+= Message {n}
+
+Anhang {n}
+= Attachment {n}

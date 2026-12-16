@@ -1770,6 +1770,7 @@ dependencies = [
 name = "franko-mime"
 version = "0.1.0"
 dependencies = [
+ "franko-core",
  "lettre",
  "mail-parser",
  "pulldown-cmark",

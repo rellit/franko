@@ -9,9 +9,12 @@ pub const DEFAULT_MAX: usize = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FrameError {
-    #[error("Antwort größer als {0} Bytes")]
+    #[error("{}", franko_core::i18n::trf(
+        "Antwort größer als {n} Bytes",
+        &[("n", &franko_core::i18n::number(*.0 as u64))]
+    ))]
     TooLarge(usize),
-    #[error("ungültige Literal-Länge")]
+    #[error("{}", franko_core::i18n::tr("ungültige Literal-Länge"))]
     BadLiteral,
 }
 

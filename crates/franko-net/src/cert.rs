@@ -3,6 +3,7 @@
 use std::fmt;
 
 use franko_core::account::CertFingerprint;
+use franko_core::i18n::{tr, trf};
 use rustls::CertificateError;
 use rustls::pki_types::{CertificateDer, UnixTime};
 use sha2::{Digest, Sha256};
@@ -30,13 +31,15 @@ pub enum CertProblem {
 impl fmt::Display for CertProblem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CertProblem::Expired => f.write_str("abgelaufen"),
-            CertProblem::NotYetValid => f.write_str("noch nicht gültig"),
-            CertProblem::WrongHost => f.write_str("ausgestellt für einen anderen Servernamen"),
-            CertProblem::SelfSigned => f.write_str("selbstsigniert"),
-            CertProblem::UnknownIssuer => f.write_str("unbekannter Aussteller"),
-            CertProblem::Revoked => f.write_str("widerrufen"),
-            CertProblem::Other(detail) => write!(f, "ungültig ({detail})"),
+            CertProblem::Expired => f.write_str(tr("abgelaufen")),
+            CertProblem::NotYetValid => f.write_str(tr("noch nicht gültig")),
+            CertProblem::WrongHost => f.write_str(tr("ausgestellt für einen anderen Servernamen")),
+            CertProblem::SelfSigned => f.write_str(tr("selbstsigniert")),
+            CertProblem::UnknownIssuer => f.write_str(tr("unbekannter Aussteller")),
+            CertProblem::Revoked => f.write_str(tr("widerrufen")),
+            CertProblem::Other(detail) => {
+                f.write_str(&trf("ungültig ({detail})", &[("detail", detail)]))
+            }
         }
     }
 }
@@ -134,8 +137,8 @@ impl CertInfo {
             }
             Err(_) => CertInfo {
                 problem,
-                subject: "(nicht lesbar)".into(),
-                issuer: "(nicht lesbar)".into(),
+                subject: tr("(nicht lesbar)").into(),
+                issuer: tr("(nicht lesbar)").into(),
                 not_before: String::new(),
                 not_after: String::new(),
                 fingerprint,

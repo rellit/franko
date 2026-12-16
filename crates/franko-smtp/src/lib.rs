@@ -15,6 +15,7 @@ pub mod testing;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use franko_core::account::{AuthMethod, Security, ServerConfig};
+use franko_core::i18n::{Lang, current, tr, trf};
 use franko_core::sasl::{
     self, ChannelBinding, Mechanism, SaslError, SaslExchange, ScramError, SelectContext,
     SelectError, ServerOffer,
@@ -67,44 +68,47 @@ impl SmtpConfig {
 pub enum SmtpError {
     #[error(transparent)]
     Net(#[from] NetError),
-    #[error(
+    #[error("{}", trf(
         "Der Server bietet kein STARTTLS an. Franko sendet die Anmeldung nicht unverschlüsselt – \
-         wähle „TLS“ (meist Port 465)."
-    )]
+         wähle „TLS“ (meist Port {port}).",
+        &[("port", &465)]
+    ))]
     StartTlsUnavailable,
-    #[error("Der Server hat STARTTLS abgelehnt ({0})")]
+    #[error("{}", trf("Der Server hat STARTTLS abgelehnt ({detail})", &[("detail", .0)]))]
     StartTlsRejected(String),
-    #[error("Der Server nimmt keine Verbindung an ({0})")]
+    #[error("{}", trf("Der Server nimmt keine Verbindung an ({detail})", &[("detail", .0)]))]
     Refused(String),
-    #[error("Anmeldung abgelehnt{}", detail(.0))]
+    #[error("{}", auth_rejected(.0))]
     AuthRejected(String),
     #[error("{0}")]
     NoMechanism(#[from] SelectError),
-    #[error("Anmeldung fehlgeschlagen: {0}")]
+    #[error("{}", trf("Anmeldung fehlgeschlagen: {error}", &[("error", .0)]))]
     Scram(#[from] ScramError),
-    #[error("Unerwartete Antwort des Servers ({0})")]
+    #[error("{}", trf("Unerwartete Antwort des Servers ({detail})", &[("detail", .0)]))]
     Protocol(String),
-    #[error("Der Server hat die Verbindung unerwartet geschlossen")]
+    #[error("{}", tr("Der Server hat die Verbindung unerwartet geschlossen"))]
     Closed,
     /// Der Server lehnt einen Schritt des Versands ab (`MAIL FROM`, `RCPT TO`, `DATA`).
-    #[error("Der Server lehnt die Mail ab ({code}{})", detail(.text))]
+    #[error("{}", mail_rejected(*.code, .text))]
     Rejected {
         stage: &'static str,
         code: u16,
         text: String,
     },
-    #[error(
-        "Die Mail ist zu groß: {} MB, der Server nimmt höchstens {} MB an",
-        megabytes(*.size),
-        megabytes(*.limit)
-    )]
+    #[error("{}", trf(
+        "Die Mail ist zu groß: {size} MB, der Server nimmt höchstens {limit} MB an",
+        &[("size", &megabytes(*.size)), ("limit", &megabytes(*.limit))]
+    ))]
     TooLarge { size: u64, limit: u64 },
-    #[error("Der Server kann keine Adressen mit Umlauten (SMTPUTF8)")]
+    #[error("{}", tr("Der Server kann keine Adressen mit Umlauten (SMTPUTF8)"))]
     Utf8Unsupported,
     /// Die Mail ist vollständig übertragen, aber die Bestätigung fehlt. Ob sie angekommen ist,
     /// lässt sich nicht sagen; automatisch erneut senden könnte sie doppelt zustellen.
     #[error(
-        "Der Server hat den Empfang nicht bestätigt – die Mail ist vielleicht schon angekommen"
+        "{}",
+        tr(
+            "Der Server hat den Empfang nicht bestätigt – die Mail ist vielleicht schon angekommen"
+        )
     )]
     Unconfirmed,
 }
@@ -129,20 +133,45 @@ impl SmtpError {
 }
 
 fn megabytes(bytes: u64) -> String {
+    megabytes_in(current(), bytes)
+}
+
+/// Megabyte mit einer Nachkommastelle unter 10 MB, im Format der Sprache.
+fn megabytes_in(lang: Lang, bytes: u64) -> String {
     let mb = bytes as f64 / 1_000_000.0;
-    if mb < 10.0 {
-        format!("{mb:.1}").replace('.', ",")
+    let text = if mb < 10.0 {
+        format!("{mb:.1}")
     } else {
         format!("{mb:.0}")
+    };
+    match lang {
+        Lang::De => text.replace('.', ","),
+        Lang::En => text,
     }
 }
 
-fn detail(text: &str) -> String {
+/// „Anmeldung abgelehnt“, dazu der Text des Servers, falls er einen schickt.
+fn auth_rejected(text: &str) -> String {
     let text = text.trim();
     if text.is_empty() {
-        String::new()
+        tr("Anmeldung abgelehnt").to_owned()
     } else {
-        format!(" – der Server meldet: {text}")
+        trf(
+            "Anmeldung abgelehnt – der Server meldet: {text}",
+            &[("text", &text)],
+        )
+    }
+}
+
+fn mail_rejected(code: u16, text: &str) -> String {
+    let text = text.trim();
+    if text.is_empty() {
+        trf("Der Server lehnt die Mail ab ({code})", &[("code", &code)])
+    } else {
+        trf(
+            "Der Server lehnt die Mail ab ({code} – der Server meldet: {text})",
+            &[("code", &code), ("text", &text)],
+        )
     }
 }
 
@@ -259,7 +288,7 @@ impl SmtpSession {
             }
             if s.reader.buffered() > 0 {
                 return Err(SmtpError::Protocol(
-                    "Daten nach STARTTLS vor dem TLS-Handshake".into(),
+                    tr("Daten nach STARTTLS vor dem TLS-Handshake").into(),
                 ));
             }
             let stream = s.stream.take().ok_or(SmtpError::Closed)?;
@@ -419,7 +448,7 @@ impl SmtpSession {
                         Vec::new()
                     } else {
                         B64.decode(text.trim())
-                            .map_err(|_| SmtpError::Protocol("ungültiges Base64".into()))?
+                            .map_err(|_| SmtpError::Protocol(tr("ungültiges Base64").into()))?
                     };
                     match exchange.respond(&challenge) {
                         Ok(resp) => {
