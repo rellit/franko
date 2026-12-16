@@ -1,24 +1,34 @@
 //! Zustand, Nachrichten und Ablauf der Anwendung (Iced-Daemon mit mehreren Fenstern).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use franko_core::account::{AccountId, Protocol};
+use franko_core::action::Action;
 use franko_core::secret::Secret;
-use franko_core::settings::{ColorScheme, Mode, Settings};
+use franko_core::settings::{ColorScheme, MarkRead, Mode, Settings};
 use franko_imap::sync::{Attention, EngineCommand, EngineConfig, EngineHandle, Event};
 use franko_secrets::{MemoryStore, SecretKey, SecretStore, StoreKind};
-use franko_store::{Folder, Store};
-use iced::keyboard::{self, Key, Modifiers};
+use franko_store::{Folder, FolderId, MessageSummary, SortKey, Store};
+use iced::keyboard::{self, Key, Modifiers, key::Named};
+use iced::widget::operation::{self, AbsoluteOffset};
+use iced::widget::scrollable;
 use iced::{Element, Size, Subscription, Task, Theme, window};
+use jiff::ZonedDateTime;
 
+use crate::folders::{self, Role};
+use crate::reader::{
+    self, Fetched, Filter, ListPage, ListState, Loaded, MailState, MailWindow, ReadView, Reader,
+    Source,
+};
 use crate::settings_file;
 use crate::sync::{self as engines, CacheLocation, SyncStatus, SyncUpdate};
 use crate::theme::{Palettes, Tokens};
 use crate::ui::passwords_window::{PasswordEntry, PasswordPrompt, PromptKind};
 use crate::ui::{self, Ui};
+use crate::ui::{mail_view, main_window, virtual_list};
 use crate::wizard::{self, Wizard, WizardMessage};
 
 /// Welche Art Fenster eine Fenster-ID ist.
@@ -28,6 +38,50 @@ pub enum WindowKind {
     Settings,
     AccountWizard,
     Passwords,
+    /// Eine Mail im eigenen Fenster (Zustand in `Franko::mail_windows`).
+    Mail,
+}
+
+/// Wo eine Mail angezeigt wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    Preview,
+    Window(window::Id),
+}
+
+/// Bereich des Hauptfensters mit dem Tastaturfokus (Tab wechselt).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Area {
+    Folders,
+    #[default]
+    List,
+    Preview,
+}
+
+/// Aktionen in einer angezeigten Mail.
+#[derive(Debug, Clone)]
+pub enum ReaderMsg {
+    View(ReadView),
+    ToggleEmbedded(usize),
+    /// Linkziel unter dem Mauszeiger.
+    Hover(Option<String>),
+    OpenAttachment(usize),
+    SaveAttachment(usize),
+    SaveAll,
+    SaveSource,
+    /// Nur im eigenen Fenster: vorige/nächste Mail der Liste.
+    Previous,
+    Next,
+}
+
+/// Was gespeichert wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveWhat {
+    Attachment(usize),
+    /// Alle Anhänge in einen Ordner.
+    All,
+    /// Die Rohmail als `.eml`.
+    Source,
 }
 
 /// Der geöffnete Speicher für Passwörter.
@@ -63,6 +117,37 @@ pub enum Message {
     PasswordLoaded(AccountId, Result<Option<Secret>, String>),
     /// Meldung einer Sync-Engine.
     Sync(AccountId, SyncUpdate),
+    /// Ordner oder gemeinsame Ansicht in der Ordnerleiste gewählt.
+    SelectSource(Source),
+    /// Konto in der Ordnerleiste auf- oder zuklappen.
+    ToggleAccount(AccountId),
+    ListLoaded(u64, Result<ListPage, String>),
+    RowsLoaded(u64, Result<Vec<MessageSummary>, String>),
+    ListScrolled(scrollable::Viewport),
+    SetSort(SortKey),
+    ToggleReverse,
+    ToggleFilter(Filter),
+    ClearFilters,
+    SelectMessage(i64),
+    /// Mail im eigenen Fenster öffnen (Doppelklick, Enter).
+    OpenWindow(i64),
+    MailLoaded(Pane, i64, Result<Fetched, String>),
+    Reader(Pane, ReaderMsg),
+    /// Link aus einer Mail im Browser öffnen.
+    OpenLink(String),
+    /// Anhang bzw. Rohmail nach `path` schreiben (nach dem Dateidialog; Tests direkt).
+    WriteFiles(Pane, Arc<Loaded>, SaveWhat, PathBuf),
+    FilesWritten(Pane, Result<String, String>),
+    /// Gelesen-Status der ausgewählten Mail umschalten.
+    ToggleSeen,
+    /// Verzögerung für „als gelesen markieren“ abgelaufen.
+    MarkReadDue(Pane, i64),
+    FlagsWritten(AccountId, Result<(), String>),
+    MarkReadSelected(MarkRead),
+    MonospaceSelected(bool),
+    SettingsPage(ui::settings_window::Page),
+    /// Taste in einem Fenster (nicht von einem Widget verbraucht).
+    Key(window::Id, Key, Modifiers),
     /// Erstes gezeichnetes Bild (für die Startzeit-Messung).
     Frame,
     Noop,
@@ -114,6 +199,17 @@ pub struct Franko {
     pub folders: BTreeMap<AccountId, Vec<Folder>>,
     folders_loading: BTreeSet<AccountId>,
     folders_stale: BTreeSet<AccountId>,
+    /// Ordner → Index des Kontos in `settings.accounts`.
+    folder_account: HashMap<FolderId, usize>,
+    /// Zugeklappte Konten in der Ordnerleiste.
+    pub collapsed: BTreeSet<AccountId>,
+    pub list: ListState,
+    pub preview: Option<Reader>,
+    pub mail_windows: BTreeMap<window::Id, MailWindow>,
+    pub focus: Area,
+    pub settings_page: ui::settings_window::Page,
+    /// Feste Uhrzeit für Tests und Screenshots; sonst die Systemzeit.
+    clock: Option<ZonedDateTime>,
 }
 
 impl Franko {
@@ -145,6 +241,14 @@ impl Franko {
             folders: BTreeMap::new(),
             folders_loading: BTreeSet::new(),
             folders_stale: BTreeSet::new(),
+            folder_account: HashMap::new(),
+            collapsed: BTreeSet::new(),
+            list: ListState::default(),
+            preview: None,
+            mail_windows: BTreeMap::new(),
+            focus: Area::default(),
+            settings_page: ui::settings_window::Page::default(),
+            clock: None,
         })
     }
 
@@ -169,6 +273,20 @@ impl Franko {
             tasks.push(self.open_account_wizard());
         }
         (self, Task::batch(tasks))
+    }
+
+    /// Feste Uhrzeit (Tests, Screenshots).
+    pub fn set_clock(&mut self, now: ZonedDateTime) {
+        self.clock = Some(now);
+    }
+
+    fn now(&self) -> ZonedDateTime {
+        self.clock.clone().unwrap_or_else(crate::dates::now)
+    }
+
+    /// Der Cache, sobald er offen ist.
+    pub fn store(&self) -> Option<&Arc<Store>> {
+        self.store.as_ref()
     }
 
     /// Passwortspeicher, sobald er offen ist.
@@ -242,6 +360,10 @@ impl Franko {
                     self.passwords = None;
                     Task::none()
                 }
+                Some(WindowKind::Mail) => {
+                    self.mail_windows.remove(&id);
+                    Task::none()
+                }
                 _ => Task::none(),
             },
             Message::SecretsReady(ready) => self.secrets_ready(ready),
@@ -296,13 +418,20 @@ impl Franko {
                 match result {
                     Ok(folders) => {
                         self.folders.insert(account.clone(), folders);
+                        self.index_folders();
                     }
                     Err(e) => tracing::error!(error = %e, "Ordner nicht gelesen"),
                 }
-                if self.folders_stale.remove(&account) {
-                    return self.load_folders(account);
+                let mut tasks = Vec::new();
+                // Die Ansicht umfasst andere Ordner als zuletzt geladen (neues Konto, erster
+                // Abgleich): neu laden.
+                if self.source_folders(self.list.source) != self.list.folders || !self.list.loaded {
+                    tasks.push(self.reload_list(false));
                 }
-                Task::none()
+                if self.folders_stale.remove(&account) {
+                    tasks.push(self.load_folders(account));
+                }
+                Task::batch(tasks)
             }
             Message::PasswordLoaded(account, result) => self.password_loaded(account, result),
             Message::Sync(account, update) => self.sync_update(account, update),
@@ -342,7 +471,770 @@ impl Franko {
                 }
                 Task::none()
             }
+            Message::SelectSource(source) => self.select_source(source),
+            Message::ToggleAccount(account) => {
+                if !self.collapsed.remove(&account) {
+                    self.collapsed.insert(account);
+                }
+                Task::none()
+            }
+            Message::ListLoaded(generation, result) => self.list_loaded(generation, result),
+            Message::RowsLoaded(generation, result) => {
+                self.list.rows_pending = false;
+                if generation != self.list.generation {
+                    return self.request_rows();
+                }
+                match result {
+                    Ok(rows) => {
+                        let row_height = self.tokens.size.list_row_two_line;
+                        self.list.add_rows(rows, row_height);
+                        self.request_rows()
+                    }
+                    Err(e) => {
+                        tracing::error!(error = %e, "Zeilen nicht gelesen");
+                        Task::none()
+                    }
+                }
+            }
+            Message::ListScrolled(viewport) => {
+                self.list.offset = viewport.absolute_offset().y;
+                self.list.height = viewport.bounds().height;
+                self.request_rows()
+            }
+            Message::SetSort(sort) => {
+                self.list.query.sort = sort;
+                self.requery()
+            }
+            Message::ToggleReverse => {
+                self.list.query.reverse = !self.list.query.reverse;
+                self.requery()
+            }
+            Message::ToggleFilter(filter) => {
+                self.list.toggle(filter);
+                self.requery()
+            }
+            Message::ClearFilters => {
+                let q = &mut self.list.query;
+                q.unread = false;
+                q.flagged = false;
+                q.attachments = false;
+                self.requery()
+            }
+            Message::SelectMessage(id) => {
+                self.focus = Area::List;
+                self.select_message(id)
+            }
+            Message::OpenWindow(id) => self.open_mail_window(id),
+            Message::MailLoaded(pane, id, result) => self.mail_loaded(pane, id, result),
+            Message::Reader(pane, msg) => self.reader_update(pane, msg),
+            Message::OpenLink(url) => {
+                let lower = url.to_ascii_lowercase();
+                if !["https://", "http://", "mailto:"]
+                    .iter()
+                    .any(|s| lower.starts_with(s))
+                {
+                    return Task::none();
+                }
+                Task::perform(
+                    engines::blocking(move || {
+                        opener::open_browser(&url).map_err(|e| e.to_string())
+                    }),
+                    |r| {
+                        if let Err(e) = r {
+                            tracing::warn!(error = %e, "Link nicht geöffnet");
+                        }
+                        Message::Noop
+                    },
+                )
+            }
+            Message::WriteFiles(pane, mail, what, path) => Task::perform(
+                engines::blocking(move || write_files(&mail, what, &path)),
+                move |r| Message::FilesWritten(pane, r),
+            ),
+            Message::FilesWritten(pane, result) => {
+                if let Some(r) = self.reader_mut(pane) {
+                    r.note = Some(match result {
+                        Ok(text) => text,
+                        Err(e) => format!("Nicht gespeichert: {e}"),
+                    });
+                }
+                Task::none()
+            }
+            Message::ToggleSeen => match self.preview.as_ref().map(|r| r.id).or(self.list.selected)
+            {
+                Some(id) => self.toggle_seen(id),
+                None => Task::none(),
+            },
+            Message::MarkReadDue(pane, id) => {
+                if self.reader(pane).is_some_and(|r| r.id == id) {
+                    self.set_seen(id, true)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::FlagsWritten(account, result) => {
+                if let Err(e) = result {
+                    tracing::error!(error = %e, "Gelesen-Status nicht gespeichert");
+                    return Task::none();
+                }
+                if let Some(engine) = self.engines.get(&account) {
+                    engine.send(EngineCommand::QueueChanged);
+                }
+                self.load_folders(account)
+            }
+            Message::MarkReadSelected(value) => {
+                self.settings.reading.mark_read = value;
+                self.save_settings();
+                Task::none()
+            }
+            Message::MonospaceSelected(value) => {
+                self.settings.reading.monospace = value;
+                self.save_settings();
+                Task::none()
+            }
+            Message::SettingsPage(page) => {
+                self.settings_page = page;
+                Task::none()
+            }
+            Message::Key(window, key, modifiers) => self.key(window, key, modifiers),
             Message::Noop => Task::none(),
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Liste
+
+    /// Ordner → Konto neu aufbauen.
+    fn index_folders(&mut self) {
+        self.folder_account.clear();
+        for (index, account) in self.settings.accounts.iter().enumerate() {
+            if let Some(list) = self.folders.get(&account.id) {
+                for f in list {
+                    self.folder_account.insert(f.id, index);
+                }
+            }
+        }
+    }
+
+    /// Ordner, deren Mails eine Ansicht zeigt.
+    fn source_folders(&self, source: Source) -> Vec<FolderId> {
+        match source {
+            Source::Folder(id) => vec![id],
+            Source::Shared(role) => self
+                .folders
+                .values()
+                .flatten()
+                .filter(|f| f.info.selectable && folders::role(f) == role)
+                .map(|f| f.id)
+                .collect(),
+        }
+    }
+
+    /// Ordner und Konto zu einer Ordner-ID.
+    fn folder_by_id(&self, id: FolderId) -> Option<(&AccountId, &Folder)> {
+        self.folders
+            .iter()
+            .find_map(|(a, list)| list.iter().find(|f| f.id == id).map(|f| (a, f)))
+    }
+
+    /// Überschrift der Liste.
+    pub fn list_title(&self) -> String {
+        match self.list.source {
+            Source::Shared(role) => main_window::role_title(role).to_owned(),
+            Source::Folder(id) => self
+                .folder_by_id(id)
+                .map(|(_, f)| f.display_name())
+                .unwrap_or_default(),
+        }
+    }
+
+    fn select_source(&mut self, source: Source) -> Task<Message> {
+        self.focus = Area::Folders;
+        self.list.source = source;
+        self.list.selected = None;
+        self.preview = None;
+        self.list.offset = 0.0;
+        self.list.rows.clear();
+        self.list.ids = Arc::default();
+        self.list.loaded = false;
+        Task::batch([
+            operation::scroll_to(
+                main_window::ids::LIST_SCROLL,
+                AbsoluteOffset {
+                    x: None,
+                    y: Some(0.0),
+                },
+            ),
+            self.reload_list(true),
+        ])
+    }
+
+    /// Sortierung oder Filter geändert.
+    fn requery(&mut self) -> Task<Message> {
+        self.list.offset = 0.0;
+        Task::batch([
+            operation::scroll_to(
+                main_window::ids::LIST_SCROLL,
+                AbsoluteOffset {
+                    x: None,
+                    y: Some(0.0),
+                },
+            ),
+            self.reload_list(true),
+        ])
+    }
+
+    /// Lädt die IDs der Ansicht neu. `fresh`: Ansicht hat sich geändert, laufende Ladevorgänge
+    /// sind überholt; sonst (Abgleich meldet Neues) höchstens ein Ladevorgang gleichzeitig.
+    fn reload_list(&mut self, fresh: bool) -> Task<Message> {
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        if self.list.loading && !fresh {
+            self.list.stale = true;
+            return Task::none();
+        }
+        let folders = self.source_folders(self.list.source);
+        self.list.folders = folders.clone();
+        self.list.loading = true;
+        self.list.stale = false;
+        self.list.generation += 1;
+        let generation = self.list.generation;
+        let query = self.list.query;
+        let range = self.list.range(self.tokens.size.list_row_two_line);
+        let window = range.start.saturating_sub(32)..range.end + 32;
+        Task::perform(
+            engines::blocking(move || reader::load_list(&store, &folders, query, window)),
+            move |r| Message::ListLoaded(generation, r),
+        )
+    }
+
+    fn list_loaded(&mut self, generation: u64, result: Result<ListPage, String>) -> Task<Message> {
+        if generation != self.list.generation {
+            return Task::none();
+        }
+        self.list.loading = false;
+        match result {
+            Ok(page) => {
+                self.list.ids = page.ids;
+                self.list.rows.clear();
+                let row_height = self.tokens.size.list_row_two_line;
+                self.list.add_rows(page.rows, row_height);
+                self.list.loaded = true;
+                let max = (self.list.ids.len() as f32 * row_height - self.list.height).max(0.0);
+                self.list.offset = self.list.offset.min(max);
+            }
+            Err(e) => tracing::error!(error = %e, "Liste nicht gelesen"),
+        }
+        if self.list.stale {
+            return self.reload_list(false);
+        }
+        self.request_rows()
+    }
+
+    /// Lädt fehlende Zeilen des sichtbaren Bereichs.
+    fn request_rows(&mut self) -> Task<Message> {
+        if self.list.rows_pending {
+            return Task::none();
+        }
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        let missing = self.list.missing(self.tokens.size.list_row_two_line);
+        if missing.is_empty() {
+            return Task::none();
+        }
+        self.list.rows_pending = true;
+        let generation = self.list.generation;
+        Task::perform(
+            engines::blocking(move || store.summaries(&missing).map_err(|e| e.to_string())),
+            move |r| Message::RowsLoaded(generation, r),
+        )
+    }
+
+    /// Wählt eine Mail in der Liste und zeigt sie in der Vorschau.
+    fn select_message(&mut self, id: i64) -> Task<Message> {
+        self.list.selected = Some(id);
+        if self.preview.as_ref().is_some_and(|r| r.id == id) {
+            return Task::none();
+        }
+        let summary = self.list.rows.get(&id).cloned();
+        self.preview = Some(Reader::new(id, summary));
+        self.load_reader(Pane::Preview, id)
+    }
+
+    /// Bewegt die Auswahl (Tastatur) und hält sie sichtbar.
+    fn move_selection(&mut self, delta: isize) -> Task<Message> {
+        let Some(id) = self.list.neighbour(delta) else {
+            return Task::none();
+        };
+        let mut tasks = vec![self.select_message(id)];
+        let row_height = self.tokens.size.list_row_two_line;
+        if let Some(index) = self.list.index_of(id)
+            && let Some(offset) =
+                virtual_list::scroll_to_show(index, row_height, self.list.offset, self.list.height)
+        {
+            self.list.offset = offset;
+            tasks.push(operation::scroll_to(
+                main_window::ids::LIST_SCROLL,
+                AbsoluteOffset {
+                    x: None,
+                    y: Some(offset),
+                },
+            ));
+            tasks.push(self.request_rows());
+        }
+        Task::batch(tasks)
+    }
+
+    /// Einträge der Ordnerleiste in Reihenfolge (für ↑/↓).
+    fn source_order(&self) -> Vec<Source> {
+        let mut out = vec![
+            Source::Shared(Role::Inbox),
+            Source::Shared(Role::Sent),
+            Source::Shared(Role::Drafts),
+        ];
+        for account in &self.settings.accounts {
+            if self.collapsed.contains(&account.id) {
+                continue;
+            }
+            if let Some(list) = self.folders.get(&account.id) {
+                out.extend(
+                    folders::visible_tree(list)
+                        .into_iter()
+                        .filter(|f| f.info.selectable)
+                        .map(|f| Source::Folder(f.id)),
+                );
+            }
+        }
+        out
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Mail anzeigen
+
+    pub fn reader(&self, pane: Pane) -> Option<&Reader> {
+        match pane {
+            Pane::Preview => self.preview.as_ref(),
+            Pane::Window(id) => self.mail_windows.get(&id).map(|w| &w.reader),
+        }
+    }
+
+    fn reader_mut(&mut self, pane: Pane) -> Option<&mut Reader> {
+        match pane {
+            Pane::Preview => self.preview.as_mut(),
+            Pane::Window(id) => self.mail_windows.get_mut(&id).map(|w| &mut w.reader),
+        }
+    }
+
+    fn panes(&self) -> Vec<Pane> {
+        let mut out = vec![Pane::Preview];
+        out.extend(self.mail_windows.keys().map(|id| Pane::Window(*id)));
+        out
+    }
+
+    fn load_reader(&self, pane: Pane, id: i64) -> Task<Message> {
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        Task::perform(
+            engines::blocking(move || reader::fetch(&store, id)),
+            move |r| Message::MailLoaded(pane, id, r),
+        )
+    }
+
+    fn mail_loaded(
+        &mut self,
+        pane: Pane,
+        id: i64,
+        result: Result<Fetched, String>,
+    ) -> Task<Message> {
+        let Some(r) = self.reader_mut(pane) else {
+            return Task::none();
+        };
+        if r.id != id {
+            return Task::none();
+        }
+        match result {
+            Err(e) => {
+                r.state = MailState::Failed(e);
+                Task::none()
+            }
+            Ok(fetched) => {
+                if fetched.summary.is_some() {
+                    r.summary = fetched.summary;
+                }
+                match fetched.mail {
+                    Some(mail) => {
+                        r.state = MailState::Ready(mail);
+                        self.schedule_mark_read(pane, id)
+                    }
+                    None => match r.location() {
+                        Some((folder, uid)) => {
+                            r.state = MailState::Fetching;
+                            if let Some(engine) = self
+                                .folder_by_id(folder)
+                                .and_then(|(a, _)| self.engines.get(a))
+                            {
+                                engine.send(EngineCommand::FetchBody(folder, uid));
+                            }
+                            Task::none()
+                        }
+                        None => {
+                            r.state = MailState::Missing;
+                            Task::none()
+                        }
+                    },
+                }
+            }
+        }
+    }
+
+    /// Die Engine hat einen angeforderten Inhalt geholt (oder nicht).
+    fn body_arrived(&mut self, folder: FolderId, uid: u32, found: bool) -> Task<Message> {
+        let mut tasks = Vec::new();
+        for pane in self.panes() {
+            let Some(r) = self.reader_mut(pane) else {
+                continue;
+            };
+            if r.location() != Some((folder, uid)) || !matches!(r.state, MailState::Fetching) {
+                continue;
+            }
+            if found {
+                r.state = MailState::Loading;
+                let id = r.id;
+                tasks.push(self.load_reader(pane, id));
+            } else {
+                r.state = MailState::Missing;
+            }
+        }
+        Task::batch(tasks)
+    }
+
+    fn schedule_mark_read(&mut self, pane: Pane, id: i64) -> Task<Message> {
+        let seen = self
+            .reader(pane)
+            .and_then(|r| r.summary.as_ref())
+            .is_none_or(|s| s.seen);
+        if seen {
+            return Task::none();
+        }
+        match self.settings.reading.mark_read.delay_secs() {
+            None => Task::none(),
+            Some(0) => self.set_seen(id, true),
+            // Der Timer entsteht erst im Executor (Tokio), nicht im UI-Thread.
+            Some(secs) => Task::perform(
+                async move { tokio::time::sleep(Duration::from_secs(u64::from(secs))).await },
+                move |()| Message::MarkReadDue(pane, id),
+            ),
+        }
+    }
+
+    /// Zeile einer Mail, wo immer sie gerade bekannt ist.
+    fn find_summary(&self, id: i64) -> Option<MessageSummary> {
+        self.list.rows.get(&id).cloned().or_else(|| {
+            self.panes()
+                .into_iter()
+                .filter_map(|p| self.reader(p))
+                .find(|r| r.id == id)
+                .and_then(|r| r.summary.clone())
+        })
+    }
+
+    fn toggle_seen(&mut self, id: i64) -> Task<Message> {
+        match self.find_summary(id) {
+            Some(s) => self.set_seen(id, !s.seen),
+            None => Task::none(),
+        }
+    }
+
+    /// Setzt oder entfernt `\Seen`: sofort in der Oberfläche und im Cache, zum Server über die
+    /// Offline-Warteschlange.
+    fn set_seen(&mut self, id: i64, seen: bool) -> Task<Message> {
+        let Some(summary) = self.find_summary(id) else {
+            return Task::none();
+        };
+        if summary.seen == seen {
+            return Task::none();
+        }
+        let (folder_id, uid) = (summary.folder, summary.uid);
+        let Some((account, folder)) = self.folder_by_id(folder_id) else {
+            return Task::none();
+        };
+        let (account, name, uidvalidity) = (
+            account.clone(),
+            folder.info.name.clone(),
+            folder.state.uidvalidity,
+        );
+        let update = |s: &mut MessageSummary| {
+            s.seen = seen;
+            s.flags.retain(|f| !f.eq_ignore_ascii_case("\\Seen"));
+            if seen {
+                s.flags.push("\\Seen".to_owned());
+            }
+        };
+        if let Some(s) = self.list.rows.get_mut(&id) {
+            update(s);
+        }
+        for pane in self.panes() {
+            if let Some(r) = self.reader_mut(pane)
+                && r.id == id
+                && let Some(s) = r.summary.as_mut()
+            {
+                update(s);
+            }
+        }
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        let flag = vec!["\\Seen".to_owned()];
+        let (add, remove) = if seen {
+            (flag, Vec::new())
+        } else {
+            (Vec::new(), flag)
+        };
+        let job_account = account.clone();
+        Task::perform(
+            engines::blocking(move || {
+                store
+                    .set_flags_local(folder_id, uid, &add, &remove)
+                    .map_err(|e| e.to_string())?;
+                if let Some(uidvalidity) = uidvalidity {
+                    let action = Action::SetFlags {
+                        folder: name,
+                        uidvalidity,
+                        uid,
+                        add,
+                        remove,
+                    };
+                    store
+                        .enqueue(&job_account, &action, unix_now())
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            }),
+            move |r| Message::FlagsWritten(account.clone(), r),
+        )
+    }
+
+    fn open_mail_window(&mut self, id: i64) -> Task<Message> {
+        let summary = self.find_summary(id);
+        let order = if self.list.index_of(id).is_some() {
+            self.list.ids.clone()
+        } else {
+            Arc::new(vec![id])
+        };
+        let (window, open) = window::open(mail_window_settings());
+        self.mail_windows.insert(
+            window,
+            MailWindow {
+                reader: Reader::new(id, summary),
+                order,
+            },
+        );
+        Task::batch([
+            open.map(|w| Message::WindowOpened(w, WindowKind::Mail)),
+            self.load_reader(Pane::Window(window), id),
+        ])
+    }
+
+    fn reader_update(&mut self, pane: Pane, msg: ReaderMsg) -> Task<Message> {
+        let Some(r) = self.reader_mut(pane) else {
+            return Task::none();
+        };
+        let loaded = r.loaded().cloned();
+        match msg {
+            ReaderMsg::View(view) => {
+                r.view = view;
+                Task::none()
+            }
+            ReaderMsg::ToggleEmbedded(i) => {
+                if !r.expanded.remove(&i) {
+                    r.expanded.insert(i);
+                }
+                Task::none()
+            }
+            ReaderMsg::Hover(target) => {
+                r.hover = target;
+                Task::none()
+            }
+            ReaderMsg::OpenAttachment(i) => {
+                let Some(mail) = loaded else {
+                    return Task::none();
+                };
+                Task::perform(
+                    engines::blocking(move || {
+                        let a = mail
+                            .mail
+                            .attachments
+                            .get(i)
+                            .ok_or_else(|| "Anhang fehlt".to_owned())?;
+                        reader::open_attachment(a).map(|_| format!("Geöffnet: {}", a.name))
+                    }),
+                    move |r| Message::FilesWritten(pane, r),
+                )
+            }
+            ReaderMsg::SaveAttachment(i) => {
+                let Some(mail) = loaded else {
+                    return Task::none();
+                };
+                let name = mail
+                    .mail
+                    .attachments
+                    .get(i)
+                    .map(|a| franko_mime::sanitize_file_name(&a.name))
+                    .unwrap_or_default();
+                save_dialog(pane, mail, SaveWhat::Attachment(i), name)
+            }
+            ReaderMsg::SaveAll => {
+                let Some(mail) = loaded else {
+                    return Task::none();
+                };
+                Task::perform(
+                    rfd::AsyncFileDialog::new().pick_folder(),
+                    move |dir| match dir {
+                        Some(dir) => Message::WriteFiles(
+                            pane,
+                            mail.clone(),
+                            SaveWhat::All,
+                            dir.path().to_path_buf(),
+                        ),
+                        None => Message::Noop,
+                    },
+                )
+            }
+            ReaderMsg::SaveSource => {
+                let Some(mail) = loaded else {
+                    return Task::none();
+                };
+                let subject = mail
+                    .mail
+                    .subject
+                    .as_deref()
+                    .map(franko_mime::sanitize_file_name)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "Nachricht".to_owned());
+                save_dialog(pane, mail, SaveWhat::Source, format!("{subject}.eml"))
+            }
+            ReaderMsg::Previous | ReaderMsg::Next => {
+                let Pane::Window(window) = pane else {
+                    return Task::none();
+                };
+                let delta = if matches!(msg, ReaderMsg::Next) {
+                    1
+                } else {
+                    -1
+                };
+                self.window_step(window, delta)
+            }
+        }
+    }
+
+    /// Blättert im Mail-Fenster zur vorigen/nächsten Mail der Liste.
+    fn window_step(&mut self, window: window::Id, delta: isize) -> Task<Message> {
+        let Some(next) = self
+            .mail_windows
+            .get(&window)
+            .and_then(|w| w.neighbour(delta))
+        else {
+            return Task::none();
+        };
+        let summary = self.find_summary(next);
+        if let Some(w) = self.mail_windows.get_mut(&window) {
+            w.reader = Reader::new(next, summary);
+        }
+        self.load_reader(Pane::Window(window), next)
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Tastatur
+
+    fn key(&mut self, window: window::Id, key: Key, modifiers: Modifiers) -> Task<Message> {
+        if modifiers.command() && !modifiers.shift() && key.as_ref() == Key::Character(",") {
+            return self.update(Message::OpenSettings);
+        }
+        if modifiers.command() || modifiers.alt() {
+            return Task::none();
+        }
+        match self.windows.get(&window) {
+            Some(WindowKind::Mail) => self.mail_window_key(window, key),
+            Some(WindowKind::Main) => self.main_key(key, modifiers),
+            _ => Task::none(),
+        }
+    }
+
+    fn main_key(&mut self, key: Key, modifiers: Modifiers) -> Task<Message> {
+        let page =
+            virtual_list::page(self.tokens.size.list_row_two_line, self.list.height) as isize;
+        match key.as_ref() {
+            Key::Named(Named::Tab) => {
+                self.focus = match (self.focus, modifiers.shift()) {
+                    (Area::Folders, false) | (Area::Preview, true) => Area::List,
+                    (Area::List, false) | (Area::Folders, true) => Area::Preview,
+                    (Area::Preview, false) | (Area::List, true) => Area::Folders,
+                };
+                Task::none()
+            }
+            Key::Named(Named::ArrowDown | Named::ArrowUp) => {
+                let delta = if key == Key::Named(Named::ArrowDown) {
+                    1
+                } else {
+                    -1
+                };
+                match self.focus {
+                    Area::List => self.move_selection(delta),
+                    Area::Folders => {
+                        let order = self.source_order();
+                        let current = order.iter().position(|s| *s == self.list.source);
+                        let next = match current {
+                            Some(i) => i.saturating_add_signed(delta).min(order.len() - 1),
+                            None => 0,
+                        };
+                        match order.get(next) {
+                            Some(source) if *source != self.list.source => {
+                                self.select_source(*source)
+                            }
+                            _ => Task::none(),
+                        }
+                    }
+                    Area::Preview => operation::scroll_by(
+                        mail_view::scroll_id(Pane::Preview),
+                        AbsoluteOffset {
+                            x: 0.0,
+                            y: 48.0 * delta as f32,
+                        },
+                    ),
+                }
+            }
+            Key::Named(Named::PageDown) if self.focus == Area::List => self.move_selection(page),
+            Key::Named(Named::PageUp) if self.focus == Area::List => self.move_selection(-page),
+            Key::Named(Named::Home) if self.focus == Area::List => {
+                self.move_selection(isize::MIN / 2)
+            }
+            Key::Named(Named::End) if self.focus == Area::List => {
+                self.move_selection(isize::MAX / 2)
+            }
+            Key::Named(Named::Enter) => match self.list.selected {
+                Some(id) => self.open_mail_window(id),
+                None => Task::none(),
+            },
+            Key::Character(c) if c.eq_ignore_ascii_case("m") => self.update(Message::ToggleSeen),
+            _ => Task::none(),
+        }
+    }
+
+    fn mail_window_key(&mut self, window: window::Id, key: Key) -> Task<Message> {
+        match key.as_ref() {
+            Key::Named(Named::ArrowDown) => self.window_step(window, 1),
+            Key::Named(Named::ArrowUp) => self.window_step(window, -1),
+            Key::Named(Named::Escape) => window::close(window),
+            Key::Character(c) if c.eq_ignore_ascii_case("m") => {
+                match self.mail_windows.get(&window).map(|w| w.reader.id) {
+                    Some(id) => self.toggle_seen(id),
+                    None => Task::none(),
+                }
+            }
+            _ => Task::none(),
         }
     }
 
@@ -532,8 +1424,19 @@ impl Franko {
                     Event::Offline { reason, retry_in } => SyncStatus::Offline { reason, retry_in },
                     Event::NeedsAttention(Attention::AuthRejected(_)) => SyncStatus::AuthRejected,
                     Event::NeedsAttention(Attention::Untrusted(_)) => SyncStatus::Untrusted,
-                    Event::FoldersChanged | Event::FolderSynced(_) | Event::Idle => {
+                    Event::FoldersChanged | Event::Idle => {
                         return self.load_folders(account);
+                    }
+                    Event::FolderSynced(folder) => {
+                        let mut tasks = vec![self.load_folders(account)];
+                        if self.list.folders.contains(&folder) {
+                            tasks.push(self.reload_list(false));
+                        }
+                        return Task::batch(tasks);
+                    }
+                    Event::BodyLoaded(folder, uid) => return self.body_arrived(folder, uid, true),
+                    Event::BodyMissing(folder, uid) => {
+                        return self.body_arrived(folder, uid, false);
                     }
                 };
                 // Nach dem Verbinden bleibt der Zustand „online“, auch wenn danach noch
@@ -646,7 +1549,7 @@ impl Franko {
     pub fn view(&self, window: window::Id) -> Element<'_, Message> {
         match self.windows.get(&window) {
             Some(WindowKind::Settings) => {
-                ui::settings_window::view(self.ui(), self.settings.appearance.color_scheme)
+                ui::settings_window::view(self.ui(), &self.settings, self.settings_page)
             }
             Some(WindowKind::AccountWizard) => match &self.wizard {
                 Some(w) => ui::account_window::view(self.ui(), w),
@@ -656,6 +1559,7 @@ impl Franko {
                 Some(prompt) => ui::passwords_window::view(self.ui(), prompt),
                 None => iced::widget::space().into(),
             },
+            Some(WindowKind::Mail) => self.mail_window_view(window),
             // Fenster, deren Öffnen noch nicht gemeldet ist, sind das Hauptfenster.
             Some(WindowKind::Main) | None => self.main_view(),
         }
@@ -670,8 +1574,49 @@ impl Franko {
                 note: self.secrets_note.as_deref().or(self.cache_note.as_deref()),
                 folders: &self.folders,
                 status: &self.sync_status,
+                collapsed: &self.collapsed,
+                list: &self.list,
+                title: self.list_title(),
+                preview: self.preview.as_ref(),
+                folder_account: &self.folder_account,
+                now: self.now(),
+                monospace: self.settings.reading.monospace,
             },
         )
+    }
+
+    /// Inhalt eines Mail-Fensters.
+    pub fn mail_window_view(&self, window: window::Id) -> Element<'_, Message> {
+        let Some(w) = self.mail_windows.get(&window) else {
+            return iced::widget::space().into();
+        };
+        let ui = self.ui();
+        let account = w
+            .reader
+            .summary
+            .as_ref()
+            .and_then(|s| self.folder_account.get(&s.folder))
+            .and_then(|i| self.settings.accounts.get(*i))
+            .map(|a| {
+                (
+                    a.display_name.as_str(),
+                    main_window::account_color(ui, a.color),
+                )
+            });
+        let nav = (w.neighbour(-1).is_some(), w.neighbour(1).is_some());
+        iced::widget::container(mail_view::view(
+            ui,
+            &w.reader,
+            mail_view::MailCtx {
+                account,
+                now: self.now(),
+                nav: Some(nav),
+                monospace: self.settings.reading.monospace,
+            },
+            Pane::Window(window),
+        ))
+        .style(ui::style::surface(ui.p.background, ui.p.text))
+        .into()
     }
 
     pub fn title(&self, window: window::Id) -> String {
@@ -679,6 +1624,20 @@ impl Franko {
             Some(WindowKind::Settings) => "Einstellungen – Franko".to_owned(),
             Some(WindowKind::AccountWizard) => "Konto hinzufügen – Franko".to_owned(),
             Some(WindowKind::Passwords) => "Passwort – Franko".to_owned(),
+            Some(WindowKind::Mail) => {
+                let subject = self
+                    .mail_windows
+                    .get(&window)
+                    .and_then(|w| {
+                        w.reader
+                            .loaded()
+                            .and_then(|l| l.mail.subject.clone())
+                            .or_else(|| w.reader.summary.as_ref().map(|s| s.subject_text.clone()))
+                    })
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "(kein Betreff)".to_owned());
+                format!("{subject} – Franko")
+            }
             _ => "Franko".to_owned(),
         }
     }
@@ -702,7 +1661,7 @@ impl Franko {
         let mut subs = vec![
             iced::system::theme_changes().map(Message::SystemTheme),
             window::close_events().map(Message::WindowClosed),
-            keyboard::listen().filter_map(shortcut),
+            iced::event::listen_with(key_event),
         ];
         if !self.first_frame_seen {
             subs.push(window::frames().map(|_| Message::Frame));
@@ -711,19 +1670,63 @@ impl Franko {
     }
 }
 
-/// Tastenkürzel, die überall gelten.
-fn shortcut(event: keyboard::Event) -> Option<Message> {
-    match event {
-        keyboard::Event::KeyPressed { key, modifiers, .. }
-            if modifiers.command() && !modifiers.contains(Modifiers::SHIFT) =>
-        {
-            match key.as_ref() {
-                // Strg+, (macOS: Cmd+,) öffnet die Einstellungen.
-                Key::Character(",") => Some(Message::OpenSettings),
-                _ => None,
-            }
-        }
+/// Tasten, die kein Widget verbraucht hat, mit dem Fenster, in dem sie gedrückt wurden.
+fn key_event(
+    event: iced::Event,
+    status: iced::event::Status,
+    window: window::Id,
+) -> Option<Message> {
+    match (event, status) {
+        (
+            iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }),
+            iced::event::Status::Ignored,
+        ) => Some(Message::Key(window, key, modifiers)),
         _ => None,
+    }
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Dateidialog „Speichern unter“, danach [`Message::WriteFiles`].
+fn save_dialog(pane: Pane, mail: Arc<Loaded>, what: SaveWhat, name: String) -> Task<Message> {
+    Task::perform(
+        rfd::AsyncFileDialog::new().set_file_name(name).save_file(),
+        move |file| match file {
+            Some(file) => Message::WriteFiles(pane, mail.clone(), what, file.path().to_path_buf()),
+            None => Message::Noop,
+        },
+    )
+}
+
+/// Schreibt Anhänge oder die Rohmail; liefert die Meldung für die Statuszeile.
+fn write_files(mail: &Loaded, what: SaveWhat, path: &std::path::Path) -> Result<String, String> {
+    match what {
+        SaveWhat::Attachment(i) => {
+            let a = mail
+                .mail
+                .attachments
+                .get(i)
+                .ok_or_else(|| "Anhang fehlt".to_owned())?;
+            reader::save_attachment(a, path).map_err(|e| e.to_string())?;
+            Ok(format!("Gespeichert: {}", path.display()))
+        }
+        SaveWhat::All => {
+            let paths =
+                reader::save_all(&mail.mail.attachments, path).map_err(|e| e.to_string())?;
+            Ok(format!(
+                "{} Anhänge gespeichert in {}",
+                paths.len(),
+                path.display()
+            ))
+        }
+        SaveWhat::Source => {
+            std::fs::write(path, &mail.raw).map_err(|e| e.to_string())?;
+            Ok(format!("Gespeichert: {}", path.display()))
+        }
     }
 }
 
@@ -747,6 +1750,14 @@ fn account_window_settings() -> window::Settings {
     window::Settings {
         size: Size::new(760.0, 820.0),
         min_size: Some(Size::new(600.0, 480.0)),
+        ..window::Settings::default()
+    }
+}
+
+fn mail_window_settings() -> window::Settings {
+    window::Settings {
+        size: Size::new(900.0, 820.0),
+        min_size: Some(Size::new(520.0, 400.0)),
         ..window::Settings::default()
     }
 }

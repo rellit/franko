@@ -2,125 +2,20 @@
 //! Offline-Hinweis, „Anmeldung abgelehnt“ mit neuer Passworteingabe. Gegen den Mock-IMAP-Server.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use franko_app::app::{BootConfig, Franko, Message};
+use common::{Harness, PASSWORD, account, app, now, save_snapshot, secrets_with};
+use franko_app::app::{Franko, Message};
 use franko_app::sync::{CacheLocation, SyncStatus};
 use franko_app::theme::Tokens;
 use franko_app::ui::{main_window, passwords_window};
-use franko_core::account::{Account, AccountId, Identity, Protocol, Security, ServerConfig};
-use franko_core::secret::Secret;
-use franko_core::settings::Settings;
+use franko_core::account::{Account, AccountId, Protocol};
 use franko_imap::testing::{MockConfig, MockServer, sample_mail};
-use franko_net::fingerprint;
-use franko_net::testing::cert;
 use franko_secrets::{MemoryStore, SecretKey, SecretStore};
-use futures::StreamExt as _;
-use iced::Task;
 use iced_test::{Simulator, selector};
-use tokio::sync::mpsc;
-
-const PASSWORD: &str = "franko-test";
-
-/// Führt Tasks nebenläufig aus (Engines liefern endlos Ereignisse) und reicht ihre Nachrichten
-/// an die App weiter.
-struct Harness {
-    rt: tokio::runtime::Runtime,
-    app: Franko,
-    tx: mpsc::UnboundedSender<Message>,
-    rx: mpsc::UnboundedReceiver<Message>,
-}
-
-impl Harness {
-    fn boot(app: Franko, rt: tokio::runtime::Runtime) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel();
-        let (app, task) = app.boot();
-        let h = Self { rt, app, tx, rx };
-        h.spawn(task);
-        h
-    }
-
-    fn spawn(&self, task: Task<Message>) {
-        let Some(mut stream) = iced_runtime::task::into_stream(task) else {
-            return;
-        };
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            while let Some(action) = stream.next().await {
-                if let iced_runtime::Action::Output(m) = action {
-                    let _ = tx.send(m);
-                }
-            }
-        });
-    }
-
-    fn send(&mut self, message: Message) {
-        let task = self.app.update(message);
-        self.spawn(task);
-    }
-
-    /// Arbeitet Nachrichten ab, bis `done` stimmt.
-    fn until(&mut self, what: &str, done: impl Fn(&Franko) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !done(&self.app) {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let rx = &mut self.rx;
-            let m = self
-                .rt
-                .block_on(async { tokio::time::timeout(left, rx.recv()).await })
-                .unwrap_or_else(|_| panic!("Zeitüberschreitung: {what}"))
-                .expect("Kanal offen");
-            self.send(m);
-        }
-    }
-
-    fn main_ui(&self) -> Simulator<'_, Message> {
-        let tokens = Tokens::bundled().unwrap();
-        Simulator::with_size(
-            franko_app::iced_settings(&tokens),
-            (1440.0, 900.0),
-            self.app.main_view(),
-        )
-    }
-}
-
-fn save_snapshot(app: &Franko, ui: &mut Simulator<'_, Message>, name: &str) {
-    let Some(dir) = std::env::var_os("FRANKO_SNAPSHOT_DIR") else {
-        return;
-    };
-    let snapshot = ui.snapshot(&app.ui().p.iced_theme()).unwrap();
-    let _ = snapshot.matches_image(std::path::Path::new(&dir).join(format!("{name}.png")));
-}
-
-fn account(port: u16) -> Account {
-    let mut imap = ServerConfig::new(Protocol::Imap);
-    imap.host = "localhost".into();
-    imap.port = port;
-    imap.security = Security::Tls;
-    imap.username = "tim@example.org".into();
-    // Wie nach „Diesem Zertifikat vertrauen“ im Assistenten.
-    imap.trusted_certs = vec![fingerprint(&cert("server-a"))];
-    let mut a = Account {
-        id: AccountId::from_random([9; 8]),
-        display_name: "Privat".into(),
-        imap,
-        ..Account::default()
-    };
-    a.identities.push(Identity {
-        name: "Tim".into(),
-        address: "tim@example.org".into(),
-        reply_to: None,
-    });
-    a
-}
-
-fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64
-}
 
 fn seeded_server(rt: &tokio::runtime::Runtime) -> MockServer {
     let server = rt.block_on(MockServer::start(MockConfig::default()));
@@ -139,33 +34,6 @@ fn seeded_server(rt: &tokio::runtime::Runtime) -> MockServer {
         );
     }
     server
-}
-
-fn app(account: &Account, secrets: &Arc<MemoryStore>, cache: CacheLocation) -> Franko {
-    let mut settings = Settings::default();
-    settings.upsert_account(account.clone());
-    Franko::new(BootConfig {
-        tokens: Tokens::bundled().unwrap(),
-        settings,
-        settings_path: None,
-        started: Instant::now(),
-        startup_probe: false,
-        secrets: Some(secrets.clone()),
-        cache,
-    })
-    .unwrap()
-}
-
-fn secrets_with(account: &Account, password: &str) -> Arc<MemoryStore> {
-    let secrets = Arc::new(MemoryStore::default());
-    secrets
-        .set(
-            &SecretKey::new(account.id.clone(), Protocol::Imap),
-            "Privat",
-            &Secret::new(password),
-        )
-        .unwrap();
-    secrets
 }
 
 fn setup(password: &str) -> (Harness, MockServer, Account, Arc<MemoryStore>) {

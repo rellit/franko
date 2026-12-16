@@ -239,3 +239,42 @@ pub fn menu(p: Palette, radius: f32) -> impl Fn(&Theme) -> menu::Style {
         shadow: iced::Shadow::default(),
     }
 }
+
+/// Zeile der Nachrichtenliste (ausgewählt: Auswahlfarbe).
+pub fn list_row(p: Palette, selected: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: selected.then_some(Background::Color(p.selection)),
+        text_color: Some(p.text),
+        ..container::Style::default()
+    }
+}
+
+/// Umschalter im Mailkopf („Details“, „Quelltext“): flach, aktiv in Auswahlfarbe.
+pub fn toggle_button(
+    p: Palette,
+    active: bool,
+    radius: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| button::Style {
+        background: if active {
+            Some(Background::Color(p.selection))
+        } else {
+            match status {
+                button::Status::Hovered | button::Status::Pressed => {
+                    Some(Background::Color(p.border_soft))
+                }
+                _ => None,
+            }
+        },
+        text_color: if active {
+            p.accent_text
+        } else {
+            p.text_secondary
+        },
+        border: Border {
+            radius: radius.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    }
+}

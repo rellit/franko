@@ -1,0 +1,547 @@
+//! Lesen (M04): was die Liste zeigt, die geöffnete Mail und das Speichern von Anhängen.
+//!
+//! Die Liste hält nur die IDs aller Mails der Ansicht und die Zeilen des sichtbaren Bereichs;
+//! beides kommt aus dem Cache, gelesen in Hintergrund-Tasks.
+
+use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use franko_mime::{Attachment, Line, ParsedMail};
+use franko_store::{FolderId, ListQuery, MessageSummary, Store};
+
+use crate::folders::Role;
+use crate::ui::virtual_list;
+
+/// Was in der Liste steht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Gemeinsame Ansicht einer Rolle über alle Konten (z. B. Posteingang).
+    Shared(Role),
+    /// Ein Ordner eines Kontos.
+    Folder(FolderId),
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        Self::Shared(Role::Inbox)
+    }
+}
+
+/// Schnellfilter über der Liste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    Unread,
+    Flagged,
+    Attachments,
+}
+
+/// Zustand der Nachrichtenliste.
+#[derive(Debug, Default)]
+pub struct ListState {
+    pub source: Source,
+    pub query: ListQuery,
+    /// Ordner, aus denen die IDs stammen.
+    pub folders: Vec<FolderId>,
+    /// Alle IDs der Ansicht in Listenreihenfolge.
+    pub ids: Arc<Vec<i64>>,
+    /// Zeilen des sichtbaren Bereichs (und was zuletzt sichtbar war).
+    pub rows: HashMap<i64, MessageSummary>,
+    /// Scrollversatz und sichtbare Höhe in px.
+    pub offset: f32,
+    pub height: f32,
+    pub selected: Option<i64>,
+    /// Zählt Neuladungen hoch; ältere Ergebnisse werden verworfen.
+    pub generation: u64,
+    /// IDs sind geladen (sonst „wird geladen“ statt „Keine Nachrichten“).
+    pub loaded: bool,
+    pub loading: bool,
+    /// Während des Ladens hat sich etwas geändert: danach noch einmal laden.
+    pub stale: bool,
+    pub rows_pending: bool,
+}
+
+/// Höchstens so viele Zeilen bleiben im Speicher.
+const MAX_ROWS: usize = 2_000;
+
+impl ListState {
+    /// Zu zeichnende Zeilen.
+    pub fn range(&self, row_height: f32) -> Range<usize> {
+        virtual_list::visible(
+            self.ids.len(),
+            row_height,
+            self.offset,
+            self.height,
+            virtual_list::BUFFER,
+        )
+    }
+
+    /// IDs im Bereich (großzügig erweitert), deren Zeilen noch fehlen.
+    pub fn missing(&self, row_height: f32) -> Vec<i64> {
+        let range = self.range(row_height);
+        let start = range.start.saturating_sub(32);
+        let end = (range.end + 32).min(self.ids.len());
+        let wanted = &self.ids[start..end];
+        if wanted.iter().all(|id| self.rows.contains_key(id)) {
+            return Vec::new();
+        }
+        wanted.to_vec()
+    }
+
+    pub fn index_of(&self, id: i64) -> Option<usize> {
+        self.ids.iter().position(|i| *i == id)
+    }
+
+    /// Nachbar der Auswahl (`delta` Zeilen weiter), am Rand begrenzt; ohne Auswahl die erste
+    /// bzw. letzte Zeile.
+    pub fn neighbour(&self, delta: isize) -> Option<i64> {
+        if self.ids.is_empty() {
+            return None;
+        }
+        let last = self.ids.len() - 1;
+        let index = match self.selected.and_then(|id| self.index_of(id)) {
+            Some(i) => i.saturating_add_signed(delta).min(last),
+            None if delta >= 0 => 0,
+            None => last,
+        };
+        self.ids.get(index).copied()
+    }
+
+    /// Übernimmt geladene Zeilen und vergisst weit entfernte, wenn es zu viele werden.
+    pub fn add_rows(&mut self, rows: Vec<MessageSummary>, row_height: f32) {
+        for row in rows {
+            self.rows.insert(row.id, row);
+        }
+        if self.rows.len() > MAX_ROWS {
+            let range = self.range(row_height);
+            let start = range.start.saturating_sub(MAX_ROWS / 4);
+            let end = (range.end + MAX_ROWS / 4).min(self.ids.len());
+            let keep: std::collections::HashSet<i64> =
+                self.ids[start..end].iter().copied().collect();
+            let selected = self.selected;
+            self.rows
+                .retain(|id, _| keep.contains(id) || Some(*id) == selected);
+        }
+    }
+
+    /// Schaltet einen Schnellfilter um.
+    pub fn toggle(&mut self, filter: Filter) {
+        let q = &mut self.query;
+        match filter {
+            Filter::Unread => q.unread = !q.unread,
+            Filter::Flagged => q.flagged = !q.flagged,
+            Filter::Attachments => q.attachments = !q.attachments,
+        }
+    }
+
+    pub fn has_filter(&self) -> bool {
+        self.query.unread || self.query.flagged || self.query.attachments
+    }
+}
+
+/// Ergebnis eines Listen-Ladevorgangs.
+#[derive(Debug, Clone)]
+pub struct ListPage {
+    pub ids: Arc<Vec<i64>>,
+    pub rows: Vec<MessageSummary>,
+}
+
+/// Lädt die IDs einer Ansicht und die Zeilen rund um `around` (Index der Auswahl bzw. erste
+/// sichtbare Zeile).
+pub fn load_list(
+    store: &Store,
+    folders: &[FolderId],
+    query: ListQuery,
+    window: Range<usize>,
+) -> Result<ListPage, String> {
+    let ids = store
+        .message_ids(folders, query)
+        .map_err(|e| e.to_string())?;
+    let start = window.start.min(ids.len());
+    let end = window.end.min(ids.len()).max(start);
+    let rows = store
+        .summaries(&ids[start..end])
+        .map_err(|e| e.to_string())?;
+    Ok(ListPage {
+        ids: Arc::new(ids),
+        rows,
+    })
+}
+
+// ------------------------------------------------------------------------------------------------
+// Geöffnete Mail
+
+/// Zusammenhängende Zeilen derselben Zitatebene, als Textstücke mit optionalem Linkziel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Block {
+    pub depth: u8,
+    pub spans: Vec<(String, Option<String>)>,
+}
+
+/// Fasst Zeilen zu Blöcken je Zitatebene zusammen.
+pub fn blocks(lines: &[Line]) -> Vec<Block> {
+    let mut out: Vec<Block> = Vec::new();
+    for line in lines {
+        let start_new = out.last().is_none_or(|b| b.depth != line.depth);
+        if start_new {
+            out.push(Block {
+                depth: line.depth,
+                spans: Vec::new(),
+            });
+        }
+        let Some(block) = out.last_mut() else {
+            continue;
+        };
+        if !start_new {
+            push_text(&mut block.spans, "\n");
+        }
+        for seg in franko_mime::segments(&line.text) {
+            match seg.link {
+                Some(link) => block.spans.push((seg.text.to_owned(), Some(link))),
+                None => push_text(&mut block.spans, seg.text),
+            }
+        }
+    }
+    // Leere Zeilen am Ende eines Blocks tragen nichts bei.
+    for block in &mut out {
+        if let Some((text, None)) = block.spans.last_mut() {
+            let trimmed = text.trim_end_matches('\n').len();
+            text.truncate(trimmed);
+        }
+    }
+    out.retain(|b| b.spans.iter().any(|(t, _)| !t.trim().is_empty()));
+    out
+}
+
+fn push_text(spans: &mut Vec<(String, Option<String>)>, text: &str) {
+    match spans.last_mut() {
+        Some((last, None)) => last.push_str(text),
+        _ => spans.push((text.to_owned(), None)),
+    }
+}
+
+/// So viel der Rohmail zeigt die Quelltext-Ansicht; der Rest lässt sich als Datei speichern.
+pub const SOURCE_LIMIT: usize = 1 << 20;
+
+/// Rohmail als Text für die Quelltext-Ansicht: unverändert bis auf die Zeilenenden (CRLF → LF);
+/// ungültiges UTF-8 wird ersetzt. `true`, wenn gekürzt.
+pub fn source_text(raw: &[u8]) -> (String, bool) {
+    let cut = raw.len().min(SOURCE_LIMIT);
+    let text = String::from_utf8_lossy(&raw[..cut]).replace("\r\n", "\n");
+    (text, cut < raw.len())
+}
+
+/// Eine geladene, zerlegte Mail.
+#[derive(Debug)]
+pub struct Loaded {
+    pub raw: Vec<u8>,
+    pub mail: ParsedMail,
+    pub body: Vec<Block>,
+    /// Blöcke je eingebetteter Mail (gleiche Reihenfolge wie `mail.embedded`).
+    pub embedded: Vec<Vec<Block>>,
+    pub source: String,
+    pub source_truncated: bool,
+}
+
+impl Loaded {
+    pub fn new(raw: Vec<u8>) -> Self {
+        let mail = franko_mime::parse(&raw);
+        let body = blocks(&mail.text);
+        let embedded = mail.embedded.iter().map(|e| blocks(&e.mail.text)).collect();
+        let (source, source_truncated) = source_text(&raw);
+        Self {
+            raw,
+            mail,
+            body,
+            embedded,
+            source,
+            source_truncated,
+        }
+    }
+}
+
+/// Zeile und Inhalt einer Mail aus dem Cache.
+#[derive(Debug, Clone)]
+pub struct Fetched {
+    pub summary: Option<MessageSummary>,
+    /// `None`, wenn der Inhalt noch nicht im Cache liegt.
+    pub mail: Option<Arc<Loaded>>,
+}
+
+/// Liest und zerlegt eine Mail aus dem Cache.
+pub fn fetch(store: &Store, id: i64) -> Result<Fetched, String> {
+    let summary = store.summary(id).map_err(|e| e.to_string())?;
+    let raw = store.body_by_id(id).map_err(|e| e.to_string())?;
+    Ok(Fetched {
+        summary,
+        mail: raw.map(|raw| Arc::new(Loaded::new(raw))),
+    })
+}
+
+/// Zustand der angezeigten Mail.
+#[derive(Debug, Clone)]
+pub enum MailState {
+    Loading,
+    /// Inhalt liegt nicht im Cache und wird vom Server geholt.
+    Fetching,
+    /// Die Mail gibt es am Server nicht mehr.
+    Missing,
+    Failed(String),
+    Ready(Arc<Loaded>),
+}
+
+/// Was von der Mail zu sehen ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReadView {
+    #[default]
+    Text,
+    /// Alle Kopfzeilen.
+    Details,
+    /// Rohmail.
+    Source,
+}
+
+/// Eine angezeigte Mail (Vorschau oder eigenes Fenster).
+#[derive(Debug, Clone)]
+pub struct Reader {
+    pub id: i64,
+    pub summary: Option<MessageSummary>,
+    pub state: MailState,
+    pub view: ReadView,
+    /// Aufgeklappte eingebettete Mails.
+    pub expanded: BTreeSet<usize>,
+    /// Linkziel unter dem Mauszeiger (Statuszeile).
+    pub hover: Option<String>,
+    /// Meldung in der Statuszeile (z. B. „Gespeichert“).
+    pub note: Option<String>,
+}
+
+impl Reader {
+    pub fn new(id: i64, summary: Option<MessageSummary>) -> Self {
+        Self {
+            id,
+            summary,
+            state: MailState::Loading,
+            view: ReadView::Text,
+            expanded: BTreeSet::new(),
+            hover: None,
+            note: None,
+        }
+    }
+
+    pub fn loaded(&self) -> Option<&Arc<Loaded>> {
+        match &self.state {
+            MailState::Ready(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    /// Ordner und UID der Mail, falls bekannt.
+    pub fn location(&self) -> Option<(FolderId, u32)> {
+        self.summary.as_ref().map(|s| (s.folder, s.uid))
+    }
+}
+
+/// Ein Fenster mit einer Mail; Vor/Zurück folgt `order` (Listenreihenfolge beim Öffnen).
+#[derive(Debug, Clone)]
+pub struct MailWindow {
+    pub reader: Reader,
+    pub order: Arc<Vec<i64>>,
+}
+
+impl MailWindow {
+    /// Nachbar in der Listenreihenfolge.
+    pub fn neighbour(&self, delta: isize) -> Option<i64> {
+        let index = self.order.iter().position(|id| *id == self.reader.id)?;
+        let next = index.checked_add_signed(delta)?;
+        self.order.get(next).copied()
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Anhänge
+
+/// Freier Pfad für `name` in `dir`: „a.pdf“, sonst „a (2).pdf“, „a (3).pdf“ …
+pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
+    let name = franko_mime::sanitize_file_name(name);
+    let name = if name.is_empty() {
+        "Anhang".to_owned()
+    } else {
+        name
+    };
+    let first = dir.join(&name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name.as_str(), ""),
+    };
+    (2..)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
+}
+
+/// Schreibt einen Anhang byte-genau nach `path`.
+pub fn save_attachment(attachment: &Attachment, path: &Path) -> std::io::Result<()> {
+    std::fs::write(path, &attachment.data)
+}
+
+/// Schreibt alle Anhänge nach `dir` (vorhandene Dateien werden nicht überschrieben).
+pub fn save_all(attachments: &[Attachment], dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    std::fs::create_dir_all(dir)?;
+    attachments
+        .iter()
+        .map(|a| {
+            let path = unique_path(dir, &a.name);
+            save_attachment(a, &path).map(|()| path)
+        })
+        .collect()
+}
+
+/// Legt einen Anhang in ein eigenes temporäres Verzeichnis und öffnet ihn mit dem Programm des
+/// Systems.
+pub fn open_attachment(attachment: &Attachment) -> Result<PathBuf, String> {
+    use rand::RngCore as _;
+    let mut raw = [0u8; 8];
+    rand::thread_rng().fill_bytes(&mut raw);
+    let dir = std::env::temp_dir()
+        .join("franko")
+        .join(raw.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = unique_path(&dir, &attachment.name);
+    save_attachment(attachment, &path).map_err(|e| e.to_string())?;
+    opener::open(&path).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Größe lesbar: „830 B“, „12 KB“, „3,4 MB“.
+pub fn human_size(bytes: usize) -> String {
+    const KB: f64 = 1024.0;
+    let b = bytes as f64;
+    if b < KB {
+        format!("{bytes} B")
+    } else if b < KB * KB {
+        format!("{:.0} KB", b / KB)
+    } else {
+        format!("{:.1} MB", b / KB / KB).replace('.', ",")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn line(depth: u8, text: &str) -> Line {
+        Line::new(depth, text)
+    }
+
+    #[test]
+    fn blocks_group_quote_levels_and_links() {
+        let b = blocks(&[
+            line(0, "Hallo,"),
+            line(0, "siehe https://example.org/a."),
+            line(1, "Zitat"),
+            line(1, ""),
+            line(2, "tiefer"),
+            line(0, ""),
+        ]);
+        assert_eq!(b.len(), 3);
+        assert_eq!(b[0].depth, 0);
+        assert_eq!(
+            b[0].spans,
+            vec![
+                ("Hallo,\nsiehe ".to_owned(), None),
+                (
+                    "https://example.org/a".to_owned(),
+                    Some("https://example.org/a".to_owned())
+                ),
+                (".".to_owned(), None),
+            ]
+        );
+        assert_eq!(b[1].spans, vec![("Zitat".to_owned(), None)]);
+        assert_eq!(b[2].depth, 2);
+    }
+
+    #[test]
+    fn source_is_unchanged_but_for_line_ends() {
+        let raw = b"Subject: =?UTF-8?Q?Gr=C3=BC=C3=9Fe?=\r\n\r\nZeile 1\r\n\tZeile 2 \r\n";
+        let (text, cut) = source_text(raw);
+        assert!(!cut);
+        assert_eq!(text.as_bytes(), &raw.replace_crlf()[..]);
+        let big = vec![b'a'; SOURCE_LIMIT + 10];
+        assert!(source_text(&big).1);
+    }
+
+    trait ReplaceCrlf {
+        fn replace_crlf(&self) -> Vec<u8>;
+    }
+    impl ReplaceCrlf for [u8] {
+        fn replace_crlf(&self) -> Vec<u8> {
+            String::from_utf8(self.to_vec())
+                .unwrap()
+                .replace("\r\n", "\n")
+                .into_bytes()
+        }
+    }
+
+    #[test]
+    fn list_navigation_clamps() {
+        let mut l = ListState {
+            ids: Arc::new(vec![10, 20, 30]),
+            ..ListState::default()
+        };
+        assert_eq!(l.neighbour(1), Some(10));
+        assert_eq!(l.neighbour(-1), Some(30));
+        l.selected = Some(20);
+        assert_eq!(l.neighbour(1), Some(30));
+        assert_eq!(l.neighbour(5), Some(30));
+        assert_eq!(l.neighbour(-5), Some(10));
+        let w = MailWindow {
+            reader: Reader::new(20, None),
+            order: l.ids.clone(),
+        };
+        assert_eq!(w.neighbour(1), Some(30));
+        assert_eq!(w.neighbour(-1), Some(10));
+        let first = MailWindow {
+            reader: Reader::new(10, None),
+            order: l.ids.clone(),
+        };
+        assert_eq!(first.neighbour(-1), None);
+    }
+
+    #[test]
+    fn saving_keeps_bytes_and_avoids_overwriting() {
+        let dir = std::env::temp_dir().join(format!("franko-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let data: Vec<u8> = (0..=255u8).cycle().take(5000).collect();
+        let a = Attachment {
+            name: "bericht.pdf".into(),
+            mime: "application/pdf".into(),
+            data: data.clone(),
+            content_id: None,
+            inline: false,
+        };
+        let paths = save_all(&[a.clone(), a.clone()], &dir).unwrap();
+        assert_eq!(paths[0].file_name().unwrap(), "bericht.pdf");
+        assert_eq!(paths[1].file_name().unwrap(), "bericht (2).pdf");
+        for p in &paths {
+            assert_eq!(std::fs::read(p).unwrap(), data);
+        }
+        assert_eq!(
+            unique_path(&dir, "../../etc/passwd").file_name().unwrap(),
+            "_.._etc_passwd"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn sizes_are_readable() {
+        assert_eq!(human_size(830), "830 B");
+        assert_eq!(human_size(12 * 1024), "12 KB");
+        assert_eq!(human_size(3_565_158), "3,4 MB");
+    }
+}

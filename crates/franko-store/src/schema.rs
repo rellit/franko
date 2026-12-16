@@ -70,9 +70,9 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN from_text TEXT;
     ALTER TABLE messages ADD COLUMN subject_sort TEXT;
     ALTER TABLE messages ADD COLUMN from_sort TEXT;
-    CREATE INDEX messages_by_from ON messages (folder, from_sort, internal_date DESC);
-    CREATE INDEX messages_by_subject ON messages (folder, subject_sort, internal_date DESC);
-    CREATE INDEX messages_by_size ON messages (folder, size DESC);
+    CREATE INDEX messages_by_from ON messages (folder, from_sort, internal_date DESC, uid DESC);
+    CREATE INDEX messages_by_subject ON messages (folder, subject_sort, internal_date DESC, uid DESC);
+    CREATE INDEX messages_by_size ON messages (folder, size DESC, internal_date DESC, uid DESC);
     ",
 ];
 

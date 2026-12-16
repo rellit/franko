@@ -77,6 +77,15 @@ pub async fn open_store(location: CacheLocation) -> Result<Arc<Store>, String> {
     }
 }
 
+/// Führt eine blockierende Arbeit (Cache, Dateien) außerhalb des UI-Threads aus.
+pub async fn blocking<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(job)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Ordner eines Kontos aus dem Cache.
 pub async fn load_folders(store: Arc<Store>, account: AccountId) -> Result<Vec<Folder>, String> {
     match tokio::task::spawn_blocking(move || store.folders(&account)).await {

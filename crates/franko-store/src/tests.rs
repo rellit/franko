@@ -345,7 +345,7 @@ fn mail(
     h.envelope.subject = Some(subject.into());
     h.envelope.from[0].name = Some(from.into());
     h.size = size;
-    if uid % 2 == 0 {
+    if uid.is_multiple_of(2) {
         h.structure = None;
     }
     h
