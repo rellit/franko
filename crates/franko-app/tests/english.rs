@@ -162,9 +162,38 @@ struct Check {
     seen: Vec<(String, Vec<String>)>,
 }
 
+/// Texte aus der Lizenzliste (Namen, SPDX-Ausdrücke, Lizenztexte) sind Daten wie Mailinhalte;
+/// „MIT“ ist ein Lizenzname, kein deutsches Wort.
+fn license_data(text: &str) -> bool {
+    use franko_app::about::Licenses;
+    let list = Licenses::embedded();
+    list.texts
+        .iter()
+        .any(|t| t.text == text || t.name == text || franko_app::about::reflow(&t.text) == text)
+        || list
+            .components
+            .iter()
+            .any(|c| c.license == text || c.label() == text || text.starts_with(&c.label()))
+        || list
+            .summary()
+            .iter()
+            .any(|(id, n)| text == format!("{id} · {n}"))
+        || text.starts_with("MIT License")
+}
+
 impl Check {
     fn screen(&mut self, name: &str, app: &Franko, window: window::Id, size: (f32, f32)) {
         self.seen.push((name.to_owned(), texts(app, window, size)));
+    }
+
+    /// Wie `screen`, ohne Texte aus der Lizenzliste.
+    fn licenses(&mut self, name: &str, app: &Franko, window: window::Id, size: (f32, f32)) {
+        let texts = texts(app, window, size)
+            .into_iter()
+            .filter(|t| !license_data(t))
+            .map(|t| t.replace("MIT", ""))
+            .collect();
+        self.seen.push((name.to_owned(), texts));
     }
 
     fn finish(self) {
@@ -350,10 +379,13 @@ fn every_window_speaks_english() {
     let settings = window::Id::unique();
     h.send(Message::WindowOpened(settings, WindowKind::Settings));
     for page in [
+        Page::General,
         Page::Appearance,
         Page::Reading,
         Page::Writing,
         Page::Toolbar,
+        Page::Shortcuts,
+        Page::Advanced,
         Page::Account(0),
         Page::Folders(0),
         Page::Signatures,
@@ -374,6 +406,14 @@ fn every_window_speaks_english() {
                     franko_app::app::contacts::ContactsMsg::Add,
                 ));
             }
+            Page::Shortcuts => {
+                // Aufnahme läuft, und ein doppelt belegtes Kürzel zeigt die Warnung.
+                use franko_app::app::SystemMsg;
+                use franko_core::keys::Command;
+                h.send(Message::System(SystemMsg::Capture(Some(Command::Reply))));
+                check.screen("Kürzel aufnehmen", &h.app, settings, (900.0, 1600.0));
+                h.send(Message::System(SystemMsg::Capture(None)));
+            }
             _ => {}
         }
         check.screen(
@@ -382,6 +422,21 @@ fn every_window_speaks_english() {
             settings,
             (900.0, 900.0),
         );
+    }
+
+    // Über Franko: Info und Lizenzen mit gewählter Komponente und Filter.
+    {
+        use franko_app::app::{AboutMsg, AboutTab};
+        let about = window::Id::unique();
+        h.send(Message::WindowOpened(about, WindowKind::About));
+        check.licenses("Über Franko", &h.app, about, (1000.0, 760.0));
+        h.send(Message::About(AboutMsg::Tab(AboutTab::Licenses)));
+        check.licenses("Lizenzen", &h.app, about, (1000.0, 760.0));
+        h.send(Message::About(AboutMsg::Query("inter".into())));
+        h.send(Message::About(AboutMsg::Select(0)));
+        check.licenses("Lizenz gewählt", &h.app, about, (1000.0, 760.0));
+        h.send(Message::About(AboutMsg::Filter(Some("OFL-1.1".into()))));
+        check.licenses("Lizenzfilter", &h.app, about, (1000.0, 760.0));
     }
 
     // Konto hinzufügen.

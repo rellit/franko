@@ -1331,6 +1331,10 @@ impl Franko {
             .and_then(|c| c.draft.account.as_ref())
             .and_then(|a| self.smtp_limits.get(a).copied());
         let accounts = self.settings.accounts.clone();
+        let checks = (
+            self.settings.writing.check_subject,
+            self.settings.writing.check_attachment,
+        );
         let Some(c) = self.composers.get_mut(&window) else {
             return Task::none();
         };
@@ -1355,7 +1359,12 @@ impl Franko {
             return Task::none();
         }
         c.problem = None;
-        let warnings = compose::warnings(&c.draft, limit);
+        let mut warnings = compose::warnings(&c.draft, limit);
+        warnings.retain(|w| match w {
+            Warning::EmptySubject => checks.0,
+            Warning::MissingAttachment => checks.1,
+            _ => true,
+        });
         if !warnings.is_empty() && !(anyway || c.confirmed) {
             c.warnings = warnings;
             c.confirmed = true;

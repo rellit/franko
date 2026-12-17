@@ -564,6 +564,23 @@ fn website_screenshots() {
             "sig-1".into(),
         ))));
         shoot(&h.app, settings, (1120.0, 800.0), lang.code, "signaturen");
+
+        // Über Franko mit der Lizenzliste und dem Text von Iced (wie das Mockup).
+        {
+            use franko_app::app::{AboutMsg, AboutTab};
+            let about = window::Id::unique();
+            h.send(Message::WindowOpened(about, WindowKind::About));
+            h.send(Message::About(AboutMsg::Info("Vulkan".into(), None)));
+            h.send(Message::About(AboutMsg::Tab(AboutTab::Licenses)));
+            let list = franko_app::about::Licenses::embedded();
+            let iced = list
+                .components
+                .iter()
+                .position(|c| c.name == "iced")
+                .unwrap();
+            h.send(Message::About(AboutMsg::Select(iced)));
+            shoot(&h.app, about, (1000.0, 760.0), lang.code, "about");
+        }
         drop((personal, office));
     }
 }

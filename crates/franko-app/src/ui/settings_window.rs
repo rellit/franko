@@ -1,6 +1,6 @@
-//! Einstellungsfenster (vorläufig): Seiten „Darstellung“ (Farbschema, M00) und „Lesen“
-//! (als gelesen markieren, M04; Fassung und externe Inhalte, M05). Die vollständigen
-//! Einstellungen kommen in M14.
+//! Einstellungsfenster: Seiten wie in der Anwenderhilfe (`referenz/einstellungen.md`) –
+//! Allgemein, Darstellung, Lesen, Schreiben, Signaturen, Kontakte, Aktionsleiste, Tastenkürzel,
+//! Erweitert und je Konto „Konto“ und „Sonderordner“.
 
 use franko_core::external::ExternalContent;
 use franko_core::i18n::{Language, tr, tr_dyn};
@@ -15,6 +15,8 @@ use crate::icons::Icon;
 /// Seiten des Einstellungsfensters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Page {
+    /// Infobereich (M14).
+    General,
     #[default]
     Appearance,
     Reading,
@@ -30,6 +32,25 @@ pub enum Page {
     Signatures,
     /// Kontakte (ADR 0015).
     Contacts,
+    /// Tastenkürzel ändern (M14).
+    Shortcuts,
+    /// Cache, Protokoll, Speicherorte (M14).
+    Advanced,
+}
+
+impl Page {
+    /// Seiten, die nicht von einem Konto abhängen, in der Reihenfolge der Navigation.
+    pub const FIXED: [Page; 9] = [
+        Page::General,
+        Page::Appearance,
+        Page::Reading,
+        Page::Writing,
+        Page::Signatures,
+        Page::Contacts,
+        Page::Toolbar,
+        Page::Shortcuts,
+        Page::Advanced,
+    ];
 }
 
 /// Beschriftung „Fensterleiste des Systems“ (auch für Tests).
@@ -123,6 +144,7 @@ pub fn view<'a>(
                 .size(17.0)
         )
         .padding([ui.gap(3), ui.gap(2)]),
+        entry(Icon::SlidersHorizontal, tr("Allgemein"), Page::General),
         entry(Icon::Monitor, tr("Darstellung"), Page::Appearance),
         entry(Icon::MailOpen, tr("Lesen"), Page::Reading),
         entry(Icon::SquarePen, tr("Schreiben"), Page::Writing),
@@ -137,6 +159,8 @@ pub fn view<'a>(
             Page::Contacts
         ),
         entry(Icon::List, tr(super::toolbar_page::TITLE), Page::Toolbar),
+        entry(Icon::Keyboard, tr("Tastenkürzel"), Page::Shortcuts),
+        entry(Icon::HardDrive, tr("Erweitert"), Page::Advanced),
     ]
     .spacing(2)
     .padding([0.0, ui.gap(2)]);
@@ -214,7 +238,11 @@ pub fn view<'a>(
         option(label, value == scheme, Message::ColorSchemeSelected(value))
     };
 
+    let system = folders.system;
     let content = match page {
+        Page::General => super::system_pages::general(ui, settings, system),
+        Page::Shortcuts => super::system_pages::shortcuts(ui, settings, system),
+        Page::Advanced => super::system_pages::advanced(ui, settings, system),
         Page::Folders(i) => super::roles_page::view(ui, settings, i, folders),
         Page::Signatures => match folders.signatures {
             Some(editor) => column![super::signatures_page::view(
@@ -259,7 +287,8 @@ pub fn view<'a>(
             }
             let mut page = column![
                 ui.text(tr("Schreiben"), scale.preview_subject, p.text),
-                delay
+                delay,
+                super::system_pages::writing_checks(ui, settings),
             ];
             if let Some(spell) = folders.spell {
                 page = page.push(super::dictionary_page::view(ui, spell));
@@ -335,6 +364,7 @@ pub fn view<'a>(
                 column![
                     ui.text(account.display_name.as_str(), scale.preview_subject, p.text),
                     colors,
+                    super::system_pages::account(ui, account),
                     sent,
                     modes,
                     super::identities::view(
@@ -556,14 +586,7 @@ pub fn view<'a>(
             ]
         }
     };
-    let page = content
-        .push(ui.text(
-            tr("Weitere Einstellungen folgen mit den nächsten Versionen."),
-            scale.meta,
-            p.text_tertiary,
-        ))
-        .spacing(ui.gap(4))
-        .padding(ui.gap(5));
+    let page = content.spacing(ui.gap(4)).padding(ui.gap(5));
 
     row![
         container(nav)

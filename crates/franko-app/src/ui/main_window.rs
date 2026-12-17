@@ -73,6 +73,9 @@ pub const FORM_RENAME: &str = "Umbenennen";
 pub const SHOW_FOLDERS: &str = "Ordnerleiste einblenden";
 pub const HIDE_FOLDERS: &str = "Ordnerleiste ausblenden";
 pub const SETTINGS: &str = "Einstellungen";
+pub const HELP: &str = "Hilfe";
+pub const SHORTCUTS: &str = "Tastenkürzel";
+pub const ABOUT: &str = "Über Franko";
 
 /// Vorschau bei Mehrfachauswahl.
 pub fn selected_label(n: usize) -> String {
@@ -1605,6 +1608,22 @@ fn overflow_menu<'a>(
             Some(Message::OpenSettings),
         ));
     }
+    // Hilfe-Menü (M14).
+    items.push((
+        Icon::CircleHelp,
+        format!("{} (F1)", tr(HELP)),
+        Some(Message::Help(crate::help::Topic::Interface)),
+    ));
+    items.push((
+        Icon::Keyboard,
+        tr(SHORTCUTS).to_owned(),
+        Some(Message::Help(crate::help::Topic::Shortcuts)),
+    ));
+    items.push((
+        Icon::Info,
+        tr(ABOUT).to_owned(),
+        Some(Message::About(crate::app::AboutMsg::Open)),
+    ));
     let menu = menu_card(ui, items);
     let width = 280.0;
     let x = (data.width - ui.gap(3) - 320.0 - ui.gap(3) - width).max(0.0);

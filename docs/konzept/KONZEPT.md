@@ -444,7 +444,7 @@ Aktionen gehen von der Oberfläche an die Sync-Engine, die Server und Cache abgl
 | Cache und Suche | `rusqlite` (gebündeltes SQLite, FTS5) | MIT, SQLite Public Domain |  |
 | Formatiert schreiben | `pulldown-cmark` | MIT | Markdown → HTML-Teil |
 | Async | `tokio` | MIT |  |
-| Benachrichtigung, Tray | `notify-rust`, `tray-icon` | MIT/Apache-2.0 |  |
+| Benachrichtigung, Tray | Windows/macOS: `notify-rust`, `tray-icon`; Linux: eigenes StatusNotifierItem und Benachrichtigungen über `zbus` (ADR 0018) | MIT/Apache-2.0 |  |
 | Dateidialoge | `rfd` | MIT |  |
 | Plattformpfade | `etcetera` | MIT/Apache-2.0 | Statt `directories`, das über `dirs-sys` MPL-2.0 mitbringt (ADR 0004) |
 

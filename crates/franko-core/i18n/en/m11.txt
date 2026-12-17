@@ -265,3 +265,6 @@ Noch keine Wörter. Im Verfassen-Fenster nimmt ein Rechtsklick auf ein markierte
 
 „{word}“ entfernt
 = “{word}” removed
+
+kontakte
+= contacts

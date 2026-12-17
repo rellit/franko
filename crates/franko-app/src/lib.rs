@@ -3,13 +3,16 @@
 //! Die Binary `franko` ruft nur [`run`] auf; alles andere liegt in dieser Bibliothek, damit
 //! Headless-Tests die Ansichten prüfen können.
 
+pub mod about;
 pub mod actions;
 pub mod app;
 pub mod compose;
 pub mod contacts_file;
 pub mod dates;
+pub mod desktop;
 pub mod drag;
 pub mod folders;
+pub mod help;
 pub mod icons;
 pub mod logging;
 pub mod paths;
@@ -57,6 +60,7 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
     let tokens = theme::Tokens::bundled().context("Design-Tokens laden")?;
     let settings_path = paths.settings_file();
     let loaded = settings_file::load(&settings_path);
+    logging::set_level(loaded.settings.advanced.log_level);
 
     let config = app::BootConfig {
         tokens: tokens.clone(),

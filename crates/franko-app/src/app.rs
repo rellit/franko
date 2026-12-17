@@ -33,6 +33,7 @@ use crate::ui::{self, Ui};
 use crate::ui::{mail_view, main_window, virtual_list};
 use crate::wizard::{self, Wizard, WizardMessage};
 
+mod about;
 mod actions;
 mod compose;
 pub mod contacts;
@@ -44,7 +45,9 @@ mod roles;
 mod search;
 pub mod signatures;
 pub mod spell;
+mod system;
 mod threads;
+pub use about::{AboutMsg, AboutState, AboutTab};
 pub use actions::{
     ActionMsg, Applied, CANCEL, CONFIRM_DELETE, CONFIRM_MOVE, Confirm, DragMsg, FolderForm,
     FolderVerb, Origin, TOAST_SECS, Toast, UNDO, shortcut_of,
@@ -57,6 +60,7 @@ pub use roles::{AssignForm, RoleMsg};
 pub use search::{
     ALL_ACCOUNTS, AccountChoice, PERIODS, Period, SCOPES, Scope, SearchMsg, SearchState,
 };
+pub use system::{AfterStop, Shown, SystemMsg};
 pub use threads::ThreadMsg;
 
 /// Welche Art Fenster eine Fenster-ID ist.
@@ -70,6 +74,8 @@ pub enum WindowKind {
     Mail,
     /// Verfassen (Zustand in `Franko::composers`).
     Compose,
+    /// Über Franko (M14).
+    About,
 }
 
 /// Wo eine Mail angezeigt wird.
@@ -132,6 +138,12 @@ pub enum Message {
     WindowOpened(window::Id, WindowKind),
     WindowClosed(window::Id),
     OpenSettings,
+    /// Einstellungen und Desktop-Integration aus M14.
+    System(SystemMsg),
+    /// Fenster „Über Franko“.
+    About(AboutMsg),
+    /// Anwenderhilfe zu einem Thema im Browser öffnen.
+    Help(crate::help::Topic),
     ColorSchemeSelected(ColorScheme),
     /// Einstellung „Sprache“ (wirkt sofort).
     LanguageSelected(franko_core::i18n::Language),
@@ -410,6 +422,28 @@ pub struct Franko {
     outbox_busy: BTreeSet<AccountId>,
     /// Reihenfolge der lokalen Entwurfs-Schreibvorgänge.
     draft_writes: compose::DraftWrites,
+    /// Desktop-Integration (Infobereich, Benachrichtigungen): nur in der echten App, nicht in
+    /// Tests und bei der Startzeit-Messung.
+    desktop: bool,
+    tray: Option<crate::desktop::Tray>,
+    /// Meldet das System einen Infobereich? (Linux: StatusNotifierWatcher)
+    tray_available: bool,
+    /// Hauptfenster in den Infobereich minimiert.
+    main_hidden: bool,
+    /// Wasserlinien für Benachrichtigungen je Posteingang.
+    notify_marks: franko_core::notify::Watermarks<FolderId>,
+    /// Gezeigte Benachrichtigungen dieser Sitzung (zuletzt höchstens 50).
+    pub notices: Vec<Shown>,
+    /// Befehl, dessen Kürzel gerade aufgenommen wird (Einstellungen → Tastenkürzel).
+    capture: Option<franko_core::keys::Command>,
+    /// Konten, deren Cache gerade geleert wird.
+    clearing: Vec<AccountId>,
+    /// Was nach dem Anhalten einer Engine geschieht.
+    after_stop: HashMap<AccountId, AfterStop>,
+    /// Speicherorte (Einstellungen → Erweitert).
+    locations: Vec<(&'static str, PathBuf)>,
+    /// Fenster „Über Franko“.
+    pub about: AboutState,
     /// Geplanter nächster Versuch.
     outbox_wake: Option<i64>,
     /// Die Liste zeigt den Postausgang.
@@ -426,6 +460,8 @@ impl Franko {
         let palettes = Palettes::from_tokens(&config.tokens)?;
         let themes = (palettes.light.iced_theme(), palettes.dark.iced_theme());
         let settings_keys = config.settings.keys.clone();
+        let desktop = matches!(config.cache, CacheLocation::Disk { .. }) && !config.startup_probe;
+        let locations = system::locations(config.settings_path.as_deref(), &config.cache);
         franko_core::i18n::set(
             config
                 .settings
@@ -518,6 +554,17 @@ impl Franko {
             outbox: Vec::new(),
             outbox_busy: BTreeSet::new(),
             draft_writes: compose::DraftWrites::default(),
+            desktop,
+            tray: None,
+            tray_available: true,
+            main_hidden: false,
+            notify_marks: franko_core::notify::Watermarks::default(),
+            notices: Vec::new(),
+            capture: None,
+            clearing: Vec::new(),
+            after_stop: HashMap::new(),
+            locations,
+            about: AboutState::default(),
             outbox_wake: None,
             show_outbox: false,
         })
@@ -627,6 +674,8 @@ impl Franko {
             WindowCmd::Close => {
                 if self.composers.contains_key(&id) {
                     self.compose_update(id, ComposeMsg::CloseRequested)
+                } else if self.windows.get(&id) == Some(&WindowKind::Main) {
+                    self.close_main(id)
                 } else {
                     window::close(id)
                 }
@@ -690,6 +739,7 @@ impl Franko {
             Message::WindowOpened(id, kind) => {
                 self.windows.insert(id, kind);
                 if kind == WindowKind::Main {
+                    self.start_tray();
                     window::scale_factor(id).map(Message::ScaleFactor)
                 } else {
                     Task::none()
@@ -772,6 +822,7 @@ impl Franko {
                     Ok(folders) => {
                         self.folders.insert(account.clone(), folders);
                         self.index_folders();
+                        self.refresh_tray();
                     }
                     Err(e) => tracing::error!(error = %e, "Ordner nicht gelesen"),
                 }
@@ -1118,10 +1169,15 @@ impl Franko {
             Message::CloseRequested(window) => {
                 if self.composers.contains_key(&window) {
                     self.compose_update(window, ComposeMsg::CloseRequested)
+                } else if self.windows.get(&window) == Some(&WindowKind::Main) {
+                    self.close_main(window)
                 } else {
                     Task::none()
                 }
             }
+            Message::System(msg) => self.system_update(msg),
+            Message::About(msg) => self.about_update(msg),
+            Message::Help(topic) => self.open_help(topic),
             Message::FileDropped(window, path) => {
                 if self.composers.contains_key(&window) {
                     self.compose_update(window, ComposeMsg::Files(vec![path]))
@@ -1897,6 +1953,15 @@ impl Franko {
     // Tastatur
 
     fn key(&mut self, window: window::Id, key: Key, modifiers: Modifiers) -> Task<Message> {
+        if let Some(command) = self.capture
+            && self.windows.get(&window) == Some(&WindowKind::Settings)
+        {
+            self.capture_key(command, &key, modifiers);
+            return Task::none();
+        }
+        if key.as_ref() == Key::Named(Named::F1) {
+            return self.open_help(self.help_topic(window));
+        }
         if modifiers.command() && !modifiers.shift() && key.as_ref() == Key::Character(",") {
             return self.update(Message::OpenSettings);
         }
@@ -2214,7 +2279,12 @@ impl Franko {
             .accounts
             .iter()
             .map(|a| a.id.clone())
-            .filter(|id| !self.engines.contains_key(id) && !self.starting.contains(id))
+            .filter(|id| {
+                !self.engines.contains_key(id)
+                    && !self.starting.contains(id)
+                    && !self.clearing.contains(id)
+                    && !self.after_stop.contains_key(id)
+            })
             .collect();
         Task::batch(ids.into_iter().map(|id| {
             self.starting.insert(id.clone());
@@ -2264,7 +2334,10 @@ impl Franko {
             }
             SyncUpdate::Stopped => {
                 self.engines.remove(&account);
-                Task::none()
+                match self.after_stop.remove(&account) {
+                    Some(then) => self.engine_stopped(account, then),
+                    None => Task::none(),
+                }
             }
             SyncUpdate::Event(event) => {
                 if matches!(
@@ -2314,7 +2387,11 @@ impl Franko {
                         };
                     }
                     Event::FolderSynced(folder) => {
-                        let mut tasks = vec![self.load_folders(account), self.start_indexing()];
+                        let mut tasks = vec![
+                            self.check_new_mail(&account, folder),
+                            self.load_folders(account),
+                            self.start_indexing(),
+                        ];
                         if self.list.folders.contains(&folder) || self.list.own.contains(&folder) {
                             tasks.push(self.reload_list(false));
                         }
@@ -2485,6 +2562,7 @@ impl Franko {
                 None => iced::widget::space().into(),
             },
             Some(WindowKind::Mail) => self.mail_window_view(window),
+            Some(WindowKind::About) => ui::about_window::view(self.ui(), &self.about),
             // Verfassen-Fenster nach dem Senden (schließt gleich).
             Some(WindowKind::Compose) => iced::widget::space().into(),
             // Fenster, deren Öffnen noch nicht gemeldet ist, sind das Hauptfenster.
@@ -2582,6 +2660,14 @@ impl Franko {
     /// Was die Einstellungsseite „Sonderordner“ des gewählten Kontos braucht.
     fn roles_context(&self) -> ui::roles_page::Context<'_> {
         let base = ui::roles_page::Context {
+            system: ui::system_pages::Context {
+                tray: self
+                    .desktop
+                    .then_some(self.tray_available && self.tray.is_some()),
+                capture: self.capture,
+                locations: &self.locations,
+                clearing: &self.clearing,
+            },
             contacts: Some(&self.contacts),
             signatures: Some(&self.signature_editor),
             spell_languages: &self.spell.languages,
@@ -2678,6 +2764,7 @@ impl Franko {
             Some(WindowKind::Settings) => tr("Einstellungen – Franko").to_owned(),
             Some(WindowKind::AccountWizard) => tr("Konto hinzufügen – Franko").to_owned(),
             Some(WindowKind::Passwords) => tr("Passwort – Franko").to_owned(),
+            Some(WindowKind::About) => tr("Über Franko").to_owned(),
             Some(WindowKind::Mail) => {
                 let subject = self
                     .mail_windows
@@ -2720,6 +2807,12 @@ impl Franko {
         ];
         if !self.first_frame_seen {
             subs.push(window::frames().map(|_| Message::Frame));
+        }
+        if self.desktop {
+            subs.push(
+                Subscription::run(crate::desktop::events)
+                    .map(|e| Message::System(SystemMsg::Desktop(e))),
+            );
         }
         if self.drag.pressed().is_some() {
             subs.push(iced::event::listen_with(pointer_event));
@@ -2852,6 +2945,8 @@ fn main_window_settings() -> window::Settings {
     window::Settings {
         size: Size::new(1440.0, 900.0),
         min_size: Some(Size::new(960.0, 560.0)),
+        // Schließen entscheidet `close_main`: beenden oder in den Infobereich.
+        exit_on_close_request: false,
         ..window::Settings::default()
     }
 }
