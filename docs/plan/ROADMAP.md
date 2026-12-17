@@ -45,7 +45,7 @@ flowchart LR
 | [M12](meilensteine/M12-smime-openpgp.md) | S/MIME & OpenPGP | Signaturen prüfen, entschlüsseln, signieren, verschlüsseln, Schlüssel verwalten | offen |
 | [M13](meilensteine/M13-einrichten-komfort.md) | Einrichten-Komfort | Autodiscovery, OAuth2, Client-Zertifikate | offen |
 | [M14](meilensteine/M14-desktop-einstellungen.md) | Desktop & Einstellungen | Layout-Varianten, Benachrichtigungen, Tray, vollständige Einstellungen, About mit Lizenzen, Hilfe-Menü | fertig (offen: Tastatur in Menüs, Prüfung Windows/macOS) |
-| [M15](meilensteine/M15-release.md) | Release 1.0 | Pakete für winget, AUR, AppImage, macOS; Zielwerte erreicht; Hilfe vollständig | offen |
+| [M15](meilensteine/M15-release.md) | Release 1.0 | Pakete für winget, AUR, AppImage, macOS; Zielwerte erreicht; Hilfe vollständig | in Arbeit (Release-Workflow und Pakete vorbereitet, noch nie gelaufen) |
 
 Status-Werte: offen · in Arbeit · fertig. Die Status-Spalte pflegt Claude Code beim Start und bei der Abnahme eines Meilensteins.
 

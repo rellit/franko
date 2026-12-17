@@ -21,3 +21,4 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0015](0015-kontakte.md) | Kontakte: kleines Adressbuch als vCard, Adressbücher des Systems (Linux, später macOS) | angenommen / Systemadressbücher vorgeschlagen |
 | [0016](0016-autodiscovery-oauth2.md) | Autodiscovery mit hickory-resolver und roxmltree, OAuth2 (PKCE, Loopback) ohne `oauth2`-Crate | angenommen |
 | [0018](0018-infobereich-und-benachrichtigungen.md) | Infobereich und Benachrichtigungen: eigenes D-Bus unter Linux, `tray-icon`/`notify-rust` unter Windows und macOS | angenommen |
+| [0019](0019-pakete-und-release.md) | Pakete und Release: WiX 5 ohne WixUI, appimagetool, hdiutil; Dateinamen und Kennungen | vorgeschlagen – offen: Lizenz der AppImage-Laufzeit (libfuse, LGPL), mailto-Handler |

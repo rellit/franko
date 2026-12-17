@@ -15,6 +15,7 @@ Franko ist ein schlanker, aber vollständiger **IMAP-Mailclient** für Windows, 
 | Architekturentscheidungen | `docs/adr/` | Jede neue Grundsatzentscheidung als ADR |
 | Anwenderhilfe (GitHub Pages) | `site/src/content/docs/` (Deutsch), `…/docs/en/` (Englisch) | Muss zum Verhalten der App passen |
 | Lizenz-Policy | `deny.toml`, `about.toml`, Abschnitt „Lizenzen“ im Konzept | Harte Regel |
+| Release und Pakete | `docs/plan/RELEASE.md`, `packaging/`, `.github/workflows/release.yml`, ADR 0019 | Ablauf und Werkzeuge |
 
 Bei Widersprüchen gilt: Entscheidungstabelle im Konzept > Konzepttext > Meilenstein-Datei > Mockup. Unklar oder nicht geregelt → nachfragen bzw. ADR-Entwurf mit Optionen vorlegen, nicht still entscheiden.
 
@@ -86,6 +87,7 @@ cargo test --workspace                      # Unit- und Headless-UI-Tests
 cargo test --workspace -- --ignored         # Integrationstests (Docker-Testumgebung, siehe TESTSTRATEGIE)
 cargo deny check                            # Lizenzen, Advisories, Quellen
 cargo xtask licenses                        # deny (Lizenzen) + cargo about → target/licenses.html
+cargo xtask icons                           # Programmsymbole packaging/icons/ aus docs/design/logo.svg
 cargo run -p franko-app                     # Binary heißt `franko`
 
 cd site && npm ci && npm run dev            # Anwenderhilfe lokal
