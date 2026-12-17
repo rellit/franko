@@ -10,6 +10,10 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
 
+## [0.9.1] - 2026-12-17
+
+Kleine Verbesserungen an Einstellungsfenster und Aktionsleiste.
+
 ### Hinzugefügt
 
 - **Hilfe** und **Über Franko** auch in den Einstellungen: unten in der Navigation, unter den Konten.
