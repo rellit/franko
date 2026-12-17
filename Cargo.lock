@@ -7829,6 +7829,7 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "resvg",
  "serde_json",
 ]
 

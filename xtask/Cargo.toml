@@ -10,6 +10,10 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 serde_json.workspace = true
+# Programmsymbole aus dem Logo rechnen (`cargo xtask icons`): resvg/usvg Apache-2.0 OR MIT,
+# tiny-skia BSD-3-Clause. Ohne Standard-Features (keine Schriften, keine Rasterbilder); dieselbe
+# Version, die Iced schon mitbringt.
+resvg = { version = "0.45", default-features = false }
 
 [lints]
 workspace = true
