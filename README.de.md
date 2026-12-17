@@ -16,7 +16,7 @@ Ein schlanker, schneller und vollständiger IMAP-Mailclient für Windows, Linux 
 
 ![Franko Hauptfenster](docs/design/screens/franko-hauptfenster-hell.png)
 
-> **Stand:** in Entwicklung (Meilensteine siehe Roadmap). Noch nichts zum Herunterladen.
+> **Stand:** Version 1.0 wird vorbereitet (Meilenstein M15; S/MIME, OpenPGP und OAuth2 werden noch fertiggestellt). Noch nichts zum Herunterladen: Der Release-Workflow baut die Pakete – Windows-MSI (auch über winget), Linux-AppImage, `.tar.gz` und AUR `franko-bin`, macOS-`.dmg` –, sobald `v1.0.0` getaggt ist. Bis dahin [aus dem Quellcode bauen](#bauen). Änderungen: [CHANGELOG.md](CHANGELOG.md).
 
 ## Warum „Franko“?
 
@@ -52,7 +52,7 @@ Kein Kalender, kein Adressbuch, keine Aufgaben, keine Plugins – nur Mail. Exch
 
 ## Bauen
 
-Voraussetzungen: Rust 1.88 oder neuer. Unter Linux zusätzlich die Entwicklungspakete für Wayland/X11, xkbcommon, D-Bus und fontconfig, z. B. unter Debian/Ubuntu:
+Voraussetzungen: Rust 1.98 oder neuer. Unter Linux zusätzlich die Entwicklungspakete für Wayland/X11, xkbcommon, D-Bus und fontconfig, z. B. unter Debian/Ubuntu:
 
 ```sh
 sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev libdbus-1-dev libfontconfig1-dev
@@ -63,6 +63,7 @@ cargo run -p franko-app                 # Franko starten (Debug-Build)
 cargo run --release -p franko-app       # Release-Build
 cargo test --workspace                  # Unit- und Headless-UI-Tests
 cargo xtask licenses                    # Lizenzprüfung + target/licenses.html
+cargo xtask icons                       # Programmsymbole in packaging/icons/ aus docs/design/logo.svg
 ```
 
 Umgebungsvariablen: `FRANKO_PROFILE_DIR` legt Einstellungen, Daten und Cache unter einen Ordner (praktisch zum Testen); `FRANKO_LOG` setzt die Ausführlichkeit des Protokolls (z. B. `debug`). Die Protokolldatei liegt im Datenverzeichnis unter `logs/`.

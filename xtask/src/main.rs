@@ -7,6 +7,10 @@
 //!   (CI).
 //! - `release <name>` – baut Franko im Release-Profil und legt die Binary als
 //!   `releases/<name>` ab (lokale Meilenstein-Releases, z. B. `franko-M14`).
+//! - `icons` – rechnet die Programmsymbole der Pakete (`packaging/icons/`: PNG für Linux,
+//!   `.ico` für Windows, `.icns` für macOS) aus dem Logo `docs/design/logo.svg`.
+
+mod icons;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -27,9 +31,12 @@ fn main() -> anyhow::Result<()> {
             Some(name) => release(name),
             None => bail!("Name fehlt: cargo xtask release franko-M14"),
         },
+        "icons" => icons::icons(&workspace_root()),
         _ => {
             eprintln!(
-                "Aufgaben:\n  licenses [--check]   Lizenzliste erzeugen (target/licenses.html, {EMBEDDED})\n  release <name>       Release bauen, Binary nach releases/<name>"
+                "Aufgaben:\n  licenses [--check]   Lizenzliste erzeugen (target/licenses.html, {EMBEDDED})\n  release <name>       Release bauen, Binary nach releases/<name>\n  icons                Programmsymbole aus {} nach {}/",
+                icons::LOGO,
+                icons::OUT
             );
             bail!("unbekannte Aufgabe „{task}“")
         }

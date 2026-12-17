@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  AppStream-Beschreibung von Franko (Softwarezentren, AppImage, später Flatpak). Kennung nach der
+  Domain franko-mail.org; der Bindestrich wird zum Unterstrich, wie AppStream es verlangt.
+  Prüfen: appstreamcli validate packaging/linux/org.franko_mail.Franko.metainfo.xml
+  Bei jedem Release einen <release>-Eintrag oben in <releases> ergänzen (Version und Datum wie
+  im CHANGELOG.md).
+-->
+<component type="desktop-application">
+  <id>org.franko_mail.Franko</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Franko</name>
+  <summary>Lean, fast IMAP mail client</summary>
+  <summary xml:lang="de">Schlanker, schneller IMAP-Mailclient</summary>
+
+  <developer id="org.franko_mail">
+    <name>rellit</name>
+  </developer>
+
+  <description>
+    <p>
+      Franko is a lean, fast and complete IMAP mail client. Remote content is blocked by default;
+      there is no account, no tracking and no advertising.
+    </p>
+    <p xml:lang="de">
+      Franko ist ein schlanker, schneller und vollständiger IMAP-Mailclient. Externe Inhalte sind
+      standardmäßig gesperrt; es gibt kein Konto, kein Tracking und keine Werbung.
+    </p>
+    <ul>
+      <li>Every common login method: TLS, STARTTLS, SCRAM, OAuth2, client certificates</li>
+      <li xml:lang="de">Alle üblichen Anmeldeverfahren: TLS, STARTTLS, SCRAM, OAuth2, Client-Zertifikate</li>
+      <li>Special folders that work with several clients, unified inbox, threads</li>
+      <li xml:lang="de">Sonderordner, die mehrere Programme verstehen, gemeinsamer Posteingang, Konversationen</li>
+      <li>One toolbar with your own move buttons, keyboard shortcuts and undo</li>
+      <li xml:lang="de">Eine Leiste mit eigenen Verschiebe-Knöpfen, Tastenkürzeln und Rückgängig</li>
+      <li>Plain text or Markdown, signatures per identity, spell checking</li>
+      <li xml:lang="de">Text oder Markdown, Signaturen je Identität, Rechtschreibprüfung</li>
+      <li>S/MIME and OpenPGP</li>
+      <li xml:lang="de">S/MIME und OpenPGP</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">franko.desktop</launchable>
+  <provides>
+    <binary>franko</binary>
+  </provides>
+
+  <url type="homepage">https://franko-mail.org/</url>
+  <url type="help">https://franko-mail.org/en/</url>
+  <url type="bugtracker">https://github.com/rellit/franko/issues</url>
+  <url type="vcs-browser">https://github.com/rellit/franko</url>
+
+  <keywords>
+    <keyword>mail</keyword>
+    <keyword>email</keyword>
+    <keyword>IMAP</keyword>
+    <keyword xml:lang="de">E-Mail</keyword>
+  </keywords>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Main window with folders, list and preview</caption>
+      <caption xml:lang="de">Hauptfenster mit Ordnern, Liste und Vorschau</caption>
+      <image>https://raw.githubusercontent.com/rellit/franko/main/site/src/assets/screens/en/franko-hauptfenster-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Dark theme</caption>
+      <caption xml:lang="de">Dunkles Erscheinungsbild</caption>
+      <image>https://raw.githubusercontent.com/rellit/franko/main/site/src/assets/screens/en/franko-hauptfenster-dark.png</image>
+    </screenshot>
+  </screenshots>
+
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+
+  <releases>
+  </releases>
+</component>

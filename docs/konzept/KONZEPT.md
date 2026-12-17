@@ -453,7 +453,7 @@ Die Lizenzangaben sind Stand der Recherche; maßgeblich ist der automatische Che
 
 ### Plattformen und Auslieferung
 
-Windows, Linux und macOS aus einem Code-Stand, gebaut in GitHub Actions. Auslieferung wie bei Strax: winget, AUR und AppImage; für macOS vorerst ein unsigniertes `.dmg`. macOS warnt beim ersten Start; Signatur und Notarisierung folgen später mit einem Apple-Developer-Account.
+Windows, Linux und macOS aus einem Code-Stand, gebaut in GitHub Actions. Auslieferung wie bei Strax: winget, AUR und AppImage; für macOS vorerst ein unsigniertes `.dmg`. macOS warnt beim ersten Start; Signatur und Notarisierung folgen später mit einem Apple-Developer-Account. Werkzeuge, Dateinamen und Kennungen: [ADR 0019](../adr/0019-pakete-und-release.md); Ablauf eines Releases: [`docs/plan/RELEASE.md`](../plan/RELEASE.md); gemessene Zielwerte: [`docs/plan/LEISTUNG.md`](../plan/LEISTUNG.md).
 
 ### Zielwerte (Vorschlag)
 

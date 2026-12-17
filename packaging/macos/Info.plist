@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Info.plist von Franko.app. packaging/macos/package.sh ersetzt @VERSION@ und @BUNDLE_VERSION@.
+
+  Kennung org.franko-mail.Franko nach der Domain (AppStream schreibt sie mit Unterstrich, macOS
+  erlaubt nur Bindestriche). Kein CFBundleURLTypes für mailto: – ob Franko sich als Mailprogramm
+  anbietet, ist noch nicht entschieden (docs/plan/meilensteine/M15-release.md).
+  CFBundleLocalizations: Systemdialoge (Dateiauswahl) erscheinen auf Deutsch oder Englisch wie
+  die Oberfläche (ADR 0013).
+-->
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>de</string>
+        <string>en</string>
+    </array>
+    <key>CFBundleDisplayName</key>
+    <string>Franko</string>
+    <key>CFBundleExecutable</key>
+    <string>franko</string>
+    <key>CFBundleIconFile</key>
+    <string>franko.icns</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.franko-mail.Franko</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Franko</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@BUNDLE_VERSION@</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>MIT License</string>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+</dict>
+</plist>
