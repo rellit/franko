@@ -6,20 +6,21 @@
     Version     Produktversion, nur Zahlen (1.0.0 auch für 1.0.0-rc.1)
     StageDir    Ordner mit franko.exe, LICENSE.txt und THIRD-PARTY-LICENSES.html
     IconFile    packaging\icons\franko.ico
-    LicenseRtf  LICENSE als RTF für die Lizenzseite
 
   Installiert für alle Benutzer nach „Program Files\Franko“ mit Eintrag im Startmenü. Franko
   meldet sich bewusst nicht als Programm für mailto:-Links an (offene Entscheidung, siehe
   docs/plan/meilensteine/M15-release.md) und legt nichts in den PATH.
 
+  Ohne Dialoge der WiX-Erweiterung WixUI (nur Fortschrittsanzeige von Windows Installer): Deren
+  Bilder und die Custom Action „Lizenz drucken“ stehen unter MS-RL und würden ins MSI eingebettet.
+  So enthält das MSI nur Franko selbst; WiX (MS-RL) bleibt reines Bauwerkzeug. Version 5.0.2
+  fest, weil WiX ab Version 6 die Zustimmung zur EULA der „Open Source Maintenance Fee“ verlangt
+  (ADR 0019).
+
   Der UpgradeCode verbindet alle Versionen (x64 und arm64): Jedes neue MSI ersetzt das
   installierte, auch über winget. Nie ändern.
-
-  WiX Toolset 5 steht unter MS-RL und ist nur Bauwerkzeug; Version 6 verlangt die Zustimmung
-  zur „Open Source Maintenance Fee“-EULA, daher fest 5.0.2 (ADR 0019).
 -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
 
   <Package Name="Franko"
            Manufacturer="rellit"
@@ -37,9 +38,9 @@
     <Property Id="ARPURLINFOABOUT" Value="https://franko-mail.org/" />
     <Property Id="ARPHELPLINK" Value="https://github.com/rellit/franko/issues" />
 
-    <!-- WixUI_Minimal setzt ARPNOMODIFY selbst: „Apps“ bietet kein „Ändern“ an. -->
-    <ui:WixUI Id="WixUI_Minimal" />
-    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <!-- Nichts zu ändern oder zu reparieren: „Apps“ bietet nur „Deinstallieren“ an. -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Franko">

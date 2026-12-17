@@ -204,11 +204,10 @@ jobs:
           FRANKO_BUILD_TAG: ${{ needs.prepare.outputs.build_tag }}
         run: cargo build --release --locked -p franko-app --target ${{ matrix.target }}
       - name: WiX Toolset
-        # Version 5 steht nur unter MS-RL und ist reines Bauwerkzeug. Ab Version 6 verlangt WiX
-        # die Zustimmung zur EULA der „Open Source Maintenance Fee“ (ADR 0019).
-        run: |
-          dotnet tool install --global wix --version 5.0.2
-          wix extension add --global WixToolset.UI.wixext/5.0.2
+        # Version 5 steht nur unter MS-RL und ist reines Bauwerkzeug (ohne Erweiterungen, damit
+        # nichts davon ins MSI kommt). Ab Version 6 verlangt WiX die Zustimmung zur EULA der
+        # „Open Source Maintenance Fee“ (ADR 0019).
+        run: dotnet tool install --global wix --version 5.0.2
       - name: ZIP und MSI
         run: packaging/windows/package.sh target/${{ matrix.target }}/release/franko.exe ${{ matrix.arch }} common/THIRD-PARTY-LICENSES.html dist
       - uses: actions/upload-artifact@v4

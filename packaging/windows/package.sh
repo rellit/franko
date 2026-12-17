@@ -11,7 +11,7 @@
 #   OUT       Zielordner
 #
 # Ergebnis: OUT/franko-VERSION-windows-ARCH.zip und OUT/franko-VERSION-windows-ARCH.msi.
-# Braucht 7-Zip und das WiX Toolset 5 (`wix` mit WixToolset.UI.wixext) im PATH.
+# Braucht 7-Zip und das WiX Toolset 5 (`wix`, ohne Erweiterungen) im PATH.
 #
 # Beide enthalten denselben Ordner:
 #
@@ -47,23 +47,15 @@ cp "$licenses" "$root/THIRD-PARTY-LICENSES.html"
 (cd "$work" && 7z a -tzip -mx=9 -bd "$name.zip" "$name" > /dev/null)
 mv "$work/$name.zip" "$out/"
 
-# MSI. Die Lizenzseite des Installers will RTF.
-rtf="$work/license.rtf"
-{
-    printf '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\fswiss Segoe UI;}}\\f0\\fs18\n'
-    sed -e 's/\\/\\\\/g' -e 's/{/\\{/g' -e 's/}/\\}/g' -e 's/$/\\par/' LICENSE
-    printf '}\n'
-} > "$rtf"
+# MSI.
 # WiX ist ein Windows-Programm und bekommt Windows-Pfade.
 windows_path() { cygpath --windows --absolute "$1"; }
 msi="$work/$name.msi"
 wix build packaging/windows/franko.wxs \
     -arch "$msi_arch" \
-    -ext WixToolset.UI.wixext \
     -d Version="${VERSION%%-*}" \
     -d StageDir="$(windows_path "$root")" \
     -d IconFile="$(windows_path packaging/icons/franko.ico)" \
-    -d LicenseRtf="$(windows_path "$rtf")" \
     -o "$(windows_path "$msi")"
 # Die ICE-Prüfungen von Windows Installer.
 wix msi validate "$(windows_path "$msi")"
