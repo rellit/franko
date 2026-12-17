@@ -12,6 +12,7 @@
 //! nur [`Stream::upgrade`].
 
 mod cert;
+pub mod client_cert;
 pub mod http;
 mod stream;
 #[cfg(any(test, feature = "testing"))]
@@ -28,6 +29,7 @@ use rustls::{DigitallySignedStruct, SignatureScheme};
 use tokio::net::TcpStream;
 
 pub use cert::{CertInfo, CertProblem, fingerprint};
+pub use client_cert::{ClientCertError, ClientIdentity, random_passphrase};
 pub use stream::Stream;
 
 /// Zeitlimits je Schritt.
@@ -49,13 +51,15 @@ impl Default for Timeouts {
     }
 }
 
-/// Wem vertraut wird.
+/// TLS-Einstellungen eines Zugangs: wem vertraut wird und womit sich Franko ausweist.
 #[derive(Debug, Clone, Default)]
 pub struct Trust {
     /// Für dieses Konto ausdrücklich vertraute Zertifikate.
     pub pinned: Vec<CertFingerprint>,
     /// Zusätzliche Wurzelzertifikate (Tests mit der Test-CA; keine Oberfläche dafür).
     pub extra_roots: Vec<CertificateDer<'static>>,
+    /// Client-Zertifikat, falls der Server eins verlangt (M13). Laden: [`ClientIdentity::load`].
+    pub client: Option<ClientIdentity>,
 }
 
 /// Schritt, in dem eine Zeitüberschreitung auftrat.
@@ -104,11 +108,47 @@ pub enum NetError {
     Untrusted(Box<CertInfo>),
     #[error("{}", trf("Verbindung unterbrochen ({detail})", &[("detail", .0)]))]
     Io(String),
+    /// Der Server verlangt ein Client-Zertifikat, und es ist keins hinterlegt.
+    #[error(
+        "{}",
+        tr("Der Server verlangt ein Client-Zertifikat – in den Kontoeinstellungen hinterlegen")
+    )]
+    ClientCertRequired,
+    /// Der Server lehnt das gesendete Client-Zertifikat ab (unbekannter Aussteller, abgelaufen …).
+    #[error("{}", trf(
+        "Der Server hat das Client-Zertifikat abgelehnt ({detail})",
+        &[("detail", .0)]
+    ))]
+    ClientCertRejected(String),
 }
 
 impl NetError {
+    /// Ordnet einen Lese- oder Schreibfehler ein. Eine TLS-Warnung des Servers zum
+    /// Client-Zertifikat (unter TLS 1.3 erst nach dem Handshake) wird erkennbar.
     pub fn io(e: &std::io::Error) -> Self {
-        NetError::Io(e.kind().to_string())
+        e.get_ref()
+            .and_then(|inner| inner.downcast_ref::<rustls::Error>())
+            .and_then(client_cert_alert)
+            .unwrap_or_else(|| NetError::Io(e.kind().to_string()))
+    }
+}
+
+/// TLS-Warnungen, mit denen ein Server das Client-Zertifikat ablehnt.
+fn client_cert_alert(e: &rustls::Error) -> Option<NetError> {
+    use rustls::AlertDescription as A;
+    let rustls::Error::AlertReceived(alert) = e else {
+        return None;
+    };
+    match alert {
+        A::CertificateRequired => Some(NetError::ClientCertRequired),
+        A::BadCertificate
+        | A::UnsupportedCertificate
+        | A::CertificateRevoked
+        | A::CertificateExpired
+        | A::CertificateUnknown
+        | A::UnknownCA
+        | A::AccessDenied => Some(NetError::ClientCertRejected(format!("{alert:?}"))),
+        _ => None,
     }
 }
 
@@ -184,12 +224,15 @@ pub(crate) async fn tls_handshake(
         pinned: trust.pinned.clone(),
         rejected: rejected.clone(),
     };
-    let config = rustls::ClientConfig::builder_with_provider(provider)
+    let builder = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| NetError::Tls(e.to_string()))?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(verifier))
-        .with_no_client_auth();
+        .with_custom_certificate_verifier(Arc::new(verifier));
+    let config = match &trust.client {
+        Some(identity) => builder.with_client_cert_resolver(identity.resolver()),
+        None => builder.with_no_client_auth(),
+    };
     let name = ServerName::try_from(host.to_owned())
         .map_err(|_| NetError::Tls(trf("ungültiger Servername „{host}“", &[("host", &host)])))?;
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
@@ -200,7 +243,12 @@ pub(crate) async fn tls_handshake(
             let info = rejected.lock().ok().and_then(|mut slot| slot.take());
             match info {
                 Some(info) => Err(NetError::Untrusted(Box::new(info))),
-                None => Err(NetError::Tls(e.to_string())),
+                None => match NetError::io(&e) {
+                    cert @ (NetError::ClientCertRequired | NetError::ClientCertRejected(_)) => {
+                        Err(cert)
+                    }
+                    _ => Err(NetError::Tls(e.to_string())),
+                },
             }
         }
     }

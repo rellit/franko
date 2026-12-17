@@ -11,6 +11,11 @@
 //! - **Fehler:** Netzfehler führen zu „offline“ und einem neuen Versuch mit wachsender Pause.
 //!   Abgelehnte Anmeldung oder ein unbekanntes Zertifikat brauchen den Nutzer; die Engine wartet
 //!   dann auf einen Befehl.
+//! - **OAuth2 (M13):** Mit einer [`TokenSource`] holt die Engine vor jeder Anmeldung ein gültiges
+//!   Zugangs-Token (erneuert bei Bedarf) und versucht es nach einer Ablehnung genau einmal mit
+//!   einem frisch erneuerten. Ist keine Erneuerung möglich, meldet sie
+//!   [`Attention::AuthRejected`] mit dem Grund – die Oberfläche bietet dann die Anmeldung im
+//!   Browser an.
 //!
 //! Die Oberfläche bekommt [`Event`]s und liest selbst aus dem Cache.
 
@@ -24,6 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use franko_core::account::{Account, AccountId, SyncScope};
+use franko_core::credentials::{TokenError, TokenSource};
 use franko_core::secret::Secret;
 use franko_net::{CertInfo, NetError};
 use franko_store::{FolderId, Store, StoreError};
@@ -44,6 +50,9 @@ pub enum SyncError {
     Imap(#[from] ImapError),
     #[error(transparent)]
     Store(#[from] StoreError),
+    /// Kein OAuth2-Zugangs-Token (M13).
+    #[error(transparent)]
+    Token(#[from] TokenError),
 }
 
 /// Alles, was die Engine für ein Konto braucht.
@@ -51,7 +60,10 @@ pub enum SyncError {
 pub struct EngineConfig {
     pub account: AccountId,
     pub imap: ImapConfig,
+    /// Passwort, bei OAuth2 das zuletzt geholte Zugangs-Token.
     pub password: Secret,
+    /// Bei OAuth2: liefert vor jeder Anmeldung ein gültiges Token ([`EngineConfig::with_tokens`]).
+    pub tokens: Option<Arc<dyn TokenSource>>,
     pub store: Arc<Store>,
     pub scope: SyncScope,
     /// Pause nach einem Verbindungsfehler: erste und höchste.
@@ -68,12 +80,21 @@ impl EngineConfig {
             account: account.id.clone(),
             imap: ImapConfig::from_server(&account.imap),
             password,
+            tokens: None,
             store,
             scope: account.sync.clone(),
             retry: (Duration::from_secs(5), Duration::from_secs(300)),
             idle_restart: Duration::from_secs(25 * 60),
             keepalive: Duration::from_secs(10 * 60),
         }
+    }
+}
+
+impl EngineConfig {
+    /// OAuth2: Tokens kommen aus `tokens` statt aus dem Passwort.
+    pub fn with_tokens(mut self, tokens: Arc<dyn TokenSource>) -> Self {
+        self.tokens = Some(tokens);
+        self
     }
 }
 
@@ -244,6 +265,26 @@ pub(crate) async fn connect(
     Ok((s, caps))
 }
 
+/// Arbeitsverbindung aufbauen; bei OAuth2 vorher ein gültiges Token holen und nach einer
+/// Ablehnung einmal mit einem erneuerten versuchen.
+async fn login(cfg: &mut EngineConfig) -> Result<(Session, Caps), SyncError> {
+    let Some(tokens) = cfg.tokens.clone() else {
+        return Ok(connect(&cfg.imap, &cfg.password).await?);
+    };
+    cfg.password = tokens.access_token(false).await?;
+    match connect(&cfg.imap, &cfg.password).await {
+        Err(ImapError::AuthRejected(text)) => {
+            tracing::info!(konto = %cfg.account, "Token abgelehnt, erneuere es");
+            cfg.password = tokens.access_token(true).await?;
+            connect(&cfg.imap, &cfg.password).await.map_err(|e| {
+                tracing::debug!(%text, "auch das erneuerte Token wurde abgelehnt");
+                e.into()
+            })
+        }
+        other => Ok(other?),
+    }
+}
+
 fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -313,6 +354,13 @@ pub async fn run(
             Err(SyncError::Imap(ImapError::AuthRejected(text))) => {
                 tracing::warn!(konto = %cfg.account, "Anmeldung abgelehnt, warte auf den Nutzer");
                 let _ = events.send(Event::NeedsAttention(Attention::AuthRejected(text)));
+                None
+            }
+            Err(SyncError::Token(e)) if e.needs_user() => {
+                tracing::warn!(konto = %cfg.account, "OAuth2-Freigabe ungültig, warte auf den Nutzer");
+                let _ = events.send(Event::NeedsAttention(Attention::AuthRejected(
+                    e.to_string(),
+                )));
                 None
             }
             Err(SyncError::Imap(ImapError::Net(NetError::Untrusted(info)))) => {
@@ -398,7 +446,7 @@ async fn online(
     delay: &mut Duration,
 ) -> Result<(), SyncError> {
     let store = cfg.store.clone();
-    let (mut work, caps) = connect(&cfg.imap, &cfg.password).await?;
+    let (mut work, caps) = login(cfg).await?;
     tracing::info!(
         konto = %cfg.account,
         qresync = caps.qresync,

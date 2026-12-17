@@ -26,6 +26,14 @@ Du hast STARTTLS gewählt, aber der Server unterstützt es nicht. Franko bricht 
 - Muss IMAP-Zugriff erst in den Einstellungen des Anbieters freigeschaltet werden? Bei manchen Anbietern ist er anfangs aus.
 - Hast du das Passwort kürzlich geändert? Lehnt der Server die Anmeldung im laufenden Betrieb ab, steht in der Ordnerleiste unter dem Konto **Anmeldung abgelehnt** mit dem Knopf **Passwort eingeben**. Gib dort das aktuelle Passwort ein; Franko speichert es im Schlüsselbund und verbindet sich sofort neu. Bis dahin versucht Franko es nicht weiter, damit der Server dein Konto nicht wegen zu vieler Fehlversuche sperrt.
 
+### „Anmeldung im Browser nötig“
+
+Das Konto meldet sich per [OAuth2](../../erste-schritte/konto-einrichten/#anmeldung-im-browser-oauth2) an, und die Freigabe ist abgelaufen oder wurde beim Anbieter widerrufen. Klicke unter dem Konto auf **Neu anmelden …** und im Assistenten auf **Im Browser anmelden**, dann auf **Fertig**.
+
+### „Zugangsdaten nicht lesbar“
+
+Franko konnte Passwort, Token oder Client-Zertifikat nicht laden – meist ist der Schlüsselbund gesperrt, oder die Zertifikatsdatei wurde verschoben oder gelöscht. Der Grund steht in der Statusleiste. Entsperre den Schlüsselbund bzw. wähle über **Server ändern …** auf der Kontoseite die Zertifikatsdatei neu aus.
+
 ### Zertifikatswarnung
 
 Siehe [Zertifikatswarnungen](../../sicherheit/anmeldung-und-zertifikate/#zertifikatswarnungen). Taucht die Warnung plötzlich bei einem Server auf, der bisher funktioniert hat, und du findest keine Erklärung (etwa ein angekündigter Zertifikatswechsel), dann klicke auf **Abbrechen** und frag deinen Anbieter.

@@ -275,3 +275,6 @@ Doppelt belegt mit: {commands}
 
 Wird geleert …
 = Clearing …
+
+Cache aller Konten leeren
+= Clear cache of all accounts

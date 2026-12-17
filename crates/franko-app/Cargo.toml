@@ -17,6 +17,7 @@ path = "src/main.rs"
 sys-locale.workspace = true
 franko-core.workspace = true
 franko-net.workspace = true
+franko-discovery.workspace = true
 franko-imap.workspace = true
 franko-smtp.workspace = true
 franko-secrets.workspace = true

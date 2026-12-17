@@ -3,6 +3,10 @@
 //! Alles hier ist reine Logik ohne Netz: Die Transportschicht (IMAP `AUTHENTICATE`, SMTP `AUTH`)
 //! reicht Server-Nachrichten herein und schickt die Antworten hinaus; Base64 macht der Transport.
 //! Zufall (Client-Nonce) und Channel-Binding-Daten liefert der Aufrufer.
+//!
+//! M13: `OAUTHBEARER` (RFC 7628) und `XOAUTH2` (Google/Microsoft) mit einem OAuth2-Zugangs-Token
+//! statt des Passworts, `EXTERNAL` (RFC 4422, Anhang A) mit dem Client-Zertifikat der
+//! TLS-Verbindung.
 
 use std::fmt;
 
@@ -28,6 +32,12 @@ pub enum Mechanism {
     /// IMAP-Befehl `LOGIN user pass` – kein SASL.
     ImapLogin,
     CramMd5,
+    /// OAuth2-Token nach RFC 7628.
+    OAuthBearer,
+    /// OAuth2-Token im älteren Format von Google und Microsoft.
+    XOAuth2,
+    /// Anmeldung über das Client-Zertifikat der TLS-Verbindung.
+    External,
 }
 
 impl Mechanism {
@@ -42,12 +52,18 @@ impl Mechanism {
             Mechanism::Login => "LOGIN",
             Mechanism::ImapLogin => "IMAP-LOGIN",
             Mechanism::CramMd5 => "CRAM-MD5",
+            Mechanism::OAuthBearer => "OAUTHBEARER",
+            Mechanism::XOAuth2 => "XOAUTH2",
+            Mechanism::External => "EXTERNAL",
         }
     }
 
+    /// Fest eingestelltes Verfahren; `None` für „Automatisch“ und OAuth2 (dort entscheidet das
+    /// Angebot des Servers).
     fn from_choice(choice: AuthMethod) -> Option<Self> {
         Some(match choice {
-            AuthMethod::Automatic => return None,
+            AuthMethod::Automatic | AuthMethod::OAuth2 => return None,
+            AuthMethod::External => Mechanism::External,
             AuthMethod::ScramSha256Plus => Mechanism::ScramSha256Plus,
             AuthMethod::ScramSha256 => Mechanism::ScramSha256,
             AuthMethod::ScramSha1Plus => Mechanism::ScramSha1Plus,
@@ -63,12 +79,22 @@ impl Mechanism {
         matches!(self, Mechanism::ScramSha256Plus | Mechanism::ScramSha1Plus)
     }
 
-    /// Verfahren, bei denen das Passwort selbst über die Leitung geht.
+    /// Verfahren, bei denen das Passwort selbst (oder ein Token, das wie eins wirkt) über die
+    /// Leitung geht.
     fn sends_cleartext_password(self) -> bool {
         matches!(
             self,
-            Mechanism::Plain | Mechanism::Login | Mechanism::ImapLogin
+            Mechanism::Plain
+                | Mechanism::Login
+                | Mechanism::ImapLogin
+                | Mechanism::OAuthBearer
+                | Mechanism::XOAuth2
         )
+    }
+
+    /// Nimmt das Verfahren ein OAuth2-Token statt des Passworts?
+    pub fn is_oauth2(self) -> bool {
+        matches!(self, Mechanism::OAuthBearer | Mechanism::XOAuth2)
     }
 }
 
@@ -109,9 +135,12 @@ pub struct SelectContext {
     pub plaintext_confirmed: bool,
     /// Channel-Binding-Daten (`tls-exporter`) sind verfügbar.
     pub channel_binding: bool,
+    /// Die TLS-Verbindung trägt ein Client-Zertifikat (Voraussetzung für EXTERNAL).
+    pub client_cert: bool,
 }
 
-/// Reihenfolge für „Automatisch“: stärkstes zuerst. CRAM-MD5 nur auf ausdrücklichen Wunsch.
+/// Reihenfolge für „Automatisch“: stärkstes zuerst. CRAM-MD5 nur auf ausdrücklichen Wunsch,
+/// OAuth2 und EXTERNAL nur, wenn eingerichtet (eigene Einstellung).
 const AUTOMATIC_ORDER: [Mechanism; 7] = [
     Mechanism::ScramSha256Plus,
     Mechanism::ScramSha256,
@@ -142,6 +171,19 @@ pub enum SelectError {
         &[("mechanism", .0)]
     ))]
     CleartextRefused(Mechanism),
+    #[error(
+        "{}",
+        tr("Der Server bietet keine Anmeldung mit OAuth2 an (OAUTHBEARER oder XOAUTH2)")
+    )]
+    OAuth2NotOffered,
+    #[error(
+        "{}",
+        tr(
+            "Anmeldung mit Client-Zertifikat gewählt, aber die Verbindung trägt keins (Zertifikat \
+         hinterlegen, TLS nötig)"
+        )
+    )]
+    NoClientCert,
 }
 
 /// Wählt das Verfahren: fest eingestellt oder das stärkste angebotene.
@@ -161,11 +203,28 @@ pub fn select(
         if m.sends_cleartext_password() && !cleartext_ok {
             return Err(SelectError::CleartextRefused(m));
         }
+        if m == Mechanism::External && !ctx.client_cert {
+            return Err(SelectError::NoClientCert);
+        }
         Ok(())
     };
-    match Mechanism::from_choice(choice) {
-        Some(fixed) => usable(fixed).map(|()| fixed),
-        None => AUTOMATIC_ORDER
+    match (choice, Mechanism::from_choice(choice)) {
+        (_, Some(fixed)) => usable(fixed).map(|()| fixed),
+        // RFC 7628 zuerst; XOAUTH2 nur, wenn der Server nur das kann.
+        (AuthMethod::OAuth2, None) => {
+            let mut first_error = None;
+            for m in [Mechanism::OAuthBearer, Mechanism::XOAuth2] {
+                match usable(m) {
+                    Ok(()) => return Ok(m),
+                    Err(SelectError::NotOffered(_)) => {}
+                    Err(e) => {
+                        first_error.get_or_insert(e);
+                    }
+                }
+            }
+            Err(first_error.unwrap_or(SelectError::OAuth2NotOffered))
+        }
+        (_, None) => AUTOMATIC_ORDER
             .into_iter()
             .find(|m| usable(*m).is_ok())
             .ok_or(SelectError::NothingSuitable),
@@ -183,6 +242,72 @@ pub fn plain_response(username: &str, password: &Secret) -> Vec<u8> {
     out.push(0);
     out.extend_from_slice(password.expose().as_bytes());
     out
+}
+
+/// Benutzername als `saslname` im gs2-Kopf (RFC 5801): `,` und `=` maskiert.
+fn saslname(username: &str) -> String {
+    username.replace('=', "=3D").replace(',', "=2C")
+}
+
+/// OAUTHBEARER (RFC 7628, 3.1): `n,a=<benutzer>,^Ahost=…^Aport=…^Aauth=Bearer <token>^A^A`.
+/// `server` (Host und Port) ist optional, Google und Microsoft empfehlen es.
+pub fn oauthbearer_response(
+    username: &str,
+    token: &Secret,
+    server: Option<(&str, u16)>,
+) -> Vec<u8> {
+    let mut out = format!("n,a={},\x01", saslname(username)).into_bytes();
+    if let Some((host, port)) = server {
+        out.extend_from_slice(format!("host={host}\x01port={port}\x01").as_bytes());
+    }
+    out.extend_from_slice(b"auth=Bearer ");
+    out.extend_from_slice(token.expose().as_bytes());
+    out.extend_from_slice(b"\x01\x01");
+    out
+}
+
+/// XOAUTH2 (Google, Microsoft): `user=<benutzer>^Aauth=Bearer <token>^A^A`.
+pub fn xoauth2_response(username: &str, token: &Secret) -> Vec<u8> {
+    let mut out = format!("user={username}\x01auth=Bearer ").into_bytes();
+    out.extend_from_slice(token.expose().as_bytes());
+    out.extend_from_slice(b"\x01\x01");
+    out
+}
+
+/// Fehlermeldung des Servers bei OAUTHBEARER/XOAUTH2 (RFC 7628, 3.2.2): JSON in einer
+/// Rückfrage, z. B. `{"status":"invalid_token","scope":"…"}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OAuthServerError {
+    /// `invalid_token`, `insufficient_scope`, bei Google auch HTTP-Codes wie `401`.
+    pub status: String,
+    /// Benötigte Scopes, falls der Server sie nennt.
+    pub scope: Option<String>,
+}
+
+impl OAuthServerError {
+    /// Liest die Rückfrage; Unverständliches wird zu `status = "invalid_request"`.
+    pub fn parse(challenge: &[u8]) -> Self {
+        let value: Option<serde_json::Value> = serde_json::from_slice(challenge).ok();
+        let field = |name: &str| {
+            value
+                .as_ref()
+                .and_then(|v| v.get(name))
+                .and_then(|s| match s {
+                    serde_json::Value::String(s) => Some(s.clone()),
+                    serde_json::Value::Number(n) => Some(n.to_string()),
+                    _ => None,
+                })
+        };
+        Self {
+            status: field("status").unwrap_or_else(|| "invalid_request".to_owned()),
+            scope: field("scope"),
+        }
+    }
+
+    /// Ist das Token abgelaufen oder ungültig (dann lohnt eine Erneuerung)?
+    pub fn token_invalid(&self) -> bool {
+        matches!(self.status.as_str(), "invalid_token" | "401" | "400")
+    }
 }
 
 /// CRAM-MD5 (RFC 2195): `benutzer hex(HMAC-MD5(passwort, challenge))`.
@@ -516,6 +641,10 @@ pub fn is_channel_binding_problem(server_error: &str) -> bool {
 
 /// Ablauf eines SASL-Verfahrens auf Client-Seite, unabhängig vom Protokoll (IMAP `AUTHENTICATE`,
 /// SMTP `AUTH`). Base64 und Leitung macht der Aufrufer.
+///
+/// Bei OAUTHBEARER und XOAUTH2 ist das „Passwort“ das Zugangs-Token. Lehnt der Server es ab,
+/// kommt eine Rückfrage mit JSON (RFC 7628, 3.2.2); der Client antwortet mit `^A` (OAUTHBEARER)
+/// bzw. leer (XOAUTH2), danach folgt `NO`. Den Grund liefert [`oauth_error`](Self::oauth_error).
 pub enum SaslExchange {
     Plain {
         response: zeroize::Zeroizing<Vec<u8>>,
@@ -535,18 +664,49 @@ pub enum SaslExchange {
         client: Box<ScramClient>,
         step: u8,
     },
+    /// OAUTHBEARER bzw. XOAUTH2 (`bearer = true` heißt OAUTHBEARER).
+    OAuth {
+        response: zeroize::Zeroizing<Vec<u8>>,
+        bearer: bool,
+        sent: bool,
+        error: Option<OAuthServerError>,
+    },
+    External {
+        sent: bool,
+    },
 }
 
 impl SaslExchange {
-    /// `nonce`: Client-Nonce für SCRAM (z. B. Base64 von 18 Zufallsbytes).
+    /// `nonce`: Client-Nonce für SCRAM (z. B. Base64 von 18 Zufallsbytes). `server`: Host und
+    /// Port für OAUTHBEARER. `password` ist bei OAuth2 das Zugangs-Token, bei EXTERNAL ohne
+    /// Bedeutung.
     pub fn new(
         mech: Mechanism,
         username: &str,
         password: &Secret,
         binding: ChannelBinding,
         nonce: &str,
+        server: (&str, u16),
     ) -> Result<Self, SaslError> {
         Ok(match mech {
+            Mechanism::OAuthBearer => SaslExchange::OAuth {
+                response: zeroize::Zeroizing::new(oauthbearer_response(
+                    username,
+                    password,
+                    Some(server),
+                )),
+                bearer: true,
+                sent: false,
+                error: None,
+            },
+            Mechanism::XOAuth2 => SaslExchange::OAuth {
+                response: zeroize::Zeroizing::new(xoauth2_response(username, password)),
+                bearer: false,
+                sent: false,
+                error: None,
+            },
+            // Leere Autorisierungs-Identität: Der Server nimmt die Identität aus dem Zertifikat.
+            Mechanism::External => SaslExchange::External { sent: false },
             Mechanism::Plain => SaslExchange::Plain {
                 response: zeroize::Zeroizing::new(plain_response(username, password)),
                 sent: false,
@@ -585,8 +745,24 @@ impl SaslExchange {
                 *step = 1;
                 Some(zeroize::Zeroizing::new(client.client_first().into_bytes()))
             }
+            SaslExchange::OAuth { response, sent, .. } => {
+                *sent = true;
+                Some(response.clone())
+            }
+            SaslExchange::External { sent } => {
+                *sent = true;
+                Some(zeroize::Zeroizing::new(Vec::new()))
+            }
             _ => None,
         })
+    }
+
+    /// Grund, aus dem der Server das OAuth2-Token abgelehnt hat (nach der JSON-Rückfrage).
+    pub fn oauth_error(&self) -> Option<&OAuthServerError> {
+        match self {
+            SaslExchange::OAuth { error, .. } => error.as_ref(),
+            _ => None,
+        }
     }
 
     pub fn respond(&mut self, challenge: &[u8]) -> Result<zeroize::Zeroizing<Vec<u8>>, SaslError> {
@@ -640,6 +816,31 @@ impl SaslExchange {
                     }
                     _ => return Err(unexpected()),
                 }
+            }
+            SaslExchange::OAuth {
+                response,
+                bearer,
+                sent,
+                error,
+            } => {
+                if !*sent {
+                    // Ohne SASL-IR fragt der Server erst leer nach.
+                    *sent = true;
+                    response.to_vec()
+                } else if error.is_none() {
+                    // Fehler-JSON: bestätigen, dann folgt die Ablehnung.
+                    *error = Some(OAuthServerError::parse(challenge));
+                    if *bearer { vec![0x01] } else { Vec::new() }
+                } else {
+                    return Err(unexpected());
+                }
+            }
+            SaslExchange::External { sent } => {
+                if *sent {
+                    return Err(unexpected());
+                }
+                *sent = true;
+                Vec::new()
             }
         }))
     }
@@ -778,6 +979,28 @@ impl ScramServer {
     }
 }
 
+/// Gegenstelle für Testserver: prüft eine OAUTHBEARER- bzw. XOAUTH2-Antwort (Benutzer und
+/// Token). Nie im ausgelieferten Programm.
+#[cfg(any(test, feature = "testing"))]
+pub fn oauth_server_check(msg: &[u8], bearer: bool, username: &str, token: Option<&str>) -> bool {
+    let Some(token) = token else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(msg);
+    let mut parts = text.split('\x01');
+    let head = parts.next().unwrap_or_default();
+    let user_ok = if bearer {
+        // gs2-Kopf `n,a=<user>,`
+        head.strip_prefix("n,")
+            .and_then(|h| h.strip_suffix(','))
+            .is_some_and(|h| h.is_empty() || h.strip_prefix("a=") == Some(username))
+    } else {
+        head.strip_prefix("user=") == Some(username)
+    };
+    let auth = parts.find_map(|kv| kv.strip_prefix("auth="));
+    user_ok && auth == Some(&format!("Bearer {token}")) && text.ends_with("\x01\x01")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -793,6 +1016,7 @@ mod tests {
         tls: true,
         plaintext_confirmed: false,
         channel_binding: false,
+        client_cert: false,
     };
 
     #[test]
@@ -1026,6 +1250,7 @@ mod tests {
             tls: false,
             plaintext_confirmed: false,
             channel_binding: false,
+            client_cert: false,
         };
         assert_eq!(
             select(&o, AuthMethod::Automatic, plain_conn),
@@ -1059,6 +1284,151 @@ mod tests {
                 TLS
             ),
             Err(SelectError::NoChannelBinding(Mechanism::ScramSha256Plus))
+        );
+    }
+
+    #[test]
+    fn oauthbearer_and_xoauth2_layout() {
+        let token = Secret::new("vF9dft4qmTc2Nvb3RlckBhbHRhdmlzdGEuY29tCg==");
+        // RFC 7628, 4.1
+        assert_eq!(
+            oauthbearer_response("user@example.com", &token, Some(("server.example.com", 143))),
+            b"n,a=user@example.com,\x01host=server.example.com\x01port=143\x01auth=Bearer vF9dft4qmTc2Nvb3RlckBhbHRhdmlzdGEuY29tCg==\x01\x01"
+        );
+        assert_eq!(
+            oauthbearer_response("a,b=c", &Secret::new("t"), None),
+            b"n,a=a=2Cb=3Dc,\x01auth=Bearer t\x01\x01"
+        );
+        // Beispiel aus Googles XOAUTH2-Beschreibung.
+        let x = xoauth2_response(
+            "someuser@example.com",
+            &Secret::new("ya29.vF9dft4qmTc2Nvb3RlckBhdHRhdmlzdGEuY29tCg"),
+        );
+        assert_eq!(
+            B64.encode(x),
+            "dXNlcj1zb21ldXNlckBleGFtcGxlLmNvbQFhdXRoPUJlYXJlciB5YTI5LnZGOWRmdDRxbVRjMk52YjNSbGNrQmhkSFJoZG1semRHRXVZMjl0Q2cBAQ=="
+        );
+    }
+
+    fn exchange(mech: Mechanism, token: &str) -> SaslExchange {
+        SaslExchange::new(
+            mech,
+            "u@example.org",
+            &Secret::new(token),
+            ChannelBinding::Unsupported,
+            "",
+            ("imap.example.org", 993),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn oauth_error_json_is_acknowledged() {
+        // Mit SASL-IR: Token sofort, dann das Fehler-JSON → ^A.
+        let mut e = exchange(Mechanism::OAuthBearer, "alt");
+        let first = e.initial().unwrap().unwrap();
+        assert!(first.starts_with(b"n,a=u@example.org,\x01host=imap.example.org\x01port=993\x01"));
+        let reply = e
+            .respond(br#"{"status":"invalid_token","scope":"mail","openid-configuration":"https://x/.well-known/openid-configuration"}"#)
+            .unwrap();
+        assert_eq!(&*reply, b"\x01");
+        let err = e.oauth_error().unwrap();
+        assert_eq!(err.status, "invalid_token");
+        assert_eq!(err.scope.as_deref(), Some("mail"));
+        assert!(err.token_invalid());
+        assert_eq!(e.respond(b"noch was"), Err(SaslError::Unexpected));
+
+        // Ohne SASL-IR: leere Rückfrage → Token; XOAUTH2 bestätigt Fehler leer.
+        let mut x = exchange(Mechanism::XOAuth2, "alt");
+        let first = x.respond(b"").unwrap();
+        assert!(first.starts_with(b"user=u@example.org\x01auth=Bearer alt"));
+        let reply = x
+            .respond(br#"{"status":"401","schemes":"bearer","scope":"https://mail.google.com/"}"#)
+            .unwrap();
+        assert!(reply.is_empty());
+        assert_eq!(x.oauth_error().unwrap().status, "401");
+        assert!(x.finished().is_ok());
+
+        // Kaputtes JSON bleibt ein Fehler mit erkennbarem Status.
+        assert_eq!(
+            OAuthServerError::parse(b"kein json").status,
+            "invalid_request"
+        );
+        assert!(!OAuthServerError::parse(br#"{"status":"insufficient_scope"}"#).token_invalid());
+    }
+
+    #[test]
+    fn test_server_checks_oauth_responses() {
+        let t = Secret::new("tok");
+        let bearer = oauthbearer_response("u@x", &t, Some(("h", 1)));
+        assert!(oauth_server_check(&bearer, true, "u@x", Some("tok")));
+        assert!(!oauth_server_check(&bearer, true, "u@x", Some("anders")));
+        assert!(!oauth_server_check(&bearer, true, "v@x", Some("tok")));
+        assert!(!oauth_server_check(&bearer, true, "u@x", None));
+        let x = xoauth2_response("u@x", &t);
+        assert!(oauth_server_check(&x, false, "u@x", Some("tok")));
+        assert!(!oauth_server_check(&x, true, "u@x", Some("tok")));
+    }
+
+    #[test]
+    fn external_sends_empty_authorization_identity() {
+        let mut e = exchange(Mechanism::External, "");
+        assert_eq!(e.initial().unwrap().unwrap().as_slice(), b"");
+        assert_eq!(e.respond(b""), Err(SaslError::Unexpected));
+        let mut e = exchange(Mechanism::External, "");
+        assert_eq!(e.respond(b"").unwrap().as_slice(), b"");
+        assert!(e.finished().is_ok());
+    }
+
+    #[test]
+    fn oauth2_prefers_oauthbearer_and_falls_back_to_xoauth2() {
+        let both = offer(&["XOAUTH2", "OAUTHBEARER", "PLAIN"], true);
+        assert_eq!(
+            select(&both, AuthMethod::OAuth2, TLS),
+            Ok(Mechanism::OAuthBearer)
+        );
+        let x = offer(&["XOAUTH2", "PLAIN"], true);
+        assert_eq!(select(&x, AuthMethod::OAuth2, TLS), Ok(Mechanism::XOAuth2));
+        assert_eq!(
+            select(&offer(&["PLAIN"], true), AuthMethod::OAuth2, TLS),
+            Err(SelectError::OAuth2NotOffered)
+        );
+        // „Automatisch“ nimmt nie OAuth2 – das braucht eingerichtete Tokens.
+        assert_eq!(
+            select(&offer(&["OAUTHBEARER"], false), AuthMethod::Automatic, TLS),
+            Err(SelectError::NothingSuitable)
+        );
+        // Tokens wirken wie Passwörter: ohne TLS nur nach Bestätigung.
+        let plain = SelectContext { tls: false, ..TLS };
+        assert_eq!(
+            select(&both, AuthMethod::OAuth2, plain),
+            Err(SelectError::CleartextRefused(Mechanism::OAuthBearer))
+        );
+    }
+
+    #[test]
+    fn external_needs_a_client_certificate() {
+        let o = offer(&["EXTERNAL", "PLAIN"], true);
+        assert_eq!(
+            select(&o, AuthMethod::External, TLS),
+            Err(SelectError::NoClientCert)
+        );
+        let with_cert = SelectContext {
+            client_cert: true,
+            ..TLS
+        };
+        assert_eq!(
+            select(&o, AuthMethod::External, with_cert),
+            Ok(Mechanism::External)
+        );
+        assert_eq!(
+            select(&o, AuthMethod::Automatic, with_cert),
+            Ok(Mechanism::Plain),
+            "EXTERNAL nur, wenn ausdrücklich gewählt"
+        );
+        assert_eq!(
+            select(&offer(&["PLAIN"], true), AuthMethod::External, with_cert),
+            Err(SelectError::NotOffered(Mechanism::External))
         );
     }
 }

@@ -4,6 +4,7 @@
 //! Headless-Tests die Ansichten prüfen können.
 
 pub mod about;
+pub mod access;
 pub mod actions;
 pub mod app;
 pub mod compose;

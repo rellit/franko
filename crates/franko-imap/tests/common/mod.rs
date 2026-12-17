@@ -32,6 +32,26 @@ pub fn scope(max_connections: u32, poll_interval_secs: u32) -> SyncScope {
     }
 }
 
+/// Engine-Einstellungen der Tests (kurze Pausen zwischen Versuchen).
+pub fn config(
+    imap: ImapConfig,
+    password: &str,
+    store: &Arc<Store>,
+    scope: SyncScope,
+) -> EngineConfig {
+    EngineConfig {
+        account: account(),
+        imap,
+        password: Secret::new(password),
+        tokens: None,
+        store: store.clone(),
+        scope,
+        retry: (Duration::from_millis(100), Duration::from_millis(400)),
+        idle_restart: Duration::from_secs(25 * 60),
+        keepalive: Duration::from_secs(600),
+    }
+}
+
 pub struct Engine {
     pub handle: EngineHandle,
     pub events: UnboundedReceiver<Event>,
@@ -39,16 +59,10 @@ pub struct Engine {
 
 impl Engine {
     pub fn spawn(imap: ImapConfig, password: &str, store: &Arc<Store>, scope: SyncScope) -> Self {
-        let cfg = EngineConfig {
-            account: account(),
-            imap,
-            password: Secret::new(password),
-            store: store.clone(),
-            scope,
-            retry: (Duration::from_millis(100), Duration::from_millis(400)),
-            idle_restart: Duration::from_secs(25 * 60),
-            keepalive: Duration::from_secs(600),
-        };
+        Self::spawn_cfg(config(imap, password, store, scope))
+    }
+
+    pub fn spawn_cfg(cfg: EngineConfig) -> Self {
         let (handle, events) = sync::spawn(cfg);
         Self { handle, events }
     }

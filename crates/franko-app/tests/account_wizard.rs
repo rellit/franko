@@ -1,5 +1,6 @@
-//! M02: Konto über den Assistenten anlegen – Verbindungstest gegen Mock-Server, Zertifikatsdialog,
-//! Speichern ohne Passwort in der Datei, Neustart mit Passwort aus dem Speicher.
+//! M02/M13: Konto über den Assistenten anlegen – Verbindungstest gegen Mock-Server,
+//! Zertifikatsdialog, Speichern ohne Passwort in der Datei, Neustart mit Passwort aus dem Speicher;
+//! Vorschlag der Suche, OAuth2, Client-Zertifikat, „Server ändern“ und „Konto entfernen“.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
@@ -8,8 +9,8 @@ use std::time::Instant;
 use franko_app::app::{BootConfig, Franko, Message, SecretsReady};
 use franko_app::theme::Tokens;
 use franko_app::ui::{account_window, main_window, passwords_window};
-use franko_app::wizard::{Field, TestStatus, WizardMessage};
-use franko_core::account::{Protocol, Security};
+use franko_app::wizard::{Field, Step, TestStatus, WizardMessage};
+use franko_core::account::{AuthMethod, Protocol, Security};
 use franko_core::settings::Settings;
 use franko_net::fingerprint;
 use franko_net::testing::cert;
@@ -159,6 +160,8 @@ fn wizard_creates_account_after_certificate_trust_and_survives_restart() {
     h.type_into(account_window::ids::NAME, "Tim Beispiel");
     h.type_into(account_window::ids::ADDRESS, ADDRESS);
     h.type_into(account_window::ids::PASSWORD, PASSWORD);
+    h.snapshot("assistent-start");
+    h.click(account_window::MANUAL_BUTTON);
     h.type_into(account_window::ids::IMAP_HOST, "localhost");
     h.type_into(account_window::ids::SMTP_HOST, "localhost");
     h.send(Message::Wizard(WizardMessage::Edit(
@@ -261,6 +264,12 @@ fn wrong_password_and_missing_fields_are_reported() {
         franko_imap::testing::MockConfig::default(),
     ));
     h.send(Message::OpenAccountWizard);
+    // „Weiter“ ohne Adresse sucht nicht.
+    h.click(account_window::NEXT_BUTTON);
+    let w = h.app.wizard.as_ref().unwrap();
+    assert_eq!(w.step, Step::Start);
+    assert!(w.problems.iter().any(|p| p.contains("E-Mail-Adresse")));
+    h.click(account_window::MANUAL_BUTTON);
     h.click(account_window::TEST_BUTTON);
     let problems = h.app.wizard.as_ref().unwrap().problems.clone();
     assert!(
@@ -303,6 +312,7 @@ fn wrong_password_and_missing_fields_are_reported() {
 fn plaintext_needs_acknowledged_warning() {
     let mut h = Harness::new("plaintext");
     h.send(Message::OpenAccountWizard);
+    h.send(Message::Wizard(WizardMessage::Manual));
     h.send(Message::Wizard(WizardMessage::Security(
         Protocol::Imap,
         Security::None,
@@ -391,6 +401,7 @@ fn tab_moves_between_fields() {
 
     let mut h = Harness::new("tab");
     h.send(Message::OpenAccountWizard);
+    h.send(Message::Wizard(WizardMessage::Manual));
     let window = iced::window::Id::unique();
     h.send(Message::WindowOpened(
         window,
@@ -472,4 +483,443 @@ fn tab_moves_between_fields() {
         Some(0),
         "Tab am Ende: wieder das erste"
     );
+}
+
+/// Konto mit Passwort im Speicher (für „Server ändern“ und „Konto entfernen“).
+fn existing_account(h: &mut Harness) -> franko_core::account::Account {
+    let mut account = franko_core::account::Account {
+        display_name: "Arbeit".into(),
+        ..Default::default()
+    };
+    account.identities.push(franko_core::account::Identity {
+        name: "Tim".into(),
+        address: ADDRESS.into(),
+        reply_to: None,
+        ..Default::default()
+    });
+    for (protocol, host) in [
+        (Protocol::Imap, "imap.example.org"),
+        (Protocol::Smtp, "smtp.example.org"),
+    ] {
+        let s = account.server_mut(protocol);
+        s.host = host.into();
+        s.username = ADDRESS.into();
+        s.trusted_certs.push(fingerprint(&cert("server-a")));
+        h.store
+            .set(
+                &SecretKey::new(account.id.clone(), protocol),
+                "Arbeit",
+                &franko_core::secret::Secret::new(PASSWORD),
+            )
+            .unwrap();
+    }
+    h.app.settings.upsert_account(account.clone());
+    account
+}
+
+fn proposal(security: Security, source: franko_discovery::Source) -> franko_discovery::Proposal {
+    let server = |host: &str, port| franko_discovery::Server {
+        host: host.into(),
+        port,
+        security,
+        auth: franko_discovery::Auth::Password,
+        username: ADDRESS.into(),
+    };
+    franko_discovery::Proposal {
+        source,
+        display_name: Some("Beispiel-Mail".into()),
+        imap: server(
+            "imap.example.org",
+            if security == Security::None { 143 } else { 993 },
+        ),
+        smtp: Some(server(
+            "smtp.example.org",
+            if security == Security::None { 25 } else { 465 },
+        )),
+    }
+}
+
+/// „Weiter“ sucht; der Vorschlag landet editierbar im Formular (die Suche selbst prüfen die
+/// Integrationstests von `franko-discovery` gegen lokale HTTP- und DNS-Server).
+#[test]
+fn discovered_settings_fill_the_form() {
+    let mut h = Harness::new("discovered");
+    h.send(Message::OpenAccountWizard);
+    h.type_into(account_window::ids::ADDRESS, ADDRESS);
+    // Wie nach „Weiter“, ohne ins Netz zu gehen.
+    h.app.wizard.as_mut().unwrap().step = Step::Searching;
+    h.wizard_ui(|ui| {
+        ui.find("Suche die Einstellungen deines Anbieters …")
+            .unwrap();
+    });
+    let found = proposal(
+        Security::Tls,
+        franko_discovery::Source::Provider { secure: true },
+    );
+    h.send(Message::Wizard(WizardMessage::Discovered(Some(Box::new(
+        found,
+    )))));
+    let w = h.app.wizard.as_ref().unwrap();
+    assert_eq!(w.step, Step::Servers);
+    assert_eq!(w.imap.host, "imap.example.org");
+    assert_eq!(w.imap.port, "993");
+    assert_eq!(w.smtp.host, "smtp.example.org");
+    assert_eq!(w.smtp.port, "465");
+    assert!(!w.plaintext_chosen());
+    h.wizard_ui(|ui| {
+        ui.find("Gefunden: Einstellungen des Anbieters").unwrap();
+    });
+    h.snapshot("assistent-gefunden");
+    // Editierbar.
+    h.type_into(account_window::ids::IMAP_HOST, "2");
+    assert_eq!(
+        h.app.wizard.as_ref().unwrap().imap.host,
+        "imap.example.org2"
+    );
+
+    // Nichts gefunden: leeres Formular mit Hinweis.
+    let mut h = Harness::new("nothing");
+    h.send(Message::OpenAccountWizard);
+    h.app.wizard.as_mut().unwrap().step = Step::Searching;
+    h.send(Message::Wizard(WizardMessage::Discovered(None)));
+    assert!(h.app.wizard.as_ref().unwrap().nothing_found);
+    h.wizard_ui(|ui| {
+        ui.find("Franko hat keine Einstellungen gefunden. Trage die Angaben deines Anbieters ein.")
+            .unwrap();
+    });
+
+    // Ergebnis nach „Manuell einrichten“: das Formular bleibt.
+    let mut h = Harness::new("late");
+    h.send(Message::OpenAccountWizard);
+    h.send(Message::Wizard(WizardMessage::Manual));
+    let found = proposal(Security::Tls, franko_discovery::Source::Guess);
+    h.send(Message::Wizard(WizardMessage::Discovered(Some(Box::new(
+        found,
+    )))));
+    assert!(h.app.wizard.as_ref().unwrap().imap.host.is_empty());
+}
+
+/// Ein unverschlüsselter Vorschlag (bzw. einer, der per HTTP kam) wird nur nach der
+/// ausdrücklichen Bestätigung übernommen.
+#[test]
+fn unencrypted_proposal_needs_confirmation() {
+    let mut h = Harness::new("insecure");
+    h.send(Message::OpenAccountWizard);
+    h.type_into(account_window::ids::ADDRESS, ADDRESS);
+    h.type_into(account_window::ids::PASSWORD, PASSWORD);
+    h.app.wizard.as_mut().unwrap().step = Step::Searching;
+    let found = proposal(
+        Security::None,
+        franko_discovery::Source::Provider { secure: false },
+    );
+    assert!(found.unencrypted());
+    h.send(Message::Wizard(WizardMessage::Discovered(Some(Box::new(
+        found,
+    )))));
+    let w = h.app.wizard.as_ref().unwrap();
+    assert!(w.plaintext_chosen());
+    assert!(!w.plaintext_ack);
+    h.wizard_ui(|ui| {
+        ui.find("Verbindung ohne Verschlüsselung").unwrap();
+    });
+    let text = h.wizard_ui(|ui| {
+        ui.find(
+            "Diese Einstellungen kamen unverschlüsselt (HTTP) und könnten unterwegs verändert \
+             worden sein. Prüfe Server und Ports, bevor du sie verwendest.",
+        )
+        .unwrap();
+    });
+    assert!(text.is_empty());
+    h.snapshot("assistent-unsicher");
+    h.click(account_window::FINISH_BUTTON);
+    assert!(
+        h.app.settings.accounts.is_empty(),
+        "ohne Bestätigung nicht gespeichert"
+    );
+    assert!(
+        h.app
+            .wizard
+            .as_ref()
+            .unwrap()
+            .problems
+            .iter()
+            .any(|p| p.contains("Warnung")),
+    );
+    h.click(account_window::PLAINTEXT_ACK);
+    h.click(account_window::FINISH_BUTTON);
+    assert_eq!(h.app.settings.accounts.len(), 1);
+    assert_eq!(h.app.settings.accounts[0].imap.security, Security::None);
+}
+
+/// OAuth2: kein Passwort, aber Anmeldung im Browser vor dem Speichern; Tokens in den Schlüsselbund.
+#[test]
+fn oauth2_needs_sign_in_and_stores_tokens() {
+    let mut h = Harness::new("oauth");
+    h.send(Message::OpenAccountWizard);
+    h.type_into(account_window::ids::ADDRESS, ADDRESS);
+    h.send(Message::Wizard(WizardMessage::Manual));
+    for (protocol, host) in [
+        (Protocol::Imap, "imap.example.org"),
+        (Protocol::Smtp, "smtp.example.org"),
+    ] {
+        h.send(Message::Wizard(WizardMessage::Edit(
+            Field::Host(protocol),
+            host.into(),
+        )));
+        h.send(Message::Wizard(WizardMessage::Auth(
+            protocol,
+            AuthMethod::OAuth2,
+        )));
+    }
+    h.wizard_ui(|ui| {
+        ui.find("ANMELDUNG IM BROWSER (OAUTH2)").unwrap();
+        ui.find(account_window::SIGN_IN_BUTTON).unwrap();
+    });
+    // Unvollständig: kein Start im Browser, Fehler beim Speichern.
+    h.click(account_window::SIGN_IN_BUTTON);
+    assert!(matches!(
+        h.app.wizard.as_ref().unwrap().sign_in,
+        franko_app::wizard::SignIn::Failed(_)
+    ));
+    h.click(account_window::FINISH_BUTTON);
+    assert!(h.app.settings.accounts.is_empty());
+
+    h.type_into(
+        account_window::ids::OAUTH_AUTH_URL,
+        "https://login.example.org/authorize",
+    );
+    h.type_into(
+        account_window::ids::OAUTH_TOKEN_URL,
+        "https://login.example.org/token",
+    );
+    h.type_into(account_window::ids::OAUTH_CLIENT_ID, "franko-test");
+    h.type_into(account_window::ids::OAUTH_SCOPES, "mail offline");
+    h.snapshot("assistent-oauth");
+    h.click(account_window::FINISH_BUTTON);
+    let problems = &h.app.wizard.as_ref().unwrap().problems;
+    assert_eq!(
+        problems,
+        &vec!["Bitte melde dich im Browser an.".to_string()]
+    );
+
+    // Wie nach der Anmeldung im Browser.
+    let tokens = franko_discovery::oauth::Tokens {
+        access: franko_core::secret::Secret::new("zugang"),
+        refresh: Some(franko_core::secret::Secret::new("erneuern")),
+        expires_at: Some(4_000_000_000),
+    };
+    h.send(Message::Wizard(WizardMessage::SignedIn(Ok(Box::new(
+        tokens,
+    )))));
+    h.wizard_ui(|ui| {
+        ui.find("Angemeldet.").unwrap();
+    });
+    h.click(account_window::FINISH_BUTTON);
+    assert!(
+        h.app.wizard.is_none(),
+        "{:?}",
+        h.app.wizard.as_ref().map(|w| &w.problems)
+    );
+    let account = h.app.settings.accounts[0].clone();
+    let oauth = account.oauth2.clone().unwrap();
+    assert_eq!(oauth.client_id, "franko-test");
+    assert_eq!(oauth.scopes, vec!["mail".to_string(), "offline".into()]);
+    assert!(!oauth.client_secret);
+    let refresh = h
+        .store
+        .get(&SecretKey::oauth2(
+            account.id.clone(),
+            franko_secrets::SecretKind::OAuth2Refresh,
+        ))
+        .unwrap()
+        .unwrap();
+    assert_eq!(refresh.expose(), "erneuern");
+    assert!(
+        h.store
+            .get(&SecretKey::new(account.id.clone(), Protocol::Imap))
+            .unwrap()
+            .is_none()
+    );
+    let text = std::fs::read_to_string(&h.path).unwrap();
+    assert!(
+        !text.contains("erneuern") && !text.contains("zugang"),
+        "{text}"
+    );
+}
+
+/// Geschütztes Client-Zertifikat: Pfad bleibt, die Passphrase kommt in den Schlüsselbund.
+#[test]
+fn client_certificate_passphrase_goes_to_the_keyring() {
+    let mut h = Harness::new("cert");
+    let p12 = franko_net::testing::fixtures_dir().join("client.p12");
+    h.send(Message::OpenAccountWizard);
+    h.type_into(account_window::ids::ADDRESS, ADDRESS);
+    h.type_into(account_window::ids::PASSWORD, PASSWORD);
+    h.send(Message::Wizard(WizardMessage::Manual));
+    for (protocol, host) in [
+        (Protocol::Imap, "imap.example.org"),
+        (Protocol::Smtp, "smtp.example.org"),
+    ] {
+        h.send(Message::Wizard(WizardMessage::Edit(
+            Field::Host(protocol),
+            host.into(),
+        )));
+    }
+    h.click(account_window::USE_CERT);
+    assert!(h.app.wizard.as_ref().unwrap().imap.use_cert);
+    h.wizard_ui(|ui| {
+        ui.find(account_window::CHOOSE_FILE).unwrap();
+    });
+    h.click(account_window::FINISH_BUTTON);
+    let problems = h.app.wizard.as_ref().unwrap().problems.clone();
+    assert!(
+        problems.iter().any(|p| p.contains("Client-Zertifikat")),
+        "{problems:?}"
+    );
+    h.send(Message::Wizard(WizardMessage::FileChosen(
+        Protocol::Imap,
+        false,
+        Some(p12.clone()),
+    )));
+    h.type_into(account_window::ids::IMAP_CERT_PASS, "franko-test");
+    h.snapshot("assistent-zertifikat-client");
+    h.click(account_window::FINISH_BUTTON);
+    assert!(
+        h.app.wizard.is_none(),
+        "{:?}",
+        h.app.wizard.as_ref().map(|w| &w.problems)
+    );
+    let account = h.app.settings.accounts[0].clone();
+    assert_eq!(account.imap.client_cert.as_ref().unwrap().path, p12);
+    assert!(account.smtp.client_cert.is_none());
+    let pass = h
+        .store
+        .get(&SecretKey::client_cert(account.id.clone(), Protocol::Imap))
+        .unwrap()
+        .unwrap();
+    assert_eq!(pass.expose(), "franko-test");
+    let text = std::fs::read_to_string(&h.path).unwrap();
+    assert!(
+        !text.contains("franko-test\""),
+        "Passphrase in der Datei:\n{text}"
+    );
+
+    // Falsche Passphrase: Hinweis statt Speichern.
+    let mut h = Harness::new("cert-wrong");
+    h.send(Message::OpenAccountWizard);
+    h.type_into(account_window::ids::ADDRESS, ADDRESS);
+    h.type_into(account_window::ids::PASSWORD, PASSWORD);
+    h.send(Message::Wizard(WizardMessage::Manual));
+    for (protocol, host) in [
+        (Protocol::Imap, "imap.example.org"),
+        (Protocol::Smtp, "smtp.example.org"),
+    ] {
+        h.send(Message::Wizard(WizardMessage::Edit(
+            Field::Host(protocol),
+            host.into(),
+        )));
+    }
+    h.send(Message::Wizard(WizardMessage::UseCert(
+        Protocol::Smtp,
+        true,
+    )));
+    h.send(Message::Wizard(WizardMessage::Edit(
+        Field::CertPath(Protocol::Smtp),
+        p12.display().to_string(),
+    )));
+    h.send(Message::Wizard(WizardMessage::Edit(
+        Field::CertPassphrase(Protocol::Smtp),
+        "falsch".into(),
+    )));
+    h.click(account_window::FINISH_BUTTON);
+    let w = h.app.wizard.as_ref().expect("Assistent bleibt offen");
+    assert!(
+        w.problems
+            .iter()
+            .any(|p| p.contains("Client-Zertifikat nicht lesbar")),
+        "{:?}",
+        w.problems
+    );
+    assert!(h.app.settings.accounts.is_empty());
+}
+
+/// „Server ändern …“: Formular mit den Angaben des Kontos; ein leeres Passwort behält das
+/// gespeicherte, alles andere am Konto bleibt.
+#[test]
+fn edit_servers_keeps_stored_password() {
+    let mut h = Harness::new("edit");
+    let account = existing_account(&mut h);
+    h.send(Message::System(franko_app::app::SystemMsg::EditServers(
+        account.id.clone(),
+    )));
+    let w = h.app.wizard.as_ref().expect("Assistent");
+    assert_eq!(w.step, Step::Servers);
+    assert_eq!(w.imap.host, "imap.example.org");
+    assert!(w.password.is_empty());
+    h.wizard_ui(|ui| {
+        ui.find("Server ändern").unwrap();
+        ui.find("Tim <tim@example.org>").unwrap();
+    });
+    h.snapshot("server-aendern");
+    h.send(Message::Wizard(WizardMessage::Edit(
+        Field::Host(Protocol::Imap),
+        "mail.example.org".into(),
+    )));
+    // Gemerktes Zertifikat des IMAP-Servers vergessen (der erste „Entfernen“-Knopf).
+    h.click("Entfernen");
+    assert!(h.app.wizard.as_ref().unwrap().imap.trusted.is_empty());
+    h.click(account_window::FINISH_BUTTON);
+    assert!(
+        h.app.wizard.is_none(),
+        "{:?}",
+        h.app.wizard.as_ref().map(|w| &w.problems)
+    );
+    assert_eq!(h.app.settings.accounts.len(), 1);
+    let saved = &h.app.settings.accounts[0];
+    assert_eq!(saved.id, account.id);
+    assert_eq!(saved.display_name, "Arbeit");
+    assert_eq!(saved.imap.host, "mail.example.org");
+    assert_eq!(saved.identities, account.identities);
+    assert!(saved.imap.trusted_certs.is_empty());
+    assert_eq!(saved.smtp.trusted_certs, account.smtp.trusted_certs);
+    let pw = h
+        .store
+        .get(&SecretKey::new(account.id.clone(), Protocol::Imap))
+        .unwrap()
+        .unwrap();
+    assert_eq!(pw.expose(), PASSWORD);
+}
+
+/// „Konto entfernen“ fragt in der Seite nach; danach sind Konto und Geheimnisse weg.
+#[test]
+fn remove_account_forgets_settings_and_secrets() {
+    use franko_app::app::SystemMsg;
+    let mut h = Harness::new("remove");
+    let account = existing_account(&mut h);
+    h.send(Message::System(SystemMsg::RemoveAccount(
+        account.id.clone(),
+        false,
+    )));
+    assert_eq!(h.app.settings.accounts.len(), 1, "erst nachfragen");
+    h.send(Message::System(SystemMsg::CancelRemove));
+    assert_eq!(h.app.settings.accounts.len(), 1);
+    h.send(Message::System(SystemMsg::RemoveAccount(
+        account.id.clone(),
+        false,
+    )));
+    h.send(Message::System(SystemMsg::RemoveAccount(
+        account.id.clone(),
+        true,
+    )));
+    assert!(h.app.settings.accounts.is_empty());
+    for protocol in [Protocol::Imap, Protocol::Smtp] {
+        assert!(
+            h.store
+                .get(&SecretKey::new(account.id.clone(), protocol))
+                .unwrap()
+                .is_none()
+        );
+    }
+    let text = std::fs::read_to_string(&h.path).unwrap();
+    assert!(!text.contains("[[account]]"), "{text}");
 }

@@ -1,4 +1,5 @@
-//! Fenster „Konto hinzufügen“ (M02: manuelle Einrichtung) mit Zertifikatsdialog.
+//! Fenster „Konto hinzufügen“ bzw. „Server ändern“: Suche der Einstellungen (M13), manuelle
+//! Einrichtung (M02), Client-Zertifikat, Anmeldung im Browser (OAuth2) und Zertifikatsdialog.
 
 use franko_core::account::{AuthMethod, Protocol, Security};
 use franko_core::i18n::{tr, trf};
@@ -10,7 +11,7 @@ use iced::{Alignment, Color, Element, Length};
 use super::{Ui, style};
 use crate::app::Message;
 use crate::icons::Icon;
-use crate::wizard::{Field, TestStatus, Wizard, WizardMessage};
+use crate::wizard::{Field, SignIn, Step, TestStatus, Wizard, WizardMessage};
 
 /// Widget-IDs der Eingabefelder (für Tests und Fokus).
 pub mod ids {
@@ -24,6 +25,17 @@ pub mod ids {
     pub const SMTP_HOST: &str = "smtp-server";
     pub const SMTP_PORT: &str = "smtp-port";
     pub const SMTP_USER: &str = "smtp-benutzer";
+    pub const IMAP_CERT: &str = "imap-zertifikat";
+    pub const IMAP_KEY: &str = "imap-schluessel";
+    pub const IMAP_CERT_PASS: &str = "imap-zertifikat-passphrase";
+    pub const SMTP_CERT: &str = "smtp-zertifikat";
+    pub const SMTP_KEY: &str = "smtp-schluessel";
+    pub const SMTP_CERT_PASS: &str = "smtp-zertifikat-passphrase";
+    pub const OAUTH_AUTH_URL: &str = "oauth-anmeldeseite";
+    pub const OAUTH_TOKEN_URL: &str = "oauth-token-adresse";
+    pub const OAUTH_CLIENT_ID: &str = "oauth-client-id";
+    pub const OAUTH_SCOPES: &str = "oauth-bereiche";
+    pub const OAUTH_CLIENT_SECRET: &str = "oauth-client-secret";
 }
 
 /// Beschriftungen, auf die Tests und Hilfe sich beziehen.
@@ -32,6 +44,11 @@ pub const FINISH_BUTTON: &str = "Fertig";
 pub const TRUST_BUTTON: &str = "Diesem Zertifikat vertrauen";
 pub const CERT_TITLE: &str = "Zertifikat nicht vertrauenswürdig";
 pub const PLAINTEXT_ACK: &str = "Ich habe die Warnung verstanden";
+pub const NEXT_BUTTON: &str = "Weiter";
+pub const MANUAL_BUTTON: &str = "Manuell einrichten";
+pub const USE_CERT: &str = "Client-Zertifikat verwenden";
+pub const CHOOSE_FILE: &str = "Datei wählen …";
+pub const SIGN_IN_BUTTON: &str = "Im Browser anmelden";
 
 fn msg(m: WizardMessage) -> Message {
     Message::Wizard(m)
@@ -74,37 +91,48 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
 
     let section = move |title: &'a str| ui.text(title, scale.label, p.text_tertiary);
 
-    let sender = column![
-        section(tr("ABSENDER")),
-        row![
-            field(
-                "Name",
-                ids::NAME,
-                tr("So sehen dich Empfänger"),
-                &w.name,
-                Field::Name,
-                false
-            ),
-            field(
-                tr("E-Mail-Adresse"),
-                ids::ADDRESS,
-                tr("name@beispiel.de"),
-                &w.address,
-                Field::Address,
-                false
-            ),
-        ]
-        .spacing(ui.gap(3)),
-        field(
+    let needs_password = w.imap.needs_password() || w.smtp.needs_password();
+    let password_hint = if w.editing.is_some() {
+        tr("Leer lassen, um das gespeicherte zu behalten")
+    } else {
+        tr("Passwort oder App-Passwort")
+    };
+    let mut sender = column![section(tr("ABSENDER"))].spacing(ui.gap(2));
+    if w.editing.is_none() {
+        sender = sender.push(
+            row![
+                field(
+                    "Name",
+                    ids::NAME,
+                    tr("So sehen dich Empfänger"),
+                    &w.name,
+                    Field::Name,
+                    false
+                ),
+                field(
+                    tr("E-Mail-Adresse"),
+                    ids::ADDRESS,
+                    tr("name@beispiel.de"),
+                    &w.address,
+                    Field::Address,
+                    false
+                ),
+            ]
+            .spacing(ui.gap(3)),
+        );
+    } else {
+        sender = sender.push(ui.text(format!("{} <{}>", w.name, w.address), scale.list, p.text));
+    }
+    if needs_password || w.step != Step::Servers {
+        sender = sender.push(field(
             tr("Passwort"),
             ids::PASSWORD,
-            tr("Passwort oder App-Passwort"),
+            password_hint,
             &w.password,
             Field::Password,
-            true
-        ),
-    ]
-    .spacing(ui.gap(2));
+            true,
+        ));
+    }
 
     let server = move |protocol: Protocol| -> Element<'a, Message> {
         let s = w.server(protocol);
@@ -123,6 +151,10 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
                 ids::SMTP_USER,
                 tr("smtp.beispiel.de"),
             ),
+        };
+        let (cert_id, key_id, pass_id) = match protocol {
+            Protocol::Imap => (ids::IMAP_CERT, ids::IMAP_KEY, ids::IMAP_CERT_PASS),
+            Protocol::Smtp => (ids::SMTP_CERT, ids::SMTP_KEY, ids::SMTP_CERT_PASS),
         };
         let security = move |label: &'a str, value: Security| {
             let selected = s.security == value;
@@ -204,7 +236,99 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
         ]
         .spacing(ui.gap(2));
 
-        if protocol == Protocol::Smtp {
+        col = col.push(check(
+            ui,
+            tr(USE_CERT),
+            s.use_cert,
+            msg(WizardMessage::UseCert(protocol, !s.use_cert)),
+        ));
+        if s.use_cert {
+            let choose = move |key: bool| {
+                button(ui.text(tr(CHOOSE_FILE), scale.list, p.text))
+                    .padding([ui.gap(1) + 2.0, ui.gap(2)])
+                    .on_press(msg(WizardMessage::ChooseFile(protocol, key)))
+                    .style(style::secondary_button(p, t.radius.medium))
+            };
+            col = col.push(
+                column![
+                    row![
+                        field(
+                            tr("Zertifikat (PKCS#12 oder PEM)"),
+                            cert_id,
+                            tr("Pfad zur Datei"),
+                            &s.cert_path,
+                            Field::CertPath(protocol),
+                            false
+                        ),
+                        choose(false),
+                    ]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::End),
+                    row![
+                        field(
+                            tr("Schlüsseldatei (nur PEM, falls getrennt)"),
+                            key_id,
+                            tr("leer: im Zertifikat enthalten"),
+                            &s.key_path,
+                            Field::KeyPath(protocol),
+                            false
+                        ),
+                        choose(true),
+                    ]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::End),
+                    field(
+                        tr("Passphrase"),
+                        pass_id,
+                        if w.editing.is_some() {
+                            tr("Leer lassen, um die gespeicherte zu behalten")
+                        } else {
+                            tr("leer, wenn die Datei nicht geschützt ist")
+                        },
+                        &s.cert_passphrase,
+                        Field::CertPassphrase(protocol),
+                        true
+                    ),
+                    ui.text(
+                        tr(
+                            "Ungeschützte Schlüssel legt Franko als geschützte Kopie im \
+                            Datenverzeichnis ab; die Passphrase kommt in den Schlüsselbund."
+                        ),
+                        scale.meta,
+                        p.text_tertiary
+                    ),
+                ]
+                .spacing(ui.gap(2)),
+            );
+        }
+        if !s.trusted.is_empty() {
+            let mut list = column![ui.text(
+                tr("Vertrauenswürdige Zertifikate"),
+                scale.meta,
+                p.text_secondary
+            )]
+            .spacing(ui.gap(1));
+            for (i, fp) in s.trusted.iter().enumerate() {
+                list = list.push(
+                    row![
+                        ui.text(
+                            format!("SHA-256 {}", fingerprint_lines(&fp.grouped())),
+                            scale.meta,
+                            p.text
+                        )
+                        .width(Length::Fill),
+                        button(ui.text(tr("Entfernen"), scale.list, p.text))
+                            .padding([ui.gap(0), ui.gap(2)])
+                            .on_press(msg(WizardMessage::Untrust(protocol, i)))
+                            .style(style::secondary_button(p, t.radius.medium)),
+                    ]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::Center),
+                );
+            }
+            col = col.push(list);
+        }
+        if protocol == Protocol::Smtp && s.needs_password() {
             col = col.push(check(
                 ui,
                 tr("Gleiches Passwort wie für den Posteingang"),
@@ -225,21 +349,47 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
         col.push(status(ui, &s.status)).into()
     };
 
-    let mut body = column![
-        ui.text(tr("Konto hinzufügen"), scale.preview_subject, p.text),
-        ui.text(
-            tr("Trage die Angaben deines Anbieters ein. Du findest sie in dessen Hilfe."),
-            scale.meta,
-            p.text_secondary
+    let title = if w.editing.is_some() {
+        tr("Server ändern")
+    } else {
+        tr("Konto hinzufügen")
+    };
+    let intro = match w.step {
+        Step::Start | Step::Searching => tr(
+            "Gib deine Adresse und dein Passwort ein. Franko sucht die Einstellungen deines \
+             Anbieters; du kannst sie danach prüfen und ändern.",
         ),
+        Step::Servers if w.editing.is_some() => tr(
+            "Ändere Server und Anmeldung. Franko verbindet sich danach neu; Mails und Ordner \
+             bleiben.",
+        ),
+        Step::Servers => {
+            tr("Trage die Angaben deines Anbieters ein. Du findest sie in dessen Hilfe.")
+        }
+    };
+    let mut body = column![
+        ui.text(title, scale.preview_subject, p.text),
+        ui.text(intro, scale.meta, p.text_secondary),
         sender,
-        ui.hline(),
-        server(Protocol::Imap),
-        ui.hline(),
-        server(Protocol::Smtp),
     ]
     .spacing(ui.gap(4))
     .padding(ui.gap(5));
+    if w.step == Step::Searching {
+        body = body.push(busy(ui, tr("Suche die Einstellungen deines Anbieters …")));
+    }
+    if w.step == Step::Servers {
+        if let Some(note) = found(ui, w) {
+            body = body.push(note);
+        }
+        body = body.push(ui.hline());
+        body = body.push(server(Protocol::Imap));
+        body = body.push(ui.hline());
+        body = body.push(server(Protocol::Smtp));
+        if w.uses_oauth() {
+            body = body.push(ui.hline());
+            body = body.push(oauth(ui, w));
+        }
+    }
 
     if w.plaintext_chosen() {
         body =
@@ -285,21 +435,36 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
     }
 
     let testing = w.imap.status == TestStatus::Running || w.smtp.status == TestStatus::Running;
-    let footer = row![
-        button(ui.text(tr("Abbrechen"), scale.list, p.text))
-            .padding([ui.gap(1) + 2.0, ui.gap(3)])
-            .on_press(msg(WizardMessage::Cancel))
-            .style(style::secondary_button(p, t.radius.medium)),
-        Space::new().width(Length::Fill),
-        button(ui.text(tr(TEST_BUTTON), scale.list, p.text))
-            .padding([ui.gap(1) + 2.0, ui.gap(3)])
-            .on_press_maybe((!testing && !w.saving).then_some(msg(WizardMessage::Test)))
-            .style(style::secondary_button(p, t.radius.medium)),
-        button(ui.text(tr(FINISH_BUTTON), scale.section, p.on_accent))
-            .padding([ui.gap(1) + 2.0, ui.gap(4)])
-            .on_press_maybe((!w.saving).then_some(msg(WizardMessage::Finish)))
-            .style(style::primary_button(p, t.radius.medium)),
-    ]
+    let cancel = button(ui.text(tr("Abbrechen"), scale.list, p.text))
+        .padding([ui.gap(1) + 2.0, ui.gap(3)])
+        .on_press(msg(WizardMessage::Cancel))
+        .style(style::secondary_button(p, t.radius.medium));
+    let footer = match w.step {
+        Step::Start | Step::Searching => row![
+            cancel,
+            Space::new().width(Length::Fill),
+            button(ui.text(tr(MANUAL_BUTTON), scale.list, p.text))
+                .padding([ui.gap(1) + 2.0, ui.gap(3)])
+                .on_press(msg(WizardMessage::Manual))
+                .style(style::secondary_button(p, t.radius.medium)),
+            button(ui.text(tr(NEXT_BUTTON), scale.section, p.on_accent))
+                .padding([ui.gap(1) + 2.0, ui.gap(4)])
+                .on_press_maybe((w.step == Step::Start).then_some(msg(WizardMessage::Next)))
+                .style(style::primary_button(p, t.radius.medium)),
+        ],
+        Step::Servers => row![
+            cancel,
+            Space::new().width(Length::Fill),
+            button(ui.text(tr(TEST_BUTTON), scale.list, p.text))
+                .padding([ui.gap(1) + 2.0, ui.gap(3)])
+                .on_press_maybe((!testing && !w.saving).then_some(msg(WizardMessage::Test)))
+                .style(style::secondary_button(p, t.radius.medium)),
+            button(ui.text(tr(FINISH_BUTTON), scale.section, p.on_accent))
+                .padding([ui.gap(1) + 2.0, ui.gap(4)])
+                .on_press_maybe((!w.saving).then_some(msg(WizardMessage::Finish)))
+                .style(style::primary_button(p, t.radius.medium)),
+        ],
+    }
     .spacing(ui.gap(2))
     .align_y(Alignment::Center);
 
@@ -343,6 +508,186 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
             .into()
         }
     }
+}
+
+/// Laufende Arbeit mit Text.
+fn busy<'a>(ui: Ui<'a>, text: &'a str) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    row![
+        ui.icon(Icon::RefreshCw, t.size.icon_small, p.text_secondary),
+        ui.text(text, t.typography.scale.meta, p.text_secondary),
+    ]
+    .spacing(ui.gap(1))
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Woher der Vorschlag stammt bzw. dass nichts gefunden wurde.
+fn found<'a>(ui: Ui<'a>, w: &'a Wizard) -> Option<Element<'a, Message>> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let mut col = column![].spacing(ui.gap(1));
+    if let Some((source, insecure)) = &w.found {
+        col = col.push(
+            row![
+                ui.icon(Icon::CircleCheck, t.size.icon_small, p.success),
+                ui.text(
+                    trf("Gefunden: {source}", &[("source", source)]),
+                    scale.meta,
+                    p.text
+                ),
+            ]
+            .spacing(ui.gap(1))
+            .align_y(Alignment::Center),
+        );
+        if *insecure {
+            col = col.push(ui.text(
+                tr(
+                    "Diese Einstellungen kamen unverschlüsselt (HTTP) und könnten unterwegs \
+                    verändert worden sein. Prüfe Server und Ports, bevor du sie verwendest.",
+                ),
+                scale.meta,
+                p.warning_text,
+            ));
+        }
+    } else if w.nothing_found {
+        col = col.push(ui.text(
+            tr("Franko hat keine Einstellungen gefunden. Trage die Angaben deines Anbieters ein."),
+            scale.meta,
+            p.text_secondary,
+        ));
+    } else {
+        return None;
+    }
+    if w.oauth_offered && !w.uses_oauth() {
+        col = col.push(ui.text(
+            tr(
+                "Der Anbieter bietet die Anmeldung im Browser (OAuth2) an. Franko bringt dafür \
+                noch keine eigene Kennung mit: Nutze ein App-Passwort oder wähle unter \
+                „Anmeldung“ OAuth2 und trage die Angaben einer eigenen Registrierung ein.",
+            ),
+            scale.meta,
+            p.text_secondary,
+        ));
+    }
+    Some(col.into())
+}
+
+/// Abschnitt „Anmeldung im Browser (OAuth2)“.
+fn oauth<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let field = move |label: &'a str,
+                      id: &'static str,
+                      placeholder: &'a str,
+                      value: &'a str,
+                      on: Field,
+                      secure: bool| {
+        column![
+            ui.text(label, scale.meta, p.text_secondary),
+            text_input(placeholder, value)
+                .id(id)
+                .on_input(move |v| msg(WizardMessage::Edit(on, v)))
+                .secure(secure)
+                .padding([ui.gap(1) + 2.0, ui.gap(2)])
+                .size(scale.mail_body.size)
+                .style(style::input(p, t.radius.medium)),
+        ]
+        .spacing(ui.gap(0))
+        .width(Length::Fill)
+    };
+    let state: Element<'a, Message> = match &w.sign_in {
+        SignIn::Idle if w.editing.as_ref().is_some_and(|a| a.oauth2.is_some()) => ui
+            .text(
+                tr("Angemeldet. Neu anmelden nur, wenn du die Angaben änderst."),
+                scale.meta,
+                p.text_secondary,
+            )
+            .into(),
+        SignIn::Idle => Space::new().into(),
+        SignIn::Waiting => busy(ui, tr("Warte auf die Anmeldung im Browser …")),
+        SignIn::Done => row![
+            ui.icon(Icon::CircleCheck, t.size.icon_small, p.success),
+            ui.text(tr("Angemeldet."), scale.meta, p.success),
+        ]
+        .spacing(ui.gap(1))
+        .into(),
+        SignIn::Failed(e) => ui.text(e.as_str(), scale.meta, p.danger).into(),
+    };
+    column![
+        ui.text(
+            tr("ANMELDUNG IM BROWSER (OAUTH2)"),
+            scale.label,
+            p.text_tertiary
+        ),
+        ui.text(
+            tr(
+                "Trage die Angaben aus der Registrierung beim Anbieter ein. Franko öffnet die \
+                Anmeldeseite im Browser und speichert nur die Tokens im Schlüsselbund."
+            ),
+            scale.meta,
+            p.text_secondary
+        ),
+        field(
+            tr("Anmeldeseite"),
+            ids::OAUTH_AUTH_URL,
+            "https://…/authorize",
+            &w.oauth_auth_url,
+            Field::OAuthAuthUrl,
+            false
+        ),
+        field(
+            tr("Token-Adresse"),
+            ids::OAUTH_TOKEN_URL,
+            "https://…/token",
+            &w.oauth_token_url,
+            Field::OAuthTokenUrl,
+            false
+        ),
+        row![
+            field(
+                "Client-ID",
+                ids::OAUTH_CLIENT_ID,
+                "",
+                &w.oauth_client_id,
+                Field::OAuthClientId,
+                false
+            ),
+            field(
+                tr("Client-Secret (falls verlangt)"),
+                ids::OAUTH_CLIENT_SECRET,
+                "",
+                &w.oauth_client_secret,
+                Field::OAuthClientSecret,
+                true
+            ),
+        ]
+        .spacing(ui.gap(3)),
+        field(
+            tr("Bereiche (durch Leerzeichen getrennt)"),
+            ids::OAUTH_SCOPES,
+            "",
+            &w.oauth_scopes,
+            Field::OAuthScopes,
+            false
+        ),
+        row![
+            button(ui.text(tr(SIGN_IN_BUTTON), scale.list, p.text))
+                .padding([ui.gap(1) + 2.0, ui.gap(3)])
+                .on_press_maybe(
+                    (w.sign_in != SignIn::Waiting).then_some(msg(WizardMessage::SignIn))
+                )
+                .style(style::secondary_button(p, t.radius.medium)),
+            state,
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+    ]
+    .spacing(ui.gap(2))
+    .into()
 }
 
 /// Fingerabdruck in zwei Zeilen zu je 16 Bytes (er enthält keine Stellen zum Umbrechen).

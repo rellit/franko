@@ -1,15 +1,24 @@
-//! Assistent „Konto hinzufügen“: Zustand und Ablauf (die Ansicht liegt in `ui::account_window`).
+//! Assistent „Konto hinzufügen“ bzw. „Server ändern“: Zustand und Ablauf (die Ansicht liegt in
+//! `ui::account_window`).
 //!
-//! Der Verbindungstest und das Speichern der Passwörter laufen als Tasks im Hintergrund; der
-//! UI-Thread berührt weder Netz noch Schlüsselbund.
+//! Ablauf (M13): Name, Adresse, Passwort → **Weiter** sucht die Servereinstellungen
+//! (`franko_discovery`), der Vorschlag landet editierbar im Formular; **Manuell einrichten**
+//! springt direkt dorthin. Anmeldung per Passwort, OAuth2 (im Browser) oder Client-Zertifikat.
+//!
+//! Suche, Verbindungstest, Anmeldung im Browser und das Speichern im Schlüsselbund laufen als
+//! Tasks im Hintergrund; der UI-Thread berührt weder Netz noch Schlüsselbund.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use franko_core::account::{
-    Account, AccountId, AuthMethod, CertFingerprint, Identity, Protocol, Security, ServerConfig,
+    Account, AccountId, AuthMethod, CertFingerprint, ClientCert, Identity, OAuth2Settings,
+    Protocol, Security, ServerConfig,
 };
 use franko_core::i18n::{tr, trf};
 use franko_core::secret::Secret;
+use franko_discovery::Proposal;
+use franko_discovery::oauth::Tokens;
 use franko_net::{CertInfo, NetError};
 use franko_secrets::{SecretKey, SecretStore};
 use zeroize::Zeroize;
@@ -24,6 +33,39 @@ pub enum Field {
     Host(Protocol),
     Port(Protocol),
     Username(Protocol),
+    /// Client-Zertifikat: Datei (PKCS#12 oder PEM).
+    CertPath(Protocol),
+    /// Client-Zertifikat: eigene Schlüsseldatei (nur PEM).
+    KeyPath(Protocol),
+    /// Passphrase der Zertifikats- bzw. Schlüsseldatei.
+    CertPassphrase(Protocol),
+    OAuthAuthUrl,
+    OAuthTokenUrl,
+    OAuthClientId,
+    OAuthScopes,
+    OAuthClientSecret,
+}
+
+/// Abschnitt des Assistenten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Step {
+    /// Name, Adresse, Passwort.
+    #[default]
+    Start,
+    /// Die Suche nach den Servereinstellungen läuft.
+    Searching,
+    /// Das ganze Formular mit beiden Servern.
+    Servers,
+}
+
+/// Stand der Anmeldung im Browser.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SignIn {
+    #[default]
+    Idle,
+    Waiting,
+    Done,
+    Failed(String),
 }
 
 /// Stand des Verbindungstests eines Servers.
@@ -46,6 +88,22 @@ pub enum TestOutcome {
 
 #[derive(Debug, Clone)]
 pub enum WizardMessage {
+    /// **Weiter**: Servereinstellungen suchen.
+    Next,
+    /// **Manuell einrichten**.
+    Manual,
+    /// Ergebnis der Suche.
+    Discovered(Option<Box<Proposal>>),
+    /// Client-Zertifikat verwenden (an/aus).
+    UseCert(Protocol, bool),
+    /// Gemerktes Serverzertifikat vergessen („Server ändern“).
+    Untrust(Protocol, usize),
+    /// Datei wählen (`true`: Schlüsseldatei).
+    ChooseFile(Protocol, bool),
+    FileChosen(Protocol, bool, Option<PathBuf>),
+    /// **Im Browser anmelden**.
+    SignIn,
+    SignedIn(Result<Box<Tokens>, String>),
     Edit(Field, String),
     Security(Protocol, Security),
     Auth(Protocol, AuthMethod),
@@ -56,7 +114,8 @@ pub enum WizardMessage {
     TrustCertificate,
     RejectCertificate,
     Finish,
-    Saved(Result<(), String>),
+    /// Gespeichert: das Konto (bei geschützter Kopie des Zertifikats mit neuem Pfad).
+    Saved(Result<Box<Account>, String>),
     Cancel,
 }
 
@@ -70,6 +129,11 @@ pub struct ServerDraft {
     pub username: String,
     pub trusted: Vec<CertFingerprint>,
     pub status: TestStatus,
+    /// Client-Zertifikat verwenden.
+    pub use_cert: bool,
+    pub cert_path: String,
+    pub key_path: String,
+    pub cert_passphrase: String,
     username_follows_address: bool,
 }
 
@@ -83,8 +147,55 @@ impl ServerDraft {
             username: String::new(),
             trusted: Vec::new(),
             status: TestStatus::Idle,
+            use_cert: false,
+            cert_path: String::new(),
+            key_path: String::new(),
+            cert_passphrase: String::new(),
             username_follows_address: true,
         }
+    }
+
+    fn from_config(config: &ServerConfig) -> Self {
+        let cert = config.client_cert.as_ref();
+        Self {
+            host: config.host.clone(),
+            port: config.port.to_string(),
+            security: config.security,
+            auth: config.auth,
+            username: config.username.clone(),
+            trusted: config.trusted_certs.clone(),
+            status: TestStatus::Idle,
+            use_cert: cert.is_some(),
+            cert_path: cert
+                .map(|c| c.path.display().to_string())
+                .unwrap_or_default(),
+            key_path: cert
+                .and_then(|c| c.key_path.as_ref())
+                .map(|k| k.display().to_string())
+                .unwrap_or_default(),
+            cert_passphrase: String::new(),
+            username_follows_address: false,
+        }
+    }
+
+    /// Braucht dieser Server ein Passwort (nicht OAuth2, nicht nur das Zertifikat)?
+    pub fn needs_password(&self) -> bool {
+        !matches!(self.auth, AuthMethod::OAuth2 | AuthMethod::External)
+    }
+
+    /// Das eingetragene Client-Zertifikat, falls verwendet.
+    pub fn client_cert(&self) -> Option<ClientCert> {
+        let path = self.cert_path.trim();
+        (self.use_cert && !path.is_empty()).then(|| ClientCert {
+            path: PathBuf::from(path),
+            key_path: Some(self.key_path.trim())
+                .filter(|k| !k.is_empty())
+                .map(PathBuf::from),
+        })
+    }
+
+    fn cert_passphrase(&self) -> Option<Secret> {
+        (!self.cert_passphrase.is_empty()).then(|| Secret::new(self.cert_passphrase.clone()))
     }
 
     /// Wechselt die Verschlüsselung; ein Standard-Port wandert mit.
@@ -117,6 +228,7 @@ impl ServerDraft {
             auth: self.auth,
             username: self.username.trim().to_owned(),
             trusted_certs: self.trusted.clone(),
+            client_cert: self.client_cert(),
         })
     }
 }
@@ -146,6 +258,23 @@ pub struct Wizard {
     pub saving: bool,
     /// Konto, dessen Passwörter gerade gespeichert werden.
     pub pending_account: Option<Account>,
+    pub step: Step,
+    /// Herkunft des Vorschlags (Text) und ob er unverschlüsselt geladen wurde.
+    pub found: Option<(String, bool)>,
+    /// Die Suche lief, fand aber nichts.
+    pub nothing_found: bool,
+    /// Der Anbieter nennt OAuth2 (Autoconfig); Franko bringt keine Client-ID mit.
+    pub oauth_offered: bool,
+    /// „Server ändern“: das bestehende Konto.
+    pub editing: Option<Box<Account>>,
+    pub oauth_auth_url: String,
+    pub oauth_token_url: String,
+    pub oauth_client_id: String,
+    pub oauth_scopes: String,
+    pub oauth_client_secret: String,
+    pub sign_in: SignIn,
+    /// Tokens nach der Anmeldung im Browser (bis zum Speichern nur im Arbeitsspeicher).
+    pub tokens: Option<Box<Tokens>>,
 }
 
 impl Default for Wizard {
@@ -158,6 +287,9 @@ impl Drop for Wizard {
     fn drop(&mut self) {
         self.password.zeroize();
         self.smtp_password.zeroize();
+        self.oauth_client_secret.zeroize();
+        self.imap.cert_passphrase.zeroize();
+        self.smtp.cert_passphrase.zeroize();
     }
 }
 
@@ -176,7 +308,122 @@ impl Wizard {
             problems: Vec::new(),
             saving: false,
             pending_account: None,
+            step: Step::Start,
+            found: None,
+            nothing_found: false,
+            oauth_offered: false,
+            editing: None,
+            oauth_auth_url: String::new(),
+            oauth_token_url: String::new(),
+            oauth_client_id: String::new(),
+            oauth_scopes: String::new(),
+            oauth_client_secret: String::new(),
+            sign_in: SignIn::Idle,
+            tokens: None,
         }
+    }
+
+    /// „Server ändern“ für ein bestehendes Konto: Formular mit dessen Angaben, Passwörter leer
+    /// (leer bleibt das gespeicherte).
+    pub fn for_account(account: &Account) -> Self {
+        let mut w = Self::new();
+        let identity = account.identities.first();
+        w.name = identity.map(|i| i.name.clone()).unwrap_or_default();
+        w.address = identity.map(|i| i.address.clone()).unwrap_or_default();
+        w.imap = ServerDraft::from_config(&account.imap);
+        w.smtp = ServerDraft::from_config(&account.smtp);
+        w.plaintext_ack = w.plaintext_chosen();
+        if let Some(o) = &account.oauth2 {
+            w.oauth_auth_url = o.auth_url.clone();
+            w.oauth_token_url = o.token_url.clone();
+            w.oauth_client_id = o.client_id.clone();
+            w.oauth_scopes = o.scopes.join(" ");
+        }
+        w.step = Step::Servers;
+        w.editing = Some(Box::new(account.clone()));
+        w
+    }
+
+    /// Vorschlag der Suche übernehmen (immer editierbar). Unverschlüsselte Vorschläge übernimmt
+    /// Franko mit „Keine Verschlüsselung“ – Testen und Speichern gehen dann erst nach der
+    /// ausdrücklichen Bestätigung der Warnung.
+    pub fn apply_proposal(&mut self, proposal: Option<Proposal>) {
+        self.step = Step::Servers;
+        let Some(p) = proposal else {
+            self.nothing_found = true;
+            self.found = None;
+            return;
+        };
+        self.nothing_found = false;
+        self.found = Some((p.source.label(), p.source.insecure()));
+        let address = self.address.trim().to_owned();
+        let mut take = |draft: &mut ServerDraft, server: &franko_discovery::autoconfig::Server| {
+            draft.host = server.host.clone();
+            draft.port = server.port.to_string();
+            draft.security = server.security;
+            draft.auth = server.auth.method();
+            if !server.username.is_empty() {
+                draft.username_follows_address = server.username == address;
+                draft.username = server.username.clone();
+            }
+            draft.status = TestStatus::Idle;
+            if server.auth == franko_discovery::autoconfig::Auth::OAuth2 {
+                self.oauth_offered = true;
+            }
+        };
+        take(&mut self.imap, &p.imap);
+        if let Some(smtp) = &p.smtp {
+            take(&mut self.smtp, smtp);
+        }
+        if !self.plaintext_chosen() {
+            self.plaintext_ack = false;
+        }
+    }
+
+    /// OAuth2-Einstellungen aus dem Formular.
+    pub fn oauth_settings(&self) -> OAuth2Settings {
+        OAuth2Settings {
+            auth_url: self.oauth_auth_url.trim().to_owned(),
+            token_url: self.oauth_token_url.trim().to_owned(),
+            client_id: self.oauth_client_id.trim().to_owned(),
+            scopes: self
+                .oauth_scopes
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect(),
+            client_secret: !self.oauth_client_secret.is_empty()
+                || self.editing.as_ref().is_some_and(|a| {
+                    a.oauth2.as_ref().is_some_and(|o| o.client_secret)
+                        && self.oauth_client_secret.is_empty()
+                }),
+        }
+    }
+
+    /// Meldet sich ein Server mit OAuth2 an?
+    pub fn uses_oauth(&self) -> bool {
+        self.imap.auth == AuthMethod::OAuth2 || self.smtp.auth == AuthMethod::OAuth2
+    }
+
+    /// Anbieter für die Anmeldung im Browser.
+    pub fn provider(&self) -> franko_discovery::oauth::Provider {
+        franko_discovery::oauth::Provider::from_settings(
+            &self.oauth_settings(),
+            (!self.oauth_client_secret.is_empty())
+                .then(|| Secret::new(self.oauth_client_secret.clone())),
+        )
+    }
+
+    /// Gibt es schon eine gültige Freigabe (neu angemeldet oder unverändert gespeichert)?
+    fn signed_in(&self) -> bool {
+        self.tokens.is_some()
+            || self.editing.as_ref().is_some_and(|a| {
+                a.oauth2.as_ref().is_some_and(|o| {
+                    let now = self.oauth_settings();
+                    o.auth_url == now.auth_url
+                        && o.token_url == now.token_url
+                        && o.client_id == now.client_id
+                })
+            })
     }
 
     pub fn server(&self, protocol: Protocol) -> &ServerDraft {
@@ -243,7 +490,74 @@ impl Wizard {
                 s.username = value;
                 s.status = TestStatus::Idle;
             }
+            Field::CertPath(p) => {
+                let s = self.server_mut(p);
+                s.cert_path = value;
+                s.status = TestStatus::Idle;
+            }
+            Field::KeyPath(p) => {
+                let s = self.server_mut(p);
+                s.key_path = value;
+                s.status = TestStatus::Idle;
+            }
+            Field::CertPassphrase(p) => {
+                let s = self.server_mut(p);
+                s.cert_passphrase.zeroize();
+                s.cert_passphrase = value;
+                s.status = TestStatus::Idle;
+            }
+            Field::OAuthAuthUrl => self.oauth_edit(|w| &mut w.oauth_auth_url, value),
+            Field::OAuthTokenUrl => self.oauth_edit(|w| &mut w.oauth_token_url, value),
+            Field::OAuthClientId => self.oauth_edit(|w| &mut w.oauth_client_id, value),
+            Field::OAuthScopes => self.oauth_edit(|w| &mut w.oauth_scopes, value),
+            Field::OAuthClientSecret => {
+                self.oauth_client_secret.zeroize();
+                self.oauth_edit(|w| &mut w.oauth_client_secret, value);
+            }
         }
+    }
+
+    /// Geänderte Anbieterdaten machen eine Anmeldung ungültig.
+    fn oauth_edit(&mut self, field: impl FnOnce(&mut Self) -> &mut String, value: String) {
+        *field(self) = value;
+        self.tokens = None;
+        self.sign_in = SignIn::Idle;
+        self.reset_status();
+    }
+
+    /// Vergisst ein gemerktes Serverzertifikat; beim nächsten Verbinden fragt Franko wieder.
+    pub fn untrust(&mut self, protocol: Protocol, index: usize) {
+        let s = self.server_mut(protocol);
+        if index < s.trusted.len() {
+            s.trusted.remove(index);
+            s.status = TestStatus::Idle;
+        }
+    }
+
+    pub fn set_use_cert(&mut self, protocol: Protocol, on: bool) {
+        let s = self.server_mut(protocol);
+        s.use_cert = on;
+        s.status = TestStatus::Idle;
+        if !on && s.auth == AuthMethod::External {
+            s.auth = AuthMethod::Automatic;
+        }
+        self.problems.clear();
+    }
+
+    /// Anmeldung im Browser ist fertig.
+    pub fn signed_in_with(&mut self, result: Result<Box<Tokens>, String>) {
+        match result {
+            Ok(tokens) => {
+                self.tokens = Some(tokens);
+                self.sign_in = SignIn::Done;
+                self.problems.clear();
+            }
+            Err(e) => {
+                self.tokens = None;
+                self.sign_in = SignIn::Failed(e);
+            }
+        }
+        self.reset_status();
     }
 
     fn reset_status(&mut self) {
@@ -263,6 +577,10 @@ impl Wizard {
         let s = self.server_mut(protocol);
         s.auth = auth;
         s.status = TestStatus::Idle;
+        if auth == AuthMethod::External {
+            s.use_cert = true;
+        }
+        self.problems.clear();
     }
 
     /// Baut das Konto. Fehler sind fertige Sätze für die Anzeige.
@@ -281,23 +599,34 @@ impl Wizard {
         };
         let address = self.address.trim().to_owned();
         let name = self.name.trim().to_owned();
-        let account = Account {
-            id,
-            display_name: if name.is_empty() {
-                address.clone()
-            } else {
-                name.clone()
+        let oauth2 = self.uses_oauth().then(|| self.oauth_settings());
+        let account = match &self.editing {
+            // Server ändern: alles andere am Konto bleibt.
+            Some(existing) => Account {
+                imap,
+                smtp,
+                oauth2,
+                ..(**existing).clone()
             },
-            color,
-            imap,
-            smtp,
-            identities: vec![Identity {
-                name,
-                address,
-                reply_to: None,
-                ..Identity::default()
-            }],
-            ..Account::default()
+            None => Account {
+                id,
+                display_name: if name.is_empty() {
+                    address.clone()
+                } else {
+                    name.clone()
+                },
+                color,
+                imap,
+                smtp,
+                oauth2,
+                identities: vec![Identity {
+                    name,
+                    address,
+                    reply_to: None,
+                    ..Identity::default()
+                }],
+                ..Account::default()
+            },
         };
         problems.extend(account.validate().iter().map(ToString::to_string));
         if problems.is_empty() {
@@ -307,17 +636,47 @@ impl Wizard {
         }
     }
 
+    /// Vor der Suche: eine Adresse, aus der sich die Domain ablesen lässt.
+    pub fn check_start(&self) -> Vec<String> {
+        if franko_core::account::looks_like_address(self.address.trim()) {
+            Vec::new()
+        } else {
+            vec![tr("Bitte gib deine E-Mail-Adresse ein.").to_owned()]
+        }
+    }
+
     /// Was vor Test oder Speichern noch fehlt (inklusive Passwort und Warnung).
     pub fn check_ready(&self) -> Vec<String> {
         let mut problems = match self.build(AccountId::from_random([0; 8]), 0) {
             Ok(_) => Vec::new(),
             Err(p) => p,
         };
-        if self.password.is_empty() {
+        // Beim Ändern bleibt ein leeres Passwort das gespeicherte.
+        let editing = self.editing.is_some();
+        if !editing && self.imap.needs_password() && self.password.is_empty() {
             problems.push(tr("Bitte gib dein Passwort ein.").into());
         }
-        if !self.smtp_same_password && self.smtp_password.is_empty() {
+        if !editing
+            && self.smtp.needs_password()
+            && (if self.smtp_same_password {
+                self.password.is_empty() && !self.imap.needs_password()
+            } else {
+                self.smtp_password.is_empty()
+            })
+        {
             problems.push(tr("Bitte gib das Passwort für den Postausgang ein.").into());
+        }
+        if self.uses_oauth() && self.oauth_settings().is_complete() && !self.signed_in() {
+            problems.push(tr("Bitte melde dich im Browser an.").into());
+        }
+        for p in [Protocol::Imap, Protocol::Smtp] {
+            let s = self.server(p);
+            if s.use_cert && s.cert_path.trim().is_empty() && s.auth != AuthMethod::External {
+                problems.push(trf(
+                    "Bitte wähle das Client-Zertifikat für {server}.",
+                    &[("server", &protocol_name(p))],
+                ));
+            }
         }
         if self.plaintext_chosen() && !self.plaintext_ack {
             problems.push(
@@ -328,19 +687,62 @@ impl Wizard {
     }
 
     /// Startet den Test: setzt die Anzeige und liefert, was zu prüfen ist.
-    pub fn begin_test(&mut self, protocols: &[Protocol]) -> Vec<(Protocol, ServerConfig, Secret)> {
+    pub fn begin_test(&mut self, protocols: &[Protocol]) -> Vec<TestJob> {
         self.problems = self.check_ready();
         if !self.problems.is_empty() {
             return Vec::new();
         }
         let mut jobs = Vec::new();
         for p in protocols {
-            if let Ok(cfg) = self.server(*p).to_config(*p) {
+            let draft = self.server(*p);
+            if let Ok(cfg) = draft.to_config(*p) {
+                let secret = match cfg.auth {
+                    AuthMethod::OAuth2 => self.tokens.as_ref().map(|t| t.access.clone()),
+                    AuthMethod::External => Some(Secret::default()),
+                    _ => Some(self.password_for(*p)).filter(|s| !s.is_empty()),
+                };
+                let cert = cfg
+                    .client_cert
+                    .clone()
+                    .map(|c| (c, draft.cert_passphrase()));
+                jobs.push(TestJob {
+                    protocol: *p,
+                    // Beim Ändern ohne neue Eingabe: das gespeicherte Passwort bzw. Token.
+                    stored: self.editing.as_ref().map(|a| (**a).clone()),
+                    server: cfg,
+                    secret,
+                    cert,
+                });
                 self.server_mut(*p).status = TestStatus::Running;
-                jobs.push((*p, cfg, self.password_for(*p)));
             }
         }
         jobs
+    }
+
+    /// Was beim Speichern in den Schlüsselbund und ins Datenverzeichnis geht.
+    pub fn persist_job(&self, account: Account) -> Persist {
+        let mut passwords = Vec::new();
+        for p in [Protocol::Imap, Protocol::Smtp] {
+            let secret = self.password_for(p);
+            if self.server(p).needs_password() && !secret.is_empty() {
+                passwords.push((p, secret));
+            }
+        }
+        let certs = [Protocol::Imap, Protocol::Smtp]
+            .into_iter()
+            .filter_map(|p| {
+                let d = self.server(p);
+                d.client_cert().map(|c| (p, c, d.cert_passphrase()))
+            })
+            .collect();
+        Persist {
+            account,
+            passwords,
+            certs,
+            client_secret: (!self.oauth_client_secret.is_empty())
+                .then(|| Secret::new(self.oauth_client_secret.clone())),
+            tokens: self.tokens.clone(),
+        }
     }
 
     pub fn apply_outcome(&mut self, protocol: Protocol, outcome: TestOutcome) {
@@ -398,11 +800,84 @@ impl Wizard {
     }
 }
 
+/// Ein Verbindungstest.
+#[derive(Debug, Clone)]
+pub struct TestJob {
+    pub protocol: Protocol,
+    pub server: ServerConfig,
+    /// Passwort bzw. Token; `None`: das gespeicherte des Kontos ([`TestJob::stored`]).
+    pub secret: Option<Secret>,
+    /// Client-Zertifikat mit der eingetragenen Passphrase.
+    pub cert: Option<(ClientCert, Option<Secret>)>,
+    /// Beim Ändern: das gespeicherte Konto (für Passwort, Token und Passphrase).
+    pub stored: Option<Account>,
+}
+
+/// Verbindungstest (läuft im Hintergrund): lädt fehlende Zugangsdaten aus dem Schlüsselbund und
+/// das Client-Zertifikat aus der Datei.
+pub async fn run_job(job: TestJob, secrets: Option<Arc<dyn SecretStore>>) -> TestOutcome {
+    let stored = match (&job.stored, secrets) {
+        (Some(account), Some(secrets)) if job.secret.is_none() || job.cert.is_some() => {
+            let mut account = account.clone();
+            *account.server_mut(job.protocol) = job.server.clone();
+            crate::access::load(secrets, account, job.protocol)
+                .await
+                .ok()
+        }
+        _ => None,
+    };
+    let Some(secret) = job
+        .secret
+        .clone()
+        .or_else(|| stored.as_ref().map(|a| a.secret.clone()))
+    else {
+        return TestOutcome::Failed(
+            if job.server.auth == AuthMethod::OAuth2 {
+                tr("Bitte melde dich im Browser an.")
+            } else {
+                tr("Bitte gib dein Passwort ein.")
+            }
+            .to_owned(),
+        );
+    };
+    let identity = match &job.cert {
+        Some((cert, passphrase)) => {
+            let (cert, passphrase) = (cert.clone(), passphrase.clone());
+            let loaded = tokio::task::spawn_blocking(move || {
+                franko_net::ClientIdentity::load(&cert, passphrase.as_ref())
+            })
+            .await;
+            match loaded {
+                Ok(Ok(identity)) => Some(identity),
+                // Ohne eingetragene Passphrase: die gespeicherte.
+                Ok(Err(_)) if stored.as_ref().is_some_and(|a| a.identity.is_some()) => {
+                    stored.as_ref().and_then(|a| a.identity.clone())
+                }
+                Ok(Err(e)) => {
+                    return TestOutcome::Failed(trf(
+                        "Client-Zertifikat nicht lesbar: {error}",
+                        &[("error", &e.to_string())],
+                    ));
+                }
+                Err(e) => return TestOutcome::Failed(e.to_string()),
+            }
+        }
+        None => None,
+    };
+    run_test(job.protocol, job.server, secret, identity).await
+}
+
 /// Verbindungstest für einen Server (läuft im Hintergrund).
-pub async fn run_test(protocol: Protocol, server: ServerConfig, password: Secret) -> TestOutcome {
+pub async fn run_test(
+    protocol: Protocol,
+    server: ServerConfig,
+    password: Secret,
+    identity: Option<franko_net::ClientIdentity>,
+) -> TestOutcome {
     let result = match protocol {
         Protocol::Imap => {
-            let cfg = franko_imap::ImapConfig::from_server(&server);
+            let mut cfg = franko_imap::ImapConfig::from_server(&server);
+            cfg.trust.client = identity;
             franko_imap::test_connection(&cfg, &password)
                 .await
                 .map(|r| summary(r.tls_version, r.mechanism.map(|m| m.sasl_name())))
@@ -412,7 +887,8 @@ pub async fn run_test(protocol: Protocol, server: ServerConfig, password: Secret
                 })
         }
         Protocol::Smtp => {
-            let cfg = franko_smtp::SmtpConfig::from_server(&server);
+            let mut cfg = franko_smtp::SmtpConfig::from_server(&server);
+            cfg.trust.client = identity;
             franko_smtp::test_connection(&cfg, &password)
                 .await
                 .map(|r| summary(r.tls_version, r.mechanism.map(|m| m.sasl_name())))
@@ -440,32 +916,126 @@ fn summary(tls: Option<&'static str>, mechanism: Option<&'static str>) -> String
     }
 }
 
-/// Speichert die Passwörter des neuen Kontos (blockierend, daher in einem eigenen Thread).
-pub async fn store_passwords(
+/// Was „Fertig“ speichert: Passwörter, Zertifikat-Passphrasen (bzw. eine geschützte Kopie),
+/// OAuth2-Client-Secret und Tokens.
+#[derive(Debug)]
+pub struct Persist {
+    pub account: Account,
+    pub passwords: Vec<(Protocol, Secret)>,
+    pub certs: Vec<(Protocol, ClientCert, Option<Secret>)>,
+    pub client_secret: Option<Secret>,
+    pub tokens: Option<Box<Tokens>>,
+}
+
+/// Speichert alles im Hintergrund und liefert das Konto zurück (mit dem Pfad einer geschützten
+/// Zertifikatskopie, falls Franko eine angelegt hat).
+pub async fn persist(
     store: Arc<dyn SecretStore>,
-    account: AccountId,
-    account_name: String,
-    imap: Secret,
-    smtp: Secret,
-) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || {
-        store
-            .set(
-                &SecretKey::new(account.clone(), Protocol::Imap),
-                &account_name,
-                &imap,
-            )
-            .map_err(|e| e.to_string())?;
-        store
-            .set(
-                &SecretKey::new(account, Protocol::Smtp),
-                &account_name,
-                &smtp,
-            )
-            .map_err(|e| e.to_string())
+    job: Persist,
+    data_dir: Option<PathBuf>,
+) -> Result<Box<Account>, String> {
+    let Persist {
+        mut account,
+        passwords,
+        certs,
+        client_secret,
+        tokens,
+    } = job;
+    let blocking_store = store.clone();
+    account = tokio::task::spawn_blocking(move || -> Result<Account, String> {
+        let store = blocking_store;
+        let name = account.display_name.clone();
+        for (protocol, secret) in &passwords {
+            store
+                .set(
+                    &SecretKey::new(account.id.clone(), *protocol),
+                    &name,
+                    secret,
+                )
+                .map_err(|e| {
+                    trf(
+                        "Passwort nicht gespeichert: {error}",
+                        &[("error", &e.to_string())],
+                    )
+                })?;
+        }
+        for (protocol, cert, passphrase) in &certs {
+            let unchanged = account.server(*protocol).client_cert.as_ref() == Some(cert)
+                && passphrase.is_none();
+            if unchanged {
+                continue;
+            }
+            let adopted = crate::access::adopt_client_cert(
+                store.as_ref(),
+                &account,
+                *protocol,
+                cert,
+                passphrase.as_ref(),
+                data_dir.as_deref(),
+            )?;
+            account.server_mut(*protocol).client_cert = Some(adopted);
+        }
+        if let Some(secret) = &client_secret {
+            store
+                .set(
+                    &SecretKey::oauth2(
+                        account.id.clone(),
+                        franko_secrets::SecretKind::OAuth2ClientSecret,
+                    ),
+                    &name,
+                    secret,
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(account)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    if let Some(tokens) = tokens {
+        let token_store = crate::access::token_store(store, &account)
+            .await
+            .map_err(|m| m.message())?;
+        token_store.save(*tokens).await.map_err(|e| e.to_string())?;
+    }
+    Ok(Box::new(account))
+}
+
+/// Suche nach den Servereinstellungen (Netz, im Hintergrund).
+pub async fn discover(address: String) -> Option<Box<Proposal>> {
+    let net = franko_discovery::net::SystemNet::new();
+    franko_discovery::discover(&net, &address)
+        .await
+        .map(Box::new)
+}
+
+/// Anmeldung im Browser: Empfänger starten, Browser öffnen, auf die Weiterleitung warten und den
+/// Code gegen Tokens tauschen.
+pub async fn sign_in(
+    provider: franko_discovery::oauth::Provider,
+    login_hint: String,
+) -> Result<Box<Tokens>, String> {
+    use franko_discovery::oauth;
+    let hint = Some(login_hint.as_str()).filter(|h| !h.is_empty());
+    let auth = oauth::start_authorization(&provider, hint)
+        .await
+        .map_err(|e| e.to_string())?;
+    let url = auth.url().to_owned();
+    tokio::task::spawn_blocking(move || opener::open_browser(&url))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    let client = oauth::OAuthClient::new().map_err(|e| e.to_string())?;
+    auth.finish(&client, &provider, oauth::BROWSER_WAIT)
+        .await
+        .map(Box::new)
+        .map_err(|e| e.to_string())
+}
+
+fn protocol_name(p: Protocol) -> &'static str {
+    match p {
+        Protocol::Imap => "IMAP",
+        Protocol::Smtp => "SMTP",
+    }
 }
 
 #[cfg(test)]

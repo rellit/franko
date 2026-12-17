@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use franko_core::account::{AccountId, Protocol};
+use franko_core::account::AccountId;
 use franko_core::secret::Secret;
 use franko_imap::sync::{self, EngineConfig, EngineHandle, Event, PushMode};
 use franko_secrets::{SecretKey, SecretStore};
@@ -40,6 +40,10 @@ pub enum SyncStatus {
     AuthRejected,
     Untrusted,
     NoPassword,
+    /// OAuth2: Die Freigabe ist abgelaufen oder widerrufen, Anmeldung im Browser nötig (M13).
+    SignIn,
+    /// Zugangsdaten nicht lesbar (Schlüsselbund, Zertifikatsdatei); der Text nennt den Grund.
+    NoAccess(String),
 }
 
 impl SyncStatus {
@@ -59,6 +63,8 @@ impl SyncStatus {
                 true,
             )),
             Self::NoPassword => Some((franko_core::i18n::tr("Kein Passwort gespeichert"), true)),
+            Self::SignIn => Some((franko_core::i18n::tr("Anmeldung im Browser nötig"), true)),
+            Self::NoAccess(_) => Some((franko_core::i18n::tr("Zugangsdaten nicht lesbar"), true)),
         }
     }
 
@@ -102,19 +108,6 @@ pub async fn blocking<T: Send + 'static>(
 pub async fn load_folders(store: Arc<Store>, account: AccountId) -> Result<Vec<Folder>, String> {
     match tokio::task::spawn_blocking(move || store.folders(&account)).await {
         Ok(Ok(folders)) => Ok(folders),
-        Ok(Err(e)) => Err(e.to_string()),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-/// IMAP-Passwort aus dem Schlüsselbund (blockierend, daher im Hintergrund).
-pub async fn load_password(
-    secrets: Arc<dyn SecretStore>,
-    account: AccountId,
-) -> Result<Option<Secret>, String> {
-    let key = SecretKey::new(account, Protocol::Imap);
-    match tokio::task::spawn_blocking(move || secrets.get(&key)).await {
-        Ok(Ok(secret)) => Ok(secret),
         Ok(Err(e)) => Err(e.to_string()),
         Err(e) => Err(e.to_string()),
     }

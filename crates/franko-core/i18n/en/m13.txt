@@ -1,0 +1,271 @@
+# M13: Einrichten-Komfort – OAuth2, Client-Zertifikate, Autodiscovery (Bibliotheks-Texte).
+
+# franko-core: Anmeldeverfahren, Kontoprüfung
+OAuth2 (Anmeldung im Browser)
+= OAuth2 (sign in with browser)
+
+Client-Zertifikat (EXTERNAL)
+= Client certificate (EXTERNAL)
+
+{protocol}: Anmeldung mit Client-Zertifikat gewählt, aber keins hinterlegt
+= {protocol}: client certificate sign-in selected, but no certificate added
+
+OAuth2: Anmeldeseite, Token-Adresse (beide HTTPS) und Client-ID angeben
+= OAuth2: enter the authorization page, token address (both HTTPS) and client ID
+
+Token-Erneuerung gerade nicht möglich ({detail})
+= Token renewal not possible right now ({detail})
+
+Anmeldung im Browser nötig – die Freigabe ist abgelaufen oder wurde widerrufen ({detail})
+= Sign-in with browser needed – the authorization has expired or was revoked ({detail})
+
+Der Server bietet keine Anmeldung mit OAuth2 an (OAUTHBEARER oder XOAUTH2)
+= The server does not offer OAuth2 sign-in (OAUTHBEARER or XOAUTH2)
+
+Anmeldung mit Client-Zertifikat gewählt, aber die Verbindung trägt keins (Zertifikat hinterlegen, TLS nötig)
+= Client certificate sign-in selected, but the connection carries none (add a certificate; TLS required)
+
+# franko-discovery: OAuth2
+Anmeldung abgebrochen oder abgelehnt ({detail})
+= Sign-in cancelled or denied ({detail})
+
+Antwort des Browsers passt nicht zur Anfrage
+= The browser's response does not match the request
+
+Anmeldung nicht abgeschlossen (Zeitüberschreitung)
+= Sign-in not completed (timed out)
+
+Antwort des Anbieters unverständlich
+= The provider's response could not be understood
+
+Netzwerkfehler: {detail}
+= Network error: {detail}
+
+OAuth2-Adressen müssen mit https:// beginnen
+= OAuth2 addresses must start with https://
+
+OAuth2: Client-ID fehlt
+= OAuth2: client ID is missing
+
+Keine Erneuerung möglich – bitte im Browser neu anmelden
+= Renewal not possible – please sign in again with the browser
+
+Für dieses Konto ist kein OAuth2-Anbieter eingerichtet
+= No OAuth2 provider is set up for this account
+
+Hintergrundaufgabe abgebrochen
+= Background task aborted
+
+# franko-net: Client-Zertifikate
+Datei nicht lesbar ({detail})
+= File cannot be read ({detail})
+
+Die Datei ist geschützt – Passphrase eingeben
+= The file is protected – enter the passphrase
+
+Passphrase falsch oder Datei beschädigt
+= Wrong passphrase or damaged file
+
+Die Datei enthält kein Zertifikat
+= The file contains no certificate
+
+Zum Zertifikat fehlt der private Schlüssel
+= The private key for the certificate is missing
+
+Der private Schlüssel gehört nicht zu diesem Zertifikat
+= The private key does not belong to this certificate
+
+Format wird nicht unterstützt ({detail})
+= Format not supported ({detail})
+
+Kein gültiges Zertifikat oder kein gültiger Schlüssel ({detail})
+= Not a valid certificate or key ({detail})
+
+altes verschlüsseltes PEM-Format, bitte als PKCS#8 oder PKCS#12 speichern
+= old encrypted PEM format, please save as PKCS#8 or PKCS#12
+
+EC-Schlüssel ohne Kurvenangabe
+= EC key without curve
+
+PEM ist kein Text
+= PEM is not text
+
+PEM-Block „{label}“ ohne Ende
+= PEM block “{label}” has no end
+
+PEM-Block „{label}“ beschädigt
+= PEM block “{label}” is damaged
+
+Der Server verlangt ein Client-Zertifikat – in den Kontoeinstellungen hinterlegen
+= The server requires a client certificate – add one in the account settings
+
+Der Server hat das Client-Zertifikat abgelehnt ({detail})
+= The server rejected the client certificate ({detail})
+
+# franko-app: Zugang (Passwort, OAuth2, Client-Zertifikat)
+Kein Passwort gespeichert.
+= No password saved.
+
+Client-Zertifikat nicht lesbar: {error}
+= Client certificate not readable: {error}
+
+Kein Datenverzeichnis für die geschützte Kopie des Zertifikats.
+= No data folder for the protected copy of the certificate.
+
+Anmeldung im Browser nötig
+= Sign-in with browser needed
+
+Zugangsdaten nicht lesbar
+= Credentials not readable
+
+Zugangsdaten nicht lesbar: {reason}
+= Credentials not readable: {reason}
+
+# franko-app: Assistent „Konto hinzufügen“ / „Server ändern“
+Bitte gib deine E-Mail-Adresse ein.
+= Please enter your email address.
+
+Bitte melde dich im Browser an.
+= Please sign in with your browser.
+
+Bitte wähle das Client-Zertifikat für {server}.
+= Please choose the client certificate for {server}.
+
+Leer lassen, um das gespeicherte zu behalten
+= Leave empty to keep the saved one
+
+Leer lassen, um die gespeicherte zu behalten
+= Leave empty to keep the saved one
+
+Zertifikat (PKCS#12 oder PEM)
+= Certificate (PKCS#12 or PEM)
+
+Pfad zur Datei
+= Path to the file
+
+Schlüsseldatei (nur PEM, falls getrennt)
+= Key file (PEM only, if separate)
+
+leer: im Zertifikat enthalten
+= empty: included in the certificate
+
+Passphrase
+= Passphrase
+
+leer, wenn die Datei nicht geschützt ist
+= empty if the file is not protected
+
+Ungeschützte Schlüssel legt Franko als geschützte Kopie im Datenverzeichnis ab; die Passphrase kommt in den Schlüsselbund.
+= Franko stores unprotected keys as a protected copy in its data folder; the passphrase goes into the keyring.
+
+Server ändern
+= Change servers
+
+Gib deine Adresse und dein Passwort ein. Franko sucht die Einstellungen deines Anbieters; du kannst sie danach prüfen und ändern.
+= Enter your address and password. Franko looks up your provider's settings; you can check and change them afterwards.
+
+Ändere Server und Anmeldung. Franko verbindet sich danach neu; Mails und Ordner bleiben.
+= Change servers and sign-in. Franko reconnects afterwards; messages and folders stay.
+
+Suche die Einstellungen deines Anbieters …
+= Looking up your provider's settings …
+
+Gefunden: {source}
+= Found: {source}
+
+Diese Einstellungen kamen unverschlüsselt (HTTP) und könnten unterwegs verändert worden sein. Prüfe Server und Ports, bevor du sie verwendest.
+= These settings came unencrypted (HTTP) and could have been altered on the way. Check servers and ports before you use them.
+
+Franko hat keine Einstellungen gefunden. Trage die Angaben deines Anbieters ein.
+= Franko found no settings. Enter the details from your provider.
+
+Der Anbieter bietet die Anmeldung im Browser (OAuth2) an. Franko bringt dafür noch keine eigene Kennung mit: Nutze ein App-Passwort oder wähle unter „Anmeldung“ OAuth2 und trage die Angaben einer eigenen Registrierung ein.
+= The provider offers sign-in with your browser (OAuth2). Franko does not ship its own registration for it yet: use app passwords, or choose OAuth2 under “Sign-in” and enter the details of your own registration.
+
+Angemeldet. Neu anmelden nur, wenn du die Angaben änderst.
+= Signed in. Sign in again only if you change the details.
+
+Warte auf die Anmeldung im Browser …
+= Waiting for the sign-in in your browser …
+
+Angemeldet.
+= Signed in.
+
+ANMELDUNG IM BROWSER (OAUTH2)
+= SIGN IN WITH BROWSER (OAUTH2)
+
+Trage die Angaben aus der Registrierung beim Anbieter ein. Franko öffnet die Anmeldeseite im Browser und speichert nur die Tokens im Schlüsselbund.
+= Enter the details from your registration with the provider. Franko opens the sign-in page in your browser and stores only the tokens in the keyring.
+
+Anmeldeseite
+= Authorization page
+
+Token-Adresse
+= Token address
+
+Client-Secret (falls verlangt)
+= Client secret (if required)
+
+Bereiche (durch Leerzeichen getrennt)
+= Scopes (separated by spaces)
+
+Weiter
+= Next
+
+Manuell einrichten
+= Set up manually
+
+Client-Zertifikat verwenden
+= Use client certificate
+
+Datei wählen …
+= Choose file …
+
+Im Browser anmelden
+= Sign in with browser
+
+Schlüsseldatei wählen
+= Choose key file
+
+Client-Zertifikat wählen
+= Choose client certificate
+
+Zertifikate und Schlüssel
+= Certificates and keys
+
+Alle Dateien
+= All files
+
+# franko-app: Kontoseite (Server, Konto entfernen)
+SERVER
+= SERVERS
+
+Anmeldung im Browser (OAuth2)
+= Sign-in with browser (OAuth2)
+
+Client-Zertifikat
+= Client certificate
+
+Passwort und Client-Zertifikat
+= Password and client certificate
+
+Server ändern …
+= Change servers …
+
+Konto entfernen
+= Remove account
+
+Endgültig entfernen
+= Remove permanently
+
+Franko entfernt das Konto mit seinem Cache, dem Postausgang und den gespeicherten Passwörtern, Tokens und Zertifikat-Passphrasen. Die Mails auf dem Server bleiben.
+= Franko removes the account with its cache, its outbox and the saved passwords, tokens and certificate passphrases. Your messages on the server stay.
+
+Konto entfernt.
+= Account removed.
+
+Neu anmelden …
+= Sign in again …
+
+Vertrauenswürdige Zertifikate
+= Trusted certificates

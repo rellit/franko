@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
-use franko_core::sasl::{ScramHash, ScramServer, cram_md5_response};
+use franko_core::sasl::{ScramHash, ScramServer, cram_md5_response, oauth_server_check};
 use franko_core::secret::Secret;
+pub use franko_net::testing::ClientAuth;
 use franko_net::testing::TestStream;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -36,6 +37,10 @@ pub struct MockConfig {
     pub smtputf8: bool,
     /// Nach dem abschließenden Punkt die Verbindung ohne Antwort schließen (Mail ist da).
     pub drop_after_data: bool,
+    /// Angenommenes OAuth2-Token (OAUTHBEARER, XOAUTH2).
+    pub oauth_token: Option<String>,
+    /// Client-Zertifikat der Test-CA verlangen (EXTERNAL: `commonName` = Benutzer).
+    pub client_auth: ClientAuth,
 }
 
 /// Eine angenommene Mail.
@@ -68,6 +73,8 @@ impl Default for MockConfig {
             reject: Vec::new(),
             smtputf8: false,
             drop_after_data: false,
+            oauth_token: None,
+            client_auth: ClientAuth::None,
         }
     }
 }
@@ -185,7 +192,7 @@ async fn serve(
     log: Arc<Mutex<Vec<String>>>,
     shared: Arc<Mutex<Shared>>,
 ) -> std::io::Result<()> {
-    let acceptor = franko_net::testing::acceptor(cfg.cert);
+    let acceptor = franko_net::testing::acceptor_with(cfg.cert, cfg.client_auth, None);
     let stream = match cfg.tls {
         MockTls::Implicit => TestStream::Tls(Box::new(acceptor.accept(tcp).await?)),
         _ => TestStream::Plain(tcp),
@@ -402,6 +409,38 @@ async fn auth(c: &mut Conn, mech: &str, initial: Option<Vec<u8>>) -> std::io::Re
                         }
                     }
                 }
+            }
+        }
+        "OAUTHBEARER" | "XOAUTH2" => {
+            let bearer = mech == "OAUTHBEARER";
+            let msg = match initial {
+                Some(m) => m,
+                None => ask!(b""),
+            };
+            if oauth_server_check(&msg, bearer, &user, c.cfg.oauth_token.as_deref()) {
+                true
+            } else {
+                let error = if bearer {
+                    r#"{"status":"invalid_token","scope":"mail"}"#
+                } else {
+                    r#"{"status":"401","schemes":"bearer","scope":"https://mail.example/"}"#
+                };
+                let ack = ask!(error.as_bytes());
+                let expected: &[u8] = if bearer { b"\x01" } else { b"" };
+                if ack != expected {
+                    return c.send("501 Fehler nicht bestätigt\r\n").await;
+                }
+                false
+            }
+        }
+        "EXTERNAL" => {
+            let authzid = match initial {
+                Some(m) => m,
+                None => ask!(b""),
+            };
+            match c.stream.peer_common_name() {
+                Some(cn) => cn == user && (authzid.is_empty() || authzid == cn.as_bytes()),
+                None => false,
             }
         }
         _ => false,

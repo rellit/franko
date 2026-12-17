@@ -18,23 +18,27 @@ In version 1, Franko supports only **IMAP** for receiving and **SMTP** for sendi
 ## Automatic setup
 
 1. Enter your **Name** (as recipients will see it), your **Email address** and your **Password**, then click **Next**.
-2. Franko looks for the right server settings. To do this, it checks, one after the other:
+2. Franko looks for the right server settings ("Looking up your provider's settings …"). To do this, it checks, one after the other and each with a time limit:
    - your provider's configuration file (the same method Thunderbird uses),
-   - Thunderbird's public provider database,
+   - Thunderbird's public provider database, also for the mail host behind your domain,
    - your domain's DNS records,
-   - and finally common server names such as `imap.example.com`.
-3. Franko shows the result. Check the servers, ports and encryption, and click **Test connection**.
+   - and finally common server names such as `imap.example.com`, which it confirms with a test connection.
+3. Franko fills in the form with the result and names the source above it, for example "Found: Provider settings" or "Found: Thunderbird database". Check the servers, ports and encryption, and click **Test connection**.
 4. If the test succeeds, click **Done**. Franko now loads the folder list and starts syncing.
 
-The result of the search is always a **suggestion**: you can change any field before you save. If a suggestion was only available over an unencrypted connection, Franko marks it as insecure.
+The result of the search is always a **suggestion**: you can change any field before you save. If Franko finds nothing, it says "Franko found no settings" and you enter the details yourself.
+
+:::caution[Insecure suggestions]
+If the configuration file only came unencrypted (HTTP), Franko points this out: it could have been altered on the way. Check the servers and ports especially carefully then. If the search suggests a connection with **No encryption**, Franko only takes it over once you check **I understand the warning**.
+:::
 
 ## Manual setup
 
-Click **Set up manually** in the wizard at any time. You'll find the details in your provider's help pages. The wizard has three sections:
+Click **Set up manually** in the wizard instead of **Next** – even while the search is still running. You'll find the details in your provider's help pages. The wizard has three sections:
 
-1. **Sender**: name, email address and password.
-2. **Incoming mail (IMAP)** (*Incoming mail (IMAP)*): server, port, encryption (**TLS**, **STARTTLS** or **No encryption**), user name and authentication.
-3. **Outgoing mail (SMTP)** (*Outgoing mail (SMTP)*): the same fields. If outgoing mail uses its own password, uncheck **Same password as for incoming mail** and enter it below.
+1. **SENDER**: name, email address and password.
+2. **INCOMING MAIL (IMAP)**: server, port, encryption (**TLS**, **STARTTLS** or **No encryption**), username, sign-in and **Use client certificate**.
+3. **OUTGOING MAIL (SMTP)**: the same fields. If outgoing mail uses its own password, uncheck **Same password as for incoming mail** and enter it below.
 
 If you change the encryption, Franko adjusts the port as long as it's still set to the default. Franko uses your email address as the user name until you change it yourself.
 
@@ -55,7 +59,7 @@ For more on encryption and authentication methods, see [Sign-in and certificates
 
 If a server presents a certificate your system doesn't know, Franko opens the [certificate dialog](../../sicherheit/anmeldung-und-zertifikate/#certificate-warnings).
 
-**Done** saves the account. If anything is still missing, Franko tells you below the form. Passwords are stored in your system's keyring, everything else in the settings file.
+**Done** saves the account. If anything is still missing, Franko tells you below the form. Passwords, access tokens and passphrases are stored in your system's keyring, everything else in the settings file.
 
 :::caution[Unencrypted]
 The **No encryption** option is only meant for special cases, such as a local bridge running on your own computer. Franko then shows a warning. Only after you check **I understand the warning** will Franko test or save such a connection.
@@ -67,7 +71,16 @@ When two-factor sign-in is turned on, many providers don't allow signing in over
 
 ## Browser sign-in (OAuth2)
 
-If your provider offers sign-in via OAuth2, Franko opens your browser. Sign in there as usual and allow access. Franko then takes over again automatically. Franko never sees your password; it only receives an access key (token), which it stores in the keyring and renews on its own.
+With OAuth2 you sign in to your provider in your browser. Franko never sees your password; it only receives an access key (token), which it stores in the keyring and renews on its own.
+
+For OAuth2, every mail program has to be registered with the provider. Franko does not ship its own registration yet. If your provider lists OAuth2 in its settings, the wizard points this out and still suggests signing in with a password – with large providers usually an [app password](#app-passwords). If you have a registration of your own (for example as your company's administrator), it works like this:
+
+1. For incoming and outgoing mail, choose **OAuth2 (sign in with browser)** under **Sign-in**. You then don't need a password.
+2. In the **SIGN IN WITH BROWSER (OAUTH2)** section, enter the **Authorization page** and **Token address** (both starting with `https://`), the **Client-ID**, the **Client secret (if required)** if needed, and the **Scopes (separated by spaces)**.
+3. Click **Sign in with browser**. Franko opens the sign-in page and waits up to five minutes ("Waiting for the sign-in in your browser …"). Sign in and allow access; the wizard then shows "Signed in."
+4. **Done** saves the account and the tokens.
+
+If the authorization expires or you revoke it with your provider, the folder pane shows "Sign-in with browser needed" below the account. **Sign in again …** opens the wizard, where you sign in again with **Sign in with browser**.
 
 ## After setup
 
@@ -76,6 +89,10 @@ If your provider offers sign-in via OAuth2, Franko opens your browser. Sign in t
 - **Sender and signature:** see [Identities and signatures](../../schreiben/identitaeten-und-signaturen/).
 - **Synchronization:** You set how much Franko downloads in advance under [**Settings → Accounts → Synchronization**](../../referenz/einstellungen/#accounts) (*Settings → Accounts → Synchronization*).
 
+## Changing servers
+
+In **Settings**, under **ACCOUNTS** on the left, click **Account** below the account: the **SERVERS** section shows incoming and outgoing mail with their sign-in method. **Change servers …** opens the wizard with the account's details. If you leave a password field empty, the saved password stays. After **Done**, Franko reconnects; messages, folders and identities stay.
+
 ## Removing an account
 
-**Settings → Accounts**, select the account, **Remove account**. Franko deletes the local cache and the saved credentials for this account. The messages on the server are not touched.
+On the same page, click **Remove account** under **SERVERS**. Franko explains what will go and only removes the account with **Remove permanently**; **Cancel** leaves everything as it is. Franko deletes the local cache, this account's outbox, the saved passwords, tokens and certificate passphrases, and a protected copy of the client certificate. The messages on the server are not touched.

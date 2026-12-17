@@ -42,6 +42,12 @@ pub enum SystemMsg {
     /// Cache eines bzw. aller Konten leeren.
     ClearCache(Option<AccountId>),
     CacheCleared(AccountId, Result<(), String>),
+    /// „Server ändern …“ öffnet den Assistenten mit den Angaben des Kontos (M13).
+    EditServers(AccountId),
+    /// „Konto entfernen“ (`false`) fragt in der Seite nach, „Endgültig entfernen“ (`true`).
+    RemoveAccount(AccountId, bool),
+    CancelRemove,
+    AccountRemoved(AccountId, Result<(), String>),
     Desktop(DesktopEvent),
     /// Ergebnis der Suche nach neuen Mails in einem Posteingang: höchste UID, neue ungelesene.
     NewMail(FolderId, Result<(Option<u32>, Vec<MessageSummary>), String>),
@@ -54,6 +60,8 @@ pub enum AfterStop {
     Restart,
     /// Cache leeren, dann wieder starten.
     ClearCache,
+    /// Konto entfernen (Cache, Postausgang, Schlüsselbund, Zertifikatskopien).
+    Remove,
 }
 
 /// Eine gezeigte Benachrichtigung (für Tests und das Protokoll der Sitzung).
@@ -166,6 +174,24 @@ impl Franko {
                     self.show_toast(text, None),
                 ])
             }
+            SystemMsg::EditServers(account) => self.edit_servers(&account),
+            SystemMsg::RemoveAccount(account, false) => {
+                self.removing = Some(account);
+                Task::none()
+            }
+            SystemMsg::RemoveAccount(account, true) => {
+                self.removing = None;
+                if self.clearing.contains(&account) {
+                    return Task::none();
+                }
+                self.clearing.push(account.clone());
+                self.stop_engine(account, AfterStop::Remove)
+            }
+            SystemMsg::CancelRemove => {
+                self.removing = None;
+                Task::none()
+            }
+            SystemMsg::AccountRemoved(account, result) => self.account_removed(account, result),
             SystemMsg::Desktop(event) => self.desktop_event(event),
             SystemMsg::NewMail(folder, result) => self.new_mail_found(folder, result),
         }
@@ -252,7 +278,78 @@ impl Franko {
                     move |r| Message::System(SystemMsg::CacheCleared(account.clone(), r)),
                 )
             }
+            AfterStop::Remove => {
+                let Some(settings) = self
+                    .settings
+                    .accounts
+                    .iter()
+                    .find(|a| a.id == account)
+                    .cloned()
+                else {
+                    self.clearing.retain(|a| *a != account);
+                    return Task::none();
+                };
+                let store = self.store.clone();
+                let secrets = self.secrets.clone();
+                let certs = self.cert_dir();
+                Task::perform(
+                    engines::blocking(move || {
+                        if let Some(store) = store {
+                            store
+                                .remove_account(&settings.id)
+                                .map_err(|e| e.to_string())?;
+                        }
+                        if let Some(secrets) = secrets {
+                            crate::access::forget_account(secrets.as_ref(), &settings)?;
+                        }
+                        if let Some(dir) = certs {
+                            crate::access::forget_cert_copies(&dir, &settings);
+                        }
+                        Ok(())
+                    }),
+                    move |r| Message::System(SystemMsg::AccountRemoved(account.clone(), r)),
+                )
+            }
         }
+    }
+
+    /// „Server ändern …“: Assistent mit den Angaben des Kontos.
+    fn edit_servers(&mut self, account: &AccountId) -> Task<Message> {
+        let Some(a) = self.settings.accounts.iter().find(|a| &a.id == account) else {
+            return Task::none();
+        };
+        if let Some(id) = self.window_of(WindowKind::AccountWizard) {
+            return window::gain_focus(id);
+        }
+        self.wizard = Some(crate::wizard::Wizard::for_account(a));
+        self.open_wizard_window()
+    }
+
+    fn account_removed(&mut self, account: AccountId, result: Result<(), String>) -> Task<Message> {
+        self.clearing.retain(|a| *a != account);
+        if let Err(e) = result {
+            tracing::error!(error = %e, "Konto nicht vollständig entfernt");
+            return self.show_toast(trf("Nicht möglich: {error}", &[("error", &e)]), None);
+        }
+        tracing::info!(konto = %account, "Konto entfernt");
+        if let Some(folders) = self.folders.remove(&account) {
+            for f in folders {
+                self.notify_marks.forget(&f.id);
+                self.folder_account.remove(&f.id);
+                self.folder_names.remove(&f.id);
+            }
+        }
+        self.roles.remove(&account);
+        self.sync_status.remove(&account);
+        self.settings.accounts.retain(|a| a.id != account);
+        self.save_settings();
+        self.settings_page = crate::ui::settings_window::Page::General;
+        let home = self.home_source();
+        Task::batch([
+            self.update(Message::SelectSource(home)),
+            self.load_outbox(),
+            self.show_toast(tr("Konto entfernt.").to_owned(), None),
+        ])
     }
 
     fn clear_cache(&mut self, account: AccountId) -> Task<Message> {

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use franko_core::account::AccountId;
+use franko_core::account::{AccountId, Protocol};
 use franko_core::i18n::{number, tr, trf};
 use franko_store::{DraftFile, OutboxSummary, Store};
 use iced::Task;
@@ -205,10 +205,9 @@ impl Franko {
             }
             self.outbox_busy.insert(account.id.clone());
             let id = account.id.clone();
-            let cfg = franko_smtp::SmtpConfig::from_server(&account.smtp);
             let (store, secrets) = (store.clone(), secrets.clone());
             tasks.push(Task::perform(
-                send_due(store, secrets, id.clone(), cfg),
+                send_due(store, secrets, account.clone()),
                 move |r| Message::Outbox(OutboxMsg::Finished(id.clone(), r)),
             ));
         }
@@ -295,9 +294,9 @@ impl Franko {
 async fn send_due(
     store: Arc<Store>,
     secrets: Arc<dyn franko_secrets::SecretStore>,
-    account: AccountId,
-    cfg: franko_smtp::SmtpConfig,
+    settings: franko_core::account::Account,
 ) -> Result<Report, String> {
+    let account = settings.id.clone();
     let claim = {
         let (store, account) = (store.clone(), account.clone());
         engines::blocking(move || {
@@ -311,19 +310,45 @@ async fn send_due(
     if claim.is_empty() {
         return Ok(report);
     }
-    let password = super::compose::smtp_password(secrets, account.clone()).await;
+    let mut access = crate::access::load(secrets, settings.clone(), Protocol::Smtp).await;
     for item in claim {
-        let result = match &password {
-            Ok(Some(secret)) => {
-                franko_smtp::submit(&cfg, secret, &item.sender, &item.recipients, &item.raw)
-                    .await
-                    .map_err(|e| (e.to_string(), e.is_permanent()))
+        let result = match &access {
+            Ok(a) => {
+                let cfg = crate::access::smtp_config(&settings.smtp, a);
+                let mut r =
+                    franko_smtp::submit(&cfg, &a.secret, &item.sender, &item.recipients, &item.raw)
+                        .await;
+                // OAuth2: Ein abgelehntes Token einmal erzwungen erneuern und neu versuchen.
+                if let (Err(franko_smtp::SmtpError::AuthRejected(_)), Some(tokens)) =
+                    (&r, a.tokens.clone())
+                {
+                    use franko_core::credentials::TokenSource as _;
+                    if let Ok(fresh) = tokens.access_token(true).await {
+                        let retry = crate::access::Access {
+                            secret: fresh,
+                            ..a.clone()
+                        };
+                        r = franko_smtp::submit(
+                            &cfg,
+                            &retry.secret,
+                            &item.sender,
+                            &item.recipients,
+                            &item.raw,
+                        )
+                        .await;
+                        access = Ok(retry);
+                    }
+                }
+                r.map_err(|e| (e.to_string(), e.is_permanent()))
             }
-            Ok(None) => Err((
+            Err(crate::access::Missing::Password) => Err((
                 tr("Für den Postausgang ist kein Passwort gespeichert.").to_owned(),
                 true,
             )),
-            Err(e) => Err((trf("Schlüsselbund: {error}", &[("error", e)]), false)),
+            Err(crate::access::Missing::Authorization(e)) => Err((e.clone(), true)),
+            Err(crate::access::Missing::Failed(e)) => {
+                Err((trf("Schlüsselbund: {error}", &[("error", e)]), false))
+            }
         };
         let store = store.clone();
         let id = item.id;

@@ -803,6 +803,14 @@ impl Store {
         self.collect_garbage(&bodies)
     }
 
+    /// Konto aus Franko entfernt (M13): alles aus [`Store::delete_account`] und dazu der
+    /// Postausgang des Kontos (ohne Konto lässt er sich nicht mehr senden).
+    pub fn remove_account(&self, account: &AccountId) -> Result<()> {
+        self.conn()
+            .execute("DELETE FROM outbox WHERE account = ?1", [account.as_str()])?;
+        self.delete_account(account)
+    }
+
     /// Leert den Cache eines Kontos: Ordner, Mails, Inhalte und Index. Warteschlange,
     /// Postausgang und lokale Entwürfe bleiben – sie sind noch nicht auf dem Server (M14).
     pub fn clear_cache(&self, account: &AccountId) -> Result<()> {

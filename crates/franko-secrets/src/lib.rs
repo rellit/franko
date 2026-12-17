@@ -2,8 +2,10 @@
 //!
 //! - Linux: Secret Service (GNOME Keyring, KWallet) über D-Bus,
 //!   macOS: Schlüsselbund, Windows: Anmeldeinformationsverwaltung.
-//! - Einträge heißen `franko` (Dienst) mit dem Benutzer `<konto-id>:<imap|smtp>`; das sichtbare
-//!   Label bzw. Ziel beginnt mit „franko“, damit man sie im System findet.
+//! - Einträge heißen `franko` (Dienst) mit dem Benutzer `<konto-id>:<imap|smtp>` (Passwort),
+//!   `<konto-id>:<imap|smtp>:cert` (Passphrase des Client-Zertifikats) bzw.
+//!   `<konto-id>:oauth2-…` (OAuth2, gilt für IMAP und SMTP); das sichtbare Label bzw. Ziel beginnt
+//!   mit „franko“, damit man sie im System findet.
 //! - Fehlt der Schlüsselbund, gibt es [`MemoryStore`]: Passwörter gelten nur bis zum Beenden, und
 //!   Franko fragt beim Start danach.
 //!
@@ -21,21 +23,69 @@ use franko_core::secret::Secret;
 /// Dienstname aller Einträge.
 pub const SERVICE: &str = "franko";
 
+/// Art des Geheimnisses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum SecretKind {
+    /// Passwort des Servers.
+    #[default]
+    Password,
+    /// Passphrase der Datei mit dem Client-Zertifikat (PKCS#12 bzw. verschlüsselter Schlüssel).
+    ClientCert,
+    /// OAuth2-Refresh-Token des Kontos (IMAP und SMTP gemeinsam).
+    OAuth2Refresh,
+    /// Zuletzt ausgestelltes OAuth2-Zugangs-Token mit Ablaufzeit (nur ein Zwischenspeicher).
+    OAuth2Access,
+    /// Client-Secret des OAuth2-Anbieters, falls er eins verlangt.
+    OAuth2ClientSecret,
+}
+
 /// Welches Geheimnis.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SecretKey {
     pub account: AccountId,
+    /// Bei kontoweiten Einträgen (OAuth2) ohne Bedeutung.
     pub protocol: Protocol,
+    pub kind: SecretKind,
 }
 
 impl SecretKey {
+    /// Passwort eines Servers.
     pub fn new(account: AccountId, protocol: Protocol) -> Self {
-        Self { account, protocol }
+        Self {
+            account,
+            protocol,
+            kind: SecretKind::Password,
+        }
+    }
+
+    /// Passphrase des Client-Zertifikats eines Servers.
+    pub fn client_cert(account: AccountId, protocol: Protocol) -> Self {
+        Self {
+            account,
+            protocol,
+            kind: SecretKind::ClientCert,
+        }
+    }
+
+    /// Kontoweiter OAuth2-Eintrag (`kind`: eine der `OAuth2…`-Arten).
+    pub fn oauth2(account: AccountId, kind: SecretKind) -> Self {
+        Self {
+            account,
+            protocol: Protocol::Imap,
+            kind,
+        }
     }
 
     /// Benutzerteil des Eintrags, z. B. `0a1b2c3d4e5f6071:imap`.
     pub fn user(&self) -> String {
-        format!("{}:{}", self.account, self.protocol.key())
+        let proto = self.protocol.key();
+        match self.kind {
+            SecretKind::Password => format!("{}:{proto}", self.account),
+            SecretKind::ClientCert => format!("{}:{proto}:cert", self.account),
+            SecretKind::OAuth2Refresh => format!("{}:oauth2-refresh", self.account),
+            SecretKind::OAuth2Access => format!("{}:oauth2-access", self.account),
+            SecretKind::OAuth2ClientSecret => format!("{}:oauth2-client-secret", self.account),
+        }
     }
 
     /// Sichtbare Bezeichnung im Schlüsselbund.
@@ -44,7 +94,15 @@ impl SecretKey {
             Protocol::Imap => "IMAP",
             Protocol::Smtp => "SMTP",
         };
-        format!("franko: {account_name} ({proto})")
+        match self.kind {
+            SecretKind::Password => format!("franko: {account_name} ({proto})"),
+            SecretKind::ClientCert => format!("franko: {account_name} ({proto}, Zertifikat)"),
+            SecretKind::OAuth2Refresh => format!("franko: {account_name} (OAuth2)"),
+            SecretKind::OAuth2Access => format!("franko: {account_name} (OAuth2, Zugang)"),
+            SecretKind::OAuth2ClientSecret => {
+                format!("franko: {account_name} (OAuth2, Client-Secret)")
+            }
+        }
     }
 }
 
@@ -189,7 +247,7 @@ impl SecretStore for KeyringStore {
         entry(&key.user(), Some(&label))?
             .set_password(secret.expose())
             .map_err(SecretError::from_keyring)?;
-        tracing::info!(entry = %key.user(), "Passwort im Schlüsselbund gespeichert");
+        tracing::info!(entry = %key.user(), "Geheimnis im Schlüsselbund gespeichert");
         Ok(())
     }
 
@@ -269,6 +327,30 @@ mod tests {
         assert_eq!(k.user(), "0102030405060708:smtp");
         assert_eq!(k.label("Arbeit"), "franko: Arbeit (SMTP)");
         assert_eq!(SERVICE, "franko");
+    }
+
+    #[test]
+    fn kinds_have_their_own_entries() {
+        let id = AccountId::from_random([1, 2, 3, 4, 5, 6, 7, 8]);
+        let cert = SecretKey::client_cert(id.clone(), Protocol::Smtp);
+        assert_eq!(cert.user(), "0102030405060708:smtp:cert");
+        assert_eq!(cert.label("Arbeit"), "franko: Arbeit (SMTP, Zertifikat)");
+        let refresh = SecretKey::oauth2(id.clone(), SecretKind::OAuth2Refresh);
+        assert_eq!(refresh.user(), "0102030405060708:oauth2-refresh");
+        assert_eq!(
+            SecretKey::oauth2(id.clone(), SecretKind::OAuth2Access).user(),
+            "0102030405060708:oauth2-access"
+        );
+        assert_eq!(
+            SecretKey::oauth2(id, SecretKind::OAuth2ClientSecret).label("A"),
+            "franko: A (OAuth2, Client-Secret)"
+        );
+        let s = MemoryStore::default();
+        s.set(&key(Protocol::Imap), "x", &Secret::new("pw"))
+            .unwrap();
+        s.set(&refresh, "x", &Secret::new("rt")).unwrap();
+        assert_eq!(s.get(&key(Protocol::Imap)).unwrap().unwrap().expose(), "pw");
+        assert_eq!(s.get(&refresh).unwrap().unwrap().expose(), "rt");
     }
 
     #[test]

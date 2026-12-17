@@ -1,7 +1,9 @@
 //! Mock-IMAP-Server für Tests (Feature `testing`). Nie im ausgelieferten Programm.
 //!
 //! Spricht genug IMAP für Verbindung und Anmeldung: Begrüßung, CAPABILITY, STARTTLS, LOGIN,
-//! AUTHENTICATE (PLAIN, LOGIN, CRAM-MD5, SCRAM-SHA-1/-256 mit und ohne -PLUS), NOOP, LOGOUT.
+//! AUTHENTICATE (PLAIN, LOGIN, CRAM-MD5, SCRAM-SHA-1/-256 mit und ohne -PLUS, OAUTHBEARER und
+//! XOAUTH2 mit einem festen Token samt Fehler-JSON, EXTERNAL mit dem Client-Zertifikat der
+//! Test-CA), NOOP, LOGOUT.
 //! Auf Wunsch streut er unbekannte Antworten (mit Literal) ein und schleust nach STARTTLS Daten
 //! ein, um die Abwehr zu prüfen.
 //!
@@ -21,8 +23,9 @@ pub use mailstore::{Mailstore, MockFolder, MockMessage, sample_mail};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
-use franko_core::sasl::{ScramHash, ScramServer, cram_md5_response};
+use franko_core::sasl::{ScramHash, ScramServer, cram_md5_response, oauth_server_check};
 use franko_core::secret::Secret;
+pub use franko_net::testing::ClientAuth;
 use franko_net::testing::TestStream as MockStream;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -57,6 +60,11 @@ pub struct MockConfig {
     pub capability_in_greeting: bool,
     pub username: String,
     pub password: String,
+    /// Angenommenes OAuth2-Token (OAUTHBEARER, XOAUTH2); änderbar mit
+    /// [`MockServer::set_oauth_token`].
+    pub oauth_token: Option<String>,
+    /// Client-Zertifikat der Test-CA verlangen (EXTERNAL meldet den `commonName` als Benutzer an).
+    pub client_auth: ClientAuth,
     /// Unbekannte Antworten (`* XUNKNOWN …` mit Literal) vor jedem Abschluss.
     pub noise: bool,
     /// Nach `STARTTLS OK` im Klartext eine gefälschte Antwort hinterherschicken.
@@ -89,6 +97,8 @@ impl Default for MockConfig {
             capability_in_greeting: true,
             username: "tim@example.org".into(),
             password: "franko-test".into(),
+            oauth_token: None,
+            client_auth: ClientAuth::None,
             noise: true,
             inject_after_starttls: false,
             reject_channel_binding: false,
@@ -155,6 +165,7 @@ pub(crate) struct Shared {
     next_id: AtomicUsize,
     reachable: AtomicBool,
     tasks: Mutex<Vec<tokio::task::AbortHandle>>,
+    oauth_token: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -219,6 +230,7 @@ impl MockServer {
             next_id: AtomicUsize::new(0),
             reachable: AtomicBool::new(true),
             tasks: Mutex::new(Vec::new()),
+            oauth_token: Mutex::new(cfg.oauth_token.clone()),
         });
         let server = Self {
             port,
@@ -259,6 +271,11 @@ impl MockServer {
             max_active: self.shared.max_active.load(Ordering::SeqCst),
             total: self.shared.total.load(Ordering::SeqCst),
         }
+    }
+
+    /// Ab jetzt gilt nur noch dieses OAuth2-Token (wie nach dem Ablauf des alten).
+    pub fn set_oauth_token(&self, token: Option<&str>) {
+        *self.shared.oauth_token.lock().unwrap() = token.map(str::to_owned);
     }
 
     /// `false`: alle Verbindungen brechen ab, neue werden sofort geschlossen.
@@ -517,7 +534,7 @@ impl Conn {
 
 async fn serve(tcp: TcpStream, cfg: MockConfig, shared: Arc<Shared>) -> std::io::Result<()> {
     let mut events = shared.events.subscribe();
-    let acceptor = franko_net::testing::acceptor(cfg.cert);
+    let acceptor = franko_net::testing::acceptor_with(cfg.cert, cfg.client_auth, None);
     let stream = match cfg.tls {
         MockTls::Implicit => MockStream::Tls(Box::new(acceptor.accept(tcp).await?)),
         _ => MockStream::Plain(tcp),
@@ -704,6 +721,43 @@ async fn authenticate(c: &mut Conn, tag: &str, args: &[Vec<u8>]) -> std::io::Res
                         }
                     }
                 }
+            }
+        }
+        "OAUTHBEARER" | "XOAUTH2" => {
+            let bearer = mech == "OAUTHBEARER";
+            let msg = match initial {
+                Some(m) => m,
+                None => ask!(b""),
+            };
+            let expected = c.shared.oauth_token.lock().unwrap().clone();
+            if oauth_server_check(&msg, bearer, &c.cfg.username, expected.as_deref()) {
+                true
+            } else {
+                // RFC 7628, 3.2.2: Fehler als JSON, der Client bestätigt mit ^A (XOAUTH2: leer).
+                let error = if bearer {
+                    r#"{"status":"invalid_token","scope":"mail","openid-configuration":"http://127.0.0.1/.well-known/openid-configuration"}"#
+                } else {
+                    r#"{"status":"401","schemes":"bearer","scope":"https://mail.example/"}"#
+                };
+                let ack = ask!(error.as_bytes());
+                let expected_ack: &[u8] = if bearer { b"\x01" } else { b"" };
+                if ack != expected_ack {
+                    return c.finish(tag, "BAD Fehler nicht bestätigt").await;
+                }
+                false
+            }
+        }
+        "EXTERNAL" => {
+            let authzid = match initial {
+                Some(m) => m,
+                None => ask!(b""),
+            };
+            // Benutzer ist der commonName des Zertifikats; eine andere Identität gibt es nicht.
+            match c.stream.peer_common_name() {
+                Some(cn) => {
+                    cn == c.cfg.username && (authzid.is_empty() || authzid == cn.as_bytes())
+                }
+                None => false,
             }
         }
         _ => false,

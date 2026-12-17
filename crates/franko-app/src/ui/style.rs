@@ -84,6 +84,28 @@ pub fn primary_button(p: Palette, radius: f32) -> impl Fn(&Theme, button::Status
     }
 }
 
+/// Knopf für eine endgültige Aktion (Konto entfernen) in der Warnfarbe.
+pub fn danger_button(p: Palette, radius: f32) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let background = match status {
+            button::Status::Hovered | button::Status::Pressed => Color {
+                a: 0.85,
+                ..p.danger
+            },
+            _ => p.danger,
+        };
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: p.on_accent,
+            border: Border {
+                radius: radius.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
 /// Sekundärknopf mit Rahmen.
 pub fn secondary_button(
     p: Palette,

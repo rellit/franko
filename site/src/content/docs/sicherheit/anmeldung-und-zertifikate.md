@@ -17,7 +17,7 @@ Franko verbindet sich mit deinem Mailserver standardmäßig verschlüsselt. Es g
 
 ## Anmeldeverfahren
 
-Mit der Einstellung **Automatisch** (Feld **Anmeldung** im Assistenten) wählt Franko das sicherste Verfahren, das dein Server anbietet, in dieser Reihenfolge: SCRAM-SHA-256-PLUS, SCRAM-SHA-256, SCRAM-SHA-1-PLUS, SCRAM-SHA-1, PLAIN, LOGIN. Lehnt der Server die Bindung an die TLS-Verbindung ab, die „-PLUS“ ausmacht, meldet sich Franko einmal mit demselben SCRAM-Verfahren ohne „-PLUS“ an. Unter **Einstellungen → Konten →** Konto **→ Server → Anmeldung** kannst du ein Verfahren fest einstellen, falls ein Server Probleme macht.
+Mit der Einstellung **Automatisch** (Feld **Anmeldung** im Assistenten) wählt Franko das sicherste Verfahren, das dein Server anbietet, in dieser Reihenfolge: SCRAM-SHA-256-PLUS, SCRAM-SHA-256, SCRAM-SHA-1-PLUS, SCRAM-SHA-1, PLAIN, LOGIN. Lehnt der Server die Bindung an die TLS-Verbindung ab, die „-PLUS“ ausmacht, meldet sich Franko einmal mit demselben SCRAM-Verfahren ohne „-PLUS“ an. Über **Server ändern …** auf der Kontoseite (**Einstellungen**, unter **KONTEN** beim Konto auf **Konto**) kannst du im Feld **Anmeldung** ein Verfahren fest einstellen, falls ein Server Probleme macht.
 
 | Verfahren | Kurz erklärt |
 | --- | --- |
@@ -29,9 +29,9 @@ Mit der Einstellung **Automatisch** (Feld **Anmeldung** im Assistenten) wählt F
 
 Kerberos (GSSAPI) unterstützt Franko in Version 1 nicht.
 
-### OAuth2 bei Anbietern ohne Vorkonfiguration
+### OAuth2 mit eigener Registrierung
 
-Für OAuth2 braucht jedes Mailprogramm eine Registrierung beim Anbieter. Wo Franko keine eingebaute Konfiguration hat, kannst du unter **Server → Anmeldung → OAuth2 → Erweitert** die Adressen des Anbieters und eine eigene Client-ID eintragen. Einfacher ist oft ein [App-Passwort](../../erste-schritte/konto-einrichten/#app-passwörter).
+Für OAuth2 braucht jedes Mailprogramm eine Registrierung beim Anbieter. Franko bringt noch keine eingebaute mit. Wählst du unter **Anmeldung** den Eintrag **OAuth2 (Anmeldung im Browser)**, trägst du im Abschnitt **Anmeldung im Browser (OAuth2)** die Adressen des Anbieters und eine eigene Client-ID ein und meldest dich mit **Im Browser anmelden** an; die Schritte stehen unter [Konto einrichten](../../erste-schritte/konto-einrichten/#anmeldung-im-browser-oauth2). Franko nutzt dabei den Authorization-Code-Ablauf mit PKCE: Der Browser schickt die Antwort an eine Adresse auf deinem eigenen Rechner (`http://127.0.0.1:…`). Anmeldeseite und Token-Adresse müssen mit `https://` beginnen. Einfacher ist oft ein [App-Passwort](../../erste-schritte/konto-einrichten/#app-passwörter).
 
 ## Wo Passwörter liegen
 
@@ -41,7 +41,7 @@ Passwörter und Zugangsschlüssel speichert Franko ausschließlich im Schlüssel
 - **macOS:** Schlüsselbund
 - **Linux:** Secret Service (GNOME Keyring, KWallet)
 
-Die Einträge heißen `franko: <Kontoname> (IMAP)` bzw. `franko: <Kontoname> (SMTP)`.
+Die Einträge heißen `franko: <Kontoname> (IMAP)` bzw. `franko: <Kontoname> (SMTP)`, für Client-Zertifikate `franko: <Kontoname> (IMAP, Zertifikat)` und für OAuth2 `franko: <Kontoname> (OAuth2)`, `(OAuth2, Zugang)` und gegebenenfalls `(OAuth2, Client-Secret)`.
 
 Franko schreibt Passwörter nie in eine Datei und nie ins Protokoll. Gibt es keinen Schlüsselbund, öffnet Franko beim Start das Fenster **Kein Schlüsselbund verfügbar**. Dort gibst du die Passwörter deiner Konten ein und klickst auf **Übernehmen**. Franko behält sie dann nur im Arbeitsspeicher, bis du es beendest. Unten in der Ordnerleiste steht in dieser Zeit „Kein Schlüsselbund – Passwörter gelten nur bis zum Beenden.“
 
@@ -60,8 +60,16 @@ Schlägt die Prüfung fehl, zeigt Franko den Dialog **Zertifikat nicht vertrauen
 - **Abbrechen** ist die sichere Wahl, wenn du nicht weißt, warum das passiert.
 - **Diesem Zertifikat vertrauen** merkt sich genau dieses Zertifikat für genau dieses Konto, für jeden seiner Server, der es vorlegt. Danach testet Franko die Verbindung erneut. Tu das nur, wenn du den Fingerabdruck mit einer vertrauenswürdigen Quelle verglichen hast, etwa mit den Angaben deines Administrators.
 
-Ändert sich ein so gemerktes Zertifikat später, fragt Franko erneut. Gemerkte Zertifikate entfernst du unter **Einstellungen → Konten →** Konto **→ Server → Vertrauenswürdige Zertifikate**.
+Ändert sich ein so gemerktes Zertifikat später, fragt Franko erneut. Gemerkte Zertifikate entfernst du über **Server ändern …** auf der Kontoseite: Unter jedem Server stehen sie bei **Vertrauenswürdige Zertifikate**, jeweils mit **Entfernen**.
 
 ## Client-Zertifikate
 
-Verlangt dein Server ein Zertifikat zur Anmeldung, hinterlegst du es unter **Server → Anmeldung → Client-Zertifikat** als PKCS#12-Datei (`.p12`, `.pfx`) oder PEM-Datei. Das Passwort der Datei landet im Schlüsselbund.
+Verlangt dein Server ein Zertifikat zur Anmeldung, kreuzt du im Assistenten beim jeweiligen Server **Client-Zertifikat verwenden** an:
+
+- **Zertifikat (PKCS#12 oder PEM):** Pfad zur Datei (`.p12`, `.pfx`, `.pem`, `.crt`), per **Datei wählen …** oder eingetippt.
+- **Schlüsseldatei (nur PEM, falls getrennt):** nur, wenn der private Schlüssel in einer eigenen Datei liegt.
+- **Passphrase:** das Passwort der Datei; leer, wenn sie nicht geschützt ist.
+
+Ist die Datei geschützt, merkt sich Franko ihren Pfad und legt die Passphrase im Schlüsselbund ab. Liegt der Schlüssel **ungeschützt** vor, speichert Franko ihn nicht so: Es legt im Datenverzeichnis unter `client-certs` eine mit zufälliger Passphrase geschützte Kopie an (nur für dich lesbar) und legt diese Passphrase in den Schlüsselbund. Die Originaldatei kannst du danach löschen.
+
+Bei der Anmeldung **Automatisch** oder einem Passwortverfahren legt Franko das Zertifikat beim Verbindungsaufbau vor und meldet sich zusätzlich mit Passwort an. Wählst du unter **Anmeldung** den Eintrag **Client-Zertifikat (EXTERNAL)**, genügt das Zertifikat allein; ein Passwort brauchst du dann nicht.

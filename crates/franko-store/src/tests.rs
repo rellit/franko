@@ -1364,3 +1364,19 @@ fn clearing_the_cache_keeps_queue_outbox_and_drafts() {
     assert!(s.draft("d1").unwrap().is_some(), "Entwurf bleibt");
     assert_eq!(s.outbox_list().unwrap().len(), 1, "Postausgang bleibt");
 }
+
+#[test]
+fn removing_an_account_drops_its_outbox_and_queue() {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    let other = AccountId::from_random([2; 8]);
+    let after = Vec::new();
+    s.sync_folder_list(&a, &[folder("INBOX")]).unwrap();
+    s.outbox_add(&outgoing(&a, &after, false)).unwrap();
+    s.outbox_add(&outgoing(&other, &after, false)).unwrap();
+    s.remove_account(&a).unwrap();
+    let left = s.outbox_list().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].account, other);
+    assert!(s.folders(&a).unwrap().is_empty());
+}
