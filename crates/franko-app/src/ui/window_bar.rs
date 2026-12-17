@@ -5,6 +5,7 @@
 //! einer schlanken Leiste mit Titel ([`bar`]). Unter macOS zeichnet Franko keine Knöpfe: Dort
 //! bleiben die Ampelknöpfe des Systems über dem Inhalt ([`SYSTEM_BUTTONS`]).
 
+use iced::advanced::Renderer as _;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::{Operation, Tree};
@@ -371,23 +372,29 @@ fn cursor_for(direction: Direction) -> mouse::Interaction {
     }
 }
 
-/// Legt die Ränder zum Größeziehen um den Inhalt eines Fensters. `enabled` ist aus, wenn das
-/// Fenster maximiert ist oder das System die Leiste zeichnet.
+/// Legt Rahmen und Ränder zum Größeziehen um den Inhalt eines Fensters. `frame` ist die Farbe
+/// des 1-px-Rahmens, der das Fenster von dem darunter abgrenzt; `None`, wenn das Fenster
+/// maximiert ist oder das System Leiste und Rahmen zeichnet – dann gibt es auch keine Ränder.
 pub fn resize_edges<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
-    enabled: bool,
+    frame: Option<Color>,
     on: impl Fn(Direction) -> M + 'a,
 ) -> Element<'a, M> {
     Element::new(ResizeEdges {
         content: content.into(),
-        enabled,
+        enabled: frame.is_some(),
+        frame,
         on: Box::new(on),
     })
 }
 
+/// Breite des Fensterrahmens.
+pub const FRAME_WIDTH: f32 = 1.0;
+
 struct ResizeEdges<'a, M> {
     content: Element<'a, M>,
     enabled: bool,
+    frame: Option<Color>,
     on: Box<dyn Fn(Direction) -> M + 'a>,
 }
 
@@ -501,6 +508,24 @@ impl<M> Widget<M, Theme, Renderer> for ResizeEdges<'_, M> {
             cursor,
             viewport,
         );
+        if let Some(color) = self.frame {
+            // Eigene Ebene, damit der Rahmen auch über Bildlaufbereichen am Rand liegt.
+            let bounds = layout.bounds();
+            renderer.with_layer(bounds, |renderer| {
+                renderer.fill_quad(
+                    Quad {
+                        bounds,
+                        border: iced::Border {
+                            color,
+                            width: FRAME_WIDTH,
+                            radius: 0.0.into(),
+                        },
+                        ..Quad::default()
+                    },
+                    Background::Color(Color::TRANSPARENT),
+                );
+            });
+        }
     }
 
     fn overlay<'b>(

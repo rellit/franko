@@ -22,7 +22,9 @@ tools/screenshots.sh
   dieselbe Mail und fehlen dann im Bild.
 - **Nichts vom Rechner, auf dem das Skript läuft:** Ohne Datenordner (Cache im Speicher) liest Franko weder die
   Adressbücher des Systems noch Wörterbücher des Nutzers. Das Adressbuch im Bild „Kontakte“ ist erfunden und wird
-  per `ContactsMsg::SystemLoaded` eingespielt. Vor dem Commit jedes neue Bild ansehen: keine echten Namen,
+  per `ContactsMsg::SystemLoaded` eingespielt. Ebenso die Rechtschreibprüfung: `ShotChecker` mit genau einer
+  Sprache (`de-DE` bzw. `en-US`), damit das Verfassen-Bild nicht davon abhängt, welche Wörterbücher installiert sind.
+  Vor dem Commit jedes neue Bild ansehen: keine echten Namen,
   Adressen oder Zahlen.
 - Die Oberflächensprache gilt prozessweit; das Skript ruft den Test deshalb je Sprache einmal auf
   (`FRANKO_SCREENSHOTS=de|en`). Jeder Aufruf schreibt hell und dunkel.

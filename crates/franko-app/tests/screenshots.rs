@@ -20,6 +20,7 @@ use std::time::Instant;
 use common::{Harness, PASSWORD, write_png};
 use franko_app::app::contacts::ContactsMsg;
 use franko_app::app::signatures::SignatureMsg;
+use franko_app::app::spell::{Shared, SpellMsg};
 use franko_app::app::{BootConfig, Franko, Message, Pane, WindowKind};
 use franko_app::compose::Kind;
 use franko_app::sync::{CacheLocation, SyncStatus};
@@ -60,6 +61,24 @@ struct Lang {
     signature: (&'static str, &'static str),
     /// Weitere Kontakte neben den Absendern (Name, Adresse).
     contacts: [(&'static str, &'static str); 3],
+    /// Wörterbuch der (erfundenen) Rechtschreibprüfung.
+    spell: &'static str,
+}
+
+/// Rechtschreibprüfung fürs Bild: unabhängig davon, welche Wörterbücher der Rechner hat, eine
+/// Sprache und keine Fehler.
+struct ShotChecker(Vec<String>);
+
+impl franko_spell::SpellChecker for ShotChecker {
+    fn languages(&self) -> Vec<String> {
+        self.0.clone()
+    }
+    fn check_word(&mut self, _lang: &str, _word: &str) -> bool {
+        true
+    }
+    fn suggest(&mut self, _lang: &str, _word: &str) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 fn german() -> Lang {
@@ -178,6 +197,7 @@ fn german() -> Lang {
             ("Mara Schulz", "mara.schulz@example.org"),
             ("Lena Hoffmann", "lena.hoffmann@example.org"),
         ],
+        spell: "de-DE",
     }
 }
 
@@ -297,6 +317,7 @@ fn english() -> Lang {
             ("Mara Schulz", "mara.schulz@example.org"),
             ("Lena Hoffmann", "lena.hoffmann@example.org"),
         ],
+        spell: "en-US",
     }
 }
 
@@ -479,7 +500,14 @@ fn website_screenshots() {
         });
         shoot(&h.app, main, (1440.0, 900.0), lang.code, "hauptfenster");
 
-        // Verfassen: Antwort auf die Mail in der Vorschau.
+        // Verfassen: Antwort auf die Mail in der Vorschau, mit einer erfundenen Prüfung.
+        h.until("Prüfung geladen", |app| app.spell.ready);
+        let languages = vec![lang.spell.to_owned()];
+        let checker: Box<dyn franko_spell::SpellChecker> = Box::new(ShotChecker(languages.clone()));
+        h.send(Message::Spell(SpellMsg::Ready(
+            Shared(Arc::new(std::sync::Mutex::new(checker))),
+            languages,
+        )));
         h.send(Message::Respond(Kind::Reply, Pane::Preview));
         let compose = *h.app.composers.keys().next().expect("Verfassen-Fenster");
         h.send(Message::WindowOpened(compose, WindowKind::Compose));

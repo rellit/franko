@@ -561,6 +561,14 @@ impl Franko {
         })
     }
 
+    /// Farbe des Fensterrahmens (mit ihm die Ränder zum Größeziehen): nur, wenn Franko die
+    /// Leiste zeichnet und das Fenster nicht maximiert ist; unter macOS zeichnet das System ihn.
+    pub fn window_frame(&self, window: window::Id) -> Option<iced::Color> {
+        self.chrome(window)
+            .filter(|c| !c.maximized && !ui::window_bar::SYSTEM_BUTTONS)
+            .map(|_| self.ui().p.window_frame)
+    }
+
     fn window_bar_command(
         &mut self,
         id: window::Id,
@@ -2350,12 +2358,10 @@ impl Franko {
             }
             _ => content,
         };
-        let edges = self
-            .chrome(window)
-            .is_some_and(|c| !c.maximized && !ui::window_bar::SYSTEM_BUTTONS);
+        let frame = self.window_frame(window);
         ui::focus::root(
             window,
-            ui::window_bar::resize_edges(content, edges, move |d| {
+            ui::window_bar::resize_edges(content, frame, move |d| {
                 Message::Window(window, ui::window_bar::WindowCmd::Resize(d))
             }),
         )

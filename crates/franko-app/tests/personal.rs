@@ -1,7 +1,7 @@
 //! Persönliches in der Oberfläche (M11, ADR 0014/0015): Signaturen beim Schreiben (Identität,
 //! Antwort, Wechsel, von Hand geändert), Identitäten bearbeiten mit Rückgängig, Kontofarbe,
 //! Kontakte als erste Vorschläge, eigene Fensterleiste ein- und ausschalten, ohne Wörterbuch
-//! keine Prüfung, aber ein Hinweis; Benutzerwörterbuch in den Einstellungen.
+//! keine Prüfung, aber ein Hinweis; Benutzerwörterbuch in den Einstellungen; Fensterrahmen.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -354,4 +354,27 @@ fn user_dictionary_on_the_writing_page() {
     }
     assert_eq!(h.app.spell.words, ["Franko"]);
     assert!(h.app.spell.user.lock().unwrap().contains("Franko"));
+}
+
+#[test]
+fn window_frame_only_with_own_bar_and_not_when_maximized() {
+    let Setup { mut h, .. } = setup();
+    let w = window::Id::unique();
+    h.send(Message::WindowOpened(w, WindowKind::Settings));
+    let frame = h.app.window_frame(w);
+    if franko_app::ui::window_bar::SYSTEM_BUTTONS {
+        assert_eq!(frame, None, "unter macOS zeichnet das System den Rahmen");
+        return;
+    }
+    assert_eq!(frame, Some(h.app.ui().p.window_frame));
+    h.send(Message::WindowMaximized(w, true));
+    assert_eq!(h.app.window_frame(w), None, "maximiert ohne Rahmen");
+    h.send(Message::WindowMaximized(w, false));
+    assert!(h.app.window_frame(w).is_some());
+    h.send(Message::SystemTitlebar(true));
+    assert_eq!(
+        h.app.window_frame(w),
+        None,
+        "Leiste des Systems: Rahmen vom System"
+    );
 }
