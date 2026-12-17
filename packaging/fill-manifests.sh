@@ -11,7 +11,7 @@
 #
 # Ergebnis:
 #
-#   OUT/aur/franko-bin/PKGBUILD                       aus packaging/aur/PKGBUILD
+#   OUT/aur/franko-bin/PKGBUILD                       aus packaging/aur/franko-bin/PKGBUILD
 #   OUT/winget/manifests/r/rellit/Franko/VERSION/*.yaml  aus packaging/winget/
 #
 # Der winget-Ordner hat schon den Pfad, den er in microsoft/winget-pkgs braucht. Vorabversionen
@@ -52,7 +52,7 @@ sed -e "s/^pkgver=.*/pkgver=$version/" \
     -e "s/^pkgrel=.*/pkgrel=1/" \
     -e "s/@SHA256_LINUX_X86_64@/$linux_x86_64/" \
     -e "s/@SHA256_LINUX_AARCH64@/$linux_aarch64/" \
-    packaging/aur/PKGBUILD > "$aur/PKGBUILD"
+    packaging/aur/franko-bin/PKGBUILD > "$aur/PKGBUILD"
 
 winget="$out/winget/manifests/r/rellit/Franko/$version"
 mkdir -p "$winget"

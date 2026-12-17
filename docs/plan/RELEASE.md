@@ -33,7 +33,7 @@ Die Skripte unter `packaging/` laufen auch lokal (Aufruf im Kopf jedes Skripts);
 
 ## Ablauf eines Releases
 
-1. **Probelauf:** *Actions → Release → Run workflow* auf `main`, Tag leer lassen. Baut alle Pakete ohne Release; sie liegen als Artefakte am Lauf. Nach jeder Änderung unter `packaging/` oder an `release.yml` vor dem Tag so prüfen – der Workflow ist bisher nie gelaufen.
+1. **Probelauf:** Läuft von selbst bei jedem Push auf `main`, der `packaging/` oder die Release-Workflows ändert; sonst *Actions → Release → Run workflow* auf `main`, Tag leer lassen. Baut alle Pakete ohne Release; sie liegen als Artefakte am Lauf. Vor dem Tag muss der letzte Probelauf grün sein.
 2. Version in `Cargo.toml` (`[workspace.package] version`) setzen, `Cargo.lock` mit `cargo check` nachziehen.
 3. In `CHANGELOG.md` den Abschnitt `[Unreleased]` in `## [1.0.0] - JJJJ-MM-TT` umbenennen (Einträge einzeilig: GitHub zeigt jeden Zeilenumbruch).
 4. In `packaging/linux/org.franko_mail.Franko.metainfo.xml` unter `<releases>` einen Eintrag `<release version="1.0.0" date="JJJJ-MM-TT"/>` ergänzen.
@@ -46,44 +46,38 @@ Die Skripte unter `packaging/` laufen auch lokal (Aufruf im Kopf jedes Skripts);
    ```
 
 7. Release prüfen: Pakete laden, Prüfsummen vergleichen, Installation nach `checklisten/installation-m15.md` auf frischen Systemen.
-8. AUR und winget (unten) mit dem Artefakt `manifests` des Laufs.
+8. AUR und winget laufen danach von selbst (`publish.yml`, unten); den Pull Request bei winget-pkgs und das AUR-Paket ansehen.
 
 Ein Release für einen vorhandenen Tag lässt sich nachholen: *Run workflow* mit Tag und **publish**.
 
-## AUR: `franko-bin`
+## AUR und winget: `publish.yml`
 
-Das PKGBUILD liegt als Vorlage in `packaging/aur/PKGBUILD`; der Workflow setzt `pkgver` und die Prüfsummen und legt es unter `aur/franko-bin/PKGBUILD` ins Artefakt `manifests`. Vorabversionen gehen nicht ins AUR.
+Nach dem Release ruft `release.yml` den Workflow `.github/workflows/publish.yml` auf (wie bei Strax). Er gibt das Release weiter, soweit die Repository-Variablen es einschalten:
 
-Einmalig: AUR-Konto mit SSH-Schlüssel anlegen, prüfen, dass der Name frei ist (<https://aur.archlinux.org/packages?K=franko>). Ein Paket, das es noch nicht gibt, legt der erste Push an.
+| Ziel | Variable | Secrets | Was passiert |
+| --- | --- | --- | --- |
+| AUR `franko-bin` | `AUR_PUBLISH` = `true` | `AUR_SSH_PRIVATE_KEY`, `AUR_USERNAME`, `AUR_EMAIL` | `packaging/aur/publish.sh` in einem Arch-Linux-Container: setzt `pkgver`, `pkgrel` und die Prüfsummen (lädt dazu die Linux-Pakete des Releases), baut zur Probe, prüft mit namcap, schreibt `.SRCINFO` und pusht ins AUR. Ein neues Paket legt der erste Push an |
+| winget `rellit.Franko` | `WINGET_PUBLISH` = `true` | `WINGET_TOKEN` | `packaging/fill-manifests.sh` füllt die Vorlagen aus `SHA256SUMS` des Releases, `packaging/winget/submit.sh` legt bei Bedarf den Fork von `microsoft/winget-pkgs` an, schreibt die Manifeste als einen Commit auf einen eigenen Branch und öffnet den Pull Request – für das erste Release („New package“) genauso wie für spätere („Update“) |
 
-Je Release (auf einem Arch-System):
+Vorabversionen gehen weder ins AUR noch zu winget. Ist ein Ziel beim Release noch nicht eingerichtet, wird der Job übersprungen; nach dem Einrichten *Actions → Publish → Run workflow* mit dem Tag (z. B. `v0.9.0`) starten. Genauso nach einer Änderung an `packaging/aur/` oder `packaging/winget/`: der Lauf nimmt die Paketdateien des gewählten Branches. Änderungen am Paket gehören hierher, nicht ins AUR-Repository.
 
-```sh
-git clone ssh://aur@aur.archlinux.org/franko-bin.git
-cp <Artefakt>/aur/franko-bin/PKGBUILD franko-bin/
-cd franko-bin
-makepkg --syncdeps --cleanbuild     # lädt das tar.gz, prüft die Summe, baut
-namcap PKGBUILD ./*.pkg.tar.*       # optional
-makepkg --printsrcinfo > .SRCINFO
-git add PKGBUILD .SRCINFO
-git commit -m "Update auf 1.0.0-1"
-git push
-```
+### Einrichtung (einmalig, *Settings → Secrets and variables → Actions*)
 
-Ändert sich nur das PKGBUILD einer schon veröffentlichten Version, `pkgrel` erhöhen.
+**AUR:**
 
-## winget: `rellit.Franko`
+1. Die Namen sind frei (geprüft am 17.12.2026: <https://aur.archlinux.org/packages?K=franko>).
+2. SSH-Schlüssel: derselbe wie für Strax und mdnotes, solange alle Pakete zum selben AUR-Konto gehören. Sonst einen eigenen nur für die CI erzeugen (`ssh-keygen -t ed25519 -N '' -C 'franko release workflow' -f aur-franko`) und `aur-franko.pub` im AUR-Konto unter *My Account → SSH Public Key* zusätzlich eintragen (eine Zeile je Schlüssel).
+3. Secrets `AUR_SSH_PRIVATE_KEY` (Inhalt der privaten Schlüsseldatei), `AUR_USERNAME` und `AUR_EMAIL` (Autor der AUR-Commits; ohne sie `github-actions[bot]`), Variable `AUR_PUBLISH` = `true`.
 
-winget nimmt Pakete nur über einen Pull Request an [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs) auf. Die Vorlagen liegen in `packaging/winget/` (Versions-, Installer- und zwei Beschreibungs-Manifeste, en-US und de-DE); der Workflow füllt Version, Datum und die SHA-256 der MSI und legt sie unter `winget/manifests/r/rellit/Franko/<v>/` ins Artefakt `manifests` – schon mit dem Pfad, den sie im winget-Repository brauchen. Vorabversionen gehen nicht zu winget.
+Lokal ohne Push prüfen (Arch Linux, nach dem Release): `packaging/aur/publish.sh franko-bin 0.9.0 --dry-run`. Den Host-Schlüssel des AUR hält `publish.sh` fest (Fingerabdruck mit <https://aur.archlinux.org> verglichen am 17.12.2026).
 
-Einreichen (von Hand, auf Windows):
+**winget:**
 
-1. Manifeste prüfen: `winget validate --manifest manifests\r\rellit\Franko\1.0.0`
-2. Probeinstallation (als Administrator): `winget settings --enable LocalManifestFiles`, dann `winget install --manifest manifests\r\rellit\Franko\1.0.0`; Franko starten, über **Einstellungen → Apps** wieder entfernen.
-3. `microsoft/winget-pkgs` forken, den Ordner `manifests/r/rellit/Franko/1.0.0/` hineinkopieren, Pull Request mit der Checkliste der PR-Vorlage öffnen. Alternativ in einem Schritt: `wingetcreate submit --token <PAT> manifests\r\rellit\Franko\1.0.0`.
-4. Die Prüfung von Microsoft (Validierung, Installation in einer VM) abwarten; Rückfragen erscheinen im Pull Request.
+1. Klassisches Personal Access Token des Kontos, von dem die Pull Requests kommen sollen (`rellit`), mit den Scopes `public_repo` und `workflow` (feingranulare Tokens können keine Pull Requests in fremde Repositories öffnen) → Secret `WINGET_TOKEN`.
+2. Variable `WINGET_PUBLISH` = `true`.
+3. Beim ersten Pull Request fragt der CLA-Bot von Microsoft nach der Zustimmung zum Contributor License Agreement: im Pull Request mit `@microsoft-github-policy-service agree` antworten. Danach prüft Microsoft (Validierung, Installation in einer VM); Rückfragen kommen im Pull Request.
 
-Spätere Versionen gehen genauso, oder mit `wingetcreate update rellit.Franko --version <v> --urls "<URL x64.msi>|x64" "<URL aarch64.msi>|arm64" --submit`. Automatisieren lässt es sich wie bei Strax (`vedantmgoyal9/winget-releaser` in einem eigenen Workflow), sobald das Paket einmal aufgenommen ist.
+Von Hand prüfen (auf Windows): `winget validate --manifest <Ordner>` und `winget install --manifest <Ordner>` mit dem Ordner `winget/manifests/r/rellit/Franko/<v>/` aus dem Artefakt `manifests` des Release-Laufs. Die Manifeste folgen Schema 1.28.
 
 Das MSI ist dafür gebaut: fester `UpgradeCode` in `packaging/windows/franko.wxs` (nie ändern), neuer `ProductCode` je Version, stille Installation mit `msiexec /i … /qn`.
 
@@ -95,7 +89,7 @@ Nur Bauwerkzeuge; ausgeliefert wird nichts davon, außer wo vermerkt.
 | --- | --- | --- | --- |
 | WiX Toolset | 5.0.2 | MS-RL | MSI bauen und prüfen. Ohne Erweiterungen, damit kein WiX-Code ins MSI kommt. Ab Version 6 verlangt WiX die Zustimmung zur EULA der „Open Source Maintenance Fee“ |
 | appimagetool | 1.9.1 | MIT | AppImage bauen, fest mit SHA-256 in `packaging/linux/package.sh` |
-| AppImage-Laufzeit (type2-runtime) | 20251108 | MIT, darin statisch libfuse 3 (LGPL-2.1) und squashfuse (BSD-2-Clause) | **wird ausgeliefert** (Kopf jeder AppImage); Freigabe offen, ADR 0019 |
+| AppImage-Laufzeit (type2-runtime) | 20251108 | MIT, darin statisch libfuse 3 (LGPL-2.1) und squashfuse (BSD-2-Clause) | **wird ausgeliefert** (Kopf jeder AppImage); als Ausnahme freigegeben (Tim, 17.12.2026, ADR 0019) |
 | `lipo`, `codesign`, `hdiutil`, `plutil` | macOS-Runner | Apple | Universal-Binary, Ad-hoc-Signatur, Disk-Image |
 | cargo-about | 0.9.3 | MIT/Apache-2.0 | `THIRD-PARTY-LICENSES.html`, eingebettete Liste |
 | cargo-deny | aktuell | MIT/Apache-2.0 | Lizenz-Policy |
@@ -114,8 +108,7 @@ Bewusst erst nach V1 (Konzept). Ohne Signatur warnen Windows (SmartScreen) und m
 
 ## Offen
 
-- Workflow noch nie gelaufen: erster Probelauf vor `v1.0.0` (siehe Ablauf, Schritt 1). Ungeprüft sind besonders der Querbau für Windows ARM64 (ring braucht clang), das ARM64-MSI und die AppImage auf `ubuntu-22.04-arm`.
-- Freigabe AppImage-Laufzeit (LGPL) oder AppImage weglassen (ADR 0019).
-- In der App (nicht Teil der Pakete): Symbol in `franko.exe` einbetten, Fenstersymbol, Wayland-App-ID und `StartupWMClass` passend zu `franko.desktop`, AppUserModelID für Windows-Benachrichtigungen.
+- Workflow vor 0.9.0 nie gelaufen; der erste Probelauf und 0.9.0 sind der Test (Stand in der Meilenstein-Datei M15). Besonders unsicher: der Querbau für Windows ARM64 (ring braucht clang), das ARM64-MSI und die AppImage auf `ubuntu-22.04-arm`.
+- Ungeprüft ohne Windows-Rechner: Symbol in Explorer und Taskleiste, Benachrichtigungen als „Franko“ (AppUserModelID am Startmenü-Eintrag), MSI-Installation von Hand und über winget.
 - Flatpak-Manifest: nicht angelegt. Braucht Kennung `org.franko_mail.Franko` als Starter-Namen, Rust-Abhängigkeiten offline (`flatpak-cargo-generator`), Secret Service und Benachrichtigungen über Portale; als eigener Schritt nach 1.0.
 - mailto-Handler: ob Franko sich als Mailprogramm anmeldet (Starter `MimeType=x-scheme-handler/mailto`, MSI-Registrierung, `CFBundleURLTypes`), ist nicht entschieden; die App müsste dafür `mailto:`-Argumente annehmen.

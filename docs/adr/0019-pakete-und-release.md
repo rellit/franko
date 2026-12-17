@@ -1,6 +1,6 @@
 # 0019 – Pakete und Release: WiX 5 ohne WixUI, appimagetool, hdiutil; Namen und Kennungen
 
-- **Status:** vorgeschlagen (Lizenzfrage AppImage-Laufzeit und mailto-Handler offen, siehe unten)
+- **Status:** angenommen (17.12.2026: AppImage-Laufzeit freigegeben, AUR und winget automatisch; mailto-Handler weiter offen)
 - **Datum:** 2026-12-17
 - **Meilenstein:** M15
 
@@ -32,7 +32,7 @@ Alle drei bauen mit dem WiX Toolset (MS-RL). Ab WiX 6 verlangt das Projekt die Z
 | linuxdeploy | Plugins für Bibliotheken | Franko braucht keine gebündelten Bibliotheken; gleiche Laufzeit | MIT; Laufzeit wie oben |
 | keine AppImage, nur tar.gz/AUR (später Flatpak) | ausgelieferter Code nur Franko | Konzept nennt AppImage ausdrücklich | – |
 
-Franko selbst linkt nichts aus der Laufzeit; sie ist ein eigenes Programm, das das Abbild einhängt und Franko startet (Aggregation). Trotzdem liefert die AppImage-Datei LGPL-Code aus. **Offen für den Maintainer:** Freigabe der AppImage-Laufzeit als Ausnahme (wie die Einzelfreigaben in `deny.toml`) oder AppImage weglassen. Bis dahin baut der Workflow die AppImage wie im Konzept vorgesehen.
+Franko selbst linkt nichts aus der Laufzeit; sie ist ein eigenes Programm, das das Abbild einhängt und Franko startet (Aggregation). Trotzdem liefert die AppImage-Datei LGPL-Code aus. **Freigegeben** von Tim am 17.12.2026 als Ausnahme nur für die AppImage-Laufzeit (wie die Einzelfreigaben in `deny.toml`); für Crates und alles, was in `franko` selbst landet, bleibt LGPL verboten.
 
 ## Optionen: macOS
 
@@ -47,12 +47,14 @@ Pakete werden mit eigenen Skripten unter `packaging/<System>/package.sh` gebaut,
 - **macOS ad hoc signiert:** keine Developer ID, keine Notarisierung (bleibt „unsigniert“ im Sinne des Konzepts). Ohne Ad-hoc-Signatur startet auf Apple Silicon nichts, und macOS meldet das Bundle als „beschädigt“ statt als „nicht verifiziert“.
 - **Kein mailto-Handler** in Starter, MSI und Info.plist, bis entschieden ist, ob Franko sich als Mailprogramm anbietet.
 - **Tag = Version:** Der Workflow bricht ab, wenn der Tag nicht `v` + Version aus `Cargo.toml` ist.
-- **AUR und winget von Hand:** Der Workflow füllt PKGBUILD und winget-Manifeste aus `SHA256SUMS` und legt sie als Artefakt ab; eingereicht wird von Hand (`docs/plan/RELEASE.md`). Automatisieren (wie Strax mit `publish.yml`) erst, wenn die Pakete einmal angenommen sind.
+- **AUR und winget automatisch** (geändert am 17.12.2026, Auftrag Tim: „orientiere dich an Strax“): Nach dem Release ruft `release.yml` den Workflow `publish.yml` auf. `packaging/aur/publish.sh` (von Strax) baut `franko-bin` in einem Arch-Container und pusht ins AUR; `packaging/winget/submit.sh` öffnet den Pull Request bei `microsoft/winget-pkgs` selbst – auch für das erste Release, das `vedantmgoyal9/winget-releaser` (Strax) nicht kann, weil es nur schon aufgenommene Pakete aktualisiert. Beides schalten Repository-Variablen ein (`AUR_PUBLISH`, `WINGET_PUBLISH`); Secrets und Ablauf in `docs/plan/RELEASE.md`. Die gefüllten Manifeste liegen weiter als Artefakt am Lauf.
+- **Probelauf von selbst:** Ein Push auf `main`, der `packaging/` oder die Release-Workflows ändert, startet `release.yml` ohne Tag (nur Artefakte).
+- **Direkt veröffentlicht:** Ein Tag `v*` veröffentlicht das Release sofort (kein Entwurf wie bei Strax); 0.9.0 ist das erste (Auftrag Tim, 17.12.2026).
 - **Programmsymbole** aus `docs/design/logo.svg` mit `cargo xtask icons` (resvg, Apache-2.0 OR MIT; schon über Iced im Baum), eingecheckt unter `packaging/icons/`.
 
 ## Folgen
 
 - Neu: `packaging/` (Skripte, WXS, Info.plist, Starter, Metainfo, PKGBUILD, winget-Vorlagen, Symbole), `docs/plan/RELEASE.md`, `.github/workflows/release.yml` neu aufgebaut.
 - Anwenderhilfe `erste-schritte/installation.md` (de/en) nennt die echten Dateinamen; `docs/plan/HILFE-ANNAHMEN.md` ist angepasst (statt `Franko-<Version>-x86_64.AppImage`).
-- Offen für die App (nicht Teil dieser Entscheidung): Symbol in `franko.exe` einbetten (Explorer, Taskleiste), Fenstersymbol und Wayland-App-ID `franko` passend zu `franko.desktop`, AppUserModelID für Windows-Benachrichtigungen.
+- In der App (M15, erledigt): Symbol in `franko.exe`, Fenstersymbol, Wayland-App-ID `franko` passend zu `franko.desktop`, AppUserModelID `rellit.Franko` am Startmenü-Eintrag des MSI und in Windows-Benachrichtigungen.
 - Konzept: Abschnitt „Plattformen und Auslieferung“ verweist auf diese ADR.

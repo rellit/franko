@@ -12,9 +12,11 @@ name: Release
 # Vorabversionen. Meilensteine bekommen kein GitHub-Release; sie werden lokal gebaut
 # (`cargo xtask release`).
 #
-# Von Hand gestartet (Actions → Release → Run workflow) ist der Lauf ein Probelauf: Pakete,
-# SHA256SUMS und die gefüllten Manifeste für AUR und winget liegen nur als Artefakte am Lauf.
-# Mit Tag und „publish“ entsteht das Release für einen vorhandenen Tag nachträglich.
+# Von Hand gestartet (Actions → Release → Run workflow) und bei jedem Push auf main, der
+# packaging/ oder die Release-Workflows ändert, ist der Lauf ein Probelauf: Pakete, SHA256SUMS
+# und die gefüllten Manifeste für AUR und winget liegen nur als Artefakte am Lauf. Mit Tag und
+# „publish“ entsteht das Release für einen vorhandenen Tag nachträglich. Nach dem Release gibt
+# publish.yml es ans AUR und an winget weiter (soweit eingerichtet).
 # Ablauf, Werkzeuge und Lizenzen: docs/plan/RELEASE.md.
 #
 #   git tag v1.0.0 && git push origin v1.0.0
@@ -22,6 +24,11 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths:
+      - "packaging/**"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/publish.yml"
   workflow_dispatch:
     inputs:
       tag:
@@ -38,8 +45,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Tag des Releases: beim Push der Tag selbst, von Hand der eingegebene (leer = Probelauf).
-  TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  # Tag des Releases: beim Push eines Tags der Tag selbst, von Hand der eingegebene; leer beim
+  # Probelauf (von Hand ohne Tag oder Push auf main).
+  TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.event_name == 'push' && github.ref_name || inputs.tag }}
 
 jobs:
   prepare:
@@ -49,6 +57,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       build_tag: ${{ steps.version.outputs.build_tag }}
       publish: ${{ steps.version.outputs.publish }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,7 +66,7 @@ jobs:
       - name: Version aus Tag und Cargo.toml
         id: version
         env:
-          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          PUBLISH: ${{ startsWith(github.ref, 'refs/tags/') && github.event_name == 'push' || inputs.publish == true }}
         run: |
           cargo_version=$(cargo metadata --no-deps --format-version 1 \
             | jq -r '.packages[] | select(.name == "franko-app") | .version')
@@ -78,6 +87,7 @@ jobs:
             echo "version=$cargo_version"
             echo "build_tag=$build_tag"
             echo "publish=$PUBLISH"
+            echo "tag=$TAG"
           } >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@v2
         with:
@@ -278,8 +288,8 @@ jobs:
         working-directory: dist
         run: sha256sum -- * | tee SHA256SUMS
       - name: Manifeste für AUR und winget
-        # Vorabversionen bekommen keine (das Skript schreibt dann nichts). Eingereicht wird von
-        # Hand, siehe docs/plan/RELEASE.md.
+        # Vorabversionen bekommen keine (das Skript schreibt dann nichts). Eingereicht wird in
+        # publish.yml; die Artefakte dienen der Kontrolle und dem Einreichen von Hand.
         run: |
           mkdir -p manifests
           packaging/fill-manifests.sh "$VERSION" dist/SHA256SUMS manifests
@@ -297,3 +307,12 @@ jobs:
           body_path: common/release-notes.md
           prerelease: ${{ contains(env.TAG, '-') }}
           files: dist/*
+
+  publish:
+    name: AUR und winget
+    needs: [prepare, release]
+    if: needs.prepare.outputs.publish == 'true' && !contains(needs.prepare.outputs.tag, '-')
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets: inherit

@@ -1,5 +1,5 @@
 # Vorlage: deutsche Beschreibung für winget. packaging/fill-manifests.sh ersetzt @VERSION@.
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.10.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.28.0.schema.json
 
 PackageIdentifier: rellit.Franko
 PackageVersion: "@VERSION@"
@@ -28,4 +28,4 @@ Documentations:
   - DocumentLabel: Anwenderhilfe
     DocumentUrl: https://franko-mail.org/
 ManifestType: locale
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
