@@ -1,0 +1,103 @@
+# M13: Einrichten-Komfort – OAuth2, Client-Zertifikate, Autodiscovery (Bibliotheks-Texte).
+
+# franko-core: Anmeldeverfahren, Kontoprüfung
+OAuth2 (Anmeldung im Browser)
+= OAuth2 (sign in with browser)
+
+Client-Zertifikat (EXTERNAL)
+= Client certificate (EXTERNAL)
+
+{protocol}: Anmeldung mit Client-Zertifikat gewählt, aber keins hinterlegt
+= {protocol}: client certificate sign-in selected, but no certificate added
+
+OAuth2: Anmeldeseite, Token-Adresse (beide HTTPS) und Client-ID angeben
+= OAuth2: enter the authorization page, token address (both HTTPS) and client ID
+
+Token-Erneuerung gerade nicht möglich ({detail})
+= Token renewal not possible right now ({detail})
+
+Anmeldung im Browser nötig – die Freigabe ist abgelaufen oder wurde widerrufen ({detail})
+= Sign-in with browser needed – the authorization has expired or was revoked ({detail})
+
+Der Server bietet keine Anmeldung mit OAuth2 an (OAUTHBEARER oder XOAUTH2)
+= The server does not offer OAuth2 sign-in (OAUTHBEARER or XOAUTH2)
+
+Anmeldung mit Client-Zertifikat gewählt, aber die Verbindung trägt keins (Zertifikat hinterlegen, TLS nötig)
+= Client certificate sign-in selected, but the connection carries none (add a certificate; TLS required)
+
+# franko-discovery: OAuth2
+Anmeldung abgebrochen oder abgelehnt ({detail})
+= Sign-in cancelled or denied ({detail})
+
+Antwort des Browsers passt nicht zur Anfrage
+= The browser's response does not match the request
+
+Anmeldung nicht abgeschlossen (Zeitüberschreitung)
+= Sign-in not completed (timed out)
+
+Antwort des Anbieters unverständlich
+= The provider's response could not be understood
+
+Netzwerkfehler: {detail}
+= Network error: {detail}
+
+OAuth2-Adressen müssen mit https:// beginnen
+= OAuth2 addresses must start with https://
+
+OAuth2: Client-ID fehlt
+= OAuth2: client ID is missing
+
+Keine Erneuerung möglich – bitte im Browser neu anmelden
+= Renewal not possible – please sign in again with the browser
+
+Für dieses Konto ist kein OAuth2-Anbieter eingerichtet
+= No OAuth2 provider is set up for this account
+
+Hintergrundaufgabe abgebrochen
+= Background task aborted
+
+# franko-net: Client-Zertifikate
+Datei nicht lesbar ({detail})
+= File cannot be read ({detail})
+
+Die Datei ist geschützt – Passphrase eingeben
+= The file is protected – enter the passphrase
+
+Passphrase falsch oder Datei beschädigt
+= Wrong passphrase or damaged file
+
+Die Datei enthält kein Zertifikat
+= The file contains no certificate
+
+Zum Zertifikat fehlt der private Schlüssel
+= The private key for the certificate is missing
+
+Der private Schlüssel gehört nicht zu diesem Zertifikat
+= The private key does not belong to this certificate
+
+Format wird nicht unterstützt ({detail})
+= Format not supported ({detail})
+
+Kein gültiges Zertifikat oder kein gültiger Schlüssel ({detail})
+= Not a valid certificate or key ({detail})
+
+altes verschlüsseltes PEM-Format, bitte als PKCS#8 oder PKCS#12 speichern
+= old encrypted PEM format, please save as PKCS#8 or PKCS#12
+
+EC-Schlüssel ohne Kurvenangabe
+= EC key without curve
+
+PEM ist kein Text
+= PEM is not text
+
+PEM-Block „{label}“ ohne Ende
+= PEM block “{label}” has no end
+
+PEM-Block „{label}“ beschädigt
+= PEM block “{label}” is damaged
+
+Der Server verlangt ein Client-Zertifikat – in den Kontoeinstellungen hinterlegen
+= The server requires a client certificate – add one in the account settings
+
+Der Server hat das Client-Zertifikat abgelehnt ({detail})
+= The server rejected the client certificate ({detail})

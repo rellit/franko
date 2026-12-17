@@ -29,6 +29,12 @@ services:
     command: ["/dovecot/sbin/dovecot", "-F", "-c", "/etc/dovecot/alt.conf"]
     ports: ["12993:12993"]
 
+  # Verlangt ein Client-Zertifikat der Test-CA, Anmeldung mit SASL EXTERNAL; TLS 13993 (M13).
+  dovecot-cert:
+    <<: *dovecot
+    command: ["/dovecot/sbin/dovecot", "-F", "-c", "/etc/dovecot/cert.conf"]
+    ports: ["13993:13993"]
+
   # IMAP4rev1 ohne TLS und ohne Erweiterungen, nur PLAIN/LOGIN; 11143.
   dovecot-basic:
     <<: *dovecot

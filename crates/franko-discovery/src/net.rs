@@ -2,12 +2,15 @@
 //! Referer, Größenlimit), DNS über `hickory-resolver` mit der Konfiguration des Systems,
 //! Test-Verbindungen über `franko-net`.
 
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use franko_core::account::Security;
 use franko_net::http::Fetcher;
 use franko_net::{NetError, Stream, Timeouts, Trust};
 use hickory_resolver::TokioResolver;
+use hickory_resolver::config::{NameServerConfig, ResolverConfig};
+use hickory_resolver::net::runtime::TokioRuntimeProvider;
 use hickory_resolver::proto::rr::RData;
 
 use crate::{Net, srv};
@@ -23,10 +26,8 @@ pub struct SystemNet {
 }
 
 impl SystemNet {
+    /// DNS mit der Konfiguration des Systems.
     pub fn new() -> Self {
-        let http = Fetcher::with_limit(TIMEOUT, MAX_BYTES)
-            .inspect_err(|e| tracing::warn!("Autodiscovery ohne HTTP: {e}"))
-            .ok();
         let dns = TokioResolver::builder_tokio()
             .map(|mut b| {
                 b.options_mut().timeout = TIMEOUT / 2;
@@ -36,8 +37,34 @@ impl SystemNet {
             .and_then(|b| b.build())
             .inspect_err(|e| tracing::warn!("Autodiscovery ohne DNS: {e}"))
             .ok();
-        Self { http, dns }
+        Self { http: http(), dns }
     }
+
+    /// DNS über genau diesen Server (UDP), ohne die Konfiguration des Systems – für Tests mit
+    /// einem lokalen DNS-Server und für Netze mit eigenem Resolver.
+    pub fn with_name_server(server: SocketAddr) -> Self {
+        let mut ns = NameServerConfig::udp(server.ip());
+        for c in &mut ns.connections {
+            c.port = server.port();
+        }
+        let mut builder = TokioResolver::builder_with_config(
+            ResolverConfig::from_name_servers(vec![ns]),
+            TokioRuntimeProvider::default(),
+        );
+        builder.options_mut().timeout = TIMEOUT / 2;
+        builder.options_mut().attempts = 1;
+        let dns = builder
+            .build()
+            .inspect_err(|e| tracing::warn!("Autodiscovery ohne DNS: {e}"))
+            .ok();
+        Self { http: http(), dns }
+    }
+}
+
+fn http() -> Option<Fetcher> {
+    Fetcher::with_limit(TIMEOUT, MAX_BYTES)
+        .inspect_err(|e| tracing::warn!("Autodiscovery ohne HTTP: {e}"))
+        .ok()
 }
 
 impl Default for SystemNet {

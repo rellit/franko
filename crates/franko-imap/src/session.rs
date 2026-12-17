@@ -42,6 +42,9 @@ impl ImapConfig {
             trust: Trust {
                 pinned: server.trusted_certs.clone(),
                 extra_roots: Vec::new(),
+                // Das Zertifikat lädt der Aufrufer (Datei und Schlüsselbund, blockierend):
+                // `ClientIdentity::load`.
+                client: None,
             },
             timeouts: Timeouts::default(),
             plaintext_confirmed: server.security == Security::None,
@@ -66,6 +69,7 @@ pub struct Session {
     tag: u32,
     caps: Capabilities,
     host: String,
+    port: u16,
     trust: Trust,
     timeouts: Timeouts,
     authenticated: bool,
@@ -91,6 +95,7 @@ impl Session {
             tag: 0,
             caps: Capabilities::default(),
             host: cfg.host.clone(),
+            port: cfg.port,
             trust: cfg.trust.clone(),
             timeouts: cfg.timeouts,
             authenticated: false,
@@ -439,6 +444,9 @@ impl Session {
     // Anmeldung
 
     /// Meldet an. Liefert das benutzte Verfahren (`None` bei PREAUTH).
+    ///
+    /// `password` ist bei [`AuthMethod::OAuth2`] das Zugangs-Token und bei
+    /// [`AuthMethod::External`] ohne Bedeutung (das Client-Zertifikat steckt in `trust`).
     pub async fn login(
         &mut self,
         username: &str,
@@ -458,6 +466,7 @@ impl Session {
             tls: self.is_tls(),
             plaintext_confirmed,
             channel_binding: cb.is_some(),
+            client_cert: self.is_tls() && self.trust.client.is_some(),
         };
         let mech = sasl::select(&offer, choice, ctx)?;
         tracing::info!(mechanism = %mech, "Anmeldung");
@@ -510,7 +519,14 @@ impl Session {
             rand::thread_rng().fill_bytes(&mut raw);
             B64.encode(raw)
         };
-        let mut machine = SaslExchange::new(mech, username, password, binding, &nonce)?;
+        let mut machine = SaslExchange::new(
+            mech,
+            username,
+            password,
+            binding,
+            &nonce,
+            (&self.host, self.port),
+        )?;
         let tag = self.next_tag();
         let mut line = Zeroizing::new(format!("{tag} AUTHENTICATE {}", mech.sasl_name()));
         if self.caps.has("SASL-IR")
@@ -556,9 +572,14 @@ impl Session {
                     }
                 }
                 Kind::Tagged(t) if t == tag => {
-                    let done = self.complete(&r)?;
+                    let mut done = self.complete(&r)?;
                     if done.status == Status::Ok {
                         machine.finished()?;
+                    }
+                    if let Some(e) = machine.oauth_error() {
+                        // Grund des Servers (z. B. `invalid_token`) für Anzeige und Erneuerung.
+                        tracing::warn!(status = %e.status, "OAuth2-Token abgelehnt");
+                        done.text = oauth_rejected(&done.text, &e.status);
                     }
                     return self.finish_auth(done).await;
                 }
@@ -592,6 +613,16 @@ impl Session {
                 &[("text", &done.text)],
             ))),
         }
+    }
+}
+
+/// Servertext mit dem OAuth2-Status, z. B. „Authentication failed. (invalid_token)“.
+pub(crate) fn oauth_rejected(text: &str, status: &str) -> String {
+    let text = text.trim();
+    if text.is_empty() {
+        format!("OAuth2: {status}")
+    } else {
+        format!("{text} (OAuth2: {status})")
     }
 }
 

@@ -32,7 +32,12 @@ nennt als Bausteine `reqwest`, `hickory-resolver` und `oauth2`.
 ## Folgen
 
 - Die Suche läuft hinter einem `Net`-Trait; die Reihenfolge ist mit einem Netz aus Tabellen
-  getestet (Unit). Ein echter lokaler DNS-Server für den Integrationstest fehlt noch (Offene Punkte M13).
+  getestet (Unit). Der Integrationstest (`franko-discovery/tests/discovery.rs`) nutzt den echten
+  `SystemNet` mit `SystemNet::with_name_server` gegen einen kleinen UDP-DNS-Server im Test (SRV, MX)
+  und einen lokalen HTTP-Server für Autoconfig und ISPDB.
+- OAuth2 ist im Backend vollständig: `oauth::start_authorization` → `Authorization::finish` →
+  `tokens::TokenStore` (Schlüsselbund, Erneuerung; ADR 0017). Test gegen einen lokalen
+  Anmeldeserver und die IMAP-/SMTP-Mocks (`franko-discovery/tests/oauth.rs`).
 - Per HTTP (ohne TLS) geladene Konfigurationen sind als unsicher markiert; unverschlüsselte Vorschläge
   übernimmt der Assistent nur nach ausdrücklicher Bestätigung.
 - Die ISPDB erfährt nur die Domain, der Anbieter beim eigenen Autoconfig zusätzlich die Adresse (wie

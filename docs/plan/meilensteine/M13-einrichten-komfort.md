@@ -34,3 +34,8 @@ Gmail und Outlook.com per OAuth2 über IMAP (nicht deren eigene APIs), GMX/Web.d
 ## Offene Punkte
 
 - OAuth2-Client-IDs bei Google und Microsoft registrieren (Maintainer). Google verlangt für den IMAP-Scope eine Verifizierung der App; Zeitbedarf einplanen.
+- Stand Backend (ADR 0017): OAuth2 (`oauth::start_authorization`, `tokens::TokenStore`, OAUTHBEARER/XOAUTH2 in IMAP und SMTP, Erneuerung in der Sync-Engine), Client-Zertifikate (`franko_net::ClientIdentity`, EXTERNAL), Integrationstests für Autodiscovery (lokaler HTTP- und UDP-DNS-Server) und OAuth2 (lokaler Anmeldeserver, Mocks). Assistent und Einstellungen fehlen noch; damit auch die Bestätigung unverschlüsselter Vorschläge (`Proposal::unencrypted()`, `Source::insecure()` sind da).
+- Dovecot „cert“ (`tests/dovecot/cert.conf`, Port 13993, Test `client_certificate_with_external`) ist ohne laufendes Docker entstanden und noch nie gelaufen – beim ersten Lauf Einstellungsnamen (`ssl_server { ca_file, request_client_cert, require_crl }`, `auth_ssl_username_from_cert`, passdb mit `nopassword`) prüfen.
+- OAuth2 gegen Dovecot (OAuth2-Passdb mit lokalem Introspection-Endpunkt) gibt es nicht; die Anmeldung ist gegen die Mock-Server getestet.
+- Windows: Einträge der Anmeldeinformationsverwaltung fassen höchstens 1280 Zeichen. Lange Zugangs-Tokens (Microsoft-JWTs) bleiben dann nur im Arbeitsspeicher (wird toleriert); ein Refresh-Token über dieser Grenze ließe sich nicht speichern – mit echten Anbietern prüfen.
+- Push-Verbindung (IDLE) meldet sich mit dem Token vom Verbindungsaufbau an; läuft es während einer Sitzung ab und trennt der Server, verbindet die Engine neu und holt ein frisches.

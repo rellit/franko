@@ -4,6 +4,10 @@
 //! - keine Cookies (reqwest ohne Cookie-Speicher), kein `Referer`, kein `User-Agent`;
 //! - nur `http` und `https`, höchstens fünf Weiterleitungen;
 //! - Zeitlimit je Abruf und Größenlimit je Antwort.
+//!
+//! Derselbe Client spricht mit dem Token-Endpunkt von OAuth2 ([`Fetcher::api`],
+//! [`Fetcher::post_form`]); dort folgt er keinen Weiterleitungen, damit Code und Tokens nirgends
+//! anders hingehen.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,6 +44,19 @@ impl Fetcher {
     }
 
     pub fn with_limit(timeout: Duration, limit: usize) -> Result<Self, FetchError> {
+        Self::build(timeout, limit, reqwest::redirect::Policy::limited(5))
+    }
+
+    /// Client für Schnittstellen (OAuth2-Token-Endpunkt): keine Weiterleitungen, 64 KiB.
+    pub fn api(timeout: Duration) -> Result<Self, FetchError> {
+        Self::build(timeout, 64 * 1024, reqwest::redirect::Policy::none())
+    }
+
+    fn build(
+        timeout: Duration,
+        limit: usize,
+        redirect: reqwest::redirect::Policy,
+    ) -> Result<Self, FetchError> {
         let provider = crypto_provider();
         let verifier = rustls_platform_verifier::Verifier::new(provider.clone())
             .map_err(|e| FetchError::Failed(e.to_string()))?;
@@ -53,7 +70,7 @@ impl Fetcher {
         let client = reqwest::Client::builder()
             .tls_backend_preconfigured(tls)
             .referer(false)
-            .redirect(reqwest::redirect::Policy::limited(5))
+            .redirect(redirect)
             .connect_timeout(timeout)
             .timeout(timeout)
             .build()
@@ -67,10 +84,38 @@ impl Fetcher {
         if !matches!(parsed.scheme(), "http" | "https") {
             return Err(FetchError::Scheme);
         }
-        let mut response = self.client.get(parsed).send().await.map_err(failed)?;
+        let response = self.client.get(parsed).send().await.map_err(failed)?;
         if !response.status().is_success() {
             return Err(FetchError::Status(response.status().as_u16()));
         }
+        self.body(response).await
+    }
+
+    /// Sendet ein Formular (`application/x-www-form-urlencoded`) und liefert Status und Inhalt –
+    /// auch bei Fehlerstatus, denn OAuth2 erklärt Fehler im JSON-Inhalt (RFC 6749, 5.2).
+    pub async fn post_form(&self, url: &str, form: String) -> Result<(u16, Vec<u8>), FetchError> {
+        use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderValue};
+        let parsed = reqwest::Url::parse(url).map_err(|_| FetchError::Scheme)?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(FetchError::Scheme);
+        }
+        let response = self
+            .client
+            .post(parsed)
+            .header(
+                CONTENT_TYPE,
+                HeaderValue::from_static("application/x-www-form-urlencoded"),
+            )
+            .header(ACCEPT, HeaderValue::from_static("application/json"))
+            .body(form)
+            .send()
+            .await
+            .map_err(failed)?;
+        let status = response.status().as_u16();
+        Ok((status, self.body(response).await?))
+    }
+
+    async fn body(&self, mut response: reqwest::Response) -> Result<Vec<u8>, FetchError> {
         if response
             .content_length()
             .is_some_and(|n| n > self.limit as u64)
@@ -118,6 +163,39 @@ mod tests {
             assert!(!lower.contains("\r\nreferer:"), "{}", r.head);
             assert!(!lower.contains("\r\nuser-agent:"), "{}", r.head);
         }
+    }
+
+    #[tokio::test]
+    async fn form_post_for_token_endpoints() {
+        let server = HttpServer::start().await;
+        server.put("/token", br#"{"access_token":"A"}"#.to_vec());
+        let api = Fetcher::api(Duration::from_secs(5)).unwrap();
+        let (status, body) = api
+            .post_form(&server.url("/token"), "grant_type=x".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            (status, body.as_slice()),
+            (200, br#"{"access_token":"A"}"#.as_slice())
+        );
+        let head = server.requests()[0].head.to_ascii_lowercase();
+        assert!(head.starts_with("post /token "), "{head}");
+        assert!(
+            head.contains("content-type: application/x-www-form-urlencoded"),
+            "{head}"
+        );
+        // Fehlerstatus kommt mit Inhalt zurück, Weiterleitungen werden nicht verfolgt.
+        let (status, _) = api
+            .post_form(&server.url("/fehlt"), String::new())
+            .await
+            .unwrap();
+        assert_eq!(status, 404);
+        let (status, _) = api
+            .post_form(&server.url("/weiter"), String::new())
+            .await
+            .unwrap();
+        assert_eq!(status, 302);
+        assert_eq!(server.count(), 3, "kein Abruf von /ziel");
     }
 
     #[tokio::test]

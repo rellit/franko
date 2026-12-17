@@ -30,3 +30,5 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout sel
   -addext "basicConstraints=CA:FALSE"
 rm -f ca.srl
 chmod 644 *.key *.crt
+# Client-Zertifikate (M13) von derselben CA
+sh ./generate-client.sh

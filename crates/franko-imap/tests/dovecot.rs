@@ -100,3 +100,34 @@ async fn certificate_dialog_pinning_and_other_certificate() {
         other => panic!("{other:?}"),
     }
 }
+
+/// M13: Client-Zertifikat der Test-CA, Anmeldung mit SASL EXTERNAL (Dovecot „cert“, 13993).
+#[tokio::test]
+#[ignore = "braucht docker compose (tests/docker-compose.yml)"]
+async fn client_certificate_with_external() {
+    let mut c = cfg(13993, Security::Tls);
+    c.auth = AuthMethod::External;
+    c.username = "franko-client".into();
+    c.trust.client = Some(franko_net::testing::client_identity());
+    let report = test_connection(&c, &Secret::default()).await.unwrap();
+    assert_eq!(report.mechanism, Some(Mechanism::External));
+
+    // Ohne Zertifikat kommt keine Anmeldung zustande.
+    let mut c = cfg(13993, Security::Tls);
+    c.auth = AuthMethod::External;
+    assert!(test_connection(&c, &Secret::default()).await.is_err());
+
+    // Ein Zertifikat ohne Test-CA lehnt der Server ab.
+    let dir = franko_net::testing::fixtures_dir();
+    let foreign = franko_net::ClientIdentity::from_pem(
+        &std::fs::read(dir.join("client-foreign.crt")).unwrap(),
+        Some(&std::fs::read(dir.join("client-foreign.key")).unwrap()),
+        None,
+    )
+    .unwrap();
+    let mut c = cfg(13993, Security::Tls);
+    c.auth = AuthMethod::External;
+    c.username = "franko-client".into();
+    c.trust.client = Some(foreign);
+    assert!(test_connection(&c, &Secret::default()).await.is_err());
+}

@@ -7,6 +7,7 @@ pub mod account;
 pub mod action;
 pub mod buttons;
 pub mod contacts;
+pub mod credentials;
 pub mod external;
 pub mod i18n;
 pub mod keys;

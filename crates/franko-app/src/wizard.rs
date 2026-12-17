@@ -117,6 +117,7 @@ impl ServerDraft {
             auth: self.auth,
             username: self.username.trim().to_owned(),
             trusted_certs: self.trusted.clone(),
+            client_cert: None,
         })
     }
 }
