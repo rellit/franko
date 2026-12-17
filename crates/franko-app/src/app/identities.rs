@@ -18,6 +18,10 @@ pub enum IdentityMsg {
     SignatureReply(AccountId, usize, Option<String>),
     ReplyBelow(AccountId, usize, bool),
     Language(AccountId, usize, Option<String>),
+    /// Verfahren für Signieren und Verschlüsseln (M12).
+    Crypto(AccountId, usize, franko_core::account::CryptoMethod),
+    /// Neue Mails standardmäßig signieren.
+    Sign(AccountId, usize, bool),
 }
 
 impl Franko {
@@ -93,6 +97,16 @@ impl Franko {
             IdentityMsg::Language(a, n, v) => {
                 if let Some(i) = self.identity_mut(&a, n) {
                     i.spell_language = v;
+                }
+            }
+            IdentityMsg::Crypto(a, n, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    i.crypto = v;
+                }
+            }
+            IdentityMsg::Sign(a, n, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    i.sign = v;
                 }
             }
         }

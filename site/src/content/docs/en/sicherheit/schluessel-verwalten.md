@@ -5,42 +5,50 @@ sidebar:
   order: 3
 ---
 
-You'll find all keys and certificates in one place: **Settings → Keys & certificates**.
+You'll find all keys and certificates in one place: **Settings → Keys & Certificates**. At the top, **YOUR KEYS** lists your keys with a private part; below, **KEYS OF OTHERS** lists the keys of the people you write with. Each card shows name and address, the method, the fingerprint, the algorithm and how long the key is valid – **Expires soon** and **Expired** appear in a warning colour.
 
 ## Your own OpenPGP key
 
-- **Generate a new one:** **Generate key**, choose an identity, done. Franko generates a modern key for that identity's address.
-- **Import one:** **Import** and choose a key file (e.g. exported from GnuPG with `gpg --export-secret-keys --armor`).
+- **Create a new one:** choose an identity in the list, then **Create key**. Franko creates a modern key (Ed25519/Cv25519) for that identity's address.
+- **Import:** **Import …** and choose a key file (for example exported from GnuPG with `gpg --export-secret-keys --armor`). If the file is protected by a passphrase, Franko asks for it.
 
-Give your **public** key to people who want to send you encrypted mail: **Export public key** or **Attach to email**.
+Give your **public** key to people who want to write to you encrypted: **Export public key** saves it as an `.asc` file, **Attach to email** opens a new email with the key attached.
 
 ## Your own S/MIME certificate
 
-You get S/MIME certificates from a certificate authority or your IT department, usually as a PKCS#12 file (`.p12` or `.pfx`) with a password. Choose **Import**, select the file and enter the password.
+You get S/MIME certificates from a certificate authority or your IT department, usually as a PKCS#12 file (`.p12` or `.pfx`) with a password. Choose **Import …**, the file, and enter the password. A PEM file that contains both the certificate and an unprotected private key works too.
 
-## Where private keys are stored
+Your own S/MIME keys must be RSA keys. **Export certificate** saves your certificate without the private key, for example for colleagues.
 
-Franko stores private keys in your system's keyring. Alternatively – for example if there is no keyring – they are stored in Franko's data folder, protected by a passphrase; Franko then asks for the passphrase when it needs it.
+## Where private keys are kept
+
+Private keys are kept in Franko's data folder, always protected by a passphrase. Franko stores that passphrase in your system's keyring and unlocks the key with it by itself.
+
+If there is no keyring, the page shows a **Passphrase** field: Franko protects new own keys with it and asks for it as soon as you read an encrypted email or send a signed one.
 
 :::caution[Backup]
-Without your private key, you can never read mail encrypted to you again. Keep a backup copy in a safe place: **Export → With private key**.
+Without your private key you can never read emails encrypted to you again. Keep a backup in a safe place: **Export with private key**, choose a passphrase for the backup, **Export**. You need that passphrase to restore the key.
 :::
 
 ## Other people's keys
 
-Franko collects the keys of the people you correspond with in several ways:
+Franko collects the keys of the people you write with in several ways:
 
-- **From signed mail:** Franko takes over S/MIME certificates and OpenPGP keys that come with a mail.
-- **Autocrypt:** Many mail programs invisibly include their key in the mail header. Franko reads it from there.
-- **Web Key Directory (WKD):** While you compose, Franko can look up the key at the recipient's mail provider.
-- **Manually:** **Import** and choose a key file.
+- **From signed emails:** Franko keeps S/MIME certificates contained in a valid signature.
+- **Autocrypt:** Many mail programs send their OpenPGP key invisibly in the email header. Franko reads it when you open the email.
+- **Web Key Directory (WKD):** While composing, **Find keys (WKD)** looks the key up with the recipient's mail provider.
+- **Manually:** **Import …** and choose a key file, for example a key someone sent you as an attachment.
 
 ## Trust
 
-**OpenPGP:** Franko remembers the first key it sees for an address ("trust on first use"). If that key changes later, the seal turns yellow. If you want to be completely sure, compare the **Fingerprint** with the other person, for example over the phone, and click **Mark as verified**.
+**OpenPGP:** Franko remembers the first key it sees for an address ("Trust on first use"). If it changes later, the seal shows yellow until you choose **Accept new key**. If you want to be completely sure, compare the **Fingerprint** with the other person, for example by phone, and click **Mark as verified** – here or in the seal details. **Withdraw verification** undoes it.
 
-**S/MIME:** Franko checks certificates against your system's certificate authorities. When a certificate is about to expire – your own or a recipient's – Franko lets you know.
+**S/MIME:** Franko checks certificates against your system's certificate authorities. You can accept certificates without a recognised authority, for example from your own company, with **Trust certificate**; **Stop trusting** undoes it. Franko does not query revocation lists (CRL) or OCSP.
+
+## Deleting keys
+
+**Delete** asks for confirmation on the card, because it cannot be undone; only **Delete permanently** removes the key. For your own key, Franko also deletes its passphrase from the keyring – back it up first if you still want to read emails encrypted to you.
 
 :::note
-Franko version 1 does not support smartcards and hardware tokens (e.g. YubiKey), nor integration with GnuPG.
+Franko version 1 does not support smart cards and hardware tokens (e.g. YubiKey), nor a connection to GnuPG.
 :::

@@ -1,0 +1,3 @@
+# Binäre Schlüssel und PKCS#12 nie umwandeln (sonst ändern sich Bytes und Prüfsummen).
+*.gpg binary
+*.p12 binary

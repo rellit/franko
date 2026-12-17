@@ -226,6 +226,7 @@ impl Franko {
             return Task::none();
         };
         let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
+        let opener = self.opener();
         Task::perform(
             engines::blocking(move || {
                 let Some(draft) = store.outbox_take(id).map_err(|e| e.to_string())? else {
@@ -241,11 +242,18 @@ impl Franko {
                     return Ok(Some(Box::new((Draft::default(), Vec::new()))));
                 }
                 let json = store.draft(&key).map_err(|e| e.to_string())?;
-                let mut draft: Draft = json
-                    .and_then(|j| serde_json::from_str(&j).ok())
-                    .unwrap_or_default();
+                let mut draft: Draft = match json {
+                    Some(j) => crate::compose::parse_draft(&j, opener.as_ref()).or_else(|e| {
+                        if j.contains("\"sealed\"") {
+                            Err(e)
+                        } else {
+                            Ok(Draft::default())
+                        }
+                    })?,
+                    None => Draft::default(),
+                };
                 draft.id = key.clone();
-                let files = store.draft_files(&key).map_err(|e| e.to_string())?;
+                let files = super::compose_crypto::draft_files(&store, &key, opener.as_ref())?;
                 Ok(Some(Box::new((draft, files))))
             }),
             move |r| Message::Outbox(OutboxMsg::Taken(r, edit)),

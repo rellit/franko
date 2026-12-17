@@ -3,6 +3,8 @@
 //! Die Liste hält nur die IDs aller Mails der Ansicht und die Zeilen des sichtbaren Bereichs;
 //! beides kommt aus dem Cache, gelesen in Hintergrund-Tasks.
 
+use crate::crypto::{Crypt, Opener};
+use franko_crypto::CryptoKind;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -753,11 +755,20 @@ pub struct Loaded {
     pub embedded: Vec<Vec<Block>>,
     pub source: String,
     pub source_truncated: bool,
+    /// Signatur und Verschlüsselung (M12). Bei entschlüsselten Mails stammen `mail`, `body` und
+    /// `embedded` aus dem Klartext – nur im Speicher; `raw` und `source` bleiben die Mail, wie
+    /// sie am Server liegt.
+    pub crypt: Crypt,
+    pub crypto_kind: CryptoKind,
 }
 
 impl Loaded {
     pub fn new(raw: Vec<u8>) -> Self {
         let mail = franko_mime::parse(&raw);
+        Self::with_mail(raw, mail, Crypt::None, CryptoKind::None)
+    }
+
+    fn with_mail(raw: Vec<u8>, mail: ParsedMail, crypt: Crypt, crypto_kind: CryptoKind) -> Self {
         let body = blocks(&mail.text);
         let embedded = mail.embedded.iter().map(|e| blocks(&e.mail.text)).collect();
         let (source, source_truncated) = source_text(&raw);
@@ -768,7 +779,30 @@ impl Loaded {
             embedded,
             source,
             source_truncated,
+            crypt,
+            crypto_kind,
         }
+    }
+
+    /// Lädt eine Mail und öffnet signierte bzw. verschlüsselte Inhalte im Speicher (blockierend).
+    pub fn open(raw: Vec<u8>, opener: Option<&Opener>) -> Self {
+        let kind = franko_crypto::detect(&raw);
+        let (plain, crypt) = crate::crypto::open_raw(&raw, opener);
+        let mail = match &plain {
+            Some(plain) => franko_mime::parse(plain),
+            None => franko_mime::parse(&raw),
+        };
+        Self::with_mail(raw, mail, crypt, kind)
+    }
+
+    /// Verschlüsselt und nicht entschlüsselt: Inhalt nicht zeigen.
+    pub fn hides_content(&self) -> bool {
+        self.crypt.hides_content(self.crypto_kind)
+    }
+
+    /// War die Mail verschlüsselt (und ist jetzt entschlüsselt oder gesperrt)?
+    pub fn was_encrypted(&self) -> bool {
+        self.crypto_kind.is_encrypted()
     }
 }
 
@@ -784,10 +818,15 @@ pub struct Fetched {
 
 /// Liest und zerlegt eine Mail aus dem Cache. `sent`: Gesendet-Ordner für die Frage, ob man dem
 /// Absender schon geschrieben hat (leer = nicht nachsehen).
-pub fn fetch(store: &Store, id: i64, sent: &[FolderId]) -> Result<Fetched, String> {
+pub fn fetch(
+    store: &Store,
+    id: i64,
+    sent: &[FolderId],
+    opener: Option<&Opener>,
+) -> Result<Fetched, String> {
     let summary = store.summary(id).map_err(|e| e.to_string())?;
     let raw = store.body_by_id(id).map_err(|e| e.to_string())?;
-    let mail = raw.map(|raw| Arc::new(Loaded::new(raw)));
+    let mail = raw.map(|raw| Arc::new(Loaded::open(raw, opener)));
     let sender = mail
         .as_ref()
         .and_then(|m| m.mail.from.first())
@@ -1023,6 +1062,30 @@ pub struct Reader {
     pub html: HtmlState,
     /// Ist das „…“-Menü im Kopf offen?
     pub menu: bool,
+    /// Signatur und Schlüssel (M12): Details unter dem Siegel, Passphrase zum Entsperren.
+    pub seal: SealState,
+}
+
+/// Bedienzustand rund um Siegel und Entsperren in der Leseansicht.
+#[derive(Clone, Default)]
+pub struct SealState {
+    /// Details unter dem Siegel aufgeklappt.
+    pub open: bool,
+    /// Eingabe der Passphrase für einen gesperrten Schlüssel.
+    pub passphrase: zeroize::Zeroizing<String>,
+    /// Passphrase im Schlüsselbund ablegen.
+    pub remember: bool,
+    pub busy: bool,
+    pub error: Option<String>,
+}
+
+impl std::fmt::Debug for SealState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SealState")
+            .field("open", &self.open)
+            .field("busy", &self.busy)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Reader {
@@ -1038,6 +1101,10 @@ impl Reader {
             format: Format::Text,
             html: HtmlState::default(),
             menu: false,
+            seal: SealState {
+                remember: true,
+                ..SealState::default()
+            },
         }
     }
 

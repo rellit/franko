@@ -52,6 +52,15 @@ pub const IGNORE: &str = "Ignorieren";
 pub const ADD_WORD: &str = "Zum Wörterbuch hinzufügen";
 pub const NO_SUGGESTIONS: &str = "Keine Vorschläge";
 pub const LOADING_SUGGESTIONS: &str = "Vorschläge werden gesucht …";
+pub const SIGN: &str = "Signieren";
+pub const ENCRYPT: &str = "Verschlüsseln";
+pub const WKD_BUTTON: &str = "Schlüssel suchen (WKD)";
+pub const WKD_BUSY: &str = "Suche läuft …";
+pub const SIGN_ONLY: &str = "Nur signieren";
+pub const NOT_NOW: &str = "Nicht jetzt";
+pub const UNLOCK: &str = "Entsperren";
+pub const NO_OWN_KEY: &str = "Kein eigener Schlüssel für diese Identität – Einstellungen → Schlüssel & \
+     Zertifikate";
 
 /// Eine Identität in der Auswahl „Von“.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +108,8 @@ pub struct ComposeCtx<'a> {
     pub languages: Option<&'a [String]>,
     /// „Entwurf gespeichert · 10:12“.
     pub saved: Option<String>,
+    /// Signieren und Verschlüsseln (M12).
+    pub crypto: crate::app::compose_crypto::CryptoPlan,
 }
 
 pub fn view<'a>(
@@ -142,6 +153,56 @@ pub fn view<'a>(
     let mut bar = row![send, ui.vline().height(24), attach]
         .spacing(ui.gap(2))
         .align_y(Alignment::Center);
+    if let Some(method) = ctx.crypto.method {
+        let plan = &ctx.crypto;
+        let switch =
+            |icon: Icon, label: &'static str, active: bool, enabled: bool, m: ComposeMsg| {
+                let color = if active {
+                    p.accent_text
+                } else if enabled {
+                    p.text
+                } else {
+                    p.text_tertiary
+                };
+                let b = button(
+                    row![
+                        ui.icon(icon, t.size.icon_regular, color),
+                        ui.text(tr(label), scale.list_unread, color),
+                    ]
+                    .spacing(ui.gap(1))
+                    .align_y(Alignment::Center),
+                )
+                .padding([ui.gap(1) + 2.0, ui.gap(2)])
+                .on_press_maybe((enabled || active).then(|| msg(m)))
+                .style(style::toggle_button(p, active, t.radius.medium));
+                if enabled || active {
+                    Element::from(b)
+                } else {
+                    ui.tip(b, tr(NO_OWN_KEY))
+                }
+            };
+        bar = bar
+            .push(ui.vline().height(24))
+            .push(switch(
+                Icon::CircleCheck,
+                SIGN,
+                c.draft.sign,
+                plan.can_sign(),
+                ComposeMsg::ToggleSign,
+            ))
+            .push(switch(
+                Icon::Lock,
+                ENCRYPT,
+                c.draft.encrypt,
+                plan.own.is_some(),
+                ComposeMsg::ToggleEncrypt,
+            ))
+            .push(ui.text(
+                crate::crypto::method_name(method),
+                scale.meta,
+                p.text_tertiary,
+            ));
+    }
     if let Some(fw) = &c.forwarded {
         let toggle = |label: &'static str, attached: bool| {
             let active = fw.attached == attached;
@@ -226,7 +287,7 @@ pub fn view<'a>(
         &[Field::To]
     };
     for field in fields {
-        head = head.push(address_row(ui, window, c, *field, label_width));
+        head = head.push(address_row(ui, window, c, *field, label_width, &ctx.crypto));
         if c.suggest_field == Some(*field) && !c.suggestions.is_empty() {
             head = head.push(suggestions(ui, window, c, *field, label_width));
         }
@@ -241,9 +302,36 @@ pub fn view<'a>(
             last.then(|| msg(ComposeMsg::SendAnyway)),
         ));
     }
+    if let Some(b) = crypto_banner(ui, window, c, &ctx.crypto) {
+        head = head.push(b);
+    }
     if let Some(problem) = &c.problem {
         head = head.push(
             container(ui.text(problem.as_str(), scale.list, p.danger)).padding([ui.gap(1), 0.0]),
+        );
+    }
+    if let Some((_, input)) = &c.unlock {
+        let mut unlock = button(ui.text(tr(UNLOCK), scale.list, p.on_accent))
+            .padding([ui.gap(1), ui.gap(3)])
+            .style(style::primary_button(p, t.radius.small));
+        if !input.is_empty() {
+            unlock = unlock.on_press(msg(ComposeMsg::UnlockSigner));
+        }
+        head = head.push(
+            row![
+                text_input(tr("Passphrase"), input.as_str())
+                    .id(ids::PASSPHRASE)
+                    .secure(true)
+                    .on_input(move |v| msg(ComposeMsg::SignPassphrase(v)))
+                    .on_submit(msg(ComposeMsg::UnlockSigner))
+                    .padding([ui.gap(1) + 2.0, ui.gap(2)])
+                    .size(scale.list.size)
+                    .width(Length::Fixed(300.0))
+                    .style(style::input(p, t.radius.medium)),
+                unlock,
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
         );
     }
     let subject = row![
@@ -609,6 +697,7 @@ fn address_row<'a>(
     c: &'a Composer,
     field: Field,
     label_width: f32,
+    plan: &crate::app::compose_crypto::CryptoPlan,
 ) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
@@ -624,13 +713,23 @@ fn address_row<'a>(
         if let Some(email) = email {
             inner = inner.push(ui.text(email, scale.meta, p.text_secondary));
         }
+        // Mit „Verschlüsseln“: Schloss bei vorhandenem Schlüssel, Hinweis bei fehlendem (M12).
+        let lacks_key =
+            c.draft.encrypt && valid && compose::chip_address(chip).is_some_and(|a| plan.lacks(&a));
+        if c.draft.encrypt && valid {
+            inner = inner.push(if lacks_key {
+                ui.icon(Icon::Info, t.size.icon_small, p.warning_text)
+            } else {
+                ui.icon(Icon::Lock, t.size.icon_small, p.success)
+            });
+        }
         inner = inner.push(
             button(ui.icon(Icon::X, t.size.icon_small, p.text_secondary))
                 .padding(1)
                 .on_press(msg(ComposeMsg::RemoveChip(field, i)))
                 .style(style::flat_button(p, t.radius.small)),
         );
-        let (background, border) = if valid {
+        let (background, border) = if valid && !lacks_key {
             (p.field, p.border)
         } else {
             (p.warning_background, p.warning)
@@ -639,10 +738,15 @@ fn address_row<'a>(
             .padding([ui.gap(0) + 1.0, ui.gap(2)])
             .style(style::card(background, border, 999.0))
             .into();
-        chips = chips.push(if valid {
-            chip
-        } else {
+        chips = chips.push(if !valid {
             ui.tip(chip, tr("Keine gültige Adresse"))
+        } else if lacks_key {
+            ui.tip(
+                chip,
+                tr("Kein Schlüssel – so lässt sich nicht verschlüsseln"),
+            )
+        } else {
+            chip
         });
     }
     chips = chips.push(
@@ -717,6 +821,112 @@ fn suggestions<'a>(
 }
 
 /// Hinweis vor dem Senden mit „Trotzdem senden“.
+/// Hinweise zu Verschlüsseln: fehlende Schlüssel (mit WKD-Suche und „Nur signieren“) oder der
+/// Vorschlag, zu verschlüsseln, wenn alle Schlüssel vorliegen.
+fn crypto_banner<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    c: &'a Composer,
+    plan: &crate::app::compose_crypto::CryptoPlan,
+) -> Option<Element<'a, Message>> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let msg = move |m: ComposeMsg| Message::Compose(window, m);
+    let method = plan.method?;
+    let action = |label: &str, m: Option<ComposeMsg>, primary: bool| {
+        let b = button(ui.text(
+            label.to_owned(),
+            scale.list_unread,
+            if primary { p.warning_text } else { p.text },
+        ))
+        .padding([ui.gap(1), ui.gap(3)])
+        .on_press_maybe(m.map(msg));
+        if primary {
+            b.style(style::secondary_button(p, t.radius.medium))
+        } else {
+            b.style(style::flat_button(p, t.radius.medium))
+        }
+    };
+    let line = |icon: Icon, color: Color, text: String| {
+        row![
+            ui.icon(icon, t.size.icon_regular, color),
+            container(ui.text(text, scale.list, color)).width(Length::Fill),
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center)
+    };
+    let card = |content: iced::widget::Column<'a, Message>, background: Color| {
+        container(content)
+            .padding([ui.gap(2), ui.gap(3)])
+            .width(Length::Fill)
+            .style(style::card(background, background, t.radius.medium))
+            .into()
+    };
+    if c.draft.encrypt && !plan.missing.is_empty() {
+        // Namen wie auf den Chips.
+        let names: Vec<String> = plan
+            .missing
+            .iter()
+            .map(|m| {
+                c.draft
+                    .recipients
+                    .iter()
+                    .flatten()
+                    .find(|chip| compose::chip_address(chip).as_deref() == Some(m.as_str()))
+                    .map(|chip| compose::chip_parts(chip).0)
+                    .unwrap_or_else(|| m.clone())
+            })
+            .collect();
+        let text = franko_core::i18n::trf(
+            "Für {names} liegt kein {method}-Schlüssel vor. Verschlüsselt werden kann erst, wenn \
+             für alle Empfänger ein Schlüssel da ist.",
+            &[
+                ("names", &names.join(", ")),
+                ("method", &crate::crypto::method_name(method)),
+            ],
+        );
+        let mut row_ = line(Icon::Info, p.warning_text, text);
+        if method == franko_crypto::Method::OpenPgp {
+            row_ = row_.push(if c.wkd_busy {
+                action(tr(WKD_BUSY), None, true)
+            } else {
+                action(tr(WKD_BUTTON), Some(ComposeMsg::Wkd), true)
+            });
+        }
+        if plan.can_sign() {
+            row_ = row_.push(action(tr(SIGN_ONLY), Some(ComposeMsg::SignOnly), false));
+        }
+        let mut col = column![row_].spacing(ui.gap(1));
+        if let Some(note) = &c.wkd_note {
+            col = col.push(ui.text(note.as_str(), scale.meta, p.text_secondary));
+        }
+        return Some(card(col, p.warning_background));
+    }
+    if !c.draft.encrypt && !c.draft.encrypt_decided && plan.can_encrypt() {
+        let row_ = line(
+            Icon::Lock,
+            p.accent_text,
+            tr("Für alle Empfänger liegen Schlüssel vor – verschlüsselt senden?").to_owned(),
+        )
+        .push(action(
+            tr(ENCRYPT),
+            Some(ComposeMsg::SuggestEncrypt(true)),
+            true,
+        ))
+        .push(action(
+            tr(NOT_NOW),
+            Some(ComposeMsg::SuggestEncrypt(false)),
+            false,
+        ));
+        return Some(card(column![row_], p.selection));
+    }
+    if let Some(note) = &c.wkd_note {
+        return Some(ui.text(note.as_str(), scale.meta, p.text_secondary).into());
+    }
+    None
+}
+
 fn banner<'a>(ui: Ui<'a>, text: String, action: Option<Message>) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;

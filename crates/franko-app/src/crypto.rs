@@ -1,0 +1,922 @@
+//! Krypto-Dienst der App (M12): Schlüsselablage im Datenverzeichnis (`<Daten>/keys`),
+//! Passphrasen eigener Schlüssel im Schlüsselbund des Systems, entsperrte Schlüssel nur im
+//! Arbeitsspeicher dieser Sitzung.
+//!
+//! Alles, was Dateien liest, rechnet oder ins Netz geht, läuft im Hintergrund (`spawn_blocking`
+//! bzw. eigene Tasks). Entschlüsselte Inhalte gehen nur an die Leseansicht zurück – nie in den
+//! Cache, nie in den Index, nie ins Protokoll.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use franko_core::i18n::{tr, trf};
+use franko_core::secret::Secret;
+use franko_crypto::{
+    CryptoError, CryptoKind, KeyInfo, KeyRef, KeyStore, Method, OpenContext, PassphraseSource,
+    Protection, SignatureReport, TofuRecord, TrustAnchors, UnlockedKey,
+};
+use franko_secrets::{SecretKey, SecretStore};
+use zeroize::Zeroizing;
+
+/// Kennzeichen versiegelter Daten (siehe [`Crypto::seal`]).
+pub const SEALED_MAGIC: &[u8] = b"FRANKO-SEALED\n";
+
+/// Geteilter Krypto-Zustand (billig zu klonen).
+#[derive(Clone)]
+pub struct Crypto {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    store: Mutex<KeyStore>,
+    /// Entsperrte eigene Schlüssel dieser Sitzung.
+    unlocked: Mutex<Vec<Arc<UnlockedKey>>>,
+    /// Vertrauensanker für S/MIME (Systemwurzeln), beim ersten Bedarf geladen.
+    anchors: OnceLock<TrustAnchors>,
+    /// Nur Tests: feste Anker statt der Systemwurzeln.
+    fixed_anchors: Option<TrustAnchors>,
+}
+
+impl std::fmt::Debug for Crypto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Crypto")
+    }
+}
+
+/// Eine geöffnete (geprüfte bzw. entschlüsselte) Mail – nur im Arbeitsspeicher.
+#[derive(Clone)]
+pub struct OpenedMail {
+    /// Die Mail zum Anzeigen: bei verschlüsselten Mails der Klartext.
+    pub message: Zeroizing<Vec<u8>>,
+    pub status: Status,
+}
+
+impl std::fmt::Debug for OpenedMail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenedMail")
+            .field("status", &self.status)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Was der Mailkopf zeigt: Siegel und Schloss.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Status {
+    pub kind: Option<CryptoKind>,
+    /// Verschlüsselt (mit welchem eigenen Schlüssel entschlüsselt).
+    pub encrypted: Option<KeyRef>,
+    pub signatures: Vec<SignatureReport>,
+}
+
+impl Status {
+    /// Siegel der Mail (die schlechteste Signatur zählt).
+    pub fn seal(&self) -> Option<franko_crypto::Seal> {
+        use franko_crypto::Seal;
+        self.signatures
+            .iter()
+            .map(|s| s.verdict.seal())
+            .max_by_key(|s| match s {
+                Seal::Green => 0,
+                Seal::Yellow => 1,
+                Seal::Red => 2,
+            })
+    }
+}
+
+/// Warum eine Mail nicht geöffnet werden konnte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// Ein eigener Schlüssel passt, braucht aber die Passphrase.
+    Locked(Vec<KeyInfo>),
+    /// Kein eigener Schlüssel passt.
+    NoKey,
+    /// Sonst etwas (Text für die Anzeige).
+    Failed(String),
+}
+
+/// Passphrasen aus dem Schlüsselbund.
+struct Keyring<'a>(&'a dyn SecretStore);
+
+impl PassphraseSource for Keyring<'_> {
+    fn passphrase(&self, key: &KeyRef) -> Option<Secret> {
+        self.0
+            .get(&SecretKey::crypto(key.secret_name()))
+            .ok()
+            .flatten()
+    }
+}
+
+/// Bezeichnung eines Schlüssels im Schlüsselbund und in Meldungen.
+pub fn key_label(key: &KeyRef) -> String {
+    let method = match key.method {
+        Method::OpenPgp => "OpenPGP",
+        Method::Smime => "S/MIME",
+    };
+    let short: String = key
+        .fingerprint
+        .chars()
+        .rev()
+        .take(16)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    format!("{method} {short}")
+}
+
+fn locked_err<T>(r: std::sync::LockResult<T>) -> T {
+    // Ein Panik-Abbruch in einem anderen Task lässt die Daten gültig (nur Lesen/Ersetzen).
+    r.unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+impl Crypto {
+    /// Öffnet die Ablage (blockierend: liest die Schlüsseldateien).
+    pub fn open(dir: PathBuf) -> Result<Self, String> {
+        let store = KeyStore::open(dir).map_err(|e| e.to_string())?;
+        Ok(Self::with_store(store, None))
+    }
+
+    /// Für Tests: schnelle Schlüsselableitung und feste Vertrauensanker.
+    pub fn open_for_tests(dir: PathBuf, anchors: TrustAnchors) -> Result<Self, String> {
+        let store = KeyStore::open_with(dir, franko_crypto::KdfStrength::Weak)
+            .map_err(|e| e.to_string())?;
+        Ok(Self::with_store(store, Some(anchors)))
+    }
+
+    fn with_store(store: KeyStore, fixed_anchors: Option<TrustAnchors>) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                store: Mutex::new(store),
+                unlocked: Mutex::new(Vec::new()),
+                anchors: OnceLock::new(),
+                fixed_anchors,
+            }),
+        }
+    }
+
+    fn anchors(&self) -> &TrustAnchors {
+        if let Some(a) = &self.inner.fixed_anchors {
+            return a;
+        }
+        self.inner.anchors.get_or_init(TrustAnchors::system)
+    }
+
+    /// Alle Schlüssel (eigene und fremde) – aus dem Arbeitsspeicher, ohne Plattenzugriff.
+    pub fn list(&self) -> Vec<KeyInfo> {
+        locked_err(self.inner.store.lock()).list()
+    }
+
+    pub fn tofu_records(&self) -> Vec<TofuRecord> {
+        locked_err(self.inner.store.lock()).tofu_records().to_vec()
+    }
+
+    /// Eigener Schlüssel für eine Adresse.
+    pub fn own_key_for(&self, method: Method, email: &str) -> Option<KeyInfo> {
+        locked_err(self.inner.store.lock()).own_key_for(method, email)
+    }
+
+    /// Adressen ohne passenden (gültigen) Schlüssel zum Verschlüsseln.
+    pub fn missing_for(&self, method: Method, emails: &[&str]) -> Vec<String> {
+        locked_err(self.inner.store.lock()).missing_for(method, emails)
+    }
+
+    fn cached(&self, key: &KeyRef) -> Option<Arc<UnlockedKey>> {
+        locked_err(self.inner.unlocked.lock())
+            .iter()
+            .find(|k| k.key_ref() == key)
+            .cloned()
+    }
+
+    /// Entsperrt einen Schlüssel mit der Passphrase aus dem Schlüsselbund (falls dort eine
+    /// liegt). Blockierend.
+    fn unlock_from_keyring(
+        &self,
+        key: &KeyRef,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Option<Arc<UnlockedKey>> {
+        if let Some(k) = self.cached(key) {
+            return Some(k);
+        }
+        let secrets = secrets?;
+        let store = locked_err(self.inner.store.lock());
+        match store.unlock_with(key, &Keyring(secrets)) {
+            Ok(Some(k)) => {
+                let k = Arc::new(k);
+                locked_err(self.inner.unlocked.lock()).push(k.clone());
+                Some(k)
+            }
+            Ok(None) => None,
+            Err(e) => {
+                tracing::warn!(error = %e, key = %key_label(key), "Schlüssel nicht entsperrt");
+                None
+            }
+        }
+    }
+
+    /// Öffnet eine Mail: entschlüsselt (nur im Speicher) und prüft Signaturen. Blockierend.
+    pub fn open_message(
+        &self,
+        raw: &[u8],
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<OpenedMail, OpenError> {
+        let needed = {
+            let store = locked_err(self.inner.store.lock());
+            franko_crypto::decryption_keys(raw, &store)
+                .map_err(|e| OpenError::Failed(e.to_string()))?
+        };
+        for key in &needed {
+            let _ = self.unlock_from_keyring(key, secrets);
+        }
+        let keys: Vec<Arc<UnlockedKey>> = locked_err(self.inner.unlocked.lock()).clone();
+        let refs: Vec<&UnlockedKey> = keys.iter().map(|k| k.as_ref()).collect();
+        let mut ctx = OpenContext::new(&refs, self.anchors());
+        ctx.now = now();
+        let opened = {
+            let mut store = locked_err(self.inner.store.lock());
+            franko_crypto::open_message(raw, &mut store, &ctx)
+        };
+        match opened {
+            Ok(o) => Ok(OpenedMail {
+                status: Status {
+                    kind: Some(o.kind),
+                    encrypted: o.encryption.as_ref().map(|e| e.key.clone()),
+                    signatures: o.signatures,
+                },
+                message: o.message,
+            }),
+            Err(CryptoError::Locked(refs)) => {
+                let store = locked_err(self.inner.store.lock());
+                Err(OpenError::Locked(
+                    refs.iter().filter_map(|r| store.get(r)).collect(),
+                ))
+            }
+            Err(CryptoError::NoSecretKey) => Err(OpenError::NoKey),
+            Err(e) => Err(OpenError::Failed(e.to_string())),
+        }
+    }
+
+    /// Entsperrt einen eigenen Schlüssel mit einer eingegebenen Passphrase; `remember` legt sie
+    /// im Schlüsselbund ab. Blockierend.
+    pub fn unlock(
+        &self,
+        key: &KeyRef,
+        passphrase: &Secret,
+        remember: Option<&dyn SecretStore>,
+    ) -> Result<(), String> {
+        let unlocked = locked_err(self.inner.store.lock())
+            .unlock(key, passphrase)
+            .map_err(|e| e.to_string())?;
+        locked_err(self.inner.unlocked.lock()).push(Arc::new(unlocked));
+        if let Some(secrets) = remember {
+            secrets
+                .set(
+                    &SecretKey::crypto(key.secret_name()),
+                    &key_label(key),
+                    passphrase,
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Schützt eine fertige Mail. `sign`: eigener Schlüssel zum Signieren; `encrypt_to`:
+    /// Empfängeradressen (zusätzlich wird an `own` bzw. den Signaturschlüssel verschlüsselt).
+    /// Blockierend.
+    pub fn protect(
+        &self,
+        raw: &[u8],
+        method: Method,
+        sign: Option<&KeyRef>,
+        encrypt_to: Option<&[String]>,
+        own: Option<&KeyRef>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<Vec<u8>, ProtectError> {
+        let signer = match sign {
+            Some(key) => Some(
+                self.unlock_from_keyring(key, secrets)
+                    .ok_or_else(|| ProtectError::Locked(key.clone()))?,
+            ),
+            None => None,
+        };
+        let store = locked_err(self.inner.store.lock());
+        let p = Protection {
+            method,
+            sign: signer.as_deref(),
+            encrypt_to,
+            own,
+        };
+        franko_crypto::protect_message(raw, &store, &p).map_err(|e| match e {
+            CryptoError::MissingKeys(list) => ProtectError::MissingKeys(list),
+            other => ProtectError::Failed(other.to_string()),
+        })
+    }
+
+    /// Erzeugt einen OpenPGP-Schlüssel. Ohne `own` erzeugt Franko die Passphrase und legt sie
+    /// im Schlüsselbund ab; mit `own` (kein Schlüsselbund) schützt die Passphrase des Nutzers
+    /// den Schlüssel, Franko fragt sie bei Bedarf ab. Blockierend.
+    pub fn generate(
+        &self,
+        name: &str,
+        email: &str,
+        own: Option<&Secret>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<KeyInfo, String> {
+        let passphrase = own
+            .cloned()
+            .unwrap_or_else(franko_crypto::generate_passphrase);
+        let info = locked_err(self.inner.store.lock())
+            .generate_openpgp(name, email, &passphrase)
+            .map_err(|e| e.to_string())?;
+        self.remember_new(&info.key, &passphrase, secrets)?;
+        Ok(info)
+    }
+
+    /// Neue Passphrase eines eigenen Schlüssels merken und den Schlüssel gleich entsperren.
+    fn remember_new(
+        &self,
+        key: &KeyRef,
+        passphrase: &Secret,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<(), String> {
+        self.unlock(key, passphrase, secrets)
+    }
+
+    /// Importiert eine Datei: öffentliche Schlüssel und Zertifikate direkt, geheime Schlüssel
+    /// (OpenPGP, PKCS#12) mit der Passphrase der Datei; Franko schützt sie danach mit einer
+    /// eigenen Passphrase im Schlüsselbund. Blockierend.
+    pub fn import(
+        &self,
+        data: &[u8],
+        file_passphrase: Option<&Secret>,
+        own: Option<&Secret>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<Vec<KeyInfo>, ImportError> {
+        let fresh = || {
+            own.cloned()
+                .unwrap_or_else(franko_crypto::generate_passphrase)
+        };
+        let text = String::from_utf8_lossy(data);
+        let pkcs12 = !text.contains("-----BEGIN") && !looks_like_openpgp_binary(data);
+        let secret_pgp = text.contains("PRIVATE KEY BLOCK");
+        let secret_pem = text.contains("PRIVATE KEY-----") && !secret_pgp;
+        if secret_pem {
+            // Zertifikat und ungeschützter Schlüssel in einer PEM-Datei.
+            let new = fresh();
+            let info = locked_err(self.inner.store.lock())
+                .import_smime_key_pem(data, &text, &new)
+                .map_err(|e| ImportError::Failed(e.to_string()))?;
+            self.remember_new(&info.key, &new, secrets)
+                .map_err(ImportError::Failed)?;
+            return Ok(vec![info]);
+        }
+        if pkcs12 || secret_pgp {
+            let Some(current) = file_passphrase else {
+                return Err(ImportError::NeedsPassphrase);
+            };
+            let new = fresh();
+            let mut store = locked_err(self.inner.store.lock());
+            let info = if secret_pgp {
+                store.import_openpgp_secret(data, current, &new)
+            } else {
+                store.import_pkcs12(data, current, &new)
+            }
+            .map_err(|e| match e {
+                CryptoError::WrongPassphrase => ImportError::WrongPassphrase,
+                other => ImportError::Failed(other.to_string()),
+            })?;
+            drop(store);
+            self.remember_new(&info.key, &new, secrets)
+                .map_err(ImportError::Failed)?;
+            return Ok(vec![info]);
+        }
+        let mut store = locked_err(self.inner.store.lock());
+        let result = if text.contains("BEGIN CERTIFICATE") || text.contains("BEGIN PKCS7") {
+            store.import_certificates(data)
+        } else {
+            store.import_openpgp(data)
+        };
+        result.map_err(|e| ImportError::Failed(e.to_string()))
+    }
+
+    /// Öffentlichen Schlüssel bzw. Zertifikat als Text. Blockierend.
+    pub fn export_public(&self, key: &KeyRef) -> Result<String, String> {
+        let store = locked_err(self.inner.store.lock());
+        match key.method {
+            Method::OpenPgp => store.export_openpgp_public(key),
+            Method::Smime => store.export_certificate(key),
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    /// Exportiert einen eigenen OpenPGP-Schlüssel samt privatem Teil, geschützt mit `export`
+    /// (die Passphrase der Sicherung, die der Nutzer wählt). Blockierend.
+    pub fn export_secret(
+        &self,
+        key: &KeyRef,
+        export: &Secret,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<String, String> {
+        if key.method != Method::OpenPgp {
+            return Err(
+                tr("Nur OpenPGP-Schlüssel lassen sich mit privatem Teil exportieren.").to_owned(),
+            );
+        }
+        if export.expose().is_empty() {
+            return Err(tr("Die Passphrase darf nicht leer sein").to_owned());
+        }
+        let current = secrets
+            .and_then(|s| Keyring(s).passphrase(key))
+            .ok_or_else(|| tr("Der private Schlüssel ist gesperrt").to_owned())?;
+        let armored = locked_err(self.inner.store.lock())
+            .export_openpgp_secret(key)
+            .map_err(|e| e.to_string())?;
+        // Umschlüsseln in einer Ablage auf Zeit, damit der eigene Schlüssel unverändert bleibt.
+        // Dort liegt er nur mit der neuen Passphrase geschützt und wird gleich wieder gelöscht.
+        let dir = std::env::temp_dir().join(format!("franko-export-{}", crate::compose::unique()));
+        let result = (|| {
+            let mut temp = KeyStore::open(&dir).map_err(|e| e.to_string())?;
+            temp.import_openpgp_secret(armored.as_bytes(), &current, export)
+                .map_err(|e| e.to_string())?;
+            temp.export_openpgp_secret(key).map_err(|e| e.to_string())
+        })();
+        let _ = std::fs::remove_dir_all(&dir);
+        result
+    }
+
+    /// Löscht einen Schlüssel samt Passphrase im Schlüsselbund. Blockierend.
+    pub fn delete(&self, key: &KeyRef, secrets: Option<&dyn SecretStore>) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .delete(key)
+            .map_err(|e| e.to_string())?;
+        locked_err(self.inner.unlocked.lock()).retain(|k| k.key_ref() != key);
+        if let Some(secrets) = secrets {
+            let _ = secrets.delete(&SecretKey::crypto(key.secret_name()));
+        }
+        Ok(())
+    }
+
+    /// Fingerprint bestätigt (OpenPGP) bzw. Zertifikat vertraut (S/MIME). Blockierend.
+    pub fn set_trusted(&self, key: &KeyRef, trusted: bool) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .set_trusted(key, trusted)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Nimmt nach einem Schlüsselwechsel den neuen Schlüssel an. Blockierend.
+    pub fn accept_key(&self, email: &str, key: &KeyRef) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .accept_key(email, key)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Autocrypt-Kopfzeile einer Mail übernehmen (falls vorhanden und neu). Blockierend.
+    pub fn take_autocrypt(&self, raw: &[u8]) {
+        let Some(header) = franko_crypto::Autocrypt::from_message(raw) else {
+            return;
+        };
+        let message_id = header_value(raw, "message-id");
+        let mut store = locked_err(self.inner.store.lock());
+        if store.find_for(Method::OpenPgp, &header.addr).is_some() {
+            return;
+        }
+        if let Err(e) = store.import_autocrypt(&header, message_id.as_deref()) {
+            tracing::debug!(error = %e, "Autocrypt-Schlüssel nicht übernommen");
+        }
+    }
+
+    /// Verschlüsselt Daten an einen eigenen Schlüssel (Entwürfe verschlüsselter Mails im Cache,
+    /// M12). Das Ergebnis beginnt mit [`SEALED_MAGIC`]. Blockierend.
+    pub fn seal(&self, data: &[u8], own: &KeyRef) -> Result<Vec<u8>, String> {
+        use base64::Engine as _;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(data);
+        let mut entity = Zeroizing::new(
+            b"Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                .to_vec(),
+        );
+        for chunk in encoded.as_bytes().chunks(76) {
+            entity.extend_from_slice(chunk);
+            entity.extend_from_slice(b"\r\n");
+        }
+        let store = locked_err(self.inner.store.lock());
+        let p = Protection {
+            method: own.method,
+            sign: None,
+            encrypt_to: Some(&[]),
+            own: Some(own),
+        };
+        let protected =
+            franko_crypto::protect_entity(&entity, &store, &p).map_err(|e| e.to_string())?;
+        let mut out = SEALED_MAGIC.to_vec();
+        out.extend_from_slice(b"MIME-Version: 1.0\r\n");
+        out.extend_from_slice(&protected);
+        Ok(out)
+    }
+
+    /// Gegenstück zu [`Crypto::seal`]; Daten ohne [`SEALED_MAGIC`] kommen unverändert zurück.
+    /// Blockierend.
+    pub fn unseal(
+        &self,
+        data: &[u8],
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<Zeroizing<Vec<u8>>, String> {
+        use base64::Engine as _;
+        let Some(sealed) = data.strip_prefix(SEALED_MAGIC) else {
+            return Ok(Zeroizing::new(data.to_vec()));
+        };
+        let opened = self.open_message(sealed, secrets).map_err(|e| match e {
+            OpenError::Locked(_) => tr("Der private Schlüssel ist gesperrt").to_owned(),
+            OpenError::NoKey => tr("Kein passender privater Schlüssel").to_owned(),
+            OpenError::Failed(e) => e,
+        })?;
+        let message = &opened.message;
+        let body = message
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map(|i| &message[i + 4..])
+            .unwrap_or_default();
+        let clean: Zeroizing<Vec<u8>> = Zeroizing::new(
+            body.iter()
+                .copied()
+                .filter(|b| !b.is_ascii_whitespace())
+                .collect(),
+        );
+        base64::engine::general_purpose::STANDARD
+            .decode(clean.as_slice())
+            .map(Zeroizing::new)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Sucht OpenPGP-Schlüssel im Web Key Directory (Netz, im Hintergrund) und übernimmt sie.
+    /// Liefert die Adressen, für die einer gefunden wurde.
+    pub async fn wkd_lookup(&self, emails: Vec<String>) -> Vec<String> {
+        let Ok(fetcher) =
+            franko_net::http::Fetcher::with_limit(std::time::Duration::from_secs(10), 256 * 1024)
+        else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for email in emails {
+            let Ok(urls) = franko_crypto::wkd_urls(&email) else {
+                continue;
+            };
+            let mut data = fetcher.get(&urls.advanced).await.ok();
+            if data.is_none() {
+                data = fetcher.get(&urls.direct).await.ok();
+            }
+            let Some(data) = data else { continue };
+            let this = self.clone();
+            let mail = email.clone();
+            let ok = tokio::task::spawn_blocking(move || {
+                locked_err(this.inner.store.lock())
+                    .import_wkd(&mail, &data)
+                    .is_ok()
+            })
+            .await
+            .unwrap_or(false);
+            if ok {
+                found.push(email);
+            }
+        }
+        found
+    }
+}
+
+/// Wert einer Kopfzeile (ohne Faltung, für die Message-ID genügt das).
+fn header_value(raw: &[u8], name: &str) -> Option<String> {
+    let head_end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .or_else(|| raw.windows(2).position(|w| w == b"\n\n"))
+        .unwrap_or(raw.len());
+    let head = String::from_utf8_lossy(&raw[..head_end]);
+    head.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.trim()
+            .eq_ignore_ascii_case(name)
+            .then(|| value.trim().to_owned())
+    })
+}
+
+fn looks_like_openpgp_binary(data: &[u8]) -> bool {
+    // OpenPGP-Pakete beginnen mit gesetztem Bit 7 (Paket-Tag); PKCS#12 ist DER (0x30).
+    data.first().is_some_and(|b| b & 0x80 != 0)
+}
+
+/// Warum eine Mail nicht geschützt werden konnte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProtectError {
+    /// Der Signaturschlüssel braucht die Passphrase.
+    Locked(KeyRef),
+    /// Für diese Empfänger fehlt ein Schlüssel.
+    MissingKeys(Vec<String>),
+    Failed(String),
+}
+
+impl ProtectError {
+    pub fn message(&self) -> String {
+        match self {
+            ProtectError::Locked(key) => trf(
+                "Der Schlüssel {key} ist gesperrt – Passphrase eingeben.",
+                &[("key", &key_label(key))],
+            ),
+            ProtectError::MissingKeys(list) => {
+                trf("Kein Schlüssel für: {list}", &[("list", &list.join(", "))])
+            }
+            ProtectError::Failed(e) => e.clone(),
+        }
+    }
+}
+
+/// Warum ein Import scheiterte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImportError {
+    NeedsPassphrase,
+    WrongPassphrase,
+    Failed(String),
+}
+
+impl ImportError {
+    pub fn message(&self) -> String {
+        match self {
+            ImportError::NeedsPassphrase => {
+                tr("Die Datei enthält einen privaten Schlüssel – Passphrase eingeben.").to_owned()
+            }
+            ImportError::WrongPassphrase => tr("Die Passphrase ist falsch").to_owned(),
+            ImportError::Failed(e) => e.clone(),
+        }
+    }
+}
+
+/// Was die Leseansicht zum Öffnen braucht (in den Hintergrund-Task mitgegeben).
+#[derive(Clone)]
+pub struct Opener {
+    pub crypto: Crypto,
+    pub secrets: Option<Arc<dyn SecretStore>>,
+}
+
+impl std::fmt::Debug for Opener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Opener")
+    }
+}
+
+/// Krypto-Zustand einer geladenen Mail.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Crypt {
+    /// Weder signiert noch verschlüsselt.
+    #[default]
+    None,
+    /// Geprüft bzw. entschlüsselt (Inhalt ist der Klartext).
+    Opened(Status),
+    /// Verschlüsselt, der passende eigene Schlüssel braucht die Passphrase.
+    Locked(Vec<KeyInfo>),
+    /// Verschlüsselt, kein passender eigener Schlüssel.
+    NoKey,
+    /// Signiert oder verschlüsselt, aber nicht zu öffnen (Text für die Anzeige).
+    Failed(String),
+    /// Keine Schlüsselablage (sollte nur ohne Datenverzeichnis vorkommen).
+    Unavailable,
+}
+
+impl Crypt {
+    /// Der Inhalt fehlt (verschlüsselt und nicht entschlüsselt).
+    pub fn hides_content(&self, kind: CryptoKind) -> bool {
+        kind.is_encrypted() && !matches!(self, Crypt::Opened(_) | Crypt::None)
+    }
+
+    pub fn status(&self) -> Option<&Status> {
+        match self {
+            Crypt::Opened(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
+/// Öffnet eine Mail aus dem Cache: übernimmt einen Autocrypt-Schlüssel, entschlüsselt und prüft
+/// (alles im Speicher). Liefert den anzuzeigenden Inhalt und den Zustand. Blockierend.
+pub fn open_raw(raw: &[u8], opener: Option<&Opener>) -> (Option<Zeroizing<Vec<u8>>>, Crypt) {
+    let kind = franko_crypto::detect(raw);
+    let Some(o) = opener else {
+        return (
+            None,
+            if kind == CryptoKind::None {
+                Crypt::None
+            } else {
+                Crypt::Unavailable
+            },
+        );
+    };
+    o.crypto.take_autocrypt(raw);
+    if kind == CryptoKind::None {
+        return (None, Crypt::None);
+    }
+    match o.crypto.open_message(raw, o.secrets.as_deref()) {
+        Ok(opened) => (Some(opened.message), Crypt::Opened(opened.status)),
+        Err(OpenError::Locked(keys)) => (None, Crypt::Locked(keys)),
+        Err(OpenError::NoKey) => (None, Crypt::NoKey),
+        Err(OpenError::Failed(e)) => (None, Crypt::Failed(e)),
+    }
+}
+
+/// Name des Verfahrens für die Oberfläche.
+pub fn method_name(method: Method) -> &'static str {
+    match method {
+        Method::OpenPgp => "OpenPGP",
+        Method::Smime => "S/MIME",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use franko_secrets::MemoryStore;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "franko-crypto-app-{name}-{}-{}",
+            std::process::id(),
+            crate::compose::unique()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn person(email: &str, secrets: &MemoryStore) -> (Crypto, KeyInfo) {
+        let crypto = Crypto::open_for_tests(temp(email), TrustAnchors::empty()).unwrap();
+        let key = crypto
+            .generate("Test", email, Some(&Secret::new("pw")), Some(secrets))
+            .unwrap();
+        (crypto, key)
+    }
+
+    const MAIL: &[u8] = b"From: Anna <anna@example.org>\r\nTo: tim@example.org\r\n\
+Subject: Test\r\nMessage-ID: <t1@example.org>\r\nMIME-Version: 1.0\r\n\
+Content-Type: text/plain; charset=utf-8\r\n\r\nUnveraendert bleibt das hier.\r\n";
+
+    #[test]
+    fn sealed_data_round_trips_and_plain_data_passes() {
+        let secrets = MemoryStore::default();
+        let (crypto, key) = person("tim@example.org", &secrets);
+        let sealed = crypto
+            .seal(b"Zitat aus einer geheimen Mail", &key.key)
+            .unwrap();
+        assert!(sealed.starts_with(SEALED_MAGIC));
+        assert!(!String::from_utf8_lossy(&sealed).contains("geheimen"));
+        let back = crypto.unseal(&sealed, Some(&secrets)).unwrap();
+        assert_eq!(back.as_slice(), b"Zitat aus einer geheimen Mail");
+        assert_eq!(crypto.unseal(b"klar", None).unwrap().as_slice(), b"klar");
+    }
+
+    #[test]
+    fn sealed_draft_hides_its_text_and_opens_again() {
+        let secrets: Arc<dyn SecretStore> = Arc::new(MemoryStore::default());
+        let crypto = Crypto::open_for_tests(temp("draft"), TrustAnchors::empty()).unwrap();
+        let key = crypto
+            .generate(
+                "Tim",
+                "tim@example.org",
+                Some(&Secret::new("pw")),
+                Some(&*secrets),
+            )
+            .unwrap();
+        let mut draft = crate::compose::Draft::new("d1".into(), None, 0, Default::default());
+        draft.text = "> Kontonummer aus der verschlüsselten Mail".into();
+        draft.subject = "Re: Geheim".into();
+        draft.encrypt = true;
+        let json = crate::compose::draft_json(&draft, Some((&crypto, &key.key))).unwrap();
+        assert!(!json.contains("Kontonummer"), "{json}");
+        let opener = Opener {
+            crypto,
+            secrets: Some(secrets),
+        };
+        let back = crate::compose::parse_draft(&json, Some(&opener)).unwrap();
+        assert_eq!(back, draft);
+        // Ohne Schlüsselablage bleibt er zu.
+        assert!(crate::compose::parse_draft(&json, None).is_err());
+    }
+
+    #[test]
+    fn tampered_signed_mail_is_red_and_still_readable() {
+        let secrets = MemoryStore::default();
+        let (anna, key) = person("anna@example.org", &secrets);
+        let signed = anna
+            .protect(
+                MAIL,
+                Method::OpenPgp,
+                Some(&key.key),
+                None,
+                None,
+                Some(&secrets),
+            )
+            .unwrap();
+        let tampered = String::from_utf8(signed)
+            .unwrap()
+            .replace("Unveraendert", "Manipuliert")
+            .into_bytes();
+        let tim_secrets = MemoryStore::default();
+        let (tim, _) = person("tim@example.org", &tim_secrets);
+        tim.import(
+            anna.export_public(&key.key).unwrap().as_bytes(),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let opener = Opener {
+            crypto: tim,
+            secrets: None,
+        };
+        let loaded = crate::reader::Loaded::open(tampered, Some(&opener));
+        let Crypt::Opened(status) = &loaded.crypt else {
+            panic!("geöffnet: {:?}", loaded.crypt);
+        };
+        assert_eq!(status.seal(), Some(franko_crypto::Seal::Red));
+        assert!(!loaded.hides_content());
+        let text: String = loaded
+            .body
+            .iter()
+            .flat_map(|b| b.spans.iter().map(|(t, _)| t.as_str()))
+            .collect();
+        assert!(
+            text.contains("Manipuliert"),
+            "Inhalt trotzdem sichtbar: {text}"
+        );
+    }
+
+    #[test]
+    fn encrypting_without_a_recipient_key_names_the_recipient() {
+        let secrets = MemoryStore::default();
+        let (tim, key) = person("tim@example.org", &secrets);
+        let err = tim
+            .protect(
+                MAIL,
+                Method::OpenPgp,
+                None,
+                Some(&["bernd@example.org".to_owned()]),
+                Some(&key.key),
+                Some(&secrets),
+            )
+            .unwrap_err();
+        assert_eq!(
+            err,
+            ProtectError::MissingKeys(vec!["bernd@example.org".to_owned()])
+        );
+    }
+
+    #[test]
+    fn locked_key_asks_for_the_passphrase_and_opens_after_unlock() {
+        // Ohne Schlüsselbund-Eintrag: gesperrt; nach Eingabe der Passphrase lesbar.
+        let anna_secrets = MemoryStore::default();
+        let (anna, anna_key) = person("anna@example.org", &anna_secrets);
+        let tim = Crypto::open_for_tests(temp("locked"), TrustAnchors::empty()).unwrap();
+        let tim_key = tim
+            .generate("Tim", "tim@example.org", Some(&Secret::new("pw")), None)
+            .unwrap();
+        anna.import(
+            tim.export_public(&tim_key.key).unwrap().as_bytes(),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let encrypted = anna
+            .protect(
+                MAIL,
+                Method::OpenPgp,
+                None,
+                Some(&["tim@example.org".to_owned()]),
+                Some(&anna_key.key),
+                Some(&anna_secrets),
+            )
+            .unwrap();
+        // Neu geöffnet, also ohne entsperrten Schlüssel im Speicher.
+        let tim = Crypto::open_for_tests(
+            locked_err(tim.inner.store.lock()).dir().to_path_buf(),
+            TrustAnchors::empty(),
+        )
+        .unwrap();
+        let opener = Opener {
+            crypto: tim.clone(),
+            secrets: None,
+        };
+        let (_, crypt) = open_raw(&encrypted, Some(&opener));
+        assert!(matches!(crypt, Crypt::Locked(ref keys) if keys[0].key == tim_key.key));
+        assert!(
+            tim.unlock(&tim_key.key, &Secret::new("falsch"), None)
+                .is_err()
+        );
+        tim.unlock(&tim_key.key, &Secret::new("pw"), None).unwrap();
+        let (plain, crypt) = open_raw(&encrypted, Some(&opener));
+        assert!(matches!(crypt, Crypt::Opened(_)));
+        assert!(String::from_utf8_lossy(&plain.unwrap()).contains("Unveraendert"));
+    }
+}

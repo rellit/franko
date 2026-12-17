@@ -1,0 +1,31 @@
+From: Franko Ed <ed@example.org>
+To: Alice <alice@example.org>
+Subject: PGP/MIME signiert
+Date: Thu, 17 Dec 2026 10:00:00 +0100
+Message-ID: <pgp-signed-ed@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/signed; micalg=pgp-sha256;
+ protocol="application/pgp-signature"; boundary="franko-fixture-signed-ed"
+
+This is an OpenPGP/MIME signed message (RFC 4880 and 3156)
+--franko-fixture-signed-ed
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hallo Frank0,
+Gr=C3=BC=C3=9Fe aus GnuPG und OpenSSL.
+
+--franko-fixture-signed-ed
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Description: OpenPGP digital signature
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+iIUEABYIAC0WIQQRSwSTP2Y4u3/BDhVQCIb0Pq8UhgUCayOzGg8cZWRAZXhhbXBs
+ZS5vcmcACgkQUAiG9D6vFIZZ4QEAuULw/Ff3cPKFSsyoUrHYf/+xVVl/6gvErF1H
+Yp5Q5g4BAMHz+vHBSbpDEDCzO83xCFLij3qVnmvPpgtTgPMFPUcP
+=NR36
+-----END PGP SIGNATURE-----
+
+--franko-fixture-signed-ed--

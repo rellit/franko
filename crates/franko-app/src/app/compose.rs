@@ -71,6 +71,7 @@ pub mod ids {
     pub const CC: &str = "verfassen-cc";
     pub const BCC: &str = "verfassen-bcc";
     pub const SUBJECT: &str = "verfassen-betreff";
+    pub const PASSPHRASE: &str = "verfassen-passphrase";
     pub const EDITOR: &str = "verfassen-text";
 
     pub fn field(f: crate::compose::Field) -> &'static str {
@@ -131,6 +132,23 @@ pub enum ComposeMsg {
     Key(Key, Modifiers),
     Backspace(Field, bool),
     Limit(Option<u64>),
+    /// Schalter „Signieren“ (M12).
+    ToggleSign,
+    /// Schalter „Verschlüsseln“.
+    ToggleEncrypt,
+    /// Vorschlag „Verschlüsseln“ angenommen bzw. abgelehnt.
+    SuggestEncrypt(bool),
+    /// Fehlende Empfängerschlüssel: nur signieren.
+    SignOnly,
+    /// Fehlende Empfängerschlüssel im Web Key Directory suchen.
+    Wkd,
+    WkdDone(Vec<String>),
+    /// Passphrase für den gesperrten Signaturschlüssel.
+    SignPassphrase(String),
+    UnlockSigner,
+    SignerUnlocked(Result<(), String>),
+    /// Versand scheiterte: Signaturschlüssel gesperrt.
+    Locked(franko_crypto::KeyRef),
 }
 
 /// Weitergeleitete Mail (für den Wechsel zwischen „im Text“ und „als Anhang“).
@@ -169,6 +187,11 @@ pub struct Composer {
     pub forwarded: Option<Forwarded>,
     /// Rechtschreibprüfung (M11).
     pub spell: super::spell::ComposerSpell,
+    /// WKD-Suche läuft bzw. ihr Ergebnis (M12).
+    pub wkd_busy: bool,
+    pub wkd_note: Option<String>,
+    /// Gesperrter Signaturschlüssel und die getippte Passphrase.
+    pub unlock: Option<(franko_crypto::KeyRef, zeroize::Zeroizing<String>)>,
 }
 
 impl Composer {
@@ -193,6 +216,9 @@ impl Composer {
             sending: false,
             forwarded: None,
             spell: super::spell::ComposerSpell::default(),
+            wkd_busy: false,
+            wkd_note: None,
+            unlock: None,
         }
     }
 
@@ -224,7 +250,7 @@ impl Franko {
     // Öffnen
 
     /// Konto für „Neu“: das des aktuellen Ordners, sonst das erste.
-    fn current_account(&self) -> Option<usize> {
+    pub(super) fn current_account(&self) -> Option<usize> {
         let folder = self.list.folders.first().copied();
         folder
             .and_then(|f| self.folder_account.get(&f).copied())
@@ -291,6 +317,7 @@ impl Franko {
         };
         let mut draft = Draft::new(compose::unique(), id, 0, mode);
         self.sign(&mut draft, signature::Use::New);
+        self.crypto_defaults(&mut draft, false);
         self.open_composer(draft, Vec::new(), None)
     }
 
@@ -311,8 +338,9 @@ impl Franko {
         else {
             return Task::none();
         };
+        let opener = self.opener();
         Task::perform(
-            engines::blocking(move || crate::reader::fetch(&store, id, &[])),
+            engines::blocking(move || crate::reader::fetch(&store, id, &[], opener.as_ref())),
             move |r| Message::RespondFetched(kind, r),
         )
     }
@@ -395,6 +423,7 @@ impl Franko {
         };
         let mut draft = draft;
         self.sign(&mut draft, signature::Use::Reply);
+        self.crypto_defaults(&mut draft, loaded.was_encrypted());
         self.open_composer(draft, files, forwarded)
     }
 
@@ -434,6 +463,7 @@ impl Franko {
                 data: a.data.clone(),
             });
         }
+        self.crypto_defaults(&mut draft, loaded.was_encrypted());
         self.open_composer(draft, files, None)
     }
 
@@ -484,8 +514,9 @@ impl Franko {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
+        let opener = self.opener();
         Task::perform(
-            engines::blocking(move || crate::reader::fetch(&store, id, &[])),
+            engines::blocking(move || crate::reader::fetch(&store, id, &[], opener.as_ref())),
             move |r| Message::DraftFetched(id, r),
         )
     }
@@ -535,6 +566,7 @@ impl Franko {
                 signatures: &self.settings.signatures,
                 languages: self.spell.ready.then_some(self.spell.languages.as_slice()),
                 saved,
+                crypto: self.crypto_plan(&c.draft),
             },
         )
     }
@@ -549,6 +581,21 @@ impl Franko {
         } else {
             Vec::new()
         };
+        if matches!(
+            msg,
+            ComposeMsg::ToggleSign
+                | ComposeMsg::ToggleEncrypt
+                | ComposeMsg::SuggestEncrypt(_)
+                | ComposeMsg::SignOnly
+                | ComposeMsg::Wkd
+                | ComposeMsg::WkdDone(_)
+                | ComposeMsg::SignPassphrase(_)
+                | ComposeMsg::UnlockSigner
+                | ComposeMsg::SignerUnlocked(_)
+                | ComposeMsg::Locked(_)
+        ) {
+            return self.compose_crypto(window, msg);
+        }
         let Some(c) = self.composers.get_mut(&window) else {
             return Task::none();
         };
@@ -577,6 +624,7 @@ impl Franko {
                         c.spell.lang = lang;
                     }
                 }
+                self.crypto_identity_changed(window);
                 Task::none()
             }
             ComposeMsg::Signature(id) => {
@@ -791,6 +839,20 @@ impl Franko {
                 }
                 Task::none()
             }
+            // Oben an `compose_crypto` abgegeben.
+            ComposeMsg::ToggleSign
+            | ComposeMsg::ToggleEncrypt
+            | ComposeMsg::SuggestEncrypt(_)
+            | ComposeMsg::SignOnly
+            | ComposeMsg::Wkd
+            | ComposeMsg::WkdDone(_)
+            | ComposeMsg::SignPassphrase(_)
+            | ComposeMsg::UnlockSigner
+            | ComposeMsg::SignerUnlocked(_)
+            | ComposeMsg::Locked(_) => {
+                changed = false;
+                Task::none()
+            }
         };
         if changed {
             Task::batch([task, self.after_change(window)])
@@ -1003,10 +1065,12 @@ impl Franko {
             format!("{own}\n\n{}", compose::forward_block(&mail.mail, &tz))
         };
         c.editor = text_editor::Content::with_text(&c.draft.text);
+        let id = c.draft.id.clone();
+        let draft = c.draft.clone();
+        let seal = self.seal_key(&draft);
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
-        let id = c.draft.id.clone();
         let now = unix_now();
         let job = Task::perform(
             engines::blocking(move || {
@@ -1014,9 +1078,7 @@ impl Franko {
                     store.draft_file_remove(&id, f).map_err(|e| e.to_string())?;
                 }
                 for f in &files {
-                    store
-                        .draft_file_put(&id, f, now)
-                        .map_err(|e| e.to_string())?;
+                    super::compose_crypto::put_file(&store, &id, f, now, seal.as_ref())?;
                 }
                 Ok(())
             }),
@@ -1102,19 +1164,21 @@ impl Franko {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
-        let Ok(json) = serde_json::to_string(&c.draft) else {
+        let draft = c.draft.clone();
+        if !self.may_store(&draft) {
+            tracing::warn!("vertraulicher Entwurf ohne eigenen Schlüssel – nicht abgelegt");
             return Task::none();
-        };
+        }
+        let seal = self.seal_key(&draft);
         let id = c.draft.id.clone();
         let now = unix_now();
         let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         Task::perform(
             engines::blocking(move || {
+                let json = compose::draft_json(&draft, seal.as_ref().map(|(c, k)| (c, k)))?;
                 // Dateien immer: sie gehören zum Entwurf und werden nur ergänzt.
                 for f in &files {
-                    store
-                        .draft_file_put(&id, f, now)
-                        .map_err(|e| e.to_string())?;
+                    super::compose_crypto::put_file(&store, &id, f, now, seal.as_ref())?;
                 }
                 writes.run(&id, ticket, || {
                     store.draft_save(&id, &json, now).map_err(|e| e.to_string())
@@ -1135,14 +1199,17 @@ impl Franko {
         let (Some(store), Some(c)) = (self.store.clone(), self.composers.get(&window)) else {
             return Task::none();
         };
-        let Ok(json) = serde_json::to_string(&c.draft) else {
+        let draft = c.draft.clone();
+        if !self.may_store(&draft) {
             return Task::none();
-        };
+        }
+        let seal = self.seal_key(&draft);
         let id = c.draft.id.clone();
         let now = unix_now();
         let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         Task::perform(
             engines::blocking(move || {
+                let json = compose::draft_json(&draft, seal.as_ref().map(|(c, k)| (c, k)))?;
                 writes
                     .run(&id, ticket, || {
                         store.draft_save(&id, &json, now).map_err(|e| e.to_string())
@@ -1173,6 +1240,9 @@ impl Franko {
         let Some(account) = c.draft.account.clone() else {
             return Task::none();
         };
+        if !self.may_store(&c.draft) {
+            return Task::none();
+        }
         let Some(folder) = self.role_target(&account, Role::Drafts) else {
             tracing::info!("Keine Rolle Entwürfe – Entwurf bleibt lokal");
             return Task::none();
@@ -1204,6 +1274,8 @@ impl Franko {
             message_id: message_id.trim_matches(['<', '>']).to_owned(),
         });
         let draft = c.draft.clone();
+        let seal = self.seal_key(&draft);
+        let opener = self.opener();
         let now = unix_now();
         let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         let save = if closing {
@@ -1213,10 +1285,17 @@ impl Franko {
         };
         let job = Task::perform(
             engines::blocking(move || {
-                let files = store.draft_files(&draft.id).map_err(|e| e.to_string())?;
+                let files = super::compose_crypto::draft_files(&store, &draft.id, opener.as_ref())?;
                 let mail = compose::outgoing(&draft, &identity, files, now, &unique, true)
                     .map_err(|p| p.text())?;
-                let raw = mime::build(&mail, Purpose::Draft).map_err(|e| e.to_string())?;
+                let mut raw = mime::build(&mail, Purpose::Draft).map_err(|e| e.to_string())?;
+                // Verschlüsselte Entwürfe liegen auch am Server nur verschlüsselt (an den
+                // eigenen Schlüssel).
+                if let Some((crypto, own)) = &seal {
+                    raw = crypto
+                        .protect(&raw, own.method, None, Some(&[]), Some(own), None)
+                        .map_err(|e| e.message())?;
+                }
                 store
                     .queue_append(
                         &account,
@@ -1385,8 +1464,24 @@ impl Franko {
             return Task::none();
         };
         let identity = identity.clone();
-        c.sending = true;
         let draft = c.draft.clone();
+        // Signieren/Verschlüsseln (M12): mit eingeschaltetem „Verschlüsseln“ geht nie etwas
+        // im Klartext hinaus.
+        let protect = match self.crypto_send_check(&draft) {
+            Ok(p) => p,
+            Err(e) => {
+                if let Some(c) = self.composers.get_mut(&window) {
+                    c.problem = Some(e);
+                }
+                return Task::none();
+            }
+        };
+        let seal = self.seal_key(&draft);
+        let opener = self.opener();
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        c.sending = true;
         let sent_folder = account
             .save_sent_copy
             .then(|| self.role_target(&account.id, Role::Sent))
@@ -1398,60 +1493,80 @@ impl Franko {
         let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         Task::perform(
             engines::blocking(move || {
-                let json = serde_json::to_string(&draft).map_err(|e| e.to_string())?;
-                writes.run(&draft.id, ticket, || {
-                    store
-                        .draft_save(&draft.id, &json, now)
-                        .map_err(|e| e.to_string())
-                })?;
-                let files = store.draft_files(&draft.id).map_err(|e| e.to_string())?;
-                let unique = compose::unique();
-                let mail = compose::outgoing(&draft, &identity, files, now, &unique, false)
-                    .map_err(|p| p.text())?;
-                let raw = mime::build(&mail, Purpose::Send).map_err(|e| e.to_string())?;
-                let copy = match &sent_folder {
-                    Some(_) => Some(mime::build(&mail, Purpose::Copy).map_err(|e| e.to_string())?),
-                    None => None,
-                };
-                let (sender, rcpts) = mime::envelope(&mail).map_err(|e| e.to_string())?;
-                let mut after = Vec::new();
-                if let Some(o) = &draft.origin
-                    && o.account == account.id
-                {
-                    after.push(Action::SetFlags {
-                        folder: o.folder.clone(),
-                        uidvalidity: o.uidvalidity,
-                        uid: o.uid,
-                        add: vec![o.flag.clone()],
-                        remove: Vec::new(),
-                    });
-                }
-                if let Some(s) = &draft.server
-                    && s.account == account.id
-                {
-                    after.push(Action::RemoveDraft {
-                        folder: s.folder.clone(),
-                        message_id: s.message_id.clone(),
-                    });
-                }
-                let id = store
-                    .outbox_add(&NewOutgoing {
-                        account: Some(&account.id),
-                        draft: Some(&draft.id),
-                        sender: &sender,
-                        recipients: &rcpts,
-                        raw: &raw,
-                        copy: copy.as_deref().zip(sent_folder.as_deref()),
-                        after: &after,
-                        subject: &draft.subject,
-                        recipients_text: &compose::recipients_text(&draft),
-                        now,
-                        not_before: now + i64::from(delay),
-                    })
-                    .map_err(|e| e.to_string())?;
-                Ok(id)
+                Ok((|| -> Result<i64, super::compose_crypto::SendFail> {
+                    let json = compose::draft_json(&draft, seal.as_ref().map(|(c, k)| (c, k)))?;
+                    writes.run(&draft.id, ticket, || {
+                        store
+                            .draft_save(&draft.id, &json, now)
+                            .map_err(|e| e.to_string())
+                    })?;
+                    let files =
+                        super::compose_crypto::draft_files(&store, &draft.id, opener.as_ref())?;
+                    let unique = compose::unique();
+                    let mail = compose::outgoing(&draft, &identity, files, now, &unique, false)
+                        .map_err(|p| p.text())?;
+                    let raw = mime::build(&mail, Purpose::Send).map_err(|e| e.to_string())?;
+                    let copy = match &sent_folder {
+                        Some(_) => {
+                            Some(mime::build(&mail, Purpose::Copy).map_err(|e| e.to_string())?)
+                        }
+                        None => None,
+                    };
+                    let (sender, rcpts) = mime::envelope(&mail).map_err(|e| e.to_string())?;
+                    let (raw, copy) = match &protect {
+                        Some(p) => p.protect(&raw, copy.as_deref(), &rcpts)?,
+                        None => (raw, copy),
+                    };
+                    let mut after = Vec::new();
+                    if let Some(o) = &draft.origin
+                        && o.account == account.id
+                    {
+                        after.push(Action::SetFlags {
+                            folder: o.folder.clone(),
+                            uidvalidity: o.uidvalidity,
+                            uid: o.uid,
+                            add: vec![o.flag.clone()],
+                            remove: Vec::new(),
+                        });
+                    }
+                    if let Some(s) = &draft.server
+                        && s.account == account.id
+                    {
+                        after.push(Action::RemoveDraft {
+                            folder: s.folder.clone(),
+                            message_id: s.message_id.clone(),
+                        });
+                    }
+                    let id = store
+                        .outbox_add(&NewOutgoing {
+                            account: Some(&account.id),
+                            draft: Some(&draft.id),
+                            sender: &sender,
+                            recipients: &rcpts,
+                            raw: &raw,
+                            copy: copy.as_deref().zip(sent_folder.as_deref()),
+                            after: &after,
+                            subject: &draft.subject,
+                            recipients_text: &compose::recipients_text(&draft),
+                            now,
+                            not_before: now + i64::from(delay),
+                        })
+                        .map_err(|e| e.to_string())?;
+                    Ok(id)
+                })())
             }),
-            move |r| Message::Compose(window, ComposeMsg::Queued(r)),
+            move |r| match r
+                .map_err(super::compose_crypto::SendFail::from)
+                .and_then(|r| r)
+            {
+                Ok(id) => Message::Compose(window, ComposeMsg::Queued(Ok(id))),
+                Err(super::compose_crypto::SendFail::Text(e)) => {
+                    Message::Compose(window, ComposeMsg::Queued(Err(e)))
+                }
+                Err(super::compose_crypto::SendFail::Locked(key)) => {
+                    Message::Compose(window, ComposeMsg::Locked(key))
+                }
+            },
         )
     }
 
@@ -1587,12 +1702,29 @@ pub fn mime_for(name: &str) -> &'static str {
 }
 
 /// Liest offene Entwürfe beim Start (Absturz), mit Dateien.
-pub(super) fn open_drafts(store: &Store) -> Result<Vec<(Draft, Vec<DraftFile>)>, String> {
+pub(super) fn open_drafts(
+    store: &Store,
+    opener: Option<&crate::crypto::Opener>,
+) -> Result<Vec<(Draft, Vec<DraftFile>)>, String> {
     let mut out = Vec::new();
     for (id, json) in store.open_drafts().map_err(|e| e.to_string())? {
-        let mut draft: Draft = serde_json::from_str(&json).unwrap_or_default();
+        // Versiegelte Entwürfe, die sich (noch) nicht öffnen lassen, bleiben im Cache.
+        let mut draft = match compose::parse_draft(&json, opener) {
+            Ok(d) => d,
+            Err(e) if json.contains("\"sealed\"") => {
+                tracing::warn!(error = %e, "Verschlüsselter Entwurf nicht geöffnet");
+                continue;
+            }
+            Err(_) => Draft::default(),
+        };
         draft.id = id.clone();
-        let files = store.draft_files(&id).map_err(|e| e.to_string())?;
+        let files = match super::compose_crypto::draft_files(store, &id, opener) {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::warn!(error = %e, "Dateien eines Entwurfs nicht geöffnet");
+                continue;
+            }
+        };
         // Dateien, die gesichert wurden, bevor der Entwurf sie kannte.
         for f in &files {
             if !draft.files.iter().any(|r| r.file == f.file) {

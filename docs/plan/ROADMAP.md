@@ -42,7 +42,7 @@ flowchart LR
 | [M09](meilensteine/M09-suche.md) | Suche | Volltextsuche lokal und am Server, Filter-Chips | fertig |
 | [M10](meilensteine/M10-versand-verfassen.md) | Versand & Verfassen | Schreiben, Antworten, Weiterleiten, Markdown, Entwürfe, Postausgang | fertig |
 | [M11](meilensteine/M11-signaturen-rechtschreibung.md) | Signaturen & Rechtschreibung | Identitäten mit Signaturen, Rechtschreibprüfung auf allen Plattformen | fertig |
-| [M12](meilensteine/M12-smime-openpgp.md) | S/MIME & OpenPGP | Signaturen prüfen, entschlüsseln, signieren, verschlüsseln, Schlüssel verwalten | offen |
+| [M12](meilensteine/M12-smime-openpgp.md) | S/MIME & OpenPGP | Signaturen prüfen, entschlüsseln, signieren, verschlüsseln, Schlüssel verwalten | fertig (offen: Fixtures aus Thunderbird/Outlook, `rsa` 0.10) |
 | [M13](meilensteine/M13-einrichten-komfort.md) | Einrichten-Komfort | Autodiscovery, OAuth2, Client-Zertifikate | fertig (offen: Dovecot-Zertifikatstest, Prüfung mit echten Anbietern, Client-IDs) |
 | [M14](meilensteine/M14-desktop-einstellungen.md) | Desktop & Einstellungen | Layout-Varianten, Benachrichtigungen, Tray, vollständige Einstellungen, About mit Lizenzen, Hilfe-Menü | fertig (offen: Tastatur in Menüs, Prüfung Windows/macOS) |
 | [M15](meilensteine/M15-release.md) | Release 1.0 | Pakete für winget, AUR, AppImage, macOS; Zielwerte erreicht; Hilfe vollständig | offen |

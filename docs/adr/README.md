@@ -22,3 +22,4 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0016](0016-autodiscovery-oauth2.md) | Autodiscovery mit hickory-resolver und roxmltree, OAuth2 (PKCE, Loopback) ohne `oauth2`-Crate | angenommen |
 | [0017](0017-client-zertifikate-oauth2-tokens.md) | Client-Zertifikate mit `p12-keystore`, OAuth2-Tokens getrennt im Schlüsselbund, Erneuerung vor der Anmeldung | angenommen (Backend) |
 | [0018](0018-infobereich-und-benachrichtigungen.md) | Infobereich und Benachrichtigungen: eigenes D-Bus unter Linux, `tray-icon`/`notify-rust` unter Windows und macOS | angenommen |
+| [0020](0020-krypto-passphrasen-und-versiegelte-entwuerfe.md) | Krypto in der App: Schlüssel passphrasegeschützt im Datenordner, Passphrase im Schlüsselbund; versiegelte Entwürfe vertraulicher Mails | angenommen |

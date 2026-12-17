@@ -19,7 +19,7 @@ Eine **Identität** ist eine Absenderadresse mit Namen. Jedes Konto hat mindeste
 | **Antwort über / unter dem Zitat** | Wo dein Text beim Antworten steht |
 | **Editor-Modus** | Startet neue Mails in **Nur Text** oder **Formatiert** |
 | **Rechtschreibung** | Vorgabesprache der Rechtschreibprüfung; **Wie das System** nimmt die Sprache des Systems |
-| **Signieren / Verschlüsseln** | Verfahren (S/MIME oder OpenPGP) und ob standardmäßig signiert wird |
+| **Verschlüsselung** | Verfahren (**OpenPGP** oder **S/MIME**) und **Neue Mails standardmäßig signieren** |
 
 Beim Antworten wählt Franko automatisch die Identität, an die die Mail gerichtet war.
 

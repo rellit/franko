@@ -184,6 +184,12 @@ fn license_data(text: &str) -> bool {
 impl Check {
     fn screen(&mut self, name: &str, app: &Franko, window: window::Id, size: (f32, f32)) {
         self.seen.push((name.to_owned(), texts(app, window, size)));
+        if std::env::var_os("FRANKO_SNAPSHOT_DIR").is_some() {
+            let tokens = Tokens::bundled().unwrap();
+            let mut ui =
+                Simulator::with_size(franko_app::iced_settings(&tokens), size, app.view(window));
+            common::save_snapshot(app, &mut ui, &format!("en-{name}"));
+        }
     }
 
     /// Wie `screen`, ohne Texte aus der Lizenzliste.
@@ -258,6 +264,80 @@ fn english_server(rt: &tokio::runtime::Runtime) -> MockServer {
     server
 }
 
+/// Schlüssel für die M12-Ansichten: Tims Ablage (eigener Schlüssel gesperrt, Passphrase „pw“ nicht
+/// im Schlüsselbund) kennt Annas Schlüssel; dazu signierte, manipulierte und verschlüsselte Mails.
+fn english_crypto(server: &MockServer) -> (franko_app::crypto::Crypto, franko_crypto::KeyInfo) {
+    use franko_app::crypto::Crypto;
+    use franko_core::secret::Secret;
+    use franko_crypto::{Method, TrustAnchors};
+    let root = std::env::temp_dir().join(format!("franko-english-keys-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let anna_secrets = franko_secrets::MemoryStore::default();
+    let anna = Crypto::open_for_tests(root.join("anna"), TrustAnchors::empty()).unwrap();
+    let anna_key = anna
+        .generate(
+            "Anna Smith",
+            "anna@example.org",
+            Some(&Secret::new("pw")),
+            Some(&anna_secrets),
+        )
+        .unwrap();
+    let tim_dir = root.join("tim");
+    let tim = Crypto::open_for_tests(tim_dir.clone(), TrustAnchors::empty()).unwrap();
+    let tim_key = tim
+        .generate("Tim", "tim@example.org", Some(&Secret::new("pw")), None)
+        .unwrap();
+    tim.import(
+        anna.export_public(&anna_key.key).unwrap().as_bytes(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    anna.import(
+        tim.export_public(&tim_key.key).unwrap().as_bytes(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let mail = |subject: &str| {
+        format!(
+            "From: Anna Smith <anna@example.org>\r\nTo: Tim <tim@example.org>\r\n\
+             Subject: {subject}\r\nDate: Tue, 15 Dec 2026 09:00:00 +0100\r\n\
+             Message-ID: <{}@example.org>\r\nMIME-Version: 1.0\r\n\
+             Content-Type: text/plain; charset=utf-8\r\n\r\nHello Tim, here are the figures.\r\n",
+            subject.replace(' ', "-")
+        )
+        .into_bytes()
+    };
+    let protect = |raw: &[u8], encrypt: bool| {
+        anna.protect(
+            raw,
+            Method::OpenPgp,
+            Some(&anna_key.key),
+            encrypt
+                .then(|| vec!["tim@example.org".to_owned()])
+                .as_deref(),
+            Some(&anna_key.key),
+            Some(&anna_secrets),
+        )
+        .unwrap()
+    };
+    let t = now();
+    server.append("INBOX", &protect(&mail("Signed note"), false), &[], t);
+    let tampered = String::from_utf8(protect(&mail("Changed note"), false))
+        .unwrap()
+        .replace("the figures", "new figures")
+        .into_bytes();
+    server.append("INBOX", &tampered, &[], t);
+    server.append("INBOX", &protect(&mail("Secret plan"), true), &[], t);
+    // Neu geöffnet: Tims Schlüssel ist gesperrt.
+    drop(tim);
+    let tim = Crypto::open_for_tests(tim_dir, TrustAnchors::empty()).unwrap();
+    (tim, tim_key)
+}
+
 fn english_app(
     account: &franko_core::account::Account,
     secrets: &Arc<franko_secrets::MemoryStore>,
@@ -284,7 +364,8 @@ fn every_window_speaks_english() {
     let mut account = common::account(server.port);
     account.display_name = "Work".into();
     let secrets = secrets_with(&account, PASSWORD);
-    let app = english_app(&account, &secrets);
+    let (crypto, own_key) = english_crypto(&server);
+    let app = english_app(&account, &secrets).with_crypto(crypto);
     assert_eq!(i18n::current(), i18n::Lang::En, "System en-GB → Englisch");
     let mut h = Harness::boot(app, rt);
     let id = account.id.clone();
@@ -365,6 +446,78 @@ fn every_window_speaks_english() {
         h.send(Message::Layout(LayoutMsg::ReadingPane(ReadingPane::Beside)));
     }
 
+    // Signiert, verändert, verschlüsselt (M12): Siegel, Details, Entsperren.
+    {
+        use franko_app::crypto::Crypt;
+        let pick = |h: &mut Harness, subject: &str| {
+            let id = h
+                .app
+                .list
+                .ids
+                .iter()
+                .copied()
+                .find(|id| {
+                    h.app
+                        .list
+                        .rows
+                        .get(id)
+                        .is_some_and(|r| r.subject_text == subject)
+                })
+                .unwrap_or_else(|| panic!("{subject}"));
+            h.send(Message::SelectMessage(id));
+            h.until("Vorschau geladen", |app| {
+                app.reader(Pane::Preview).is_some_and(|r| {
+                    r.loaded()
+                        .is_some_and(|l| !matches!(l.crypt, Crypt::None | Crypt::Unavailable))
+                })
+            });
+        };
+        h.until("Krypto-Mails", |app| {
+            app.list
+                .rows
+                .values()
+                .any(|r| r.subject_text == "Secret plan")
+        });
+        pick(&mut h, "Signed note");
+        check.screen("Signiert", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
+        check.screen("Signatur-Details", &h.app, main, (1440.0, 1200.0));
+        pick(&mut h, "Changed note");
+        check.screen("Verändert", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
+        check.screen("Verändert, Details", &h.app, main, (1440.0, 1200.0));
+        pick(&mut h, "Secret plan");
+        check.screen("Gesperrt", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Reader(
+            Pane::Preview,
+            ReaderMsg::Passphrase("wrong".into()),
+        ));
+        h.send(Message::Reader(Pane::Preview, ReaderMsg::Unlock));
+        h.until("falsche Passphrase", |app| {
+            app.reader(Pane::Preview)
+                .is_some_and(|r| r.seal.error.is_some())
+        });
+        check.screen("Falsche Passphrase", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Reader(
+            Pane::Preview,
+            ReaderMsg::Passphrase("pw".into()),
+        ));
+        h.send(Message::Reader(Pane::Preview, ReaderMsg::Unlock));
+        h.until("entschlüsselt", |app| {
+            app.reader(Pane::Preview).is_some_and(|r| {
+                r.loaded()
+                    .is_some_and(|l| matches!(l.crypt, Crypt::Opened(_)))
+            })
+        });
+        h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
+        check.screen("Entschlüsselt", &h.app, main, (1440.0, 1200.0));
+        h.send(Message::SelectMessage(first));
+        h.until("Vorschau geladen", |app| {
+            app.reader(Pane::Preview)
+                .is_some_and(|r| r.loaded().is_some())
+        });
+    }
+
     // Mail im eigenen Fenster.
     h.send(Message::OpenWindow(first));
     let mail = *h.app.mail_windows.keys().next().expect("Mail-Fenster");
@@ -390,6 +543,7 @@ fn every_window_speaks_english() {
         Page::Folders(0),
         Page::Signatures,
         Page::Contacts,
+        Page::Keys,
     ] {
         h.send(Message::SettingsPage(page));
         // Leere Seiten und Editor: je ein Eintrag zum Bearbeiten.
@@ -413,6 +567,21 @@ fn every_window_speaks_english() {
                 h.send(Message::System(SystemMsg::RemoveAccount(id, false)));
                 check.screen("Konto entfernen", &h.app, settings, (900.0, 900.0));
                 h.send(Message::System(SystemMsg::CancelRemove));
+            }
+            Page::Keys => {
+                // Löschen bestätigen, Sicherung mit Passphrase, Import mit Passphrase.
+                use franko_app::app::keys::KeysMsg;
+                h.send(Message::Keys(KeysMsg::Delete(own_key.key.clone())));
+                check.screen("Schlüssel löschen", &h.app, settings, (900.0, 1400.0));
+                h.send(Message::Keys(KeysMsg::DeleteCancel));
+                h.send(Message::Keys(KeysMsg::ExportPrivate(own_key.key.clone())));
+                check.screen("Schlüssel sichern", &h.app, settings, (900.0, 1400.0));
+                h.send(Message::Keys(KeysMsg::ExportCancel));
+                h.app.keys.pending = Some(("backup.asc".into(), Default::default()));
+                h.app.keys.error = Some(franko_core::i18n::tr("Die Passphrase ist falsch").into());
+                check.screen("Schlüssel importieren", &h.app, settings, (900.0, 1400.0));
+                h.send(Message::Keys(KeysMsg::ImportCancel));
+                h.app.keys.error = None;
             }
             Page::Shortcuts => {
                 // Aufnahme läuft, und ein doppelt belegtes Kürzel zeigt die Warnung.
@@ -533,6 +702,41 @@ fn every_window_speaks_english() {
     let compose = *h.app.composers.keys().next().expect("Verfassen-Fenster");
     h.send(Message::WindowOpened(compose, WindowKind::Compose));
     check.screen("Verfassen", &h.app, compose, (900.0, 800.0));
+
+    // Verschlüsseln (M12): Vorschlag bei vorhandenen Schlüsseln, fehlender Schlüssel, Entsperren.
+    {
+        use franko_app::app::ComposeMsg;
+        use franko_app::compose::Field;
+        h.send(Message::Compose(
+            compose,
+            ComposeMsg::Input(Field::To, "Anna Smith <anna@example.org>,".into()),
+        ));
+        check.screen(
+            "Verschlüsseln vorgeschlagen",
+            &h.app,
+            compose,
+            (1100.0, 800.0),
+        );
+        h.send(Message::Compose(compose, ComposeMsg::SuggestEncrypt(true)));
+        h.send(Message::Compose(compose, ComposeMsg::ToggleSign));
+        check.screen("Verschlüsselt", &h.app, compose, (1100.0, 800.0));
+        h.send(Message::Compose(
+            compose,
+            ComposeMsg::Input(Field::To, "bob@example.org,".into()),
+        ));
+        check.screen("Schlüssel fehlt", &h.app, compose, (1100.0, 800.0));
+        h.send(Message::Compose(compose, ComposeMsg::Send));
+        h.send(Message::Compose(
+            compose,
+            ComposeMsg::Locked(own_key.key.clone()),
+        ));
+        check.screen(
+            "Signaturschlüssel entsperren",
+            &h.app,
+            compose,
+            (1100.0, 800.0),
+        );
+    }
 
     check.finish();
     drop(server);

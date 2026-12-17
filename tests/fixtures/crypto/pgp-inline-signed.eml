@@ -1,0 +1,22 @@
+From: Franko Ed <ed@example.org>
+To: Alice <alice@example.org>
+Subject: Inline signiert
+Date: Thu, 17 Dec 2026 10:00:00 +0100
+Message-ID: <inline-signed@example.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA256
+
+Hallo Franko,
+Grüße als Inline-PGP.
+
+-----BEGIN PGP SIGNATURE-----
+
+iIUEARYIAC0WIQQRSwSTP2Y4u3/BDhVQCIb0Pq8UhgUCayOzGg8cZWRAZXhhbXBs
+ZS5vcmcACgkQUAiG9D6vFIYnWAEA+SUVCLJeXAXT7H4gzz/qzvAgLYKi/CjMkFEr
+L1+3ar0A+wQ9uPL712e60TAhdRg7Psyni850lnV8hqUgtjJPMY0H
+=vDYI
+-----END PGP SIGNATURE-----
