@@ -408,6 +408,8 @@ pub struct Franko {
     pub outbox: Vec<franko_store::OutboxSummary>,
     /// Konten, deren Postausgang gerade bearbeitet wird.
     outbox_busy: BTreeSet<AccountId>,
+    /// Reihenfolge der lokalen Entwurfs-Schreibvorgänge.
+    draft_writes: compose::DraftWrites,
     /// Geplanter nächster Versuch.
     outbox_wake: Option<i64>,
     /// Die Liste zeigt den Postausgang.
@@ -515,6 +517,7 @@ impl Franko {
             limit_probed: BTreeSet::new(),
             outbox: Vec::new(),
             outbox_busy: BTreeSet::new(),
+            draft_writes: compose::DraftWrites::default(),
             outbox_wake: None,
             show_outbox: false,
         })

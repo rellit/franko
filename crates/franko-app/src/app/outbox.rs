@@ -226,6 +226,7 @@ impl Franko {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
+        let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         Task::perform(
             engines::blocking(move || {
                 let Some(draft) = store.outbox_take(id).map_err(|e| e.to_string())? else {
@@ -235,7 +236,9 @@ impl Franko {
                     return Ok(Some(Box::new((Draft::default(), Vec::new()))));
                 };
                 if !edit {
-                    store.draft_delete(&key).map_err(|e| e.to_string())?;
+                    writes.run(&key, ticket, || {
+                        store.draft_delete(&key).map_err(|e| e.to_string())
+                    })?;
                     return Ok(Some(Box::new((Draft::default(), Vec::new()))));
                 }
                 let json = store.draft(&key).map_err(|e| e.to_string())?;

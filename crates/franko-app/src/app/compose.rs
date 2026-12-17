@@ -23,6 +23,41 @@ use crate::folders::Role;
 use crate::reader::Loaded;
 use crate::sync as engines;
 
+/// Reihenfolge der lokalen Entwurfs-Schreibvorgänge. Sie laufen parallel im Threadpool; ein
+/// früher geplanter Stand (etwa das erste Sichern beim Öffnen) darf einen später geplanten
+/// (Senden, Verwerfen) nie überschreiben.
+#[derive(Clone, Default)]
+pub struct DraftWrites {
+    next: Arc<std::sync::atomic::AtomicU64>,
+    done: Arc<std::sync::Mutex<std::collections::HashMap<String, u64>>>,
+}
+
+impl DraftWrites {
+    /// Platz in der Reihenfolge; auf dem UI-Thread ziehen, wenn der Schreibvorgang geplant wird.
+    pub fn ticket(&self) -> u64 {
+        self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+    }
+
+    /// Führt `write` für den Entwurf `id` aus, außer ein später geplanter Vorgang war schon da.
+    pub fn run<T>(
+        &self,
+        id: &str,
+        ticket: u64,
+        write: impl FnOnce() -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        let mut done = self
+            .done
+            .lock()
+            .map_err(|_| "Entwurfssperre vergiftet".to_owned())?;
+        if done.get(id).is_some_and(|&t| t > ticket) {
+            return Ok(None);
+        }
+        let result = write()?;
+        done.insert(id.to_owned(), ticket);
+        Ok(Some(result))
+    }
+}
+
 /// Nach so langer Tipp-Pause wird lokal gesichert.
 pub const SAVE_DELAY: Duration = Duration::from_millis(800);
 /// So oft (bei Änderungen) geht der Entwurf auf den Server.
@@ -1061,16 +1096,18 @@ impl Franko {
         };
         let id = c.draft.id.clone();
         let now = unix_now();
+        let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         Task::perform(
             engines::blocking(move || {
-                store
-                    .draft_save(&id, &json, now)
-                    .map_err(|e| e.to_string())?;
+                // Dateien immer: sie gehören zum Entwurf und werden nur ergänzt.
                 for f in &files {
                     store
                         .draft_file_put(&id, f, now)
                         .map_err(|e| e.to_string())?;
                 }
+                writes.run(&id, ticket, || {
+                    store.draft_save(&id, &json, now).map_err(|e| e.to_string())
+                })?;
                 Ok(())
             }),
             |r: Result<(), String>| match r {
@@ -1092,8 +1129,15 @@ impl Franko {
         };
         let id = c.draft.id.clone();
         let now = unix_now();
+        let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         Task::perform(
-            engines::blocking(move || store.draft_save(&id, &json, now).map_err(|e| e.to_string())),
+            engines::blocking(move || {
+                writes
+                    .run(&id, ticket, || {
+                        store.draft_save(&id, &json, now).map_err(|e| e.to_string())
+                    })
+                    .map(|_| ())
+            }),
             move |r| Message::Compose(window, ComposeMsg::Saved(r)),
         )
     }
@@ -1150,6 +1194,7 @@ impl Franko {
         });
         let draft = c.draft.clone();
         let now = unix_now();
+        let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         let save = if closing {
             Task::none()
         } else {
@@ -1184,7 +1229,9 @@ impl Franko {
                 }
                 if closing {
                     // Das `Append` hält eine eigene Kopie.
-                    store.draft_delete(&draft.id).map_err(|e| e.to_string())?;
+                    writes.run(&draft.id, ticket, || {
+                        store.draft_delete(&draft.id).map_err(|e| e.to_string())
+                    })?;
                 }
                 Ok(account)
             }),
@@ -1240,10 +1287,13 @@ impl Franko {
             return Task::none();
         };
         let now = unix_now();
+        let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         Task::perform(
             engines::blocking(move || {
                 // Erst nach dem eingereihten Hochladen: das `Append` hält eine eigene Kopie.
-                store.draft_delete(&id).map_err(|e| e.to_string())?;
+                writes.run(&id, ticket, || {
+                    store.draft_delete(&id).map_err(|e| e.to_string())
+                })?;
                 if let Some(s) = server {
                     store
                         .enqueue(
@@ -1325,12 +1375,15 @@ impl Franko {
             return Task::none();
         };
         let now = unix_now();
+        let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
         Task::perform(
             engines::blocking(move || {
                 let json = serde_json::to_string(&draft).map_err(|e| e.to_string())?;
-                store
-                    .draft_save(&draft.id, &json, now)
-                    .map_err(|e| e.to_string())?;
+                writes.run(&draft.id, ticket, || {
+                    store
+                        .draft_save(&draft.id, &json, now)
+                        .map_err(|e| e.to_string())
+                })?;
                 let files = store.draft_files(&draft.id).map_err(|e| e.to_string())?;
                 let unique = compose::unique();
                 let mail = compose::outgoing(&draft, &identity, files, now, &unique, false)
@@ -1549,5 +1602,36 @@ pub(super) async fn smtp_password(
         Ok(Ok(secret)) => Ok(secret),
         Ok(Err(e)) => Err(e.to_string()),
         Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DraftWrites;
+
+    #[test]
+    fn a_later_planned_write_is_never_overwritten() {
+        let writes = DraftWrites::default();
+        let first = writes.ticket();
+        let second = writes.ticket();
+        let mut value = "";
+        // Der später geplante Vorgang läuft zuerst …
+        let r = writes.run("d1", second, || {
+            value = "neu";
+            Ok::<_, String>(())
+        });
+        assert_eq!(r, Ok(Some(())));
+        // … der frühere kommt danach und wird übergangen.
+        let r = writes.run("d1", first, || {
+            value = "alt";
+            Ok::<_, String>(())
+        });
+        assert_eq!(r, Ok(None));
+        assert_eq!(value, "neu");
+        // Andere Entwürfe sind unabhängig.
+        assert_eq!(
+            writes.run("d2", first, || Ok::<_, String>(())),
+            Ok(Some(()))
+        );
     }
 }
