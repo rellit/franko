@@ -76,7 +76,7 @@ Die Liste deiner Signaturen und die Trennzeile `-- `. Siehe [Identitäten und Si
 
 ## Schlüssel & Zertifikate
 
-Eigene und fremde OpenPGP-Schlüssel und S/MIME-Zertifikate. Siehe [Schlüssel verwalten](../../sicherheit/schluessel-verwalten/).
+Eigene und fremde OpenPGP-Schlüssel und S/MIME-Zertifikate – **Schlüssel erzeugen**, **Importieren …**, Exportieren, **Als überprüft markieren**, **Zertifikat vertrauen** und **Löschen**. Ohne Schlüsselbund schützt ein Feld **Passphrase** neue eigene Schlüssel. Siehe [Schlüssel verwalten](../../sicherheit/schluessel-verwalten/).
 
 ## Tastenkürzel
 

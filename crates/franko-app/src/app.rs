@@ -36,9 +36,11 @@ use crate::wizard::{self, Wizard, WizardMessage};
 mod about;
 mod actions;
 mod compose;
+pub mod compose_crypto;
 pub mod contacts;
 mod html;
 pub mod identities;
+pub mod keys;
 pub mod layout;
 mod outbox;
 mod roles;
@@ -110,6 +112,20 @@ pub enum ReaderMsg {
     /// Nur im eigenen Fenster: vorige/nächste Mail der Liste.
     Previous,
     Next,
+    /// Details unter dem Siegel auf- bzw. zuklappen (M12).
+    Seal,
+    /// Passphrase für einen gesperrten Schlüssel eingeben.
+    Passphrase(String),
+    /// Passphrase im Schlüsselbund merken.
+    Remember(bool),
+    Unlock,
+    Unlocked(Result<(), String>),
+    /// Fingerprint bestätigt (OpenPGP) bzw. Zertifikat vertraut (S/MIME) – oder zurück.
+    Trust(franko_crypto::KeyRef, bool),
+    /// Nach einem Schlüsselwechsel den neuen Schlüssel für die Adresse annehmen.
+    AcceptKey(String, franko_crypto::KeyRef),
+    /// Vertrauen geändert; die Mail wird neu geprüft.
+    TrustChanged(Result<(), String>),
 }
 
 /// Was gespeichert wird.
@@ -157,6 +173,10 @@ pub enum Message {
     PasswordStored(AccountId, Secret, Result<(), String>),
     /// Passwort eines Kontos „Anmeldung abgelehnt“ neu eingeben.
     AskPassword(AccountId),
+    /// Schlüsselablage geöffnet (oder nicht, M12).
+    CryptoReady(Result<crate::crypto::Crypto, String>),
+    /// Einstellungen → Schlüssel & Zertifikate.
+    Keys(keys::KeysMsg),
     /// Cache geöffnet (oder nicht).
     StoreReady(Result<Arc<Store>, String>),
     FoldersLoaded(AccountId, Result<Vec<Folder>, String>),
@@ -320,6 +340,10 @@ pub struct Franko {
     first_frame_seen: bool,
     startup_probe: bool,
     secrets: Option<Arc<dyn SecretStore>>,
+    /// Schlüsselablage für S/MIME und OpenPGP (M12), sobald geöffnet.
+    crypto: Option<crate::crypto::Crypto>,
+    /// Einstellungsseite „Schlüssel & Zertifikate“.
+    pub keys: keys::KeysPage,
     /// Hinweis in der Ordnerleiste, wenn kein Schlüsselbund verfügbar ist (deutsch, übersetzt
     /// beim Zeichnen).
     secrets_note: Option<&'static str>,
@@ -496,6 +520,8 @@ impl Franko {
             startup_probe: config.startup_probe,
             locale: config.locale,
             secrets: config.secrets,
+            crypto: None,
+            keys: keys::KeysPage::default(),
             secrets_note: None,
             wizard: None,
             passwords: None,
@@ -591,6 +617,15 @@ impl Franko {
         if self.secrets.is_none() {
             tasks.push(Task::perform(open_secrets(), Message::SecretsReady));
         }
+        if self.crypto.is_none()
+            && let CacheLocation::Disk { data, .. } = &self.cache
+        {
+            let dir = data.join("keys");
+            tasks.push(Task::perform(
+                engines::blocking(move || crate::crypto::Crypto::open(dir)),
+                Message::CryptoReady,
+            ));
+        }
         if !matches!(self.cache, CacheLocation::Off) {
             tasks.push(Task::perform(
                 engines::open_store(self.cache.clone()),
@@ -620,6 +655,25 @@ impl Franko {
     /// Passwortspeicher, sobald er offen ist.
     pub fn secrets(&self) -> Option<&Arc<dyn SecretStore>> {
         self.secrets.as_ref()
+    }
+
+    /// Schlüsselablage vorgeben (Tests; sonst öffnet `boot` sie im Datenverzeichnis).
+    pub fn with_crypto(mut self, crypto: crate::crypto::Crypto) -> Self {
+        self.crypto = Some(crypto);
+        self
+    }
+
+    /// Schlüsselablage, sobald sie offen ist.
+    pub fn crypto(&self) -> Option<&crate::crypto::Crypto> {
+        self.crypto.as_ref()
+    }
+
+    /// Was ein Hintergrund-Task zum Öffnen signierter und verschlüsselter Mails braucht.
+    pub(crate) fn opener(&self) -> Option<crate::crypto::Opener> {
+        self.crypto.clone().map(|crypto| crate::crypto::Opener {
+            crypto,
+            secrets: self.secrets.clone(),
+        })
     }
 
     /// Fenster vergessen (beim Schließen); liefert seine Art.
@@ -787,6 +841,8 @@ impl Franko {
                 }
             },
             Message::SecretsReady(ready) => self.secrets_ready(ready),
+            Message::CryptoReady(result) => self.crypto_ready(result),
+            Message::Keys(msg) => self.keys_update(msg),
             Message::OpenAccountWizard => self.open_account_wizard(),
             Message::Wizard(msg) => self.wizard_update(msg),
             Message::PasswordEdited(index, value) => {
@@ -1004,8 +1060,9 @@ impl Franko {
                     let Some(store) = self.store.clone() else {
                         return Task::none();
                     };
+                    let opener = self.opener();
                     return Task::perform(
-                        engines::blocking(move || reader::fetch(&store, id, &[])),
+                        engines::blocking(move || reader::fetch(&store, id, &[], opener.as_ref())),
                         move |r| Message::DraftFetched(id, r),
                     );
                 }
@@ -1285,13 +1342,14 @@ impl Franko {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
+        let opener = self.opener();
         let restore = Task::perform(
             engines::blocking(move || {
                 let n = store.outbox_recover().map_err(|e| e.to_string())?;
                 if n > 0 {
                     tracing::warn!(count = n, "Versand beim letzten Mal unterbrochen");
                 }
-                compose::open_drafts(&store)
+                compose::open_drafts(&store, opener.as_ref())
             }),
             Message::DraftsRestored,
         );
@@ -1638,8 +1696,9 @@ impl Franko {
             return Task::none();
         };
         let sent = self.source_folders(Source::Shared(Role::Sent));
+        let opener = self.opener();
         Task::perform(
-            engines::blocking(move || reader::fetch(&store, id, &sent)),
+            engines::blocking(move || reader::fetch(&store, id, &sent, opener.as_ref())),
             move |r| Message::MailLoaded(pane, id, r),
         )
     }
@@ -1855,6 +1914,8 @@ impl Franko {
     }
 
     fn reader_update(&mut self, pane: Pane, msg: ReaderMsg) -> Task<Message> {
+        let crypto = self.crypto.clone();
+        let secrets = self.secrets.clone();
         let Some(r) = self.reader_mut(pane) else {
             return Task::none();
         };
@@ -1938,6 +1999,92 @@ impl Franko {
                     .unwrap_or_else(|| tr("Nachricht").to_owned());
                 save_dialog(pane, mail, SaveWhat::Source, format!("{subject}.eml"))
             }
+            ReaderMsg::Seal => {
+                r.seal.open = !r.seal.open;
+                Task::none()
+            }
+            ReaderMsg::Passphrase(value) => {
+                zeroize::Zeroize::zeroize(&mut *r.seal.passphrase);
+                *r.seal.passphrase = value;
+                r.seal.error = None;
+                Task::none()
+            }
+            ReaderMsg::Remember(on) => {
+                r.seal.remember = on;
+                Task::none()
+            }
+            ReaderMsg::Unlock => {
+                let keys = match loaded.as_deref().map(|l| &l.crypt) {
+                    Some(crate::crypto::Crypt::Locked(keys)) => keys.clone(),
+                    _ => return Task::none(),
+                };
+                if r.seal.passphrase.is_empty() || r.seal.busy {
+                    return Task::none();
+                }
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                let passphrase = Secret::new(r.seal.passphrase.as_str());
+                zeroize::Zeroize::zeroize(&mut *r.seal.passphrase);
+                r.seal.busy = true;
+                let remember = r.seal.remember.then_some(secrets).flatten();
+                Task::perform(
+                    engines::blocking(move || {
+                        // Der erste Schlüssel, zu dem die Passphrase passt.
+                        let mut last = None;
+                        for key in &keys {
+                            match crypto.unlock(&key.key, &passphrase, remember.as_deref()) {
+                                Ok(()) => return Ok(()),
+                                Err(e) => last = Some(e),
+                            }
+                        }
+                        Err(last.unwrap_or_default())
+                    }),
+                    move |r| Message::Reader(pane, ReaderMsg::Unlocked(r)),
+                )
+            }
+            ReaderMsg::Unlocked(result) => {
+                r.seal.busy = false;
+                match result {
+                    Ok(()) => {
+                        r.seal.error = None;
+                        let id = r.id;
+                        self.load_reader(pane, id)
+                    }
+                    Err(e) => {
+                        r.seal.error = Some(e);
+                        Task::none()
+                    }
+                }
+            }
+            ReaderMsg::Trust(key, trusted) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                Task::perform(
+                    engines::blocking(move || crypto.set_trusted(&key, trusted)),
+                    move |r| Message::Reader(pane, ReaderMsg::TrustChanged(r)),
+                )
+            }
+            ReaderMsg::AcceptKey(email, key) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                Task::perform(
+                    engines::blocking(move || crypto.accept_key(&email, &key)),
+                    move |r| Message::Reader(pane, ReaderMsg::TrustChanged(r)),
+                )
+            }
+            ReaderMsg::TrustChanged(result) => match result {
+                Ok(()) => {
+                    let id = r.id;
+                    self.load_reader(pane, id)
+                }
+                Err(e) => {
+                    r.note = Some(e);
+                    Task::none()
+                }
+            },
             ReaderMsg::Previous | ReaderMsg::Next => {
                 let Pane::Window(window) = pane else {
                     return Task::none();
@@ -2172,6 +2319,37 @@ impl Franko {
             Key::Named(Named::Escape) => window::close(window),
             _ => Task::none(),
         }
+    }
+
+    /// Schlüsselablage offen: Mails, die vorher ohne sie geöffnet wurden, neu laden.
+    fn crypto_ready(&mut self, result: Result<crate::crypto::Crypto, String>) -> Task<Message> {
+        match result {
+            Ok(crypto) => self.crypto = Some(crypto),
+            Err(e) => {
+                tracing::warn!(error = %e, "Schlüsselablage nicht geöffnet");
+                return Task::none();
+            }
+        }
+        let mut panes = Vec::new();
+        if let Some(r) = self.reader(Pane::Preview) {
+            panes.push((Pane::Preview, r));
+        }
+        for (window, w) in &self.mail_windows {
+            panes.push((Pane::Window(*window), &w.reader));
+        }
+        let reload: Vec<(Pane, i64)> = panes
+            .into_iter()
+            .filter(|(_, r)| {
+                r.loaded()
+                    .is_some_and(|l| l.crypt == crate::crypto::Crypt::Unavailable)
+            })
+            .map(|(pane, r)| (pane, r.id))
+            .collect();
+        Task::batch(
+            reload
+                .into_iter()
+                .map(|(pane, id)| self.load_reader(pane, id)),
+        )
     }
 
     fn secrets_ready(&mut self, ready: SecretsReady) -> Task<Message> {
@@ -2777,6 +2955,11 @@ impl Franko {
             },
             contacts: Some(&self.contacts),
             signatures: Some(&self.signature_editor),
+            keys: Some(ui::keys_page::Context {
+                crypto: self.crypto.as_ref(),
+                page: &self.keys,
+                keyring: self.has_keyring(),
+            }),
             spell_languages: &self.spell.languages,
             spell: Some(&self.spell),
             identity_removed: self.identity_removed.as_ref(),

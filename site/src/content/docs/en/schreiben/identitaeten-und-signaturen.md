@@ -19,7 +19,7 @@ An **identity** is a sender address with a name. Every account has at least one.
 | **Reply above / below the quote** | Where your text goes when you reply |
 | **Editor mode** | Starts new emails in **Plain text** or **Formatted** |
 | **Spelling** | Default language for the spell checker; **Same as system** uses the system language |
-| **Sign / Encrypt** | Method (S/MIME or OpenPGP) and whether to sign by default |
+| **Encryption** | Method (**OpenPGP** or **S/MIME**) and **Sign new emails by default** |
 
 When you reply, Franko automatically picks the identity the email was addressed to.
 

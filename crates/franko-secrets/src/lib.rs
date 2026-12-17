@@ -37,6 +37,9 @@ pub enum SecretKind {
     OAuth2Access,
     /// Client-Secret des OAuth2-Anbieters, falls er eins verlangt.
     OAuth2ClientSecret,
+    /// Passphrase eines eigenen OpenPGP-Schlüssels bzw. S/MIME-Schlüssels (M12); kontounabhängig,
+    /// der Name steht in [`SecretKey::name`].
+    CryptoKey,
 }
 
 /// Welches Geheimnis.
@@ -46,6 +49,9 @@ pub struct SecretKey {
     /// Bei kontoweiten Einträgen (OAuth2) ohne Bedeutung.
     pub protocol: Protocol,
     pub kind: SecretKind,
+    /// Nur bei [`SecretKind::CryptoKey`]: stabiler Name des Schlüssels
+    /// (`franko-crypto:openpgp:<Fingerprint>`).
+    pub name: String,
 }
 
 impl SecretKey {
@@ -55,6 +61,17 @@ impl SecretKey {
             account,
             protocol,
             kind: SecretKind::Password,
+            name: String::new(),
+        }
+    }
+
+    /// Passphrase eines eigenen Krypto-Schlüssels (`name` wie `KeyRef::secret_name`).
+    pub fn crypto(name: impl Into<String>) -> Self {
+        Self {
+            account: AccountId::from_random([0; 8]),
+            protocol: Protocol::Imap,
+            kind: SecretKind::CryptoKey,
+            name: name.into(),
         }
     }
 
@@ -64,6 +81,7 @@ impl SecretKey {
             account,
             protocol,
             kind: SecretKind::ClientCert,
+            name: String::new(),
         }
     }
 
@@ -73,6 +91,7 @@ impl SecretKey {
             account,
             protocol: Protocol::Imap,
             kind,
+            name: String::new(),
         }
     }
 
@@ -85,6 +104,7 @@ impl SecretKey {
             SecretKind::OAuth2Refresh => format!("{}:oauth2-refresh", self.account),
             SecretKind::OAuth2Access => format!("{}:oauth2-access", self.account),
             SecretKind::OAuth2ClientSecret => format!("{}:oauth2-client-secret", self.account),
+            SecretKind::CryptoKey => self.name.clone(),
         }
     }
 
@@ -102,6 +122,8 @@ impl SecretKey {
             SecretKind::OAuth2ClientSecret => {
                 format!("franko: {account_name} (OAuth2, Client-Secret)")
             }
+            // `account_name` ist hier die Beschreibung des Schlüssels („OpenPGP 3A1F …“).
+            SecretKind::CryptoKey => format!("franko: {account_name}"),
         }
     }
 }

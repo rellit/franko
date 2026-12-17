@@ -102,6 +102,18 @@ pub struct Draft {
     pub signature_manual: bool,
     /// Sprache der Rechtschreibprüfung, von Hand gewählt (`None` = Vorgabe der Identität).
     pub spell_language: Option<String>,
+    /// Signieren und Verschlüsseln (M12), wie im Fenster geschaltet.
+    pub sign: bool,
+    pub encrypt: bool,
+    /// Verschlüsseln von Hand geschaltet oder Vorschlag abgelehnt: kein Vorschlag mehr.
+    pub encrypt_decided: bool,
+    /// Antwort auf bzw. Weiterleitung einer verschlüsselten Mail: liegt versiegelt im Cache,
+    /// auch wenn „Verschlüsseln“ aus ist.
+    pub confidential: bool,
+    /// Versiegelte Fassung des ganzen Entwurfs (Base64), wenn er verschlüsselt im Cache liegt;
+    /// die übrigen Felder sind dann leer (siehe [`draft_json`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<String>,
 }
 
 impl Draft {
@@ -181,6 +193,63 @@ pub fn chip_parts(chip: &str) -> (String, Option<String>) {
         },
         Err(_) => (chip.to_owned(), None),
     }
+}
+
+/// Adressen aller gültigen Empfänger (An, Cc, Bcc) in Kleinbuchstaben, ohne Doppelte.
+pub fn recipient_emails(d: &Draft) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for chip in d.recipients.iter().flatten() {
+        if let Some(e) = chip_email(chip)
+            && !out.contains(&e)
+        {
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// Adresse eines Chips in Kleinbuchstaben (für den Abgleich mit Schlüsseln).
+pub fn chip_address(chip: &str) -> Option<String> {
+    chip_email(chip)
+}
+
+/// Entwurf als JSON für den Cache. Mit `seal` (eigener Schlüssel) liegt der Inhalt nur
+/// verschlüsselt dort – für Entwürfe mit „Verschlüsseln“ (M12): Zitate entschlüsselter Mails
+/// gehören nicht im Klartext in den Cache.
+pub fn draft_json(
+    d: &Draft,
+    seal: Option<(&crate::crypto::Crypto, &franko_crypto::KeyRef)>,
+) -> Result<String, String> {
+    use base64::Engine as _;
+    let json = zeroize::Zeroizing::new(serde_json::to_vec(d).map_err(|e| e.to_string())?);
+    let Some((crypto, own)) = seal else {
+        return String::from_utf8(json.to_vec()).map_err(|e| e.to_string());
+    };
+    let sealed = crypto.seal(&json, own)?;
+    let outer = Draft {
+        id: d.id.clone(),
+        account: d.account.clone(),
+        sealed: Some(base64::engine::general_purpose::STANDARD.encode(sealed)),
+        ..Draft::default()
+    };
+    serde_json::to_string(&outer).map_err(|e| e.to_string())
+}
+
+/// Gegenstück zu [`draft_json`]: versiegelte Entwürfe werden im Speicher entschlüsselt.
+pub fn parse_draft(json: &str, opener: Option<&crate::crypto::Opener>) -> Result<Draft, String> {
+    use base64::Engine as _;
+    let draft: Draft = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let Some(sealed) = &draft.sealed else {
+        return Ok(draft);
+    };
+    let Some(o) = opener else {
+        return Err(tr("Die Schlüsselablage ist nicht verfügbar.").to_owned());
+    };
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(sealed)
+        .map_err(|e| e.to_string())?;
+    let plain = o.crypto.unseal(&data, o.secrets.as_deref())?;
+    serde_json::from_slice(&plain).map_err(|e| e.to_string())
 }
 
 fn chip_email(chip: &str) -> Option<String> {

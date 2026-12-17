@@ -155,7 +155,10 @@ const githubPrivacy = 'https://docs.github.com/site-policy/privacy-policies/gith
 		Beim Einrichten eines Kontos sucht Franko die passenden Servereinstellungen: über DNS-Abfragen, beim
 		Anbieter deiner E-Mail-Adresse, der dabei die Adresse erfährt, und in der öffentlichen Datenbank des
 		Thunderbird-Projekts (<code>autoconfig.thunderbird.net</code>), die nur den Teil hinter dem @ erfährt. Meldest
-		du dich per OAuth2 an, öffnet Franko die Anmeldeseite deines Anbieters in deinem Browser. Bilder und andere
+		du dich per OAuth2 an, öffnet Franko die Anmeldeseite deines Anbieters in deinem Browser. Wählst du beim
+		Verfassen <em>Schlüssel suchen (WKD)</em>, fragt Franko beim Mailanbieter jedes Empfängers ohne Schlüssel nach
+		dessen öffentlichem Schlüssel (Web Key Directory); dieser Anbieter erfährt dabei die gesuchte Adresse und
+		deine IP-Adresse. Bilder und andere
 		Inhalte aus dem Internet lädt Franko nur nach deiner Freigabe oder wenn du es so eingestellt hast; dann
 		sieht der Server, von dem sie kommen, deine IP-Adresse. Mehr dazu unter <a href="../lesen/bilder-und-datenschutz/">Bilder und Datenschutz</a>. Andere Verbindungen baut Franko
 		nicht auf.

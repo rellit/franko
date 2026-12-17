@@ -1,0 +1,476 @@
+//! Einstellungsseite „Schlüssel & Zertifikate“ (M12).
+
+use franko_core::account::Account;
+use franko_core::i18n::{current, tr, trf};
+use franko_crypto::{KeyInfo, Method, TofuRecord};
+use iced::widget::{Space, button, column, container, pick_list, row, text_input};
+use iced::{Alignment, Element, Length};
+
+use super::{Ui, style};
+use crate::app::Message;
+use crate::app::keys::{KeysMsg, KeysPage};
+use crate::crypto::{Crypto, method_name};
+use crate::dates;
+use crate::icons::Icon;
+
+pub const TITLE: &str = "Schlüssel & Zertifikate";
+pub const GENERATE: &str = "Schlüssel erzeugen";
+pub const IMPORT: &str = "Importieren …";
+pub const EXPORT_PUBLIC: &str = "Öffentlichen Schlüssel exportieren";
+pub const EXPORT_CERT: &str = "Zertifikat exportieren";
+pub const EXPORT_PRIVATE: &str = "Mit privatem Schlüssel exportieren";
+pub const ATTACH: &str = "An Mail anhängen";
+pub const DELETE: &str = "Löschen";
+pub const DELETE_CONFIRM: &str = "Endgültig löschen";
+pub const CANCEL: &str = "Abbrechen";
+pub const MARK_VERIFIED: &str = "Als überprüft markieren";
+pub const UNMARK_VERIFIED: &str = "Überprüfung zurücknehmen";
+pub const TRUST: &str = "Zertifikat vertrauen";
+pub const UNTRUST: &str = "Nicht mehr vertrauen";
+
+/// Was die Seite braucht.
+#[derive(Debug, Clone, Copy)]
+pub struct Context<'a> {
+    pub crypto: Option<&'a Crypto>,
+    pub page: &'a KeysPage,
+    /// Dauerhafter Schlüsselbund vorhanden (sonst eigene Passphrase).
+    pub keyring: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct IdentityChoice {
+    index: usize,
+    label: String,
+}
+
+impl std::fmt::Display for IdentityChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+fn date(ts: i64) -> String {
+    dates::day_month_year(current(), &dates::fixed(ts))
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Gültigkeit als Text, mit Warnung bei Ablauf.
+fn validity(key: &KeyInfo, now: i64) -> (String, bool) {
+    if key.revoked {
+        return (tr("Widerrufen").to_owned(), true);
+    }
+    match key.expires {
+        Some(e) if key.expired_at(now) => {
+            (trf("Abgelaufen am {date}", &[("date", &date(e))]), true)
+        }
+        Some(e) if key.expires_soon_at(now) => {
+            (trf("Läuft bald ab: {date}", &[("date", &date(e))]), true)
+        }
+        Some(e) => (trf("Gültig bis {date}", &[("date", &date(e))]), false),
+        None => (tr("Unbegrenzt gültig").to_owned(), false),
+    }
+}
+
+/// Bestätigt (OpenPGP: Fingerabdruck verglichen; S/MIME: Zertifikat vertraut)?
+fn verified(key: &KeyInfo, tofu: &[TofuRecord]) -> bool {
+    match key.key.method {
+        Method::OpenPgp => tofu
+            .iter()
+            .any(|r| r.fingerprint == key.key.fingerprint && r.verified),
+        Method::Smime => key.cert.as_ref().is_some_and(|c| c.trusted),
+    }
+}
+
+pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let msg = Message::Keys;
+    let page = ctx.page;
+    let Some(crypto) = ctx.crypto else {
+        return ui
+            .text(
+                tr("Die Schlüsselablage ist nicht verfügbar."),
+                scale.list,
+                p.text_secondary,
+            )
+            .into();
+    };
+    let now = now();
+    let all = crypto.list();
+    let tofu = crypto.tofu_records();
+
+    let small_button = move |label: &str, m: Option<KeysMsg>| {
+        button(ui.text(label.to_owned(), scale.meta, p.text))
+            .padding([ui.gap(0) + 2.0, ui.gap(2)])
+            .on_press_maybe(m.map(msg))
+            .style(style::secondary_button(p, t.radius.small))
+    };
+    let section = move |label: &str| ui.text(label.to_owned(), scale.label, p.text_tertiary);
+    let badge = move |method: Method| {
+        container(ui.text(method_name(method), scale.meta, p.accent_text))
+            .padding([0.0, ui.gap(1)])
+            .style(style::card(p.selection, p.selection, t.radius.small))
+    };
+
+    let mut col =
+        column![
+        ui.text(tr(TITLE), scale.section, p.text),
+        ui.text(
+            tr("Mit eigenen Schlüsseln signierst du Mails und liest an dich verschlüsselte Mails. \
+                Schlüssel anderer brauchst du, um ihnen verschlüsselt zu schreiben."),
+            scale.list,
+            p.text_secondary,
+        ),
+    ]
+        .spacing(ui.gap(3));
+
+    // Eigene Schlüssel.
+    col = col.push(section(tr("EIGENE SCHLÜSSEL")));
+    let own: Vec<&KeyInfo> = all.iter().filter(|k| k.has_secret).collect();
+    if own.is_empty() {
+        col = col.push(ui.text(
+            tr(
+                "Noch kein eigener Schlüssel. Erzeuge einen OpenPGP-Schlüssel oder importiere \
+                einen Schlüssel bzw. ein S/MIME-Zertifikat (PKCS#12).",
+            ),
+            scale.list,
+            p.text_secondary,
+        ));
+    }
+    for key in own {
+        col = col.push(key_card(
+            ui,
+            key,
+            &tofu,
+            page,
+            now,
+            true,
+            badge(key.key.method).into(),
+            &small_button,
+        ));
+    }
+
+    // Erzeugen und importieren.
+    let identities = crate::compose::identities(accounts);
+    let choices: Vec<IdentityChoice> = identities
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (a, i))| {
+            let identity = accounts.get(*a)?.identities.get(*i)?;
+            (!identity.address.is_empty()).then(|| IdentityChoice {
+                index,
+                label: if identity.name.is_empty() {
+                    identity.address.clone()
+                } else {
+                    format!("{} <{}>", identity.name, identity.address)
+                },
+            })
+        })
+        .collect();
+    let selected = page
+        .generate_for
+        .and_then(|n| choices.iter().find(|c| c.index == n).cloned())
+        .or_else(|| choices.first().cloned());
+    let can_generate = selected.is_some() && !page.busy;
+    let mut actions = row![
+        pick_list(choices, selected, |c: IdentityChoice| Message::Keys(
+            KeysMsg::GenerateFor(c.index)
+        ))
+        .text_size(scale.list.size)
+        .padding([ui.gap(1), ui.gap(2)])
+        .width(Length::Fixed(320.0))
+        .style(style::select(p, t.radius.medium))
+        .menu_style(style::menu(p, t.radius.small)),
+        button(ui.text(tr(GENERATE), scale.list, p.on_accent))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press_maybe(can_generate.then(|| msg(KeysMsg::Generate)))
+            .style(style::primary_button(p, t.radius.medium)),
+        Space::new().width(Length::Fill),
+        button(ui.text(tr(IMPORT), scale.list, p.text))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press_maybe((!page.busy).then(|| msg(KeysMsg::Import)))
+            .style(style::secondary_button(p, t.radius.medium)),
+    ]
+    .spacing(ui.gap(2))
+    .align_y(Alignment::Center);
+    if page.busy {
+        actions = actions.push(ui.text(tr("Bitte warten …"), scale.meta, p.text_secondary));
+    }
+    col = col.push(actions);
+    if !ctx.keyring {
+        col =
+            col.push(
+                column![
+                ui.text(
+                    tr("Es gibt keinen Schlüsselbund. Neue eigene Schlüssel schützt Franko mit \
+                        dieser Passphrase und fragt sie bei Bedarf ab:"),
+                    scale.meta,
+                    p.text_secondary,
+                ),
+                text_input(tr("Passphrase"), page.own_passphrase.as_str())
+                    .id("schluessel-passphrase")
+                    .secure(true)
+                    .on_input(|v| Message::Keys(KeysMsg::OwnPassphrase(v)))
+                    .padding([ui.gap(1) + 2.0, ui.gap(2)])
+                    .size(scale.list.size)
+                    .width(Length::Fixed(320.0))
+                    .style(style::input(p, t.radius.medium)),
+            ]
+                .spacing(ui.gap(1)),
+            );
+    }
+    if let Some((name, _)) = &page.pending {
+        col = col.push(
+            column![
+                ui.text(
+                    trf(
+                        "{file} enthält einen privaten Schlüssel. Passphrase der Datei:",
+                        &[("file", name)]
+                    ),
+                    scale.list,
+                    p.text,
+                ),
+                row![
+                    text_input(tr("Passphrase"), page.file_passphrase.as_str())
+                        .id("import-passphrase")
+                        .secure(true)
+                        .on_input(|v| Message::Keys(KeysMsg::FilePassphrase(v)))
+                        .on_submit(msg(KeysMsg::ImportSubmit))
+                        .padding([ui.gap(1) + 2.0, ui.gap(2)])
+                        .size(scale.list.size)
+                        .width(Length::Fixed(320.0))
+                        .style(style::input(p, t.radius.medium)),
+                    button(ui.text(tr("Importieren"), scale.list, p.on_accent))
+                        .padding([ui.gap(1), ui.gap(3)])
+                        .on_press_maybe(
+                            (!page.file_passphrase.is_empty() && !page.busy)
+                                .then(|| msg(KeysMsg::ImportSubmit))
+                        )
+                        .style(style::primary_button(p, t.radius.medium)),
+                    small_button(tr(CANCEL), Some(KeysMsg::ImportCancel)),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            ]
+            .spacing(ui.gap(1)),
+        );
+    }
+    if let Some(note) = &page.note {
+        col = col.push(ui.text(note.as_str(), scale.meta, p.success));
+    }
+    if let Some(e) = &page.error {
+        col = col.push(ui.text(e.as_str(), scale.meta, p.danger));
+    }
+
+    // Schlüssel anderer (ohne Zertifikate von Zertifizierungsstellen).
+    col = col.push(section(tr("SCHLÜSSEL ANDERER")));
+    let others: Vec<&KeyInfo> = all
+        .iter()
+        .filter(|k| !k.has_secret && !k.cert.as_ref().is_some_and(|c| c.ca))
+        .collect();
+    if others.is_empty() {
+        col = col.push(ui.text(
+            tr(
+                "Noch keine. Franko übernimmt Schlüssel aus signierten Mails und Autocrypt, sucht \
+                sie beim Verfassen im Web Key Directory, oder du importierst sie.",
+            ),
+            scale.list,
+            p.text_secondary,
+        ));
+    }
+    for key in others {
+        col = col.push(key_card(
+            ui,
+            key,
+            &tofu,
+            page,
+            now,
+            false,
+            badge(key.key.method).into(),
+            &small_button,
+        ));
+    }
+    col.into()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn key_card<'a, B>(
+    ui: Ui<'a>,
+    key: &KeyInfo,
+    tofu: &[TofuRecord],
+    page: &'a KeysPage,
+    now: i64,
+    own: bool,
+    badge: Element<'a, Message>,
+    small_button: &B,
+) -> Element<'a, Message>
+where
+    B: Fn(&str, Option<KeysMsg>) -> iced::widget::Button<'a, Message>,
+{
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let msg = Message::Keys;
+    let who = key
+        .user_ids
+        .first()
+        .cloned()
+        .or_else(|| key.emails.first().cloned())
+        .unwrap_or_else(|| tr("Ohne Namen").to_owned());
+    let (valid, warn) = validity(key, now);
+    let is_verified = verified(key, tofu);
+    let mut status = vec![key.algorithm.clone(), valid];
+    if !own {
+        status.push(match (key.key.method, is_verified) {
+            (Method::OpenPgp, true) => tr("Fingerabdruck überprüft").to_owned(),
+            (Method::OpenPgp, false) => tr("Vertrauen beim ersten Kontakt").to_owned(),
+            (Method::Smime, true) => tr("Zertifikat vertraut").to_owned(),
+            (Method::Smime, false) => {
+                tr("Geprüft über die Zertifizierungsstellen des Systems").to_owned()
+            }
+        });
+    }
+    let mut col = column![
+        row![
+            ui.icon(
+                if own { Icon::KeyRound } else { Icon::Key },
+                t.size.icon_regular,
+                p.text_secondary
+            ),
+            ui.text(who, scale.list_unread, p.text),
+            badge,
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+        ui.text(key.key.to_string(), scale.meta, p.text_secondary)
+            .font(iced::Font::MONOSPACE),
+        ui.text(
+            status.join(" · "),
+            scale.meta,
+            if warn {
+                p.warning_text
+            } else {
+                p.text_tertiary
+            }
+        ),
+    ]
+    .spacing(ui.gap(1));
+    if let Some(cert) = &key.cert {
+        col = col.push(ui.text(
+            trf("Aussteller: {issuer}", &[("issuer", &cert.issuer)]),
+            scale.meta,
+            p.text_tertiary,
+        ));
+    }
+    let k = key.key.clone();
+    let mut actions = row![].spacing(ui.gap(1)).align_y(Alignment::Center);
+    let export_label = match key.key.method {
+        Method::OpenPgp => tr(EXPORT_PUBLIC),
+        Method::Smime => tr(EXPORT_CERT),
+    };
+    actions = actions.push(small_button(
+        export_label,
+        Some(KeysMsg::ExportPublic(k.clone())),
+    ));
+    if own {
+        actions = actions.push(small_button(
+            tr(ATTACH),
+            Some(KeysMsg::AttachToMail(k.clone())),
+        ));
+        if key.key.method == Method::OpenPgp {
+            actions = actions.push(small_button(
+                tr(EXPORT_PRIVATE),
+                Some(KeysMsg::ExportPrivate(k.clone())),
+            ));
+        }
+    } else {
+        let (label, on) = match (key.key.method, is_verified) {
+            (Method::OpenPgp, false) => (MARK_VERIFIED, true),
+            (Method::OpenPgp, true) => (UNMARK_VERIFIED, false),
+            (Method::Smime, false) => (TRUST, true),
+            (Method::Smime, true) => (UNTRUST, false),
+        };
+        actions = actions.push(small_button(tr(label), Some(KeysMsg::Trust(k.clone(), on))));
+    }
+    actions = actions.push(Space::new().width(Length::Fill));
+    actions = actions.push(
+        button(ui.text(tr(DELETE), scale.meta, p.danger))
+            .padding([ui.gap(0) + 2.0, ui.gap(2)])
+            .on_press(msg(KeysMsg::Delete(k.clone())))
+            .style(style::flat_button(p, t.radius.small)),
+    );
+    col = col.push(actions);
+
+    if page.export.as_ref().is_some_and(|(e, _)| *e == key.key)
+        && let Some((_, pass)) = &page.export
+    {
+        col = col.push(
+            column![
+                ui.text(
+                    tr("Passphrase für die Sicherung – du brauchst sie beim Einspielen:"),
+                    scale.meta,
+                    p.text_secondary
+                ),
+                row![
+                    text_input(tr("Passphrase"), pass.as_str())
+                        .id("export-passphrase")
+                        .secure(true)
+                        .on_input(|v| Message::Keys(KeysMsg::ExportPassphrase(v)))
+                        .on_submit(msg(KeysMsg::ExportPrivateSubmit))
+                        .padding([ui.gap(1) + 2.0, ui.gap(2)])
+                        .size(scale.list.size)
+                        .width(Length::Fixed(300.0))
+                        .style(style::input(p, t.radius.medium)),
+                    button(ui.text(tr("Exportieren"), scale.list, p.on_accent))
+                        .padding([ui.gap(1), ui.gap(3)])
+                        .on_press_maybe(
+                            (!pass.is_empty()).then(|| msg(KeysMsg::ExportPrivateSubmit))
+                        )
+                        .style(style::primary_button(p, t.radius.medium)),
+                    small_button(tr(CANCEL), Some(KeysMsg::ExportCancel)),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            ]
+            .spacing(ui.gap(1)),
+        );
+    }
+    if page.confirm_delete.as_ref() == Some(&key.key) {
+        let warning = if own {
+            tr(
+                "Ohne diesen privaten Schlüssel kannst du an dich verschlüsselte Mails nicht mehr \
+                lesen. Das lässt sich nicht rückgängig machen.",
+            )
+        } else {
+            tr("Der Schlüssel wird aus Franko entfernt. Das lässt sich nicht rückgängig machen.")
+        };
+        col = col.push(
+            container(
+                row![
+                    ui.text(warning, scale.meta, p.text).width(Length::Fill),
+                    button(ui.text(tr(DELETE_CONFIRM), scale.meta, p.on_accent))
+                        .padding([ui.gap(0) + 2.0, ui.gap(2)])
+                        .on_press(msg(KeysMsg::DeleteConfirm))
+                        .style(style::danger_button(p, t.radius.small)),
+                    small_button(tr(CANCEL), Some(KeysMsg::DeleteCancel)),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            )
+            .padding([ui.gap(1), ui.gap(2)])
+            .style(style::card(p.warning_background, p.warning, t.radius.small)),
+        );
+    }
+    container(col)
+        .padding([ui.gap(2), ui.gap(3)])
+        .width(Length::Fill)
+        .style(style::card(p.background, p.border, t.radius.medium))
+        .into()
+}

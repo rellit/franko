@@ -2264,8 +2264,10 @@ name = "franko-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "etcetera",
  "franko-core",
+ "franko-crypto",
  "franko-discovery",
  "franko-html",
  "franko-imap",

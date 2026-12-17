@@ -92,6 +92,11 @@ pub fn tool(name: &str, arg: &str) -> bool {
         .output()
         .is_ok_and(|o| o.status.success());
     if !ok {
+        // In CI (Linux) sind die Werkzeuge installiert; fehlen sie dort, ist das ein Fehler.
+        assert!(
+            std::env::var_os("FRANKO_REQUIRE_INTEROP").is_none(),
+            "{name} fehlt, FRANKO_REQUIRE_INTEROP ist gesetzt"
+        );
         eprintln!("{name} nicht gefunden – Interop-Prüfung übersprungen");
     }
     ok

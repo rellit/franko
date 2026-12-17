@@ -233,6 +233,41 @@ pub fn view<'a>(
             ),
         ]
         .spacing(ui.gap(2));
+        // Signieren und Verschlüsseln (M12).
+        let method = identity.crypto;
+        let (a7, a8) = (id.clone(), id.clone());
+        let crypto_row = row![
+            ui.text(tr("Verschlüsselung"), scale.meta, p.text_secondary),
+            controls::option(
+                ui,
+                "OpenPGP",
+                method == franko_core::account::CryptoMethod::OpenPgp,
+                msg(IdentityMsg::Crypto(
+                    a7.clone(),
+                    n,
+                    franko_core::account::CryptoMethod::OpenPgp
+                ))
+            ),
+            controls::option(
+                ui,
+                "S/MIME",
+                method == franko_core::account::CryptoMethod::Smime,
+                msg(IdentityMsg::Crypto(
+                    a7,
+                    n,
+                    franko_core::account::CryptoMethod::Smime
+                ))
+            ),
+            Space::new().width(Length::Fill),
+            controls::check(
+                ui,
+                tr("Neue Mails standardmäßig signieren"),
+                identity.sign,
+                msg(IdentityMsg::Sign(a8, n, !identity.sign))
+            ),
+        ]
+        .spacing(ui.gap(3))
+        .align_y(Alignment::Center);
         let below = identity.reply_below;
         let mut fourth = row![
             controls::option(
@@ -260,7 +295,7 @@ pub fn view<'a>(
             );
         }
         section = section.push(
-            container(column![first, second, third, fourth].spacing(ui.gap(2)))
+            container(column![first, second, third, crypto_row, fourth].spacing(ui.gap(2)))
                 .padding(ui.gap(3))
                 .style(style::card(p.background, p.border, t.radius.medium)),
         );

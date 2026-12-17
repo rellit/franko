@@ -47,6 +47,8 @@ pub struct Context<'a> {
     pub contacts: Option<&'a crate::app::contacts::Contacts>,
     /// Für die Seite „Signaturen“.
     pub signatures: Option<&'a crate::app::signatures::SignatureEditor>,
+    /// Für die Seite „Schlüssel & Zertifikate“ (M12).
+    pub keys: Option<super::keys_page::Context<'a>>,
     /// Sprachen der Rechtschreibprüfung (Kontoseite); leer = keine Wörterbücher.
     pub spell_languages: &'a [String],
     /// Benutzerwörterbuch (Seite „Schreiben“).

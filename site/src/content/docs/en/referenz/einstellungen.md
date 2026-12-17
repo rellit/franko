@@ -82,9 +82,9 @@ Page **Writing**:
 
 Page **Signatures**: the list of your signatures and the separator line `-- `. See [Identities and signatures](../../schreiben/identitaeten-und-signaturen/).
 
-## Keys & certificates
+## Keys & Certificates
 
-Page **Schlüssel & Zertifikate**: your own and other people's OpenPGP keys and S/MIME certificates. See [Managing keys](../../sicherheit/schluessel-verwalten/).
+Page **Keys & Certificates**: your own and other people's OpenPGP keys and S/MIME certificates – **Create key**, **Import …**, export, **Mark as verified**, **Trust certificate** and **Delete**. Without a keyring, a **Passphrase** field protects new own keys. See [Managing keys](../../sicherheit/schluessel-verwalten/).
 
 ## Keyboard shortcuts
 

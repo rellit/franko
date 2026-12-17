@@ -9,6 +9,7 @@ pub mod actions;
 pub mod app;
 pub mod compose;
 pub mod contacts_file;
+pub mod crypto;
 pub mod dates;
 pub mod desktop;
 pub mod drag;

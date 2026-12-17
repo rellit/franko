@@ -74,6 +74,10 @@ pub fn page(topic: Topic) -> (&'static str, &'static str) {
                 "en/schreiben/identitaeten-und-signaturen/",
             ),
             Page::Contacts => ("schreiben/kontakte/", "en/schreiben/kontakte/"),
+            Page::Keys => (
+                "sicherheit/schluessel-verwalten/",
+                "en/sicherheit/schluessel-verwalten/",
+            ),
             Page::Toolbar => (
                 "ordnen/verschiebe-knoepfe/",
                 "en/ordnen/verschiebe-knoepfe/",

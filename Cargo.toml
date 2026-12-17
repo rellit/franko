@@ -24,6 +24,7 @@ franko-store = { path = "crates/franko-store" }
 franko-mime = { path = "crates/franko-mime" }
 franko-html = { path = "crates/franko-html" }
 franko-discovery = { path = "crates/franko-discovery" }
+franko-crypto = { path = "crates/franko-crypto" }
 franko-spell = { path = "crates/franko-spell" }
 
 # UI – Iced bewusst exakt gepinnt (Upgrades als eigener Schritt)

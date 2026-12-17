@@ -116,7 +116,13 @@ pub fn view<'a>(
     }
 
     let mut content = column![title, head(ui, reader, &ctx, pane)].spacing(ui.gap(3));
+    if let Some(l) = loaded
+        && let Some(panel) = super::crypto_view::panel(ui, reader, l, pane)
+    {
+        content = content.push(panel);
+    }
     match &reader.state {
+        MailState::Ready(l) if l.hides_content() => {}
         MailState::Ready(l) => {
             let html = reader.view == ReadView::Text && showing_html(reader, l);
             if l.mail
@@ -347,7 +353,13 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
     ]
     .spacing(ui.gap(0))
     .width(Length::Fill);
-    container(row![who, more].spacing(ui.gap(2)).align_y(Alignment::Start))
+    let mut line = row![who].spacing(ui.gap(2)).align_y(Alignment::Start);
+    if let Some(chips) = loaded
+        .and_then(|l| super::crypto_view::chips(ui, l, Message::Reader(pane, ReaderMsg::Seal)))
+    {
+        line = line.push(chips);
+    }
+    container(line.push(more))
         .padding([ui.gap(3), ui.gap(4)])
         .width(Length::Fill)
         .style(style::card(p.background, p.border, t.radius.large))
@@ -715,6 +727,9 @@ fn unreadable(error: &str) -> String {
 
 /// Erste Textzeile (für eingeklappte Mails im Verlauf).
 pub fn snippet(l: &Loaded) -> String {
+    if l.hides_content() {
+        return tr(super::crypto_view::LOCKED_SNIPPET).to_owned();
+    }
     let text: String = l
         .body
         .iter()
@@ -849,6 +864,8 @@ pub fn conversation<'a>(
                 meta.push(to_line(&l.mail.to));
             }
             meta.push(date);
+            let seal =
+                loaded.and_then(|l| super::crypto_view::chips(ui, l, Message::OpenWindow(*id)));
             let head = row![
                 mouse_area(
                     column![
@@ -863,6 +880,9 @@ pub fn conversation<'a>(
                 )
                 .on_press(toggle)
                 .interaction(iced::mouse::Interaction::Pointer),
+            ]
+            .push(seal.unwrap_or_else(|| Space::new().into()))
+            .push(
                 ui.tip(
                     button(ui.icon(Icon::ExternalLink, t.size.icon_regular, p.text_secondary))
                         .padding(ui.gap(1))
@@ -870,10 +890,17 @@ pub fn conversation<'a>(
                         .style(style::flat_button(p, t.radius.small)),
                     tr(OPEN_IN_WINDOW),
                 ),
-            ]
+            )
             .spacing(ui.gap(2))
             .align_y(Alignment::Start);
             let body: Element<'a, Message> = match &mail.state {
+                MailState::Ready(l) if l.hides_content() => ui
+                    .text(
+                        tr("Verschlüsselte Mail – zum Entsperren in einem eigenen Fenster öffnen."),
+                        scale.meta,
+                        p.text_tertiary,
+                    )
+                    .into(),
                 MailState::Ready(l) => text_blocks(ui, &l.body, false, &[], |target| {
                     Message::Thread(ThreadMsg::Hover(target))
                 }),

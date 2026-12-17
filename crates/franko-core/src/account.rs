@@ -310,6 +310,28 @@ pub struct Identity {
     /// Vorgabesprache der Rechtschreibprüfung (`de-DE`); `None` = Sprache des Systems.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spell_language: Option<String>,
+    /// Verfahren für Signieren und Verschlüsseln (M12).
+    #[serde(skip_serializing_if = "CryptoMethod::is_default")]
+    pub crypto: CryptoMethod,
+    /// Neue Mails standardmäßig signieren (M12).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sign: bool,
+}
+
+/// Verfahren für Signatur und Verschlüsselung einer Identität.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CryptoMethod {
+    #[default]
+    #[serde(rename = "openpgp")]
+    OpenPgp,
+    #[serde(rename = "smime")]
+    Smime,
+}
+
+impl CryptoMethod {
+    fn is_default(&self) -> bool {
+        *self == CryptoMethod::default()
+    }
 }
 
 /// Modus des Editors im Verfassen-Fenster.
@@ -545,6 +567,25 @@ pub fn shorten_address(address: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identity_crypto_settings_round_trip_and_stay_quiet_by_default() {
+        let plain = toml::to_string(&Identity::default()).unwrap();
+        assert!(
+            !plain.contains("crypto") && !plain.contains("sign"),
+            "{plain}"
+        );
+        let id = Identity {
+            crypto: CryptoMethod::Smime,
+            sign: true,
+            ..Identity::default()
+        };
+        let text = toml::to_string(&id).unwrap();
+        assert!(text.contains("crypto = \"smime\""), "{text}");
+        assert!(text.contains("sign = true"), "{text}");
+        let back: Identity = toml::from_str(&text).unwrap();
+        assert_eq!(back, id);
+    }
 
     fn sample() -> Account {
         let mut account = Account {

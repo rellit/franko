@@ -202,8 +202,9 @@ impl Franko {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
+        let opener = self.opener();
         Task::perform(
-            engines::blocking(move || reader::fetch(&store, id, &[])),
+            engines::blocking(move || reader::fetch(&store, id, &[], opener.as_ref())),
             move |r| Message::Thread(ThreadMsg::Loaded(key, id, Box::new(r))),
         )
     }

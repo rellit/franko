@@ -47,3 +47,324 @@ Schlüsselablage: {error}
 
 Signieren oder Verschlüsseln fehlgeschlagen: {error}
 = Signing or encryption failed: {error}
+
+# M12 in der App: Lesen (Siegel, Entsperren, Details)
+
+Signatur gültig
+= Valid signature
+
+Gültig, Schlüssel unbekannt oder neu
+= Valid, key unknown or new
+
+Nicht prüfbar – Schlüssel fehlt
+= Cannot verify – key missing
+
+Nicht prüfbar
+= Cannot verify
+
+Ungültig oder verändert
+= Invalid or modified
+
+Verschlüsselt
+= Encrypted
+
+Verschlüsselte Mail
+= Encrypted email
+
+Verschlüsselte Mail – zum Entsperren in einem eigenen Fenster öffnen.
+= Encrypted email – open it in its own window to unlock it.
+
+Die Signatur ist ungültig: Die Mail wurde nach dem Signieren verändert oder die Signatur ist beschädigt. Sei vorsichtig mit dem Inhalt.
+= The signature is invalid: the email was changed after signing or the signature is damaged. Be careful with its content.
+
+Diese Mail ist verschlüsselt, aber an keinen deiner Schlüssel. Franko kann sie nicht lesen.
+= This email is encrypted, but for none of your keys. Franko cannot read it.
+
+Diese Mail ist verschlüsselt. Die Schlüsselablage ist nicht verfügbar.
+= This email is encrypted. The key store is unavailable.
+
+Die Schlüsselablage ist nicht verfügbar.
+= The key store is unavailable.
+
+Diese Mail kann Franko nicht entschlüsseln: {error}
+= Franko cannot decrypt this email: {error}
+
+Die Signatur lässt sich nicht prüfen: {error}
+= The signature cannot be verified: {error}
+
+Die Mail wurde nach dem Signieren verändert oder die Signatur ist beschädigt.
+= The email was changed after signing or the signature is damaged.
+
+Der öffentliche Schlüssel des Absenders liegt nicht vor.
+= The sender's public key is missing.
+
+Das Verfahren dieser Signatur unterstützt Franko nicht.
+= Franko does not support the method of this signature.
+
+Fingerabdruck von dir bestätigt.
+= Fingerprint confirmed by you.
+
+Zertifikat von dir als vertrauenswürdig markiert.
+= Certificate marked as trusted by you.
+
+Franko sieht diesen Schlüssel zum ersten Mal für diese Adresse. Vergleiche den Fingerabdruck, wenn es wichtig ist.
+= Franko sees this key for the first time for this address. Compare the fingerprint if it matters.
+
+Für diese Adresse war bisher ein anderer Schlüssel bekannt.
+= A different key was known for this address until now.
+
+Das Zertifikat stammt nicht von einer vertrauenswürdigen Zertifizierungsstelle.
+= The certificate is not from a trusted certificate authority.
+
+Der Schlüssel bzw. das Zertifikat ist abgelaufen.
+= The key or certificate has expired.
+
+Läuft bald ab: {date}
+= Expires soon: {date}
+
+Das Zertifikat ist noch nicht gültig.
+= The certificate is not valid yet.
+
+Der Schlüssel wurde widerrufen.
+= The key has been revoked.
+
+Die Absenderadresse gehört nicht zu diesem Schlüssel.
+= The sender address does not belong to this key.
+
+Unbekannt
+= Unknown
+
+Unterzeichnet von
+= Signed by
+
+Fingerabdruck
+= Fingerprint
+
+Signiert am
+= Signed on
+
+Inhaber
+= Holder
+
+Gültig bis
+= Valid until
+
+Entschlüsselt mit
+= Decrypted with
+
+Der entschlüsselte Inhalt bleibt im Arbeitsspeicher; Franko speichert ihn nicht und die Suche findet ihn nicht.
+= The decrypted content stays in memory; Franko does not store it, and search will not find it.
+
+Diese Mail ist verschlüsselt. Gib die Passphrase deines Schlüssels ein, um sie zu lesen.
+= This email is encrypted. Enter the passphrase of your key to read it.
+
+Entsperren
+= Unlock
+
+Passphrase im Schlüsselbund merken
+= Remember passphrase in the keyring
+
+Als überprüft markieren
+= Mark as verified
+
+Überprüfung zurücknehmen
+= Withdraw verification
+
+Zertifikat vertrauen
+= Trust certificate
+
+Nicht mehr vertrauen
+= Stop trusting
+
+Neuen Schlüssel annehmen
+= Accept new key
+
+Der private Schlüssel ist gesperrt
+= The private key is locked
+
+Kein passender privater Schlüssel
+= No matching private key
+
+# M12 in der App: Schreiben
+
+Signieren
+= Sign
+
+Verschlüsseln
+= Encrypt
+
+Schlüssel suchen (WKD)
+= Find keys (WKD)
+
+Suche läuft …
+= Searching …
+
+Nur signieren
+= Sign only
+
+Nicht jetzt
+= Not now
+
+Kein eigener Schlüssel für diese Identität – Einstellungen → Schlüssel & Zertifikate
+= No own key for this identity – Settings → Keys & Certificates
+
+Kein Schlüssel – so lässt sich nicht verschlüsseln
+= No key – encryption is not possible this way
+
+Für {names} liegt kein {method}-Schlüssel vor. Verschlüsselt werden kann erst, wenn für alle Empfänger ein Schlüssel da ist.
+= There is no {method} key for {names}. Encryption becomes possible once every recipient has a key.
+
+Für alle Empfänger liegen Schlüssel vor – verschlüsselt senden?
+= Keys are available for every recipient – send encrypted?
+
+Schlüssel gefunden – Verschlüsseln ist jetzt möglich.
+= Keys found – encryption is now possible.
+
+Kein Schlüssel im Web Key Directory gefunden.
+= No key found in the Web Key Directory.
+
+Gefunden: {found}. Weiter ohne Schlüssel: {missing}
+= Found: {found}. Still without a key: {missing}
+
+Der Schlüssel {key} ist gesperrt – Passphrase eingeben.
+= The key {key} is locked – enter its passphrase.
+
+Für diese Identität gibt es keinen eigenen {method}-Schlüssel.
+= There is no own {method} key for this identity.
+
+Verschlüsseln ist eingeschaltet, aber für {list} fehlt ein Schlüssel. Suche den Schlüssel oder sende nur signiert.
+= Encryption is on, but there is no key for {list}. Find the key or send signed only.
+
+Verschlüsseln braucht mindestens einen Empfänger.
+= Encryption needs at least one recipient.
+
+Kein Schlüssel für: {list}
+= No key for: {list}
+
+Cc / Bcc
+= Cc / Bcc
+
+Neue Mails standardmäßig signieren
+= Sign new emails by default
+
+# M12 in der App: Einstellungen → Schlüssel & Zertifikate
+
+Schlüssel & Zertifikate
+= Keys & Certificates
+
+Schlüssel und Zertifikate
+= Keys and certificates
+
+Mit eigenen Schlüsseln signierst du Mails und liest an dich verschlüsselte Mails. Schlüssel anderer brauchst du, um ihnen verschlüsselt zu schreiben.
+= Your own keys sign your emails and open encrypted emails sent to you. Keys of other people let you write to them encrypted.
+
+EIGENE SCHLÜSSEL
+= YOUR KEYS
+
+SCHLÜSSEL ANDERER
+= KEYS OF OTHERS
+
+Noch kein eigener Schlüssel. Erzeuge einen OpenPGP-Schlüssel oder importiere einen Schlüssel bzw. ein S/MIME-Zertifikat (PKCS#12).
+= No own key yet. Create an OpenPGP key, or import a key or an S/MIME certificate (PKCS#12).
+
+Noch keine. Franko übernimmt Schlüssel aus signierten Mails und Autocrypt, sucht sie beim Verfassen im Web Key Directory, oder du importierst sie.
+= None yet. Franko picks up keys from signed emails and Autocrypt, looks them up in the Web Key Directory while you write, or you import them.
+
+Schlüssel erzeugen
+= Create key
+
+Importieren …
+= Import …
+
+Importieren
+= Import
+
+Exportieren
+= Export
+
+Öffentlichen Schlüssel exportieren
+= Export public key
+
+Zertifikat exportieren
+= Export certificate
+
+Mit privatem Schlüssel exportieren
+= Export with private key
+
+An Mail anhängen
+= Attach to email
+
+Endgültig löschen
+= Delete permanently
+
+Bitte warten …
+= Please wait …
+
+Es gibt keinen Schlüsselbund. Neue eigene Schlüssel schützt Franko mit dieser Passphrase und fragt sie bei Bedarf ab:
+= There is no keyring. Franko protects new own keys with this passphrase and asks for it when needed:
+
+{file} enthält einen privaten Schlüssel. Passphrase der Datei:
+= {file} contains a private key. Passphrase of the file:
+
+Die Datei enthält einen privaten Schlüssel – Passphrase eingeben.
+= The file contains a private key – enter its passphrase.
+
+Passphrase für die Sicherung – du brauchst sie beim Einspielen:
+= Passphrase for the backup – you need it to restore the key:
+
+Ohne diesen privaten Schlüssel kannst du an dich verschlüsselte Mails nicht mehr lesen. Das lässt sich nicht rückgängig machen.
+= Without this private key you can no longer read emails encrypted to you. This cannot be undone.
+
+Der Schlüssel wird aus Franko entfernt. Das lässt sich nicht rückgängig machen.
+= The key will be removed from Franko. This cannot be undone.
+
+Widerrufen
+= Revoked
+
+Abgelaufen am {date}
+= Expired on {date}
+
+Gültig bis {date}
+= Valid until {date}
+
+Unbegrenzt gültig
+= Never expires
+
+Ohne Namen
+= Unnamed
+
+Fingerabdruck überprüft
+= Fingerprint verified
+
+Vertrauen beim ersten Kontakt
+= Trust on first use
+
+Zertifikat vertraut
+= Certificate trusted
+
+Geprüft über die Zertifizierungsstellen des Systems
+= Checked against the system certificate authorities
+
+Aussteller: {issuer}
+= Issuer: {issuer}
+
+Ohne Schlüsselbund braucht ein eigener Schlüssel eine Passphrase. Gib sie oben ein.
+= Without a keyring, an own key needs a passphrase. Enter it above.
+
+Schlüssel erzeugt: {key}
+= Key created: {key}
+
+Die Datei enthielt keinen neuen Schlüssel.
+= The file contained no new key.
+
+Importiert: {key}
+= Imported: {key}
+
+{count} Schlüssel importiert
+= {count} keys imported
+
+Gespeichert: {path}
+= Saved: {path}
+
+Nur OpenPGP-Schlüssel lassen sich mit privatem Teil exportieren.
+= Only OpenPGP keys can be exported with their private part.

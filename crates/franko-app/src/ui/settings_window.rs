@@ -32,6 +32,8 @@ pub enum Page {
     Signatures,
     /// Kontakte (ADR 0015).
     Contacts,
+    /// Schlüssel & Zertifikate (M12).
+    Keys,
     /// Tastenkürzel ändern (M14).
     Shortcuts,
     /// Cache, Protokoll, Speicherorte (M14).
@@ -40,12 +42,13 @@ pub enum Page {
 
 impl Page {
     /// Seiten, die nicht von einem Konto abhängen, in der Reihenfolge der Navigation.
-    pub const FIXED: [Page; 9] = [
+    pub const FIXED: [Page; 10] = [
         Page::General,
         Page::Appearance,
         Page::Reading,
         Page::Writing,
         Page::Signatures,
+        Page::Keys,
         Page::Contacts,
         Page::Toolbar,
         Page::Shortcuts,
@@ -153,6 +156,7 @@ pub fn view<'a>(
             tr(super::signatures_page::TITLE),
             Page::Signatures
         ),
+        entry(Icon::KeyRound, tr(super::keys_page::TITLE), Page::Keys),
         entry(
             Icon::BookUser,
             tr(super::contacts_page::TITLE),
@@ -244,6 +248,10 @@ pub fn view<'a>(
         Page::Shortcuts => super::system_pages::shortcuts(ui, settings, system),
         Page::Advanced => super::system_pages::advanced(ui, settings, system),
         Page::Folders(i) => super::roles_page::view(ui, settings, i, folders),
+        Page::Keys => match folders.keys {
+            Some(keys) => column![super::keys_page::view(ui, &settings.accounts, keys)],
+            None => column![],
+        },
         Page::Signatures => match folders.signatures {
             Some(editor) => column![super::signatures_page::view(
                 ui,

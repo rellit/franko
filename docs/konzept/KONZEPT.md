@@ -316,10 +316,11 @@ Franko prüft, entschlüsselt, signiert und verschlüsselt in V1 sowohl S/MIME a
 - Zwei Schalter im Verfassen-Fenster: *Signieren* und *Verschlüsseln*. Das Verfahren (S/MIME oder OpenPGP) und ob standardmäßig signiert wird, legt die Identität fest.
 - Verschlüsseln geht nur, wenn für alle Empfänger ein Schlüssel oder Zertifikat vorliegt; fehlende sind am Empfänger-Chip markiert. Liegen alle vor, schlägt Franko Verschlüsseln von sich aus vor.
 - Die Kopie in Gesendet wird zusätzlich für den Absender verschlüsselt, damit sie lesbar bleibt.
+- Entwürfe mit *Verschlüsseln* und Antworten auf verschlüsselte Mails werden nur an den eigenen Schlüssel verschlüsselt abgelegt, lokal wie im Entwürfe-Ordner (ADR 0020).
 
 ### Schlüssel und Zertifikate
 
-- **Eigene:** OpenPGP-Schlüssel erzeugen oder importieren, S/MIME-Zertifikat als PKCS#12 importieren. Private Schlüssel liegen im Schlüsselbund des Betriebssystems oder passphrasegeschützt im Datenverzeichnis.
+- **Eigene:** OpenPGP-Schlüssel erzeugen oder importieren, S/MIME-Zertifikat als PKCS#12 importieren. Private Schlüssel liegen passphrasegeschützt im Datenverzeichnis; die Passphrase liegt im Schlüsselbund des Betriebssystems oder wird – ohne Schlüsselbund – abgefragt (ADR 0020).
 - **Fremde:** aus signierten Mails übernehmen, Autocrypt-Header auswerten, beim Verfassen per Web Key Directory (WKD) nachschlagen, manuell importieren.
 - **Vertrauen:** OpenPGP nach „Trust on first use“ mit Fingerprint-Vergleich; S/MIME-Ketten gegen den Trust-Store des Systems.
 - Eine eigene Einstellungsseite *Schlüssel & Zertifikate* zeigt alles an einer Stelle.
