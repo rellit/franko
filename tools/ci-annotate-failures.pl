@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 # Macht aus der Ausgabe von `cargo test` GitHub-Annotationen (höchstens 9): je Fehlschlag der
 # Abschnitt „---- <test> stdout ----“, ein Panic außerhalb davon oder eine `error:`-Zeile von
-# Cargo, jeweils mit den folgenden Zeilen. Aufruf: perl tools/ci-annotate-failures.pl test.log
+# Cargo, jeweils mit den folgenden 40 Zeilen (genug für die Ausgabe eines Werkzeugs wie gpg). Aufruf: perl tools/ci-annotate-failures.pl test.log
 use strict;
 use warnings;
 
@@ -12,7 +12,7 @@ while (my $line = <>) {
     $line =~ s/\r//g;
     if ($line =~ /^---- .* ----$|^error(\[\w+\])?:/ || ($line =~ /panicked at/ && $left <= 0)) {
         push @blocks, '';
-        $left = 14;
+        $left = 40;
     }
     if ($left > 0) {
         $blocks[-1] .= $line;

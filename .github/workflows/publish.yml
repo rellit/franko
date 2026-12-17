@@ -1,0 +1,62 @@
+name: Publish
+
+# Gibt ein veröffentlichtes Release an die Paketquellen weiter: das AUR-Paket franko-bin
+# (packaging/aur) und einen Pull Request an microsoft/winget-pkgs (packaging/winget). Jedes ist
+# aus, bis seine Repository-Variable gesetzt ist: AUR_PUBLISH = true bzw. WINGET_PUBLISH = true.
+# Vorabversionen (Tag mit Bindestrich) gehen nirgends hin.
+#
+# release.yml ruft diesen Workflow nach dem Release auf. Von Hand gestartet (Actions → Publish →
+# Run workflow) veröffentlicht er einen vorhandenen Release-Tag erneut, mit den Paketdateien des
+# gewählten Branches – etwa nachdem die Secrets eingerichtet sind oder ein PKGBUILD repariert
+# wurde. Wie bei Strax; Einrichtung: docs/plan/RELEASE.md.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag eines veröffentlichten Releases, z. B. v1.0.0"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  aur:
+    name: AUR (franko-bin)
+    if: vars.AUR_PUBLISH == 'true' && !contains(inputs.tag, '-')
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bauen, prüfen und ins AUR pushen
+        shell: bash
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_USERNAME: ${{ secrets.AUR_USERNAME }}
+          AUR_EMAIL: ${{ secrets.AUR_EMAIL }}
+        run: packaging/aur/publish.sh franko-bin "${TAG#v}"
+
+  winget:
+    name: winget (rellit.Franko)
+    if: vars.WINGET_PUBLISH == 'true' && !contains(inputs.tag, '-')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Manifeste füllen und Pull Request öffnen
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          version=${TAG#v}
+          curl -fsSL -o SHA256SUMS \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/SHA256SUMS"
+          packaging/fill-manifests.sh "$version" SHA256SUMS out
+          packaging/winget/submit.sh "$version" "out/winget/manifests/r/rellit/Franko/$version"

@@ -453,7 +453,7 @@ Die Lizenzangaben sind Stand der Recherche; maßgeblich ist der automatische Che
 
 ### Plattformen und Auslieferung
 
-Windows, Linux und macOS aus einem Code-Stand, gebaut in GitHub Actions. Auslieferung wie bei Strax: winget, AUR und AppImage; für macOS vorerst ein unsigniertes `.dmg`. macOS warnt beim ersten Start; Signatur und Notarisierung folgen später mit einem Apple-Developer-Account.
+Windows, Linux und macOS aus einem Code-Stand, gebaut in GitHub Actions. Auslieferung wie bei Strax: winget, AUR und AppImage; für macOS vorerst ein unsigniertes `.dmg`. macOS warnt beim ersten Start; Signatur und Notarisierung folgen später mit einem Apple-Developer-Account. Werkzeuge, Dateinamen und Kennungen: [ADR 0019](../adr/0019-pakete-und-release.md); Ablauf eines Releases: [`docs/plan/RELEASE.md`](../plan/RELEASE.md); gemessene Zielwerte: [`docs/plan/LEISTUNG.md`](../plan/LEISTUNG.md).
 
 ### Zielwerte (Vorschlag)
 
@@ -476,7 +476,7 @@ Das Projekt steht unter MIT. Erlaubt sind nur Abhängigkeiten mit permissiven Li
 | OFL-1.1 | Erlaubt, nur für Schriften | Schrift darf gebündelt werden, bleibt selbst OFL |
 | CC0-1.0 | Einzelfreigabe | Gemeinfreiheits-Widmung ohne Pflichten; zugelassen nur für `hexf-parse` (über Iced → wgpu → naga), ADR 0004 |
 | MPL-2.0 | Einzelfreigabe | Datei-Copyleft: Quellen geänderter MPL-Dateien müssen offen bleiben; freigegeben für die Stylo-Familie in Blitz (ADR 0002), offen für spellbook (Rechtschreibprüfung unter Linux) |
-| LGPL, GPL, AGPL, SSPL, proprietär | Verboten | Nicht MIT-kompatibel bzw. Pflichten beim Verlinken; betrifft z. B. Sequoia (OpenPGP). Rechtschreib-Wörterbücher liefert Franko deshalb nicht mit, sondern nutzt die des Systems |
+| LGPL, GPL, AGPL, SSPL, proprietär | Verboten | Nicht MIT-kompatibel bzw. Pflichten beim Verlinken; betrifft z. B. Sequoia (OpenPGP). Rechtschreib-Wörterbücher liefert Franko deshalb nicht mit, sondern nutzt die des Systems. Einzige Ausnahme: die AppImage-Laufzeit (eigenes Programm im Kopf der AppImage, darin libfuse unter LGPL-2.1), freigegeben am 17.12.2026 ([ADR 0019](../adr/0019-pakete-und-release.md)) |
 
 ### Durchsetzung im Build
 

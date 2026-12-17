@@ -1,0 +1,18 @@
+# Starter für Franko unter Linux (AppImage, tar.gz, AUR). Icon aus packaging/icons/hicolor.
+# Bewusst ohne MimeType=x-scheme-handler/mailto: Ob Franko sich als Programm für mailto:-Links
+# anbietet, ist noch nicht entschieden (docs/plan/meilensteine/M15-release.md, Offene Punkte).
+[Desktop Entry]
+Type=Application
+Name=Franko
+GenericName=Mail Client
+GenericName[de]=E-Mail-Programm
+Comment=Lean, fast IMAP mail client
+Comment[de]=Schlanker, schneller IMAP-Mailclient
+Exec=franko
+Icon=franko
+Terminal=false
+Categories=Network;Email;
+Keywords=mail;email;e-mail;imap;smtp;
+Keywords[de]=Mail;E-Mail;IMAP;SMTP;Post;
+StartupNotify=true
+StartupWMClass=franko

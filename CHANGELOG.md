@@ -1,0 +1,106 @@
+# Changelog
+
+Alle nennenswerten Änderungen an Franko stehen in dieser Datei. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
+
+Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMAP.md)). Meilensteine werden nur lokal gebaut und nicht veröffentlicht; ihre Stände stehen deshalb unter „Unreleased“. Zum Release wird „Unreleased“ zu `## [1.0.0] - JJJJ-MM-TT`; der Release-Workflow nimmt diesen Abschnitt als Text des GitHub-Releases (`docs/plan/RELEASE.md`). Einträge bitte einzeilig halten: GitHub zeigt jeden Zeilenumbruch im Release-Text an.
+
+## [Unreleased]
+
+### In Arbeit
+
+- **M15 Release 1.0** (in Arbeit): Probelauf des Release-Workflows, Prüfung auf frischen Systemen, Markenrecherche, Durchsicht der Anwenderhilfe mit Screenreader-/Tastatur-Durchgang.
+
+### Hinzugefügt
+
+#### M15 Release 1.0 (17.12.2026)
+
+- Release-Workflow für Tags `v*`: Windows x64 und ARM64 (MSI und ZIP), Linux x86_64 und aarch64 (AppImage und tar.gz), macOS Universal (`.dmg`, unsigniert), `SHA256SUMS` über alle Dateien.
+- Paketdateien unter `packaging/`: Linux-Starter und AppStream-Metainfo, AUR-Paket `franko-bin`, winget-Manifeste für `rellit.Franko`, Programmsymbole für alle Systeme (`cargo xtask icons`).
+- Installationsanleitung mit den echten Paketnamen; Leistungsmessung in `docs/plan/LEISTUNG.md`.
+- **Nach Updates suchen** (Einstellungen → Allgemein): Hinweis in der Statusleiste, wenn eine neue Version erschienen ist; Franko lädt nichts selbst herunter.
+- Programmsymbol in `franko.exe` und in allen Fenstern, Wayland-App-ID `franko`; Windows-Benachrichtigungen erscheinen als „Franko“.
+
+#### M12 S/MIME & OpenPGP (17.12.2026)
+
+- Signaturen prüfen mit Siegel im Mailkopf (gültig, unbekannt/neu, ungültig), Details mit Fingerabdruck bzw. Zertifikat; manipulierte Mails zeigen den Inhalt mit Warnung.
+- Verschlüsselte Mails lesen (PGP/MIME, Inline-PGP, S/MIME); der Klartext bleibt im Arbeitsspeicher, nie in Cache, Suche oder Protokoll.
+- **Signieren** und **Verschlüsseln** im Verfassen-Fenster, Verfahren und Standard je Identität; fehlende Empfängerschlüssel am Chip markiert, Suche per Web Key Directory, **Nur signieren**; nie ein stiller Versand im Klartext.
+- Einstellungsseite **Schlüssel & Zertifikate**: OpenPGP-Schlüssel erzeugen, Schlüssel und PKCS#12 importieren, exportieren und sichern, Vertrauen (Fingerabdruck überprüft, Zertifikat vertrauen), Autocrypt.
+- Entwürfe vertraulicher Mails liegen lokal und auf dem Server nur verschlüsselt.
+
+#### M13 Einrichten-Komfort (17.12.2026)
+
+- Kontoeinrichtung findet die Server selbst (Autoconfig des Anbieters, Thunderbird-Datenbank, DNS-SRV, MX, Vermutung) und zeigt, woher der Vorschlag stammt.
+- Anmeldung per OAuth2 im System-Browser (PKCE), Tokens im Schlüsselbund; Client-Zertifikate (PKCS#12, PEM).
+- **Server ändern …** und **Konto entfernen** auf der Kontoseite.
+
+#### M14 Desktop & Einstellungen (17.12.2026)
+
+- Layout-Varianten: Ordnerleiste links, rechts oder ausgeblendet; Liste und Vorschau nebeneinander, untereinander oder nur Liste; ein- oder zweizeilige Listenzeilen; Dichte; ziehbare Breiten.
+- Symbol im Infobereich mit Zahl der ungelesenen Mails, Schließen optional in den Infobereich.
+- Benachrichtigungen für neue Mails, je Konto abschaltbar; Klick öffnet die Mail.
+- Einstellungsfenster vollständig, darunter **Allgemein** und **Erweitert** (Cache leeren, Protokoll, Speicherorte).
+- Dialog **Über Franko** mit Version, Commit, Diagnose und durchsuchbarer Lizenzliste; Hilfe-Menü und F1 öffnen die passende Seite der Anwenderhilfe.
+
+#### M11 Signaturen & Rechtschreibung (17.12.2026)
+
+- Identitäten je Konto mit eigenen Signaturen.
+- Rechtschreibprüfung mit den Wörterbüchern des Systems unter Windows, macOS und Linux; Benutzerwörterbuch in den Einstellungen.
+
+#### Oberfläche und Fenster (16.12.2026)
+
+- Oberfläche auf Deutsch und Englisch, Sprache wie das System oder fest gewählt (ADR 0013).
+- Eigene Fensterleiste oder die des Systems (ADR 0014), Statusleiste, Kontofarben.
+- Kleines Adressbuch (vCard) für Namen und Adressen, unter Linux zusätzlich die Adressbücher des Systems (ADR 0015).
+- Anwenderhilfe auf Englisch mit Sprachumschalter.
+
+#### M10 Versand & Verfassen (16.12.2026)
+
+- Schreiben, Antworten, Allen antworten, Weiterleiten; Text oder Markdown, versendet als Text und HTML.
+- Adress-Chips mit Vervollständigung, Anhänge, Prüfungen vor dem Senden.
+- Entwürfe automatisch gesichert, Postausgang mit eigenem SMTP-Client (ADR 0010), Kopie in Gesendet.
+
+#### M09 Suche (16.12.2026)
+
+- Volltextsuche im lokalen Cache (SQLite FTS5) und am Server, Suchfeld mit Bereich und Filter-Chips.
+
+#### M08 Aktionen (16.12.2026)
+
+- Verschieben, Kopieren, Löschen, Spam und Kein Spam; eigene Verschiebe-Knöpfe mit Symbol und Ziel in der Aktionsleiste; Ordneraktionen.
+- Drag & Drop, Mehrfachauswahl, Tastenkürzel; Rückgängig statt Bestätigungsdialog.
+
+#### M07 Sonderordner-Rollen (16.12.2026)
+
+- Rollen (Gesendet, Entwürfe, Papierkorb, Archiv, Spam) mit mehreren Quellordnern und einem Standardordner, gemeinsamer Posteingang, Einstellungsseite **Sonderordner**.
+
+#### M06 Threads (16.12.2026)
+
+- Konversationen in Liste und Vorschau.
+
+#### M05 HTML & externe Inhalte (16.12.2026)
+
+- HTML-Mails bereinigt und ohne JavaScript dargestellt (Blitz, ADR 0002).
+- Externe Bilder nur nach Freigabe, geladen ohne Cookies und Referrer.
+
+#### M04 Lesen (16.12.2026)
+
+- Ordnerbaum, virtualisierte Liste (flüssig mit 100.000 Mails), Sortieren und Filtern.
+- Vorschau für Text-Mails, Anhänge, Quelltext, Mail im eigenen Fenster, Einstellungen → **Lesen**.
+
+#### M03 Sync & Cache (15.12.2026)
+
+- SQLite-Cache und Sync-Engine je Konto (ADR 0011), Push per IDLE, Ungelesen-Zähler, Start ohne Netz aus dem Cache.
+
+#### M02 Konten & Verbindung (15.12.2026)
+
+- Assistent **Konto hinzufügen** mit Verbindungstest für IMAP und SMTP: TLS, STARTTLS, SASL PLAIN, LOGIN und SCRAM.
+- Zertifikatsdialog mit Pinning, Passwörter im Schlüsselbund des Systems.
+
+#### M01 Spikes (15.12.2026)
+
+- Architekturentscheidungen zu HTML-Engine, IMAP-Schicht, Liste, Drag & Drop, Editor, Rechtschreibung und Kryptografie (ADR 0002 bis 0009).
+
+#### M00 Fundament (15.12.2026)
+
+- Workspace mit Rust und Iced, Hauptfenster mit drei Bereichen, Theme aus Design-Tokens (hell und dunkel).
+- CI auf Windows, Linux und macOS; Lizenzprüfung mit `cargo deny` und Lizenzliste mit `cargo about`; Anwenderhilfe auf GitHub Pages.

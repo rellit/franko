@@ -132,6 +132,11 @@ impl Tray {
 /// Kantenlänge des gezeichneten Symbols; das System skaliert.
 pub const ICON_SIZE: u32 = 64;
 
+/// Kennung der App beim Desktop: Wayland-App-ID, `StartupWMClass` und Name der
+/// `.desktop`-Datei (`packaging/linux/franko.desktop`), Hinweis `desktop-entry` in
+/// Benachrichtigungen.
+pub const APP_ID: &str = "franko";
+
 /// Benachrichtigung zeigen. `open`: Klick öffnet diese Mail (wo das System Klicks meldet).
 pub fn notify(title: String, body: String, open: Option<i64>, open_label: String) {
     platform::notify(title, body, open, open_label);

@@ -31,6 +31,7 @@ pub struct Context<'a> {
 
 /// Beschriftungen (auch für Tests).
 pub const CLOSE_TO_TRAY: &str = "Beim Schließen in den Infobereich minimieren";
+pub const CHECK_UPDATES: &str = "Nach Updates suchen";
 pub const NOTIFY: &str = "Bei neuen Mails im Posteingang benachrichtigen";
 pub const CHECK_SUBJECT: &str = "Auf leeren Betreff hinweisen";
 pub const CHECK_ATTACHMENT: &str = "Auf vergessenen Anhang hinweisen";
@@ -164,10 +165,31 @@ pub fn general<'a>(ui: Ui<'a>, settings: &'a Settings, ctx: Context<'a>) -> Colu
             ui.p.warning_text,
         ));
     }
+    let updates_on = settings.general.check_updates;
+    let updates = column![
+        heading(ui, "UPDATES"),
+        check(
+            ui,
+            tr(CHECK_UPDATES),
+            updates_on,
+            sys(SystemMsg::CheckUpdates(!updates_on))
+        ),
+        hint(
+            ui,
+            tr(
+                "Beim Start fragt Franko bei GitHub nach, ob eine neue Version erschienen ist, und \
+                zeigt dann einen Hinweis in der Statusleiste. Franko lädt nichts herunter und \
+                installiert nichts selbst."
+            )
+        ),
+    ]
+    .spacing(ui.gap(2));
     column![
         ui.text(tr("Allgemein"), scale.preview_subject, ui.p.text),
-        tray
+        tray,
+        updates
     ]
+    .spacing(ui.gap(5))
 }
 
 /// Ergänzungen der Kontoseite: Benachrichtigungen, Synchronisation, externe Inhalte.

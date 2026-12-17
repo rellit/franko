@@ -25,6 +25,7 @@ pub mod sync;
 pub mod system_contacts;
 pub mod theme;
 pub mod ui;
+pub mod updates;
 pub mod wizard;
 
 use std::time::Instant;
@@ -85,7 +86,7 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
 
     iced::daemon(
         move || match app::Franko::new(config.clone()) {
-            Ok(state) => state.boot(),
+            Ok(state) => state.with_update_check(true).boot(),
             // Oben bereits geprüft; derselbe Aufruf kann hier nicht scheitern.
             Err(e) => unreachable!("Theme-Prüfung vor dem Start: {e}"),
         },

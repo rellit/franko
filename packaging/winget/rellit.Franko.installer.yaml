@@ -1,0 +1,25 @@
+# Vorlage: Installer-Manifest für winget. packaging/fill-manifests.sh ersetzt @VERSION@, @DATE@
+# und die Prüfsummen der MSI-Dateien aus SHA256SUMS des Releases.
+# Das MSI (packaging/windows/franko.wxs) installiert für alle Benutzer und ersetzt ältere
+# Versionen über den festen UpgradeCode; still mit msiexec /qn.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: rellit.Franko
+PackageVersion: "@VERSION@"
+InstallerType: wix
+Scope: machine
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: "@DATE@"
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/rellit/franko/releases/download/v@VERSION@/franko-@VERSION@-windows-x86_64.msi
+    InstallerSha256: "@SHA256_WINDOWS_X86_64_MSI@"
+  - Architecture: arm64
+    InstallerUrl: https://github.com/rellit/franko/releases/download/v@VERSION@/franko-@VERSION@-windows-aarch64.msi
+    InstallerSha256: "@SHA256_WINDOWS_AARCH64_MSI@"
+ManifestType: installer
+ManifestVersion: 1.28.0

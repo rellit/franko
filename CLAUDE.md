@@ -15,6 +15,7 @@ Franko ist ein schlanker, aber vollständiger **IMAP-Mailclient** für Windows, 
 | Architekturentscheidungen | `docs/adr/` | Jede neue Grundsatzentscheidung als ADR |
 | Anwenderhilfe (GitHub Pages) | `site/src/content/docs/` (Deutsch), `…/docs/en/` (Englisch) | Muss zum Verhalten der App passen |
 | Lizenz-Policy | `deny.toml`, `about.toml`, Abschnitt „Lizenzen“ im Konzept | Harte Regel |
+| Release und Pakete | `docs/plan/RELEASE.md`, `packaging/`, `.github/workflows/release.yml`, ADR 0019 | Ablauf und Werkzeuge |
 
 Bei Widersprüchen gilt: Entscheidungstabelle im Konzept > Konzepttext > Meilenstein-Datei > Mockup. Unklar oder nicht geregelt → nachfragen bzw. ADR-Entwurf mit Optionen vorlegen, nicht still entscheiden.
 
@@ -29,7 +30,7 @@ Bei Widersprüchen gilt: Entscheidungstabelle im Konzept > Konzepttext > Meilens
 
 ## Harte Regeln
 
-- **Lizenzen:** nur MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, 0BSD, Unicode-3.0, CDLA-Permissive-2.0 (und OFL-1.1 nur für Schriften). **Verboten:** GPL, LGPL, AGPL, SSPL, proprietär – also z. B. kein `sequoia-openpgp`, kein gebündeltes Hunspell/Enchant, keine mitgelieferten Rechtschreib-Wörterbücher. **MPL-2.0 nur nach Freigabe** (freigegeben für die Stylo-Familie in Blitz, ADR 0002; offen für `spellbook`). `cargo deny check` muss grün sein; neue Abhängigkeiten im PR begründen.
+- **Lizenzen:** nur MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, 0BSD, Unicode-3.0, CDLA-Permissive-2.0 (und OFL-1.1 nur für Schriften). **Verboten:** GPL, LGPL, AGPL, SSPL, proprietär – also z. B. kein `sequoia-openpgp`, kein gebündeltes Hunspell/Enchant, keine mitgelieferten Rechtschreib-Wörterbücher. **MPL-2.0 nur nach Freigabe** (freigegeben für die Stylo-Familie in Blitz, ADR 0002; offen für `spellbook`). Ausnahme LGPL nur für die AppImage-Laufzeit (libfuse im Kopf der AppImage, ADR 0019), nie für Crates. `cargo deny check` muss grün sein; neue Abhängigkeiten im PR begründen.
 - **UI liest nur aus dem Cache.** Kein Netzwerkzugriff aus dem UI-Thread; alles Netz läuft über die Sync-Engine bzw. klar abgegrenzte Dienste (Autodiscovery, Abruf externer Inhalte).
 - **Geheimnisse** (Passwörter, Tokens, private Schlüssel) nur im Schlüsselbund des Systems oder passphrasegeschützt; nie im Klartext, nie im Log.
 - **Entschlüsselte Inhalte** nie in Cache oder Volltextindex schreiben.
@@ -86,6 +87,7 @@ cargo test --workspace                      # Unit- und Headless-UI-Tests
 cargo test --workspace -- --ignored         # Integrationstests (Docker-Testumgebung, siehe TESTSTRATEGIE)
 cargo deny check                            # Lizenzen, Advisories, Quellen
 cargo xtask licenses                        # deny (Lizenzen) + cargo about → target/licenses.html
+cargo xtask icons                           # Programmsymbole packaging/icons/ aus docs/design/logo.svg
 cargo run -p franko-app                     # Binary heißt `franko`
 
 cd site && npm ci && npm run dev            # Anwenderhilfe lokal

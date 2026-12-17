@@ -10,7 +10,7 @@ Die Einstellungen öffnest du mit **Strg+,** (macOS: **Cmd+,**). Änderungen gel
 ## Allgemein
 
 - **Beim Schließen in den Infobereich minimieren** – Franko läuft weiter, meldet neue Mails und zeigt die Zahl der ungelesenen Mails im gemeinsamen Posteingang auf seinem Symbol. Ein Klick auf das Symbol holt das Fenster zurück, das Menü des Symbols hat **Franko öffnen** und **Beenden**. Gibt es auf deinem System keinen Infobereich (manche Linux-Desktops), steht das unter der Einstellung, und Schließen beendet Franko wie gewohnt.
-- **Nach Updates suchen** – Hinweis beim Start, wenn eine neue Version erschienen ist.
+- **Nach Updates suchen** (Abschnitt **UPDATES**) – beim Start fragt Franko bei GitHub nach der neuesten Version. Ist eine neuere erschienen, steht rechts in der Statusleiste „Franko … ist erschienen“; ein Klick öffnet die Release-Seite im Browser, das ✕ blendet den Hinweis aus. Franko lädt nichts herunter und installiert nichts selbst.
 
 ## Darstellung
 

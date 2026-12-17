@@ -25,6 +25,8 @@ const NEW_MAIL_LIMIT: usize = 100;
 #[derive(Debug, Clone)]
 pub enum SystemMsg {
     CloseToTray(bool),
+    /// Beim Start nach neuen Versionen fragen (M15).
+    CheckUpdates(bool),
     Notify(AccountId, bool),
     Prefetch(AccountId, u32),
     PollInterval(AccountId, u32),
@@ -78,6 +80,14 @@ impl Franko {
         match msg {
             SystemMsg::CloseToTray(on) => {
                 self.settings.general.close_to_tray = on;
+                self.save_settings();
+                Task::none()
+            }
+            SystemMsg::CheckUpdates(on) => {
+                self.settings.general.check_updates = on;
+                if !on {
+                    self.update = None;
+                }
                 self.save_settings();
                 Task::none()
             }
@@ -455,7 +465,7 @@ impl Franko {
     // --------------------------------------------------------------------------------------------
     // Infobereich
 
-    fn icon_colors(&self) -> IconColors {
+    pub(crate) fn icon_colors(&self) -> IconColors {
         let p = &self.palettes.light;
         IconColors {
             accent: p.accent,

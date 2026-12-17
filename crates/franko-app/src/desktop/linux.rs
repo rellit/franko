@@ -41,7 +41,7 @@ impl Item {
 
     #[zbus(property)]
     fn id(&self) -> String {
-        "franko".to_owned()
+        super::APP_ID.to_owned()
     }
 
     #[zbus(property)]
@@ -382,6 +382,8 @@ fn start_notifier() -> zbus::Result<mpsc::Sender<Request>> {
                 };
                 let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
                 hints.insert("category", Value::from("email.arrived"));
+                // Damit der Desktop Symbol und Einstellungen aus `franko.desktop` nimmt.
+                hints.insert("desktop-entry", Value::from(super::APP_ID));
                 let reply = conn.call_method(
                     Some(NOTIFY_DEST),
                     NOTIFY_PATH,

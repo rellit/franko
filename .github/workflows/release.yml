@@ -1,109 +1,318 @@
 name: Release
 
-# Veröffentlichte Versionen: Ein Tag `v<version>` baut Franko im Release-Profil für Linux,
-# Windows und macOS und hängt die Archive an ein GitHub-Release gleichen Namens. Versionen mit
-# Bindestrich (`v1.0.0-rc.1`) sind Vorabversionen. macOS-Builds sind unsigniert (Konzept).
-# Meilensteine bekommen kein GitHub-Release; sie werden lokal gebaut (`cargo xtask release`).
+# Veröffentlichte Versionen: Ein Tag `v<version>` baut Franko im Release-Profil und hängt die
+# Pakete an ein GitHub-Release gleichen Namens:
+#
+#   Windows  MSI und portables ZIP, x86_64 und aarch64 (aarch64 quer gebaut auf x64)
+#   Linux    AppImage und tar.gz, x86_64 und aarch64 (Ubuntu 22.04, läuft ab glibc 2.35)
+#   macOS    Disk-Image mit Franko.app, Universal (Apple Silicon und Intel), unsigniert
+#   SHA256SUMS über alle Dateien
+#
+# Der Tag muss zur Version in Cargo.toml passen. Versionen mit Bindestrich (`v1.0.0-rc.1`) sind
+# Vorabversionen. Meilensteine bekommen kein GitHub-Release; sie werden lokal gebaut
+# (`cargo xtask release`).
+#
+# Von Hand gestartet (Actions → Release → Run workflow) und bei jedem Push auf main, der
+# packaging/ oder die Release-Workflows ändert, ist der Lauf ein Probelauf: Pakete, SHA256SUMS
+# und die gefüllten Manifeste für AUR und winget liegen nur als Artefakte am Lauf. Mit Tag und
+# „publish“ entsteht das Release für einen vorhandenen Tag nachträglich. Nach dem Release gibt
+# publish.yml es ans AUR und an winget weiter (soweit eingerichtet).
+# Ablauf, Werkzeuge und Lizenzen: docs/plan/RELEASE.md.
 #
 #   git tag v1.0.0 && git push origin v1.0.0
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths:
+      - "packaging/**"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/publish.yml"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Vorhandener Tag, z. B. v1.0.0"
-        required: true
+        description: "Vorhandener Tag, z. B. v1.0.0 (leer: Probelauf mit dem gewählten Branch)"
+        required: false
+        default: ""
+      publish:
+        description: "GitHub-Release für den Tag anlegen (sonst nur Artefakte)"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  # Tag des Releases: beim Push eines Tags der Tag selbst, von Hand der eingegebene; leer beim
+  # Probelauf (von Hand ohne Tag oder Push auf main).
+  TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.event_name == 'push' && github.ref_name || inputs.tag }}
 
 jobs:
-  build:
-    name: ${{ matrix.name }}
+  prepare:
+    name: Version, Lizenzen, Release-Text
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build_tag: ${{ steps.version.outputs.build_tag }}
+      publish: ${{ steps.version.outputs.publish }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Version aus Tag und Cargo.toml
+        id: version
+        env:
+          PUBLISH: ${{ startsWith(github.ref, 'refs/tags/') && github.event_name == 'push' || inputs.publish == true }}
+        run: |
+          cargo_version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "franko-app") | .version')
+          if [ -n "$TAG" ]; then
+            if [ "$TAG" != "v$cargo_version" ]; then
+              echo "::error::Tag $TAG passt nicht zur Version $cargo_version in Cargo.toml"
+              exit 1
+            fi
+            build_tag=$TAG
+          else
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::Für ein Release braucht es einen Tag"
+              exit 1
+            fi
+            build_tag="probelauf-${GITHUB_SHA::7}"
+          fi
+          {
+            echo "version=$cargo_version"
+            echo "build_tag=$build_tag"
+            echo "publish=$PUBLISH"
+            echo "tag=$TAG"
+          } >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-about@0.9.3
+      - name: Lizenzen prüfen und Lizenzliste erzeugen
+        # Wie in ci.yml: Policy mit cargo deny, die Liste im Dialog „Über Franko“ muss zu
+        # Cargo.lock passen. Die HTML-Liste kommt als THIRD-PARTY-LICENSES.html in jedes Paket.
+        run: |
+          cargo fetch --locked
+          cargo xtask licenses --check
+          mkdir -p common
+          cp target/licenses.html common/THIRD-PARTY-LICENSES.html
+      - name: Starter und AppStream-Metainfo prüfen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils
+          desktop-file-validate packaging/linux/franko.desktop
+          appstreamcli validate --no-net packaging/linux/org.franko_mail.Franko.metainfo.xml
+      - name: Release-Text aus CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v heading="## [$VERSION]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > changes.md
+          if ! grep -q '[^[:space:]]' changes.md; then
+            echo "::warning::CHANGELOG.md hat keinen Abschnitt [$VERSION]"
+            echo "Änderungen: siehe [CHANGELOG.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/${TAG:-$GITHUB_SHA}/CHANGELOG.md)." > changes.md
+          fi
+          sed "s/@VERSION@/$VERSION/g" packaging/release-notes.md | cat changes.md - > common/release-notes.md
+          cat common/release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: common
+          path: common/
+          if-no-files-found: error
+
+  linux:
+    name: Linux (${{ matrix.arch }})
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: linux-x86_64
-            os: ubuntu-22.04
-            exe: franko
-          - name: windows-x86_64
-            os: windows-latest
-            exe: franko.exe
-          - name: macos-arm64
-            os: macos-latest
-            exe: franko
-    runs-on: ${{ matrix.os }}
+          # Ältestes unterstütztes Ubuntu: Franko braucht die glibc, mit der es gebaut wurde,
+          # oder eine neuere (hier 2.35).
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.TAG || github.ref }}
       - name: Linux-Abhängigkeiten
-        if: runner.os == 'Linux'
+        # Wie in ci.yml.
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libdbus-1-dev libfontconfig1-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release
+          key: release-${{ matrix.arch }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: common
+          path: common
       - name: Bauen
-        shell: bash
         env:
-          FRANKO_BUILD_TAG: ${{ env.TAG }}
-        run: cargo build --release -p franko-app --locked
-      - name: Packen
-        shell: bash
-        run: |
-          name="${TAG}-${{ matrix.name }}"
-          mkdir -p "dist/$name"
-          cp "target/release/${{ matrix.exe }}" "dist/$name/"
-          cp LICENSE README.md "dist/$name/"
-          cd dist
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            7z a "$name.zip" "$name" > /dev/null
-          else
-            tar czf "$name.tar.gz" "$name"
-          fi
+          FRANKO_BUILD_TAG: ${{ needs.prepare.outputs.build_tag }}
+        run: cargo build --release --locked -p franko-app
+      - name: tar.gz und AppImage
+        run: packaging/linux/package.sh target/release/franko ${{ matrix.arch }} common/THIRD-PARTY-LICENSES.html dist
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: |
-            dist/*.zip
-            dist/*.tar.gz
+          name: package-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
 
-  release:
-    needs: build
-    runs-on: ubuntu-latest
+  windows:
+    name: Windows (${{ matrix.arch }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-pc-windows-msvc
+          # Quer gebaut auf dem x64-Runner (MSVC-Werkzeuge für ARM64 sind installiert).
+          - arch: aarch64
+            target: aarch64-pc-windows-msvc
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.TAG || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
       - uses: actions/download-artifact@v4
         with:
+          name: common
+          path: common
+      - name: clang für ring (ARM64)
+        # ring übersetzt seinen Assembler für aarch64-pc-windows-msvc mit clang; LLVM liegt auf
+        # dem Runner, aber nicht sicher im PATH.
+        if: matrix.arch == 'aarch64'
+        run: echo "C:\\Program Files\\LLVM\\bin" >> "$GITHUB_PATH"
+      - name: Bauen
+        env:
+          FRANKO_BUILD_TAG: ${{ needs.prepare.outputs.build_tag }}
+        run: cargo build --release --locked -p franko-app --target ${{ matrix.target }}
+      - name: WiX Toolset
+        # Version 5 steht nur unter MS-RL und ist reines Bauwerkzeug (ohne Erweiterungen, damit
+        # nichts davon ins MSI kommt). Ab Version 6 verlangt WiX die Zustimmung zur EULA der
+        # „Open Source Maintenance Fee“ (ADR 0019).
+        run: dotnet tool install --global wix --version 5.0.2
+      - name: ZIP und MSI
+        run: packaging/windows/package.sh target/${{ matrix.target }}/release/franko.exe ${{ matrix.arch }} common/THIRD-PARTY-LICENSES.html dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS (Universal)
+    needs: prepare
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-universal
+      - uses: actions/download-artifact@v4
+        with:
+          name: common
+          path: common
+      - name: Bauen (Apple Silicon und Intel)
+        env:
+          FRANKO_BUILD_TAG: ${{ needs.prepare.outputs.build_tag }}
+        run: cargo build --release --locked -p franko-app --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Franko.app und Disk-Image
+        run: |
+          packaging/macos/package.sh \
+            target/x86_64-apple-darwin/release/franko \
+            target/aarch64-apple-darwin/release/franko \
+            common/THIRD-PARTY-LICENSES.html dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-macos-universal
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Prüfsummen und Release
+    needs: [prepare, linux, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG || github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
           path: dist
           merge-multiple: true
-      - name: Release-Text
+      - uses: actions/download-artifact@v4
+        with:
+          name: common
+          path: common
+      - name: SHA256SUMS
+        working-directory: dist
+        run: sha256sum -- * | tee SHA256SUMS
+      - name: Manifeste für AUR und winget
+        # Vorabversionen bekommen keine (das Skript schreibt dann nichts). Eingereicht wird in
+        # publish.yml; die Artefakte dienen der Kontrolle und dem Einreichen von Hand.
         run: |
-          {
-            echo "Franko **${TAG}** (Commit ${GITHUB_SHA::7})."
-            echo
-            echo "- Linux x86_64: \`${TAG}-linux-x86_64.tar.gz\` – entpacken, \`./franko\` starten."
-            echo "- Windows x86_64: \`${TAG}-windows-x86_64.zip\` – entpacken, \`franko.exe\` starten (SmartScreen: „Weitere Informationen → Trotzdem ausführen“)."
-            echo "- macOS (Apple Silicon): \`${TAG}-macos-arm64.tar.gz\` – unsigniert; nach dem Entpacken \`xattr -d com.apple.quarantine franko\`, dann \`./franko\`."
-          } > notes.md
+          mkdir -p manifests
+          packaging/fill-manifests.sh "$VERSION" dist/SHA256SUMS manifests
+          cp dist/SHA256SUMS manifests/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manifests
+          path: manifests/
+          if-no-files-found: error
       - uses: softprops/action-gh-release@v2
+        if: needs.prepare.outputs.publish == 'true'
         with:
           tag_name: ${{ env.TAG }}
-          name: ${{ env.TAG }}
-          body_path: notes.md
+          name: Franko ${{ env.VERSION }}
+          body_path: common/release-notes.md
           prerelease: ${{ contains(env.TAG, '-') }}
-          files: |
-            dist/*.zip
-            dist/*.tar.gz
+          files: dist/*
+
+  publish:
+    name: AUR und winget
+    needs: [prepare, release]
+    if: needs.prepare.outputs.publish == 'true' && !contains(needs.prepare.outputs.tag, '-')
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets: inherit

@@ -17,11 +17,11 @@
 
 ## Abnahmekriterien
 
-- [ ] Tag `v1.0.0` erzeugt alle Artefakte ohne Handarbeit.
-- [ ] Installation und Start auf frischen Systemen: Windows 11, Ubuntu LTS, Arch, Fedora, macOS (aktuell und Vorversion) – Checkliste abgehakt.
-- [ ] Alle Leistungsziele erreicht oder Abweichung begründet und als Issue erfasst.
-- [ ] Hilfe enthält keine Platzhalter mehr; Link-Check grün; jeder Menüpunkt der App ist beschrieben.
-- [ ] Keine offenen Issues mit Label `datenverlust` oder `sicherheit`.
+- [ ] Tag `v1.0.0` erzeugt alle Artefakte ohne Handarbeit. – Vorbereitet (17.12.2026): `.github/workflows/release.yml` baut Windows x64/ARM64 (MSI, ZIP), Linux x86_64/aarch64 (AppImage, tar.gz), macOS Universal (`.dmg`) und `SHA256SUMS`, füllt PKGBUILD und winget-Manifeste; Skripte unter `packaging/`, Ablauf in [`docs/plan/RELEASE.md`](../RELEASE.md), Entscheidungen in [ADR 0019](../../adr/0019-pakete-und-release.md). Lokal geprüft: tar.gz, AUR-Paket (`makepkg`), Manifeste, Starter und Metainfo. Der Workflow ist noch nie gelaufen – erst Probelauf (Actions → Release → Run workflow ohne Tag).
+- [ ] Installation und Start auf frischen Systemen: Windows 11, Ubuntu LTS, Arch, Fedora, macOS (aktuell und Vorversion) – Checkliste abgehakt. – Checkliste angelegt: [`docs/plan/checklisten/installation-m15.md`](../checklisten/installation-m15.md), noch nicht abgehakt.
+- [ ] Alle Leistungsziele erreicht oder Abweichung begründet und als Issue erfasst. – [`docs/plan/LEISTUNG.md`](../LEISTUNG.md): unter Linux erfüllt sind Start bis erstes Bild (151–162 ms, ohne Konto), Ordnerwechsel flach (32–56 ms bei 100 000 Mails) und Mail anzeigen (0,16–0,18 ms). Abweichung: Ordnerwechsel als Konversationen 307–322 ms (bekannt seit M06), Issue fehlt noch. Noch zu messen: echter Kaltstart, Start mit drei Konten, Speicher im Leerlauf, Windows und macOS.
+- [ ] Hilfe enthält keine Platzhalter mehr; Link-Check grün; jeder Menüpunkt der App ist beschrieben. – `erste-schritte/installation.md` (de/en) nennt die echten Paketnamen, `npm run build` grün; Komplett-Review steht aus.
+- [ ] Keine offenen Issues mit Label `datenverlust` oder `sicherheit`. – nicht geprüft.
 
 ## Tests
 
@@ -29,8 +29,22 @@ Gesamter Testlauf inkl. Integration und Benchmarks; manuelle Abnahme-Checkliste.
 
 ## Anwenderhilfe
 
-Komplett-Review, `erste-schritte/installation.md` mit echten Paketnamen.
+Komplett-Review, `erste-schritte/installation.md` mit echten Paketnamen (erledigt: MSI, winget `rellit.Franko`, ZIP, AUR `franko-bin`, AppImage, tar.gz, `.dmg` mit Gatekeeper-Hinweis, `SHA256SUMS`).
 
 ## Offene Punkte
 
 - Signierung (Windows Authenticode, Apple Developer ID) bewusst erst nach V1.
+- **Von Hand, Maintainer:**
+  - Markenrecherche „Franko“ in TMview (DPMA, EUIPO u. a.; Klassen 9 und 42) vor der Ankündigung.
+  - Probelauf des Release-Workflows (Actions → Release → Run workflow ohne Tag); ungeprüft sind besonders der Querbau für Windows ARM64 (ring braucht clang), das ARM64-MSI und die AppImage auf `ubuntu-22.04-arm`.
+  - Installation auf frischen Systemen nach [`checklisten/installation-m15.md`](../checklisten/installation-m15.md).
+  - Version in `Cargo.toml` auf 1.0.0, `CHANGELOG.md` „Unreleased“ → `[1.0.0]`, Release-Eintrag in der Metainfo, dann Tag `v1.0.0` setzen und pushen (`docs/plan/RELEASE.md`).
+  - AUR und winget einschalten: Secrets und Variablen nach `docs/plan/RELEASE.md` (Abschnitt „AUR und winget“) anlegen, dann *Actions → Publish → Run workflow* mit dem Release-Tag. Beim ersten winget-Pull-Request dem CLA von Microsoft zustimmen.
+  - Issue für die Abweichung „Ordnerwechsel als Konversationen“ anlegen (`LEISTUNG.md`).
+- **Entscheidungen (17.12.2026, Tim):** AppImage-Laufzeit mit libfuse (LGPL-2.1) freigegeben; Release 0.9.0 direkt auf GitHub; AUR und winget wie bei Strax automatisch (`publish.yml`, ADR 0019).
+- **Entscheidung, offen:** `mailto:`-Handler – Starter, MSI und Info.plist melden Franko bewusst nicht als Mailprogramm an (siehe auch M14, Offene Punkte).
+- **In der App – erledigt (17.12.2026):** Programmsymbol in `franko.exe` (`build.rs` schreibt `packaging/icons/franko.ico` als `.res`, ohne Build-Abhängigkeit, Weg wie bei Strax), Fenstersymbol für alle Fenster (aus `desktop::icon`), Wayland-App-ID `franko` (`desktop::APP_ID`, passend zu `franko.desktop`), Hinweis `desktop-entry` in Linux-Benachrichtigungen, AppUserModelID `rellit.Franko` am Startmenü-Eintrag des MSI und in Windows-Benachrichtigungen (nur wenn der Eintrag existiert; ZIP-Installationen behalten die Vorgabe). **Ungeprüft unter Windows** (hier kein Windows-Build möglich): Symbol in Explorer/Taskleiste, Benachrichtigungen als „Franko“ – gehört in die Installations-Checkliste. Kontakte des Systems unter macOS brauchen später `NSContactsUsageDescription` in `packaging/macos/Info.plist`.
+- **Hinweis auf neue Versionen – erledigt:** **Einstellungen → Allgemein → Nach Updates suchen** (Voreinstellung an); beim Start nach 5 s eine Abfrage `api.github.com/repos/rellit/franko/releases/latest` (`updates.rs`, `User-Agent: franko/<Version>`), nur Tags `v<x.y.z>`, keine Vorabversionen; Hinweis rechts in der Statusleiste öffnet die Release-Seite, ✕ blendet ihn aus. Tests fragen nie im Netz (`with_update_check` nur in `lib::run`). Datenschutzerklärung (Ziffer 8) und Hilfe nachgezogen. Solange das Repository privat ist oder kein Release `v*` hat, antwortet GitHub mit 404 – der Hinweis bleibt dann still.
+- **Audit (Ausschnitt, 17.12.2026):** Protokoll – alle `tracing`-Aufrufe durchgesehen: keine Inhalte, Adressen nur gekürzt, keine Passwörter/Tokens (Token-Fehler loggen nur den Servertext); `tests/crypto.rs` schneidet das Protokoll bis TRACE mit und findet keinen entschlüsselten Text. Externe Inhalte, Secrets und Lizenzliste wie in M05/M13/M14 geprüft (`cargo deny`, `cargo xtask licenses`). Barrierefreiheit/Tastatur: offen (Durchgang mit Screenreader steht aus).
+- **Flatpak:** kein Manifest angelegt (offline vendorte Crates mit `flatpak-cargo-generator`, Portale für Secret Service und Benachrichtigungen, Flathub-Prüfung) – nach 1.0.
+- **Leistung noch zu messen:** echter Kaltstart, Start mit drei Konten, Speicher im Leerlauf, Windows und macOS (`LEISTUNG.md`).

@@ -30,7 +30,7 @@ Die Anwenderhilfe in `site/` beschreibt den geplanten V1-Stand. An einigen Stell
 - [x] **Einstellungen → Lesen** (M05): **Bevorzugte Fassung** *HTML* / *Nur Text*; **Externe Inhalte** *Nie automatisch* / *Vertrauenswürdige Absender* / *Immer*; **Freigegebene Absender** mit Entfernen (`settings.toml`: `[reading] prefer`, `external`, `[reading.approved] senders`, `domains`). „Nie automatisch“ lädt für ausdrücklich freigegebene Absender trotzdem. Die Regel pro Konto (`[account] images`) wirkt schon, ihre Einstellungsseite folgt mit M14.
 - [x] Mail-Fenster mit eigener Aktionsleiste (M08): **Archivieren**, **Spam** bzw. **Kein Spam**, **Löschen**, **Gelesen umschalten**, **Markieren**; wirkt auf die Mail im Fenster, danach springt das Fenster zur nächsten Mail oder schließt sich (`erste-schritte/oberflaeche.md`, `ordnen/aktionen.md`).
 - [ ] Bild-Vorschauen in der Anhangleiste (Konzept „Bild-Thumbnails“, `lesen/mails-lesen.md` nennt sie nicht mehr).
-- [ ] Update-Hinweis beim Start, abschaltbar unter **Einstellungen → Allgemein** (M15).
+- [x] Update-Hinweis beim Start, abschaltbar unter **Einstellungen → Allgemein** (M15): **Nach Updates suchen**, Hinweis „Franko … ist erschienen“ rechts in der Statusleiste.
 
 ## Einstellungsseiten (M14)
 
@@ -38,7 +38,7 @@ Allgemein · Darstellung · Konten · Sonderordner · Aktionsleiste · Lesen · 
 
 ## Pakete und Pfade (M00, M15)
 
-- [ ] winget-ID `rellit.Franko`, AUR-Paket `franko-bin`, Dateinamen `Franko-<Version>-x86_64.AppImage`, `Franko-<Version>.dmg`.
+- [x] winget-ID `rellit.Franko`, AUR-Paket `franko-bin`. M15: Dateinamen einheitlich `franko-<Version>-<System>-<Architektur>.<Endung>` statt `Franko-<Version>-x86_64.AppImage` und `Franko-<Version>.dmg`: `…-windows-x86_64.msi`/`-aarch64.msi` (+ `.zip`), `…-linux-x86_64.AppImage`/`-aarch64` (+ `.tar.gz`), `…-macos-universal.dmg`, dazu `SHA256SUMS` (`.github/workflows/release.yml`, `erste-schritte/installation.md`).
 - [x] Datenpfade wie in `erste-schritte/installation.md` (Windows `%APPDATA%\Franko`, `%LOCALAPPDATA%\Franko`; Linux `~/.config/franko`, `~/.local/share/franko`, `~/.cache/franko`; macOS `~/Library/Application Support/Franko`, `~/Library/Caches/Franko`). M00: umgesetzt in `franko-app/src/paths.rs`; macOS-Daten (Cache-Datenbank) liegen in *Application Support*, die Hilfe ist angepasst (ADR 0004).
 - [x] Schlüsselbund-Einträge beginnen mit „franko“. M02: Dienst `franko`, Benutzer `<Konto-ID>:imap|smtp`, Bezeichnung „franko: <Konto> (IMAP)“ (`franko-secrets`).
 - [ ] Systemvoraussetzungen (Windows 10+, die zwei aktuellen macOS-Hauptversionen) nach M01 bestätigen.

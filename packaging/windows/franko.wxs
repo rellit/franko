@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Windows-Installer (MSI) von Franko für das WiX Toolset 5. Gebaut von
+  packaging/windows/package.sh, das definiert:
+
+    Version     Produktversion, nur Zahlen (1.0.0 auch für 1.0.0-rc.1)
+    StageDir    Ordner mit franko.exe, LICENSE.txt und THIRD-PARTY-LICENSES.html
+    IconFile    packaging\icons\franko.ico
+
+  Installiert für alle Benutzer nach „Program Files\Franko“ mit Eintrag im Startmenü. Franko
+  meldet sich bewusst nicht als Programm für mailto:-Links an (offene Entscheidung, siehe
+  docs/plan/meilensteine/M15-release.md) und legt nichts in den PATH.
+
+  Ohne Dialoge der WiX-Erweiterung WixUI (nur Fortschrittsanzeige von Windows Installer): Deren
+  Bilder und die Custom Action „Lizenz drucken“ stehen unter MS-RL und würden ins MSI eingebettet.
+  So enthält das MSI nur Franko selbst; WiX (MS-RL) bleibt reines Bauwerkzeug. Version 5.0.2
+  fest, weil WiX ab Version 6 die Zustimmung zur EULA der „Open Source Maintenance Fee“ verlangt
+  (ADR 0019).
+
+  Der UpgradeCode verbindet alle Versionen (x64 und arm64): Jedes neue MSI ersetzt das
+  installierte, auch über winget. Nie ändern.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package Name="Franko"
+           Manufacturer="rellit"
+           Version="$(var.Version)"
+           UpgradeCode="E52E6786-8BE1-431A-9A13-2EA31DEC2EA2"
+           Language="1033"
+           Scope="perMachine">
+    <!-- Gleiche Version ersetzen erlaubt: 1.0.0 folgt auf 1.0.0-rc.1 (gleiche Zahl). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Franko is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="franko.ico" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="franko.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://franko-mail.org/" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/rellit/franko/issues" />
+
+    <!-- Nichts zu ändern oder zu reparieren: „Apps“ bietet nur „Deinstallieren“ an. -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Franko">
+        <Component Id="Program">
+          <File Id="Program" Source="$(var.StageDir)\franko.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="License">
+          <File Source="$(var.StageDir)\LICENSE.txt" KeyPath="yes" />
+        </Component>
+        <Component Id="ThirdPartyLicenses">
+          <File Source="$(var.StageDir)\THIRD-PARTY-LICENSES.html" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Der Startmenü-Eintrag hat eine eigene Komponente: Die Prüfung (ICE43, ICE57) zählt das
+         Startmenü als Benutzerdaten, die sich keine Komponente mit dem Programm teilen dürfen
+         und einen Schlüsselpfad unter HKCU brauchen. Mit Scope="perMachine" steht der Eintrag
+         im Startmenü aller Benutzer. -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenu">
+        <Shortcut Id="StartMenu"
+                  Name="Franko"
+                  Description="Read and write email"
+                  Target="[#Program]"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="franko.ico">
+          <!-- Kennung für Benachrichtigungen: Franko meldet sich damit als „Franko“ statt
+               „Windows PowerShell“ (crates/franko-app/src/desktop/native.rs, APP_USER_MODEL_ID). -->
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="rellit.Franko" />
+        </Shortcut>
+        <RegistryValue Root="HKCU" Key="Software\Franko" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+  </Package>
+</Wix>
