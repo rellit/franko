@@ -19,7 +19,7 @@ Don't attach real emails, passwords or logs containing personal data to issues. 
 
 ## Improving the guide
 
-This user guide lives in the [`site/`](https://github.com/rellit/franko/tree/main/site) folder of the repository and is written in Markdown. At the bottom of every page, **Edit page** takes you straight to the file on GitHub. Typos, unclear passages, missing explanations — all welcome.
+This user guide lives in the [`site/`](https://github.com/rellit/franko/tree/main/site) folder of the repository and is written in Markdown. Each page is a file under `site/src/content/docs/` with the same path as its address; the English ones are under `en/`. Typos, unclear passages, missing explanations — all welcome.
 
 ## Working on the code
 
