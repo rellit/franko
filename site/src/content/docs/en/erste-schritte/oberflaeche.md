@@ -62,3 +62,7 @@ A **double-click** or **Enter** opens the selected message in its own window —
 ## Keyboard
 
 Use **Tab** to move between the folder pane, the list and the preview pane. In the list and the folder tree, you move with the arrow keys. In windows with input fields – **Settings**, **Add account**, composing – **Tab** jumps to the next field and **Shift+Tab** to the previous one; after the last field it starts again at the first. All shortcuts are listed under [Keyboard shortcuts](../../referenz/tastenkuerzel/).
+
+## Help and “About Franko”
+
+**F1** opens the help for the window you are in – in the settings, for the current page. The **…** menu of the action bar also has **Help**, **Keyboard shortcuts** and **About Franko**. **About Franko** shows the version, commit, build date, platform and graphics; **Copy diagnostics** puts these details on the clipboard for a bug report. See also [Licenses](../../ueber/lizenzen/).

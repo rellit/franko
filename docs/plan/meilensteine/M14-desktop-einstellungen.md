@@ -18,11 +18,11 @@
 ## Abnahmekriterien
 
 - [x] Alle Layout-Kombinationen (Ordnerleiste × Liste/Vorschau) rendern korrekt (Snapshot-Tests) und bleiben nach Neustart erhalten. (`tests/layout.rs`: `every_layout_combination_places_its_areas`, `layout_survives_a_restart`, `right_folders_and_stacked_list_resize`, `column_headers_sort_move_and_toggle`)
-- [ ] Benachrichtigung erscheint für neue Mail im Posteingang eines Kontos mit eingeschalteter Benachrichtigung und sonst nicht (manuelle Prüfung je Plattform, Logik als Unit-Test).
-- [ ] „Diagnose kopieren“ legt Version, Commit, Plattform und Grafik-Backend in die Zwischenablage.
-- [ ] About-Dialog listet jede Laufzeit-Abhängigkeit mit Lizenz; Abgleich gegen `cargo about` im Test.
-- [ ] Jede Einstellung hat eine Hilfe-Seite oder einen Abschnitt; F1 im Einstellungsfenster öffnet die passende Seite (Test der Zuordnungstabelle: jede Seite existiert im `site`-Build).
-- [ ] Alle Funktionen der Hauptansicht sind ohne Maus erreichbar (manuelle Checkliste).
+- [x] Benachrichtigung erscheint für neue Mail im Posteingang eines Kontos mit eingeschalteter Benachrichtigung und sonst nicht (manuelle Prüfung je Plattform, Logik als Unit-Test). (Logik: `franko-core/src/notify.rs`, 6 Unit-Tests; Ablauf gegen den Mock-Server: `tests/desktop.rs` `new_mail_in_the_inbox_notifies_once`. Die manuelle Prüfung je Plattform steht aus, siehe Offene Punkte.)
+- [x] „Diagnose kopieren“ legt Version, Commit, Plattform und Grafik-Backend in die Zwischenablage. (`about::diagnostics`, Test `build_info_is_there`; Commit und Build-Datum aus `build.rs`, Grafik aus `iced::system::information`.)
+- [x] About-Dialog listet jede Laufzeit-Abhängigkeit mit Lizenz; Abgleich gegen `cargo about` im Test. (Eingebettete Liste `assets/licenses.json` aus `cargo xtask licenses`; CI prüft mit `cargo xtask licenses --check`, dass sie zu `Cargo.lock` passt; Tests `every_component_has_a_license_and_its_text`, `list_matches_the_lockfile`.)
+- [x] Jede Einstellung hat eine Hilfe-Seite oder einen Abschnitt; F1 im Einstellungsfenster öffnet die passende Seite (Test der Zuordnungstabelle: jede Seite existiert im `site`-Build). (`src/help.rs`, Test `every_help_target_exists_in_the_site` prüft Seite und Anker auf Deutsch und Englisch.)
+- [ ] Alle Funktionen der Hauptansicht sind ohne Maus erreichbar (manuelle Checkliste). Checkliste: [`docs/plan/checklisten/tastatur-m14.md`](../checklisten/tastatur-m14.md) – alle Aktionen auf Mails, Navigation, Suche, Layout (F9), Einstellungen, Hilfe sind per Tastatur erreichbar; die Kontextmenüs (Ordner, Zeile, Mailkopf „…“, Spalten) und das Menü „…“ der Aktionsleiste noch nicht. Siehe Offene Punkte.
 
 ## Tests
 
@@ -33,5 +33,11 @@ Snapshot-Tests, Unit (Einstellungen-Schema, Migration), Link-Check Hilfe ↔ App
 `referenz/einstellungen.md` vollständig, `erste-schritte/oberflaeche.md` (Layouts), `ueber/lizenzen.md`.
 
 ## Offene Punkte
+
+- **Konten:** Servereinstellungen ändern, „Verbindung testen“ und „Konto entfernen“ auf der Kontoseite kommen mit M13 (Einrichten-Komfort), weil sie dieselben Formulare wie der Assistent mit OAuth2 und Client-Zertifikaten nutzen.
+- **Schlüssel & Zertifikate:** die Einstellungsseite kommt mit M12.
+- **Nach Updates suchen** (Allgemein): kommt mit M15, wenn es Releases gibt, die Franko abfragen kann.
+- **Tastatur in Menüs:** Kontextmenüs und das Menü „…“ lassen sich noch nicht per Tastatur öffnen und bedienen (Shift+F10/Menütaste, Pfeile, Enter). Die Aktionen des Zeilenmenüs haben alle ein Kürzel; ohne Tastaturweg sind: Ordnermenü (Ordner anlegen/umbenennen/löschen, „Als Konversationen anzeigen“), Spaltenmenü der einzeiligen Liste, Mailkopf-Menü (Text/HTML, Details, Kontakt hinzufügen) und im Menü „…“ die Einträge **Tastenkürzel** und **Über Franko** (Hilfe geht per F1). Vorschlag: eigener kleiner Schritt vor M15.
+- **Manuelle Prüfung je Plattform:** Infobereich und Benachrichtigungen sind auf keinem System von Hand ausprobiert; Windows/macOS (`desktop/native.rs`) sind nur in CI gebaut. Zum Prüfen das lokale Release `releases/franko-M14` nehmen.
 
 - `mailto:`-Handler (Franko als Standard-Mailprogramm registrieren) steht nicht im Konzept. Vorschlag: in M14 aufnehmen, nur auf Nutzerwunsch registrieren – Entscheidung des Maintainers.
