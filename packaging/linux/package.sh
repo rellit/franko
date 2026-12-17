@@ -120,7 +120,7 @@ runtime=$(fetch "$runtime_url" "runtime-$arch")
 chmod +x "$appimagetool"
 # Ohne FUSE (Container, CI) entpackt sich das Werkzeug selbst, statt sich einzuhängen.
 # --no-appstream: Die Metainfo heißt nach der AppStream-Kennung, nicht nach dem Starter;
-# geprüft wird sie mit appstreamcli (CI-Schritt „Metainfo prüfen“).
+# geprüft wird sie mit appstreamcli im Job „prepare“ von release.yml.
 (
     cd "$work"
     ARCH=$arch APPIMAGE_EXTRACT_AND_RUN=1 "$appimagetool" --no-appstream \
