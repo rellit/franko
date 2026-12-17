@@ -1,0 +1,49 @@
+# M12: S/MIME und OpenPGP – Fehlermeldungen aus franko-crypto (crates/franko-crypto/src/error.rs)
+
+Die geschützte Nachricht ist beschädigt: {error}
+= The protected message is damaged: {error}
+
+Nicht unterstützt: {what}
+= Not supported: {what}
+
+Die Nachricht ist mit bzip2 komprimiert; das unterstützt Franko nicht
+= The message is compressed with bzip2, which Franko does not support
+
+Für diese Nachricht gibt es keinen passenden privaten Schlüssel
+= There is no matching private key for this message
+
+Der private Schlüssel ist gesperrt – bitte die Passphrase eingeben
+= The private key is locked – please enter the passphrase
+
+Die Passphrase ist falsch
+= The passphrase is wrong
+
+Die Passphrase darf nicht leer sein
+= The passphrase must not be empty
+
+Entschlüsseln fehlgeschlagen: {error}
+= Decryption failed: {error}
+
+Kein Schlüssel für {addresses}
+= No key for {addresses}
+
+Kein eigener Schlüssel zum Verschlüsseln – die Kopie in Gesendet wäre nicht lesbar
+= No own key to encrypt to – the copy in Sent would not be readable
+
+Mit diesem Schlüssel lässt sich nicht signieren
+= This key cannot sign
+
+Ungültiger Schlüssel: {error}
+= Invalid key: {error}
+
+Schlüssel nicht gefunden
+= Key not found
+
+PKCS#12-Datei nicht lesbar: {error}
+= Cannot read PKCS#12 file: {error}
+
+Schlüsselablage: {error}
+= Key store: {error}
+
+Signieren oder Verschlüsseln fehlgeschlagen: {error}
+= Signing or encryption failed: {error}

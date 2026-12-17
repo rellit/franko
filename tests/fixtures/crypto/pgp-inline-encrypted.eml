@@ -1,0 +1,17 @@
+From: Franko RSA <rsa@example.org>
+To: Franko Ed <ed@example.org>
+Subject: Inline verschlüsselt
+Date: Thu, 17 Dec 2026 10:00:00 +0100
+Message-ID: <inline-encrypted@example.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+
+-----BEGIN PGP MESSAGE-----
+
+hF4DXqJ/vSamZfsSAQdAB7PYtm63R6u71B59gTEd2hy9c1QadWI4RK8vkZSXkzcw
+AR6ubYT8jFIDTlZjmVQFOhhwxl+GVYGFckkoVqjOh4pg8l2EN9XuRQb2LyaFsWEb
+0mgB8r5WC2i2BqmV85hyz3kDQ5OSEabfjMCYpUOcNW4uqxuxNA7RTCit5/nR7LvY
+VBs9oAeXkYdGwC3TYNCQY9lHfUToLfDYNFUv92JeGqxBXH1sMj7v0JfCVXGpGzYN
+dJG+vefHE+s47Q==
+=WeaT
+-----END PGP MESSAGE-----

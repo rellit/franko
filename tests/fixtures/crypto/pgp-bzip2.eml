@@ -1,0 +1,34 @@
+From: Franko RSA <rsa@example.org>
+To: Franko Ed <ed@example.org>
+Subject: PGP/MIME verschlüsselt
+Date: Thu, 17 Dec 2026 10:00:00 +0100
+Message-ID: <pgp-bzip2@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/encrypted; protocol="application/pgp-encrypted";
+ boundary="franko-fixture-encrypted"
+
+This is an OpenPGP/MIME encrypted message (RFC 4880 and 3156)
+--franko-fixture-encrypted
+Content-Type: application/pgp-encrypted
+Content-Description: PGP/MIME version identification
+
+Version: 1
+
+--franko-fixture-encrypted
+Content-Type: application/octet-stream; name="encrypted.asc"
+Content-Description: OpenPGP encrypted message
+Content-Disposition: inline; filename="encrypted.asc"
+
+-----BEGIN PGP MESSAGE-----
+
+hF4DXqJ/vSamZfsSAQdANpL0feckm1CzRkLm5/bK6jpAAVo5qgHcUevdW2m3rFUw
+46Zq6CHGfsg11ySU8O7cSHzr9bmVOFvdbO4P1QKk084xMYezwS/hfjhbp9ojuhQp
+0sAmAYK8PYOjn5DjSdjBtpKf0hxcy8AaS/mfk+Pblwsfwzqwux82/zCNod1c6pDC
+FUIM62FzxgUI7t2kUhaBndtqyDacc6wM/B19i1XZDUR+IWcJDjEvAp4h/wbl3H9U
+BXTzZqDgbldSjcyCeJhlRo2H1XFcpIkp2XR6udOvjf7ll3VxRSxZzkgMdz4RwxDX
+A2HwpRqwBvsNKRbOlPPwNltYWw5wls1mcZkjBylqEzF1MLChESUSE+ComlbnGcSN
+INYqnJrhjknI+fQLAq2LQFvKzaYdPwtrv3GLa9tlCliz5j2lyZ7JLWQ=
+=630f
+-----END PGP MESSAGE-----
+
+--franko-fixture-encrypted--

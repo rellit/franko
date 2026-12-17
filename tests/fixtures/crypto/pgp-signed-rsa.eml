@@ -1,0 +1,38 @@
+From: Franko RSA <rsa@example.org>
+To: Alice <alice@example.org>
+Subject: PGP/MIME signiert
+Date: Thu, 17 Dec 2026 10:00:00 +0100
+Message-ID: <pgp-signed-rsa@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/signed; micalg=pgp-sha256;
+ protocol="application/pgp-signature"; boundary="franko-fixture-signed-rsa"
+
+This is an OpenPGP/MIME signed message (RFC 4880 and 3156)
+--franko-fixture-signed-rsa
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hallo Franko,
+Gr=C3=BC=C3=9Fe aus GnuPG und OpenSSL.
+
+--franko-fixture-signed-rsa
+Content-Type: application/pgp-signature; name="signature.asc"
+Content-Description: OpenPGP digital signature
+Content-Disposition: attachment; filename="signature.asc"
+
+-----BEGIN PGP SIGNATURE-----
+
+iQHEBAABCAAuFiEEljE4eyjQVFULoMw88xvi6JVwziIFAmsjsxoQHHJzYUBleGFt
+cGxlLm9yZwAKCRDzG+LolXDOItlqC/4uMjsUYg+T0m+5inQEav9M7ZMla/GTgUGv
+7Dx0VOLIzF8onzVuPDruXDkC8vv8V5dobQCO0RGe/HCme3f0mSsVkl3gPz1dZBUq
+Gl48WDT3ui3mAYaR8zJ5zriYHczjMGFJVFbAT9LqdIBtr00K0vqc12WpA9E3wBuz
+c0HTjMxY5FTD6GegePTo6UAkSXJOnE+PHnDizo8f6PLrfrhzu5Wyc8K/09Z7gDa2
+f8flh7w6zuZImjZD0AZfUizFBqIQHDcuQ1WYyTaZmI6Pm4g67o9CxRgflPq1XS9f
+1akCWiXrkkr/NsbUPYRjsq9mPy37qxNfzpVNi7yD2qtf8k0IZ8z7KRG0iGbynIsB
+xJfj4CbuwZqmmdx7eXeFZm9sOj035J1fv5Sim/LobI0qWaIZPN3tqi3QLZu5J2we
+6OATifd3x8sQWLJx3St9UtmBkpz3Hi5lzdf8XLvod4HVCngHRtDZg3Z0JEAwbZem
+WCECQYOb/iRlgSmrjBLSDxvkD2FPD88=
+=bEKM
+-----END PGP SIGNATURE-----
+
+--franko-fixture-signed-rsa--
