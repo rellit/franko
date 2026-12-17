@@ -592,6 +592,26 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Ungelesene Mails eines Ordners mit einer UID über `after`, aufsteigend, höchstens
+    /// `limit` (Benachrichtigungen, M14). Mails, die gerade weggeschoben werden, zählen nicht.
+    pub fn unseen_after(
+        &self,
+        folder: FolderId,
+        after: u32,
+        limit: usize,
+    ) -> Result<Vec<MessageSummary>> {
+        let ids: Vec<i64> = {
+            let conn = self.conn();
+            let mut q = conn.prepare_cached(
+                "SELECT id FROM messages WHERE folder = ?1 AND uid > ?2 AND seen = 0 \
+                 AND moving_to IS NULL ORDER BY uid LIMIT ?3",
+            )?;
+            let rows = q.query_map(params![folder.0, after, limit as i64], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        self.summaries(&ids)
+    }
+
     /// Zeilen zu IDs, in derselben Reihenfolge; unbekannte IDs fallen weg.
     pub fn summaries(&self, ids: &[i64]) -> Result<Vec<MessageSummary>> {
         if ids.is_empty() {
@@ -778,6 +798,21 @@ impl Store {
             )?;
             tx.execute("DELETE FROM folders WHERE account = ?1", [account.as_str()])?;
             tx.execute("DELETE FROM queue WHERE account = ?1", [account.as_str()])?;
+            Ok(bodies)
+        })?;
+        self.collect_garbage(&bodies)
+    }
+
+    /// Leert den Cache eines Kontos: Ordner, Mails, Inhalte und Index. Warteschlange,
+    /// Postausgang und lokale Entwürfe bleiben – sie sind noch nicht auf dem Server (M14).
+    pub fn clear_cache(&self, account: &AccountId) -> Result<()> {
+        let bodies = self.tx(|tx| {
+            let bodies = bodies_of(
+                tx,
+                "folder IN (SELECT id FROM folders WHERE account = ?1)",
+                [account.as_str()],
+            )?;
+            tx.execute("DELETE FROM folders WHERE account = ?1", [account.as_str()])?;
             Ok(bodies)
         })?;
         self.collect_garbage(&bodies)

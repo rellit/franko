@@ -293,6 +293,8 @@ pub struct Account {
     pub save_sent_copy: bool,
     /// Sonderordner-Rollen und Ordnerbaum (`[account.folders]`).
     pub folders: crate::roles::FolderSettings,
+    /// Benachrichtigung bei neuen Mails im Posteingang (M14).
+    pub notify: bool,
 }
 
 impl Default for Account {
@@ -308,6 +310,7 @@ impl Default for Account {
             sync: SyncScope::default(),
             save_sent_copy: true,
             folders: crate::roles::FolderSettings::default(),
+            notify: true,
         }
     }
 }

@@ -12,6 +12,7 @@ pub mod i18n;
 pub mod keys;
 pub mod layout;
 pub mod mailbox;
+pub mod notify;
 pub mod roles;
 pub mod sasl;
 pub mod secret;

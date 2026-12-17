@@ -32,15 +32,78 @@ pub enum SettingsError {
 }
 
 /// Einstellungen → Schreiben.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Writing {
     /// Senden verzögern um so viele Sekunden (0 = aus), mit Rückgängig.
     pub send_delay: u32,
+    /// Vor dem Senden auf leeren Betreff hinweisen (M14).
+    pub check_subject: bool,
+    /// Vor dem Senden auf einen erwähnten, aber fehlenden Anhang hinweisen (M14).
+    pub check_attachment: bool,
+}
+
+impl Default for Writing {
+    fn default() -> Self {
+        Self {
+            send_delay: 0,
+            check_subject: true,
+            check_attachment: true,
+        }
+    }
 }
 
 /// Wahlmöglichkeiten für „Senden verzögern“ in Sekunden.
 pub const SEND_DELAYS: [u32; 5] = [0, 5, 10, 20, 30];
+
+/// Einstellungsseite „Allgemein“ (M14).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct General {
+    /// Schließen des Hauptfensters minimiert in den Infobereich; Franko läuft weiter.
+    pub close_to_tray: bool,
+    /// Beim Start auf eine neue Version hinweisen (Abfrage der GitHub-Releases, M15).
+    pub check_updates: bool,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self {
+            close_to_tray: false,
+            check_updates: true,
+        }
+    }
+}
+
+/// Ausführlichkeit des Protokolls.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LogLevel {
+    /// Meldungen, Warnungen und Fehler.
+    #[default]
+    Normal,
+    /// Zusätzlich Einzelheiten zur Fehlersuche (ohne Inhalte, Passwörter, Tokens).
+    Verbose,
+}
+
+impl LogLevel {
+    pub const ALL: [LogLevel; 2] = [LogLevel::Normal, LogLevel::Verbose];
+
+    /// Beschriftung (deutsch, über `i18n::tr` übersetzt).
+    pub fn label(self) -> &'static str {
+        match self {
+            LogLevel::Normal => "Normal",
+            LogLevel::Verbose => "Ausführlich",
+        }
+    }
+}
+
+/// Einstellungsseite „Erweitert“ (M14).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Advanced {
+    pub log_level: LogLevel,
+}
 
 /// Alle Einstellungen von Franko.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,6 +111,10 @@ pub const SEND_DELAYS: [u32; 5] = [0, 5, 10, 20, 30];
 pub struct Settings {
     /// Version des Dateiformats, siehe [`SETTINGS_VERSION`].
     pub version: u32,
+    /// Allgemein (M14).
+    pub general: General,
+    /// Erweitert (M14).
+    pub advanced: Advanced,
     /// Darstellung.
     pub appearance: Appearance,
     /// Lesen.
@@ -75,6 +142,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             version: SETTINGS_VERSION,
+            general: General::default(),
+            advanced: Advanced::default(),
             appearance: Appearance::default(),
             reading: Reading::default(),
             shared: Shared::default(),
@@ -554,6 +623,21 @@ mod tests {
         let back = Settings::from_toml(&text).unwrap();
         assert_eq!(back, s);
         assert!(back.appearance.one_line());
+    }
+
+    #[test]
+    fn general_and_advanced_roundtrip() {
+        let old = Settings::from_toml("version = 1\n").unwrap();
+        assert!(!old.general.close_to_tray && old.general.check_updates);
+        assert_eq!(old.advanced.log_level, LogLevel::Normal);
+        let mut s = Settings::default();
+        s.general.close_to_tray = true;
+        s.general.check_updates = false;
+        s.advanced.log_level = LogLevel::Verbose;
+        let text = s.to_toml().unwrap();
+        assert!(text.contains("close-to-tray = true"), "{text}");
+        assert!(text.contains("log-level = \"verbose\""), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap(), s);
     }
 
     #[test]

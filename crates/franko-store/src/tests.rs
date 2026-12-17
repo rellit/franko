@@ -1306,3 +1306,61 @@ fn known_addresses_come_from_cached_mails() {
     );
     assert_eq!(s.known_addresses(1).unwrap().len(), 1);
 }
+
+#[test]
+fn unseen_after_lists_new_unread_mails() {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    s.sync_folder_list(&a, &[folder("INBOX")]).unwrap();
+    let f = s.folder_id(&a, "INBOX").unwrap().unwrap();
+    s.upsert_headers(
+        f,
+        &[
+            header(3, &[], 30),
+            header(4, &["\\Seen"], 40),
+            header(5, &[], 50),
+            header(6, &[], 60),
+        ],
+    )
+    .unwrap();
+    let uids = |after, limit| -> Vec<u32> {
+        s.unseen_after(f, after, limit)
+            .unwrap()
+            .iter()
+            .map(|m| m.uid)
+            .collect()
+    };
+    assert_eq!(uids(3, 10), [5, 6], "gelesene und alte zählen nicht");
+    assert_eq!(uids(0, 2), [3, 5], "aufsteigend, begrenzt");
+    assert_eq!(uids(6, 10), Vec::<u32>::new());
+}
+
+#[test]
+fn clearing_the_cache_keeps_queue_outbox_and_drafts() {
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    s.sync_folder_list(&a, &[folder("INBOX")]).unwrap();
+    let f = s.folder_id(&a, "INBOX").unwrap().unwrap();
+    s.upsert_headers(f, &[header(1, &[], 10)]).unwrap();
+    s.enqueue(
+        &a,
+        &Action::SetFlags {
+            folder: "INBOX".into(),
+            uidvalidity: 1,
+            uid: 1,
+            add: vec!["\\Seen".into()],
+            remove: Vec::new(),
+        },
+        1,
+    )
+    .unwrap();
+    s.draft_save("d1", "{}", 1).unwrap();
+    s.outbox_add(&outgoing(&a, &[], false)).unwrap();
+
+    s.clear_cache(&a).unwrap();
+    assert!(s.folders(&a).unwrap().is_empty());
+    assert!(s.folder_id(&a, "INBOX").unwrap().is_none());
+    assert_eq!(s.queued(&a).unwrap().len(), 1, "Warteschlange bleibt");
+    assert!(s.draft("d1").unwrap().is_some(), "Entwurf bleibt");
+    assert_eq!(s.outbox_list().unwrap().len(), 1, "Postausgang bleibt");
+}
