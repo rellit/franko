@@ -5,8 +5,8 @@ sidebar:
   order: 1
 ---
 
-:::caution[No version released yet]
-Franko is still in development. The packages below appear on the [releases page](https://github.com/rellit/franko/releases) with version 1.0; until then, you can [build Franko from source](#building-from-source).
+:::note[Version 0.9]
+The packages below are on the [releases page](https://github.com/rellit/franko/releases) from version 0.9 on. Franko becomes available through winget and the AUR once the packages have been accepted there; until then, use the MSI, the tar.gz or the AppImage.
 :::
 
 ## System requirements

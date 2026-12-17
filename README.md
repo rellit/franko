@@ -16,7 +16,7 @@ A lean, fast and complete IMAP mail client for Windows, Linux and macOS – writ
 
 ![Franko main window](docs/design/screens/franko-hauptfenster-hell.png)
 
-> **Status:** version 1.0 is being prepared (milestone M15; S/MIME, OpenPGP and OAuth2 are still being finished). Nothing to download yet: the release workflow builds the packages – Windows MSI (also via winget), Linux AppImage, `.tar.gz` and AUR `franko-bin`, macOS `.dmg` – as soon as `v1.0.0` is tagged. Until then, [build from source](#building). Changes: [CHANGELOG.md](CHANGELOG.md) (German).
+> **Status:** version 0.9.0 is the first release – downloads on the [releases page](https://github.com/rellit/franko/releases): Windows MSI and ZIP, Linux AppImage and `.tar.gz`, macOS `.dmg`; winget `rellit.Franko` and AUR `franko-bin` follow once accepted there. Version 1.0 follows after testing on fresh systems (milestone M15). Changes: [CHANGELOG.md](CHANGELOG.md) (German).
 
 ## Why “Franko”?
 
