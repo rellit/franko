@@ -31,10 +31,15 @@ pub enum Auth {
 
 impl Auth {
     /// Franko-Verfahren für die Kontoeinstellungen.
+    ///
+    /// OAuth2 bleibt „Automatisch“: Ohne Client-ID (Franko bringt keine mit) geht es nicht; der
+    /// Assistent sieht an [`Auth::OAuth2`], dass er die Anmeldung im Browser anbieten kann, und
+    /// stellt erst um, wenn Anmeldeseite, Token-Adresse und Client-ID eingetragen sind.
     pub fn method(self) -> AuthMethod {
         match self {
             Auth::PasswordEncrypted => AuthMethod::CramMd5,
-            _ => AuthMethod::Automatic,
+            Auth::ClientCertificate => AuthMethod::External,
+            Auth::Password | Auth::OAuth2 | Auth::None => AuthMethod::Automatic,
         }
     }
 }
@@ -233,6 +238,12 @@ mod tests {
         assert_eq!(c.imap[0].port, 143, "Standardport zu STARTTLS");
         assert_eq!(c.imap[0].username, "anna");
         assert_eq!(c.imap[0].auth, Auth::OAuth2, "erstes bekanntes Verfahren");
+        assert_eq!(
+            Auth::OAuth2.method(),
+            AuthMethod::Automatic,
+            "ohne Client-ID nicht"
+        );
+        assert_eq!(Auth::ClientCertificate.method(), AuthMethod::External);
     }
 
     #[test]

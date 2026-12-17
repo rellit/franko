@@ -254,3 +254,135 @@ async fn greeting_timeout_is_reported() {
         other => panic!("{other:?}"),
     }
 }
+
+// ------------------------------------------------------------------------------------------------
+// M13: OAuth2 und Client-Zertifikate
+
+#[tokio::test]
+async fn oauth2_uses_oauthbearer_and_falls_back_to_xoauth2() {
+    for (mechanisms, sasl_ir, expected) in [
+        (
+            vec!["OAUTHBEARER", "XOAUTH2", "PLAIN"],
+            true,
+            Mechanism::OAuthBearer,
+        ),
+        (vec!["OAUTHBEARER", "PLAIN"], false, Mechanism::OAuthBearer),
+        (vec!["XOAUTH2", "PLAIN"], true, Mechanism::XOAuth2),
+        (vec!["XOAUTH2"], false, Mechanism::XOAuth2),
+    ] {
+        let server = mock(MockConfig {
+            mechanisms: mechanisms.clone(),
+            sasl_ir,
+            oauth_token: Some("token-1".into()),
+            ..MockConfig::default()
+        })
+        .await;
+        let mut c = cfg(server.port, Security::Tls);
+        c.auth = AuthMethod::OAuth2;
+        let report = test_connection(&c, &Secret::new("token-1"))
+            .await
+            .unwrap_or_else(|e| panic!("{mechanisms:?}: {e}"));
+        assert_eq!(report.mechanism, Some(expected), "{mechanisms:?}");
+        assert_eq!(
+            auth_commands(&server),
+            vec![format!("AUTHENTICATE {}", expected.sasl_name())]
+        );
+    }
+}
+
+#[tokio::test]
+async fn rejected_oauth2_token_reports_the_server_status() {
+    for (mech, status, sasl_ir) in [
+        ("OAUTHBEARER", "invalid_token", true),
+        ("OAUTHBEARER", "invalid_token", false),
+        ("XOAUTH2", "401", true),
+    ] {
+        let server = mock(MockConfig {
+            mechanisms: vec![mech],
+            sasl_ir,
+            oauth_token: Some("neu".into()),
+            ..MockConfig::default()
+        })
+        .await;
+        let mut c = cfg(server.port, Security::Tls);
+        c.auth = AuthMethod::OAuth2;
+        match test_connection(&c, &Secret::new("abgelaufen")).await {
+            Err(ImapError::AuthRejected(text)) => {
+                assert!(
+                    text.contains(&format!("OAuth2: {status}")),
+                    "{mech}: {text}"
+                );
+            }
+            other => panic!("{mech}: {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn oauth2_needs_the_server_to_offer_it() {
+    let server = mock(MockConfig::default()).await;
+    let mut c = cfg(server.port, Security::Tls);
+    c.auth = AuthMethod::OAuth2;
+    assert!(matches!(
+        test_connection(&c, &Secret::new("t")).await,
+        Err(ImapError::NoMechanism(SelectError::OAuth2NotOffered))
+    ));
+}
+
+#[tokio::test]
+async fn external_logs_in_with_the_client_certificate() {
+    use crate::testing::ClientAuth;
+    for sasl_ir in [true, false] {
+        let server = mock(MockConfig {
+            mechanisms: vec!["EXTERNAL", "PLAIN"],
+            sasl_ir,
+            client_auth: ClientAuth::Required,
+            username: "franko-client".into(),
+            ..MockConfig::default()
+        })
+        .await;
+        let mut c = cfg(server.port, Security::Tls);
+        c.auth = AuthMethod::External;
+        c.username = "franko-client".into();
+        c.trust.client = Some(franko_net::testing::client_identity());
+        let report = test_connection(&c, &Secret::default()).await.unwrap();
+        assert_eq!(report.mechanism, Some(Mechanism::External));
+        assert_eq!(auth_commands(&server), vec!["AUTHENTICATE EXTERNAL"]);
+    }
+}
+
+#[tokio::test]
+async fn client_certificate_problems_are_named() {
+    use crate::testing::ClientAuth;
+    let server = mock(MockConfig {
+        mechanisms: vec!["EXTERNAL", "PLAIN"],
+        client_auth: ClientAuth::Required,
+        ..MockConfig::default()
+    })
+    .await;
+    // Ohne Zertifikat: der Server bricht die Verbindung mit einer TLS-Warnung ab.
+    let mut c = cfg(server.port, Security::Tls);
+    c.auth = AuthMethod::External;
+    assert!(matches!(
+        test_connection(&c, &Secret::default()).await,
+        Err(ImapError::Net(NetError::ClientCertRequired))
+    ));
+    // EXTERNAL gewählt, aber für diesen Server kein Zertifikat hinterlegt.
+    let optional = mock(MockConfig {
+        mechanisms: vec!["EXTERNAL", "PLAIN"],
+        client_auth: ClientAuth::Optional,
+        ..MockConfig::default()
+    })
+    .await;
+    let mut c = cfg(optional.port, Security::Tls);
+    c.auth = AuthMethod::External;
+    assert!(matches!(
+        test_connection(&c, &Secret::default()).await,
+        Err(ImapError::NoMechanism(SelectError::NoClientCert))
+    ));
+    // Zertifikat und Passwort zusammen: TLS mit Zertifikat, Anmeldung per Passwort.
+    let mut c = cfg(server.port, Security::Tls);
+    c.trust.client = Some(franko_net::testing::client_identity());
+    let report = test_connection(&c, &Secret::new(PW)).await.unwrap();
+    assert_eq!(report.mechanism, Some(Mechanism::Plain));
+}

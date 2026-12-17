@@ -20,3 +20,4 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0014](0014-eigene-fensterleiste.md) | Eigene Fensterleiste mit Minimieren, Maximieren, Schließen; Systemleiste wählbar | angenommen |
 | [0015](0015-kontakte.md) | Kontakte: kleines Adressbuch als vCard, Adressbücher des Systems (Linux, später macOS) | angenommen / Systemadressbücher vorgeschlagen |
 | [0016](0016-autodiscovery-oauth2.md) | Autodiscovery mit hickory-resolver und roxmltree, OAuth2 (PKCE, Loopback) ohne `oauth2`-Crate | angenommen |
+| [0017](0017-client-zertifikate-oauth2-tokens.md) | Client-Zertifikate mit `p12-keystore`, OAuth2-Tokens getrennt im Schlüsselbund, Erneuerung vor der Anmeldung | angenommen (Backend) |

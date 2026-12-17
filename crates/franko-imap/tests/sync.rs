@@ -7,7 +7,7 @@ mod common;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{Engine, PW, account, eventually, find_folder, folder, now, scope, subjects};
+use common::{Engine, PW, account, config, eventually, find_folder, folder, now, scope, subjects};
 use franko_core::account::{AuthMethod, Security, SyncScope};
 use franko_core::action::Action;
 use franko_core::secret::Secret;
@@ -1306,5 +1306,100 @@ async fn drafts_are_appended_and_replaced_by_message_id() {
     engine.handle.send(EngineCommand::QueueChanged);
     eventually(5, || store.queued(&a).unwrap().is_empty()).await;
     assert_eq!(server.subjects(drafts), ["Entwurf 2"]);
+    engine.stop().await;
+}
+
+/// Token-Quelle für die Tests: liefert `alt`, bis erneuert wird, dann `neu` – oder verlangt die
+/// Anmeldung im Browser.
+#[derive(Debug, Default)]
+struct FakeTokens {
+    calls: std::sync::Mutex<Vec<bool>>,
+    revoked: std::sync::atomic::AtomicBool,
+}
+
+impl franko_core::credentials::TokenSource for FakeTokens {
+    fn access_token(
+        &self,
+        force: bool,
+    ) -> franko_core::credentials::BoxFuture<'_, Result<Secret, franko_core::credentials::TokenError>>
+    {
+        self.calls.lock().unwrap().push(force);
+        let revoked = self.revoked.load(std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async move {
+            match (force, revoked) {
+                (_, true) => Err(franko_core::credentials::TokenError::Reauthorize(
+                    "invalid_grant".into(),
+                )),
+                (false, false) => Ok(Secret::new("alt")),
+                (true, false) => Ok(Secret::new("neu")),
+            }
+        })
+    }
+}
+
+fn oauth_engine(server: &MockServer, store: &Arc<Store>, tokens: Arc<FakeTokens>) -> Engine {
+    let mut imap = imap(server.port);
+    imap.auth = AuthMethod::OAuth2;
+    Engine::spawn_cfg(config(imap, "", store, scope(2, 3600)).with_tokens(tokens))
+}
+
+#[tokio::test]
+async fn oauth2_token_is_renewed_once_when_rejected() {
+    let server = MockServer::start(MockConfig {
+        mechanisms: vec!["OAUTHBEARER", "XOAUTH2"],
+        oauth_token: Some("neu".into()),
+        ..MockConfig::default()
+    })
+    .await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let tokens = Arc::new(FakeTokens::default());
+    let mut engine = oauth_engine(&server, &store, tokens.clone());
+    engine.synced().await;
+    assert_eq!(folder(&store, "INBOX").total, 3);
+    // Erst das gespeicherte Token, nach der Ablehnung genau eine Erneuerung.
+    assert_eq!(tokens.calls.lock().unwrap()[..2], [false, true]);
+    let auths = server
+        .commands()
+        .into_iter()
+        .filter(|c| c.starts_with("AUTHENTICATE"))
+        .count();
+    // Arbeits- und IDLE-Verbindung melden sich mit dem neuen Token an, plus der eine Fehlversuch.
+    assert_eq!(auths, 3);
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn revoked_oauth2_grant_asks_the_user() {
+    let server = MockServer::start(MockConfig {
+        mechanisms: vec!["OAUTHBEARER"],
+        oauth_token: Some("neu".into()),
+        ..MockConfig::default()
+    })
+    .await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let tokens = Arc::new(FakeTokens::default());
+    tokens
+        .revoked
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut engine = oauth_engine(&server, &store, tokens.clone());
+    let e = engine
+        .until(5, |e| matches!(e, Event::NeedsAttention(_)))
+        .await;
+    let Event::NeedsAttention(Attention::AuthRejected(text)) = e else {
+        panic!("{e:?}");
+    };
+    assert!(text.contains("invalid_grant"), "{text}");
+    // Kein Versuch am Server ohne Token, kein Dauerfeuer.
+    assert_eq!(server.connections().total, 0);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(tokens.calls.lock().unwrap().len(), 1);
+    // Nach der neuen Anmeldung im Browser: „Jetzt abgleichen“ genügt.
+    tokens
+        .revoked
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    engine.handle.send(EngineCommand::SyncNow);
+    engine.synced().await;
     engine.stop().await;
 }

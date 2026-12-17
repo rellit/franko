@@ -57,6 +57,9 @@ impl SmtpConfig {
             trust: Trust {
                 pinned: server.trusted_certs.clone(),
                 extra_roots: Vec::new(),
+                // Das Zertifikat lädt der Aufrufer (Datei und Schlüsselbund, blockierend):
+                // `ClientIdentity::load`.
+                client: None,
             },
             timeouts: Timeouts::default(),
             plaintext_confirmed: server.security == Security::None,
@@ -247,6 +250,7 @@ pub struct SmtpSession {
     reader: ReplyReader,
     buf: Box<[u8]>,
     host: String,
+    port: u16,
     trust: Trust,
     timeouts: Timeouts,
     ext: Extensions,
@@ -268,6 +272,7 @@ impl SmtpSession {
             reader: ReplyReader::default(),
             buf: vec![0u8; 8192].into_boxed_slice(),
             host: cfg.host.clone(),
+            port: cfg.port,
             trust: cfg.trust.clone(),
             timeouts: cfg.timeouts,
             ext: Extensions::default(),
@@ -373,6 +378,9 @@ impl SmtpSession {
     }
 
     /// Meldet an. `None`, wenn der Server keine Anmeldung anbietet (offenes Relay im Intranet).
+    ///
+    /// `password` ist bei [`AuthMethod::OAuth2`] das Zugangs-Token und bei
+    /// [`AuthMethod::External`] ohne Bedeutung (das Client-Zertifikat steckt in `trust`).
     pub async fn login(
         &mut self,
         username: &str,
@@ -393,6 +401,7 @@ impl SmtpSession {
             tls: self.is_tls(),
             plaintext_confirmed,
             channel_binding: cb.is_some(),
+            client_cert: self.is_tls() && self.trust.client.is_some(),
         };
         let mech = sasl::select(&offer, choice, ctx)?;
         tracing::info!(mechanism = %mech, "Anmeldung");
@@ -426,7 +435,14 @@ impl SmtpSession {
             rand::thread_rng().fill_bytes(&mut raw);
             B64.encode(raw)
         };
-        let mut exchange = SaslExchange::new(mech, username, password, binding, &nonce)?;
+        let mut exchange = SaslExchange::new(
+            mech,
+            username,
+            password,
+            binding,
+            &nonce,
+            (&self.host, self.port),
+        )?;
         let mut line = Zeroizing::new(format!("AUTH {}", mech.sasl_name()));
         if let Some(initial) = exchange.initial()? {
             line.push(' ');
@@ -472,7 +488,20 @@ impl SmtpSession {
                 }
                 534 | 535 | 538 | 454 => {
                     tracing::warn!(code = reply.code, "Anmeldung abgelehnt");
-                    return Err(SmtpError::AuthRejected(reply.text()));
+                    let text = match exchange.oauth_error() {
+                        Some(e) => {
+                            tracing::warn!(status = %e.status, "OAuth2-Token abgelehnt");
+                            let text = reply.text();
+                            let text = text.trim();
+                            if text.is_empty() {
+                                format!("OAuth2: {}", e.status)
+                            } else {
+                                format!("{text} (OAuth2: {})", e.status)
+                            }
+                        }
+                        None => reply.text(),
+                    };
+                    return Err(SmtpError::AuthRejected(text));
                 }
                 code => {
                     return Err(SmtpError::Protocol(format!("AUTH: {code}")));

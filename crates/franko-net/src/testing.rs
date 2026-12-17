@@ -33,21 +33,75 @@ pub fn trust_test_ca() -> crate::Trust {
     crate::Trust {
         pinned: Vec::new(),
         extra_roots: vec![test_ca()],
+        client: None,
     }
 }
 
 /// TLS-Acceptor für `server-a`, `server-b`, `expired`, `wrong-host` oder `self-signed`.
 pub fn acceptor(name: &str) -> tokio_rustls::TlsAcceptor {
+    acceptor_with(name, ClientAuth::None, None)
+}
+
+/// Verlangt der Test-Server ein Client-Zertifikat?
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientAuth {
+    None,
+    /// Zertifikat der Test-CA ist Pflicht.
+    Required,
+    /// Wird erbeten, aber nicht verlangt.
+    Optional,
+}
+
+/// TLS-Acceptor wie [`acceptor`], mit Client-Zertifikaten der Test-CA und wählbarer TLS-Version
+/// (`None`: 1.2 und 1.3).
+pub fn acceptor_with(
+    name: &str,
+    client_auth: ClientAuth,
+    version: Option<&'static rustls::SupportedProtocolVersion>,
+) -> tokio_rustls::TlsAcceptor {
     let dir = fixtures_dir();
     let chain = vec![cert(name)];
     let key = PrivateKeyDer::from_pem_file(dir.join(format!("{name}.key"))).unwrap();
-    let config = rustls::ServerConfig::builder_with_provider(crate::crypto_provider())
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(chain, key)
-        .unwrap();
+    let builder = rustls::ServerConfig::builder_with_provider(crate::crypto_provider());
+    let builder = match version {
+        Some(v) => builder.with_protocol_versions(&[v]),
+        None => builder.with_safe_default_protocol_versions(),
+    }
+    .unwrap();
+    let builder = match client_auth {
+        ClientAuth::None => builder.with_no_client_auth(),
+        ClientAuth::Required | ClientAuth::Optional => {
+            let mut roots = rustls::RootCertStore::empty();
+            roots.add(test_ca()).unwrap();
+            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+                Arc::new(roots),
+                crate::crypto_provider(),
+            );
+            let verifier = if client_auth == ClientAuth::Optional {
+                verifier.allow_unauthenticated()
+            } else {
+                verifier
+            };
+            builder.with_client_cert_verifier(verifier.build().unwrap())
+        }
+    };
+    let config = builder.with_single_cert(chain, key).unwrap();
     tokio_rustls::TlsAcceptor::from(Arc::new(config))
+}
+
+/// Client-Zertifikat aus `tests/fixtures/tls` (`client.p12`, Passphrase „franko-test“).
+pub fn client_identity() -> crate::ClientIdentity {
+    let data = std::fs::read(fixtures_dir().join("client.p12")).unwrap();
+    crate::ClientIdentity::from_pkcs12(&data, &franko_core::secret::Secret::new("franko-test"))
+        .unwrap()
+}
+
+/// `commonName` aus einem Namen wie `CN=franko-client,O=Franko Tests`.
+pub fn common_name(subject: &str) -> Option<String> {
+    subject
+        .split(',')
+        .find_map(|part| part.trim().strip_prefix("CN="))
+        .map(str::to_owned)
 }
 
 /// Server-Seite einer Testverbindung: Klartext, TLS oder nach STARTTLS umgeschaltet.
@@ -73,6 +127,16 @@ impl TestStream {
             .export_keying_material(&mut out, b"EXPORTER-Channel-Binding", None)
             .ok()?;
         Some(out)
+    }
+
+    /// `commonName` des Client-Zertifikats, falls der Client eins vorgelegt hat (SASL EXTERNAL).
+    pub fn peer_common_name(&self) -> Option<String> {
+        let TestStream::Tls(tls) = self else {
+            return None;
+        };
+        let peer = tls.get_ref().1.peer_certificates()?.first()?;
+        let info = crate::CertInfo::parse(peer, crate::CertProblem::Other(String::new()));
+        common_name(&info.subject)
     }
 
     /// Schaltet nach STARTTLS auf TLS um.
@@ -146,7 +210,15 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        for name in ["server-a", "server-b", "wrong-host", "self-signed"] {
+        for name in [
+            "server-a",
+            "server-b",
+            "wrong-host",
+            "self-signed",
+            "client",
+            "client-rsa",
+            "client-foreign",
+        ] {
             let c = Certificate::from_der(cert(name).as_ref()).unwrap();
             let validity = &c.tbs_certificate.validity;
             let from = validity.not_before.to_unix_duration().as_secs();

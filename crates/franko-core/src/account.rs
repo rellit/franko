@@ -4,6 +4,7 @@
 //! Einstellungsdatei steht nur, *wo* sie liegen (Konto-ID und Dienst).
 
 use std::fmt;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -98,11 +99,16 @@ pub enum AuthMethod {
     ImapLogin,
     /// Nur auf ausdrücklichen Wunsch.
     CramMd5,
+    /// OAuth2 mit den Tokens des Kontos ([`Account::oauth2`]): SASL `OAUTHBEARER`, sonst `XOAUTH2`.
+    #[serde(rename = "oauth2")]
+    OAuth2,
+    /// SASL `EXTERNAL`: Anmeldung allein über das Client-Zertifikat ([`ServerConfig::client_cert`]).
+    External,
 }
 
 impl AuthMethod {
     /// Alle Werte in der Reihenfolge der Auswahlliste.
-    pub const ALL: [AuthMethod; 9] = [
+    pub const ALL: [AuthMethod; 11] = [
         AuthMethod::Automatic,
         AuthMethod::ScramSha256Plus,
         AuthMethod::ScramSha256,
@@ -112,7 +118,14 @@ impl AuthMethod {
         AuthMethod::Login,
         AuthMethod::ImapLogin,
         AuthMethod::CramMd5,
+        AuthMethod::OAuth2,
+        AuthMethod::External,
     ];
+
+    /// Braucht das Verfahren ein Passwort? OAuth2 nimmt Tokens, EXTERNAL das Client-Zertifikat.
+    pub fn needs_password(self) -> bool {
+        !matches!(self, AuthMethod::OAuth2 | AuthMethod::External)
+    }
 
     /// Anzeigename in der Oberfläche.
     pub fn label(self) -> &'static str {
@@ -126,6 +139,8 @@ impl AuthMethod {
             AuthMethod::Login => "LOGIN",
             AuthMethod::ImapLogin => "IMAP-LOGIN",
             AuthMethod::CramMd5 => "CRAM-MD5",
+            AuthMethod::OAuth2 => crate::i18n::tr("OAuth2 (Anmeldung im Browser)"),
+            AuthMethod::External => crate::i18n::tr("Client-Zertifikat (EXTERNAL)"),
         }
     }
 }
@@ -176,6 +191,9 @@ pub struct ServerConfig {
     pub username: String,
     /// Zertifikate, denen der Nutzer für dieses Konto ausdrücklich vertraut hat.
     pub trusted_certs: Vec<CertFingerprint>,
+    /// Client-Zertifikat für die TLS-Verbindung (mit [`AuthMethod::External`] auch die Anmeldung).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_cert: Option<ClientCert>,
 }
 
 impl ServerConfig {
@@ -187,6 +205,7 @@ impl ServerConfig {
             auth: AuthMethod::Automatic,
             username: String::new(),
             trusted_certs: Vec::new(),
+            client_cert: None,
         }
     }
 
@@ -206,6 +225,68 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self::new(Protocol::Imap)
     }
+}
+
+/// Client-Zertifikat für die TLS-Anmeldung (Konzept „Verbindungssicherheit“, M13).
+///
+/// Hier steht nur, *wo* es liegt. Die Datei ist passphrasegeschützt – PKCS#12 (`.p12`/`.pfx`) oder
+/// PEM mit verschlüsseltem PKCS#8-Schlüssel –, die Passphrase liegt im Schlüsselbund
+/// (`franko-secrets`, Art „Client-Zertifikat“). Einen unverschlüsselten PEM-Schlüssel übernimmt
+/// Franko nicht so, sondern importiert ihn in eine eigene, verschlüsselte PKCS#12-Datei
+/// (`franko_net::ClientIdentity::to_pkcs12`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct ClientCert {
+    /// PKCS#12-Datei oder PEM mit Zertifikat(en), bei PEM ggf. auch mit dem Schlüssel.
+    pub path: PathBuf,
+    /// Privater Schlüssel als eigene PEM-Datei; `None`, wenn er in `path` steht.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_path: Option<PathBuf>,
+}
+
+/// OAuth2-Anbieter eines Kontos (M13): generisch mit eigenen Endpunkten und eigener Client-ID.
+/// Vorkonfigurierte Anbieter folgen erst nach der Registrierung (M13, Offene Punkte).
+///
+/// Gilt für IMAP und SMTP gemeinsam (ein Token für beide). Tokens und ein etwaiges Client-Secret
+/// liegen im Schlüsselbund, nie hier.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct OAuth2Settings {
+    /// Anmeldeseite (Authorization Endpoint).
+    pub auth_url: String,
+    /// Token-Endpunkt.
+    pub token_url: String,
+    pub client_id: String,
+    pub scopes: Vec<String>,
+    /// Im Schlüsselbund liegt ein Client-Secret (manche Anbieter verlangen auch bei Desktop-Apps eins).
+    pub client_secret: bool,
+}
+
+impl OAuth2Settings {
+    /// Sind Endpunkte und Client-ID angegeben, und sind die Endpunkte gesichert (HTTPS; HTTP nur
+    /// zu `localhost`/`127.0.0.1`, etwa für eine lokale Bridge oder Tests)?
+    pub fn is_complete(&self) -> bool {
+        endpoint_ok(&self.auth_url)
+            && endpoint_ok(&self.token_url)
+            && !self.client_id.trim().is_empty()
+    }
+}
+
+/// HTTPS, oder HTTP zu einer Loopback-Adresse (RFC 8252, 8.3).
+pub fn endpoint_ok(url: &str) -> bool {
+    let url = url.trim();
+    if let Some(rest) = url.strip_prefix("https://") {
+        return !rest.is_empty() && !rest.starts_with('/');
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    matches!(host, "localhost" | "127.0.0.1" | "::1")
 }
 
 /// Absender-Identität.
@@ -293,6 +374,9 @@ pub struct Account {
     pub save_sent_copy: bool,
     /// Sonderordner-Rollen und Ordnerbaum (`[account.folders]`).
     pub folders: crate::roles::FolderSettings,
+    /// OAuth2-Anbieter, wenn ein Server mit [`AuthMethod::OAuth2`] anmeldet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oauth2: Option<OAuth2Settings>,
 }
 
 impl Default for Account {
@@ -308,6 +392,7 @@ impl Default for Account {
             sync: SyncScope::default(),
             save_sent_copy: true,
             folders: crate::roles::FolderSettings::default(),
+            oauth2: None,
         }
     }
 }
@@ -353,6 +438,20 @@ impl Account {
             if server.username.trim().is_empty() {
                 problems.push(AccountProblem::MissingUsername(protocol));
             }
+            if server.auth == AuthMethod::External && server.client_cert.is_none() {
+                problems.push(AccountProblem::MissingClientCert(protocol));
+            }
+        }
+        let uses_oauth2 = [Protocol::Imap, Protocol::Smtp]
+            .into_iter()
+            .any(|p| self.server(p).auth == AuthMethod::OAuth2);
+        if uses_oauth2
+            && !self
+                .oauth2
+                .as_ref()
+                .is_some_and(OAuth2Settings::is_complete)
+        {
+            problems.push(AccountProblem::OAuth2Incomplete);
         }
         problems
     }
@@ -374,6 +473,10 @@ pub enum AccountProblem {
     InvalidHost(Protocol),
     InvalidPort(Protocol),
     MissingUsername(Protocol),
+    /// EXTERNAL gewählt, aber kein Client-Zertifikat hinterlegt.
+    MissingClientCert(Protocol),
+    /// OAuth2 gewählt, aber Endpunkte oder Client-ID fehlen bzw. sind nicht per HTTPS.
+    OAuth2Incomplete,
 }
 
 impl fmt::Display for AccountProblem {
@@ -397,6 +500,13 @@ impl fmt::Display for AccountProblem {
             AccountProblem::MissingUsername(p) => f.write_str(&trf(
                 "{protocol}-Benutzername fehlt",
                 &[("protocol", &name(p))],
+            )),
+            AccountProblem::MissingClientCert(p) => f.write_str(&trf(
+                "{protocol}: Anmeldung mit Client-Zertifikat gewählt, aber keins hinterlegt",
+                &[("protocol", &name(p))],
+            )),
+            AccountProblem::OAuth2Incomplete => f.write_str(tr(
+                "OAuth2: Anmeldeseite, Token-Adresse (beide HTTPS) und Client-ID angeben",
             )),
         }
     }
@@ -530,6 +640,58 @@ mod tests {
         assert!(!text.to_lowercase().contains("password"), "{text}");
         let back: Account = toml::from_str(&text).unwrap();
         assert_eq!(back, account);
+    }
+
+    #[test]
+    fn oauth2_and_client_cert_in_settings_without_secrets() {
+        let mut account = sample();
+        account.imap.auth = AuthMethod::OAuth2;
+        account.smtp.auth = AuthMethod::External;
+        assert_eq!(
+            account.validate(),
+            vec![
+                AccountProblem::MissingClientCert(Protocol::Smtp),
+                AccountProblem::OAuth2Incomplete
+            ]
+        );
+        account.smtp.client_cert = Some(ClientCert {
+            path: PathBuf::from("/home/erika/.config/franko/certs/erika.p12"),
+            key_path: None,
+        });
+        account.oauth2 = Some(OAuth2Settings {
+            auth_url: "https://login.example.org/authorize".into(),
+            token_url: "http://login.example.org/token".into(),
+            client_id: "franko".into(),
+            scopes: vec!["imap".into(), "smtp".into()],
+            client_secret: true,
+        });
+        assert_eq!(account.validate(), vec![AccountProblem::OAuth2Incomplete]);
+        account.oauth2.as_mut().unwrap().token_url = "https://login.example.org/token".into();
+        assert!(account.validate().is_empty());
+
+        let text = toml::to_string(&account).unwrap();
+        assert!(text.contains("auth = \"oauth2\""), "{text}");
+        assert!(text.contains("auth = \"external\""), "{text}");
+        assert!(text.contains("client-secret = true"), "{text}");
+        assert!(text.contains("[smtp.client-cert]"), "{text}");
+        let back: Account = toml::from_str(&text).unwrap();
+        assert_eq!(back, account);
+        assert!(!AuthMethod::OAuth2.needs_password());
+        assert!(!AuthMethod::External.needs_password());
+        assert!(AuthMethod::Automatic.needs_password());
+    }
+
+    #[test]
+    fn oauth2_endpoints_need_https_except_loopback() {
+        assert!(endpoint_ok("https://login.example.org/token"));
+        assert!(endpoint_ok("http://127.0.0.1:8080/token"));
+        assert!(endpoint_ok("http://localhost/token"));
+        assert!(endpoint_ok("http://[::1]:9/token"));
+        assert!(!endpoint_ok("http://login.example.org/token"));
+        assert!(!endpoint_ok("http://localhost.example.org/token"));
+        assert!(!endpoint_ok("ftp://login.example.org"));
+        assert!(!endpoint_ok("https://"));
+        assert!(!endpoint_ok(""));
     }
 
     #[test]
