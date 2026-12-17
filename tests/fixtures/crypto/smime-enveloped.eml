@@ -1,0 +1,23 @@
+From: Bob <bob@example.org>
+To: Alice <alice@example.org>
+Subject: S/MIME verschlüsselt
+Date: Thu, 17 Dec 2026 10:00:00 +0100
+Message-ID: <smime-enveloped@example.org>
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIICLgYJKoZIhvcNAQcDoIICHzCCAhsCAQAxggFUMIIBUAIBADA4MCAxHjAcBgNV
+BAMMFUZyYW5rbyBTLU1JTUUgVGVzdCBDQQIUCJX068QNysBeKVw63Z9f805rSHQw
+DQYJKoZIhvcNAQEBBQAEggEAm0tHkTiBahGciu9ulO86oZav+iGi8rRHX+lZMbp1
+9tuAvtdUDZdkk2d4l9Yuk/aPRC308BM3qXhEkCpCHFwqm1q+beRA+agdnxxc5pFu
+PgVcebOlNXh9XxWY8T4mtQmvOXY4RbVdP33J4z2f8DgArPnyb7OuTmm8WzXn3rrf
+sgs98/cN66O0D7xvgyNlASb1UtbiVtvxg+E30UreJaSub+Pryn00te0lg94VwhD+
+PhKJcZxQ+MkKUDjlUsHuhnMGW2HWJtamup7FZc2aMcl1OuuwSLb2HSr56tUMyeIC
+uSRLBBYICNLtr4+kNq24RxjD+wb6GBQq7SQgk4s99xBbUDCBvQYJKoZIhvcNAQcB
+MB0GCWCGSAFlAwQBKgQQZnUGzDF4aOHdv9La5MUXtICBkLqRUSEToWMpQ5ZA5mZR
+MWK2GweUs22vkuRKC08eKMCKk45Lkdpg6ifNQlvMAkPI590vUEq1oetWuSm8ABhc
+zrNp3z0I/g2o6BKK7beDseTBXhUtcnKoeSfAyeW3EeKa+beSczeLdX+gZr+G7JAW
+fIPqASglO9SFvJodWbLEax+Pga26S24Zz7Y1p1Stt29zAw==
+

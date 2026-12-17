@@ -10,6 +10,39 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+franko-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+rand.workspace = true
+base64.workspace = true
+serde.workspace = true
+toml.workspace = true
+hmac.workspace = true
+sha1 = { workspace = true, features = ["oid"] }
+sha2 = { workspace = true, features = ["oid"] }
+
+pgp.workspace = true
+cms.workspace = true
+x509-cert = { workspace = true, features = ["pem"] }
+der.workspace = true
+spki.workspace = true
+const-oid.workspace = true
+rsa.workspace = true
+pkcs8.workspace = true
+pkcs5.workspace = true
+pkcs12.workspace = true
+aes.workspace = true
+cbc.workspace = true
+des.workspace = true
+rc2.workspace = true
+p256.workspace = true
+p384.workspace = true
+signature.workspace = true
+rustls-native-certs.workspace = true
+
+[dev-dependencies]
+franko-mime.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,23 @@
+From: Bob <bob@example.org>
+To: Alice <alice@example.org>
+Subject: S/MIME verschlüsselt (OAEP)
+Date: Thu, 17 Dec 2026 10:00:00 +0100
+Message-ID: <smime-enveloped-oaep@example.org>
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIICLgYJKoZIhvcNAQcDoIICHzCCAhsCAQAxggFUMIIBUAIBADA4MCAxHjAcBgNV
+BAMMFUZyYW5rbyBTLU1JTUUgVGVzdCBDQQIUCJX068QNysBeKVw63Z9f805rSHQw
+DQYJKoZIhvcNAQEHMAAEggEAGVlNH/FQ370QzSVpYwGqRDXIOJDURbkYcveuGGGg
+KwLSr2ufMgYF/E0Z9cqAfwqjf2GrCVZPzSrgHnsm7/J345BG7uyrXj6NAJq8Kyrs
+pOhSFMySZL/75Fpbc0dlVffzcN9Z63Y5jLHlUtj21bV/5zkhpkkzSTmKmAie4FqU
+pKCoLOQ5ncf2Cixaq1EgLCADsOSvz1rMsPg9m/C+aHRkYrpVRr856CX+2YKacA2E
+L72w+842G7odWtxkLmx77evCUl+qh6/VGUtdMaq/1/X3F/yIxgnzk7rfY4BmZZZx
+LgUrnfBarbMNS7KvkvGODtqUM9fGxmQfMnOX5EmYnDn8OzCBvQYJKoZIhvcNAQcB
+MB0GCWCGSAFlAwQBKgQQb6nf3XlWnoBDxqVInlUTo4CBkEFELfwKqQHJgU2bPtFQ
+KHFmnQa1eerxrwVXYt2ChWm9Mj+NxqVp/AojEbldgb3/rDfxgmm01kMuRqNMcqtt
++/A3mkQib3ounsVKrS0Go5lKiokQJm5EU3NnPze4dL5ZaqCHQN/1DMtXwkd3zQxS
+WSo6SOrJo69JXitk1Em7baPk9H7K9jO5Ia58OXMGBhCtEw==
+

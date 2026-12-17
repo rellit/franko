@@ -5,7 +5,21 @@
 all-features = true
 
 [advisories]
-ignore = []
+# Ausnahmen für die Krypto-Crates (M12), Begründung und Risiko-Einschätzung in ADR 0009.
+# Vor dem Release müssen sie weg (Wechsel auf `rsa` 0.10, sobald `pgp` und `cms` 0.3 stabil sind).
+ignore = [
+    # Marvin-Angriff (Zeit-Seitenkanal) in `rsa` 0.9, das `pgp` 0.22 und `cms` 0.2 zwingend
+    # mitbringen; behoben erst in `rsa` 0.10. Franko entschlüsselt lokal und nur auf Aktion des
+    # Nutzers, ein Angreifer kann die Zeit nicht in großer Zahl messen.
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 über pgp/cms; lokale Entschlüsselung, ADR 0009" },
+    # Zeitvarianz in `crypto-bigint` 0.5 (über `elliptic-curve` 0.13 und `cx448` aus `pgp`).
+    # Betrifft nur NIST- und 448-Kurven mit geheimen Schlüsseln; Franko erzeugt solche Schlüssel
+    # nicht, S/MIME nutzt die Kurven nur zum Prüfen (öffentliche Daten).
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 über pgp/p256; ADR 0009" },
+    # Nur das AVX-512-Backend von `curve25519-dalek` 4.1.3, das ausschließlich auf Nightly
+    # aktiv wird; Franko baut mit stabilem Rust.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 nur auf Nightly; ADR 0009" },
+]
 
 [licenses]
 # Nur permissive Lizenzen (siehe CLAUDE.md, Abschnitt „Harte Regeln“).
