@@ -35,7 +35,17 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        shell: bash
+        # Fehler zusätzlich als Annotationen: die sind ohne Anmeldung lesbar (API
+        # check-runs/<id>/annotations), die Logs nicht.
+        run: |
+          if ! cargo clippy --workspace --all-targets --message-format=short -- -D warnings 2> clippy.log; then
+            cat clippy.log
+            grep -E '^([^ ]+:[0-9]+:[0-9]+: )?error' clippy.log | head -10 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          fi
       - name: Tests
         shell: bash
         # Schlägt ein Test fehl, stehen die Abschnitte der Fehlschläge zusätzlich als Annotationen

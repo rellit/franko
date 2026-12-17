@@ -22,29 +22,12 @@ pub struct SystemContacts {
 
 /// Liest alle erreichbaren Adressbücher des Systems.
 pub async fn load() -> SystemContacts {
-    let mut out = SystemContacts::default();
     #[cfg(target_os = "linux")]
-    {
-        use std::time::Duration;
-        let eds = tokio::time::timeout(Duration::from_secs(10), linux::eds()).await;
-        match eds {
-            Ok(Ok(vcards)) => {
-                out.sources.push("GNOME");
-                for card in vcards {
-                    out.contacts.extend(AddressBook::parse(&card).0.contacts);
-                }
-            }
-            Ok(Err(e)) => tracing::debug!("Evolution Data Server nicht erreichbar: {e}"),
-            Err(_) => tracing::debug!("Evolution Data Server antwortet nicht"),
-        }
-        if let Some(dir) = linux::kde_dir()
-            && dir.is_dir()
-        {
-            out.sources.push("KDE");
-            out.contacts.extend(read_vcard_dir(&dir));
-        }
-    }
-    merge(out)
+    let found = linux::load().await;
+    // Windows und macOS: noch keine Quelle (siehe Einstellungen → Kontakte).
+    #[cfg(not(target_os = "linux"))]
+    let found = SystemContacts::default();
+    merge(found)
 }
 
 /// Fasst Kontakte mit gleicher Adresse zusammen (dieselbe Person in zwei Quellen).
@@ -139,6 +122,31 @@ mod linux {
 
     use zbus::Connection;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+    use super::{AddressBook, SystemContacts, read_vcard_dir};
+
+    /// GNOME (Evolution Data Server) und KDE (vCard-Ordner von Akonadi).
+    pub async fn load() -> SystemContacts {
+        use std::time::Duration;
+        let mut out = SystemContacts::default();
+        match tokio::time::timeout(Duration::from_secs(10), eds()).await {
+            Ok(Ok(vcards)) => {
+                out.sources.push("GNOME");
+                for card in vcards {
+                    out.contacts.extend(AddressBook::parse(&card).0.contacts);
+                }
+            }
+            Ok(Err(e)) => tracing::debug!("Evolution Data Server nicht erreichbar: {e}"),
+            Err(_) => tracing::debug!("Evolution Data Server antwortet nicht"),
+        }
+        if let Some(dir) = kde_dir()
+            && dir.is_dir()
+        {
+            out.sources.push("KDE");
+            out.contacts.extend(read_vcard_dir(&dir));
+        }
+        out
+    }
 
     const SOURCES: &str = "org.gnome.evolution.dataserver.Sources";
     const BOOKS: &str = "org.gnome.evolution.dataserver.AddressBook";
