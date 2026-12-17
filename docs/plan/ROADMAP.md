@@ -45,7 +45,7 @@ flowchart LR
 | [M12](meilensteine/M12-smime-openpgp.md) | S/MIME & OpenPGP | Signaturen prüfen, entschlüsseln, signieren, verschlüsseln, Schlüssel verwalten | fertig (offen: Fixtures aus Thunderbird/Outlook, `rsa` 0.10) |
 | [M13](meilensteine/M13-einrichten-komfort.md) | Einrichten-Komfort | Autodiscovery, OAuth2, Client-Zertifikate | fertig (offen: Dovecot-Zertifikatstest, Prüfung mit echten Anbietern, Client-IDs) |
 | [M14](meilensteine/M14-desktop-einstellungen.md) | Desktop & Einstellungen | Layout-Varianten, Benachrichtigungen, Tray, vollständige Einstellungen, About mit Lizenzen, Hilfe-Menü | fertig (offen: Tastatur in Menüs, Prüfung Windows/macOS) |
-| [M15](meilensteine/M15-release.md) | Release 1.0 | Pakete für winget, AUR, AppImage, macOS; Zielwerte erreicht; Hilfe vollständig | 0.9.0 veröffentlicht (17.12.2026); offen bis 1.0: Secrets für AUR/winget, Installation auf frischen Systemen, Markenrecherche, mailto-Handler, Tag `v1.0.0` |
+| [M15](meilensteine/M15-release.md) | Release 1.0 | Pakete für winget, AUR, AppImage, macOS; Zielwerte erreicht; Hilfe vollständig | 0.9.0 veröffentlicht (17.12.2026), AUR `franko-bin`, winget-PR offen; offen bis 1.0: Installation auf frischen Systemen, Markenrecherche, mailto-Handler, Tag `v1.0.0` |
 
 Status-Werte: offen · in Arbeit · fertig. Die Status-Spalte pflegt Claude Code beim Start und bei der Abnahme eines Meilensteins.
 
