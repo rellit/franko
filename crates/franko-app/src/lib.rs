@@ -86,7 +86,7 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
 
     iced::daemon(
         move || match app::Franko::new(config.clone()) {
-            Ok(state) => state.with_update_check(true).boot(),
+            Ok(state) => state.with_update_check(true).with_desktop(true).boot(),
             // Oben bereits geprüft; derselbe Aufruf kann hier nicht scheitern.
             Err(e) => unreachable!("Theme-Prüfung vor dem Start: {e}"),
         },

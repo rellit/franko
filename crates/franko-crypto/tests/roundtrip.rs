@@ -172,9 +172,39 @@ fn pgp_encrypted_roundtrip_with_sent_copy() {
     assert_eq!(opened.verdict(), Some(Verdict::NoPublicKey));
     assert!(contains(&opened.message, "Hallo,"));
 
-    // GnuPG entschlüsselt und prüft die Signatur.
+    // GnuPG entschlüsselt und prüft die Signatur – mit einem Schlüssel, den gpg selbst erzeugt:
+    // Geheime Schlüssel aus einer neueren GnuPG-Version nimmt gpg 2.4.4 (Ubuntu 24.04) mit
+    // „Bad passphrase“ nicht an.
     if let Some(gpg) = Gpg::new() {
-        gpg.import_secret(&fixture("pgp-ed.sec.asc"));
+        let out = gpg.run(&[
+            "--quick-generate-key",
+            "GnuPG <gpg@example.org>",
+            "future-default",
+            "default",
+            "never",
+        ]);
+        assert!(out.contains("KEY_CREATED"), "{out}");
+        let public = gpg.dir.path().join("gpg.pub.asc");
+        gpg.run(&[
+            "--armor",
+            "--output",
+            path(&public),
+            "--export",
+            "gpg@example.org",
+        ]);
+        store
+            .import_openpgp(&std::fs::read(&public).unwrap())
+            .unwrap();
+        let mail = outgoing(("Anna", "anna@example.org"), "gpg@example.org", None);
+        let rcpts = vec!["gpg@example.org".to_owned()];
+        let protection = Protection {
+            method: Method::OpenPgp,
+            sign: Some(&key),
+            encrypt_to: Some(&rcpts),
+            own: None,
+        };
+        let sent =
+            protect_message(&build(&mail, Purpose::Send).unwrap(), &store, &protection).unwrap();
         gpg.import(store.export_openpgp_public(&info.key).unwrap().as_bytes());
         let enc = gpg.write("enc.asc", armor(&sent, "PGP MESSAGE").as_bytes());
         let plain = gpg.dir.path().join("plain");
@@ -449,10 +479,12 @@ struct Gpg {
 
 impl Gpg {
     fn new() -> Option<Self> {
-        if !tool("gpg", "--version") {
+        // Das gpg von Git for Windows ist ein MSYS-Programm und versteht `GNUPGHOME=C:\…` nicht;
+        // die Gegenprobe mit GnuPG läuft unter Linux (in der CI Pflicht) und macOS.
+        if cfg!(windows) || !tool("gpg", "--version") {
             return None;
         }
-        let dir = TempDir::new("gpg");
+        let dir = TempDir::short("gpg");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -493,10 +525,6 @@ impl Gpg {
         let p = self.write("import.asc", data);
         let out = self.run(&["--import", path(&p)]);
         assert!(out.contains("IMPORT_OK"), "{out}");
-    }
-
-    fn import_secret(&self, data: &[u8]) {
-        self.import(data);
     }
 }
 

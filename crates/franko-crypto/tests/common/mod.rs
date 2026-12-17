@@ -30,13 +30,28 @@ pub struct TempDir(PathBuf);
 
 impl TempDir {
     pub fn new(name: &str) -> Self {
+        Self::under(&std::env::temp_dir(), name)
+    }
+
+    /// Mit kurzem Pfad: Der Socket des gpg-agent darf nur gut 100 Zeichen lang sein, und unter
+    /// macOS liegt `temp_dir()` tief unter /var/folders.
+    pub fn short(name: &str) -> Self {
+        let tmp = Path::new("/tmp");
+        if cfg!(unix) && tmp.is_dir() {
+            Self::under(tmp, name)
+        } else {
+            Self::new(name)
+        }
+    }
+
+    fn under(base: &Path, name: &str) -> Self {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .subsec_nanos();
-        let dir = std::env::temp_dir().join(format!(
+        let dir = base.join(format!(
             "franko-crypto-test-{name}-{}-{n}-{nanos}",
             std::process::id()
         ));

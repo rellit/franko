@@ -5,8 +5,8 @@ sidebar:
   order: 1
 ---
 
-:::caution[Noch keine Version veröffentlicht]
-Franko befindet sich in Entwicklung. Die Pakete unten erscheinen mit Version 1.0 auf der [Release-Seite](https://github.com/rellit/franko/releases); bis dahin kannst du Franko [aus dem Quellcode bauen](#aus-dem-quellcode-bauen).
+:::note[Version 0.9]
+Die Pakete unten liegen ab Version 0.9 auf der [Release-Seite](https://github.com/rellit/franko/releases). Über winget und das AUR gibt es Franko, sobald die Pakete dort aufgenommen sind; bis dahin nimm das MSI bzw. das tar.gz oder die AppImage.
 :::
 
 ## Systemvoraussetzungen

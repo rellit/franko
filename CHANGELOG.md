@@ -2,17 +2,21 @@
 
 Alle nennenswerten Änderungen an Franko stehen in dieser Datei. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMAP.md)). Meilensteine werden nur lokal gebaut und nicht veröffentlicht; ihre Stände stehen deshalb unter „Unreleased“. Zum Release wird „Unreleased“ zu `## [1.0.0] - JJJJ-MM-TT`; der Release-Workflow nimmt diesen Abschnitt als Text des GitHub-Releases (`docs/plan/RELEASE.md`). Einträge bitte einzeilig halten: GitHub zeigt jeden Zeilenumbruch im Release-Text an.
+Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMAP.md)). Meilensteine werden nur lokal gebaut und nicht veröffentlicht; ihre Stände stehen deshalb unter „Unreleased“. Zu einem Release wird „Unreleased“ zu `## [<Version>] - JJJJ-MM-TT`; der Release-Workflow nimmt diesen Abschnitt als Text des GitHub-Releases (`docs/plan/RELEASE.md`). Einträge bitte einzeilig halten: GitHub zeigt jeden Zeilenumbruch im Release-Text an.
 
 ## [Unreleased]
 
 ### In Arbeit
 
-- **M15 Release 1.0** (in Arbeit): Probelauf des Release-Workflows, Prüfung auf frischen Systemen, Markenrecherche, Durchsicht der Anwenderhilfe mit Screenreader-/Tastatur-Durchgang.
+- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
+
+## [0.9.0] - 2026-12-17
+
+Erste veröffentlichte Version: alle für 1.0 geplanten Funktionen, noch ohne die Prüfung auf frischen Systemen. Rückmeldungen gern als [Issue](https://github.com/rellit/franko/issues).
 
 ### Hinzugefügt
 
-#### M15 Release 1.0 (17.12.2026)
+#### M15 Release (17.12.2026)
 
 - Release-Workflow für Tags `v*`: Windows x64 und ARM64 (MSI und ZIP), Linux x86_64 und aarch64 (AppImage und tar.gz), macOS Universal (`.dmg`, unsigniert), `SHA256SUMS` über alle Dateien.
 - Paketdateien unter `packaging/`: Linux-Starter und AppStream-Metainfo, AUR-Paket `franko-bin`, winget-Manifeste für `rellit.Franko`, Programmsymbole für alle Systeme (`cargo xtask icons`).

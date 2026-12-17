@@ -499,7 +499,9 @@ impl Franko {
         let palettes = Palettes::from_tokens(&config.tokens)?;
         let themes = (palettes.light.iced_theme(), palettes.dark.iced_theme());
         let settings_keys = config.settings.keys.clone();
-        let desktop = matches!(config.cache, CacheLocation::Disk { .. }) && !config.startup_probe;
+        // Infobereich und Benachrichtigungen nur im echten Programm (`with_desktop`): Tests mit
+        // Cache auf der Platte dürfen kein Symbol anlegen (unter macOS nur im Haupt-Thread).
+        let desktop = false;
         let locations = system::locations(config.settings_path.as_deref(), &config.cache);
         franko_core::i18n::set(
             config
@@ -678,6 +680,13 @@ impl Franko {
     /// Update-Prüfung beim Start erlauben (nur `lib::run`; Tests fragen nie im Netz).
     pub fn with_update_check(mut self, on: bool) -> Self {
         self.update_check = on;
+        self
+    }
+
+    /// Symbol im Infobereich und Benachrichtigungen des Systems (nur `lib::run`, nicht beim
+    /// Messen der Startzeit und nicht in Tests).
+    pub fn with_desktop(mut self, on: bool) -> Self {
+        self.desktop = on && !self.startup_probe;
         self
     }
 

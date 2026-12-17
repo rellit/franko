@@ -1359,13 +1359,17 @@ async fn oauth2_token_is_renewed_once_when_rejected() {
     assert_eq!(folder(&store, "INBOX").total, 3);
     // Erst das gespeicherte Token, nach der Ablehnung genau eine Erneuerung.
     assert_eq!(tokens.calls.lock().unwrap()[..2], [false, true]);
-    let auths = server
-        .commands()
-        .into_iter()
-        .filter(|c| c.starts_with("AUTHENTICATE"))
-        .count();
+    let auths = || {
+        server
+            .commands()
+            .into_iter()
+            .filter(|c| c.starts_with("AUTHENTICATE"))
+            .count()
+    };
     // Arbeits- und IDLE-Verbindung melden sich mit dem neuen Token an, plus der eine Fehlversuch.
-    assert_eq!(auths, 3);
+    // Die IDLE-Verbindung kommt nach dem ersten Abgleich; auf langsamen Runnern erst etwas später.
+    eventually(10, || auths() >= 3).await;
+    assert_eq!(auths(), 3);
     engine.stop().await;
 }
 
