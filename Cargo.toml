@@ -109,7 +109,8 @@ der = { version = "0.7", features = ["alloc", "derive", "oid", "pem", "std"] }
 spki = { version = "0.7", features = ["alloc"] }
 const-oid = { version = "0.9", features = ["db"] }
 rsa = { version = "0.9.10", features = ["sha2", "std"] }
-pkcs8 = { version = "0.10", features = ["encryption", "pem", "std"] }
+# `pkcs8` 0.10 (passend zu `rsa` 0.9/`cms` 0.2) steht direkt in `franko-crypto`; der Workspace-
+# Eintrag oben (0.11) gehört zu den Client-Zertifikaten in `franko-net` (M13).
 pkcs5 = { version = "0.7", features = ["alloc", "pbes2", "3des", "sha1-insecure"] }
 pkcs12 = { version = "0.1", features = ["kdf"] }
 aes = "0.8"
