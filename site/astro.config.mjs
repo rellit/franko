@@ -27,9 +27,7 @@ export default defineConfig({
 			// Fußzeile mit Kontakt, Impressum und Datenschutz auf jeder Seite.
 			components: { Footer: './src/components/Footer.astro' },
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/rellit/franko' }],
-			editLink: { baseUrl: 'https://github.com/rellit/franko/edit/main/site/' },
 			customCss: ['./src/styles/custom.css'],
-			lastUpdated: true,
 			sidebar: [
 				{ label: 'Erste Schritte', translations: { en: 'Getting started' }, items: [{ autogenerate: { directory: 'erste-schritte' } }] },
 				{ label: 'Lesen', translations: { en: 'Reading' }, items: [{ autogenerate: { directory: 'lesen' } }] },

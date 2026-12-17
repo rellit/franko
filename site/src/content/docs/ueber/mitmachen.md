@@ -19,7 +19,7 @@ Hänge an Issues keine echten Mails, Passwörter oder Protokolle mit persönlich
 
 ## Hilfe verbessern
 
-Diese Anwenderhilfe liegt im Ordner [`site/`](https://github.com/rellit/franko/tree/main/site) des Repositorys und ist in Markdown geschrieben. Unten auf jeder Seite führt **Seite bearbeiten** direkt zur Datei auf GitHub. Tippfehler, unklare Stellen, fehlende Erklärungen – alles willkommen.
+Diese Anwenderhilfe liegt im Ordner [`site/`](https://github.com/rellit/franko/tree/main/site) des Repositorys und ist in Markdown geschrieben. Jede Seite ist eine Datei unter `site/src/content/docs/` mit demselben Pfad wie ihre Adresse, die englischen liegen unter `en/`. Tippfehler, unklare Stellen, fehlende Erklärungen – alles willkommen.
 
 ## Am Code mitarbeiten
 
