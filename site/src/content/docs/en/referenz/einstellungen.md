@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-You open **Settings** with **Ctrl+,** (macOS: **Cmd+,**). Changes take effect immediately. In the settings, **F1** opens the help for the current page.
+You open **Settings** with **Ctrl+,** (macOS: **Cmd+,**). Changes take effect immediately. In the settings, **F1** opens the help for the current page. At the bottom of the navigation, below the accounts, there are also **Help** (the same page as **F1**) and **About Franko**.
 
 ## General
 

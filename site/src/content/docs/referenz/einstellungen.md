@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Die Einstellungen öffnest du mit **Strg+,** (macOS: **Cmd+,**). Änderungen gelten sofort. **F1** in den Einstellungen öffnet die Hilfe zur aktuellen Seite.
+Die Einstellungen öffnest du mit **Strg+,** (macOS: **Cmd+,**). Änderungen gelten sofort. **F1** in den Einstellungen öffnet die Hilfe zur aktuellen Seite. Unten in der Navigation, unter den Konten, stehen außerdem **Hilfe** (dieselbe Seite wie **F1**) und **Über Franko**.
 
 ## Allgemein
 

@@ -63,4 +63,4 @@ Mit **Tab** wechselst du zwischen Ordnerleiste, Liste und Vorschau. In Liste und
 
 ## Hilfe und „Über Franko“
 
-**F1** öffnet die Hilfe zu dem Fenster, in dem du gerade bist – in den Einstellungen zur aktuellen Seite. Im Menü **…** der Aktionsleiste stehen außerdem **Hilfe**, **Tastenkürzel** und **Über Franko**. **Über Franko** zeigt Version, Commit, Build-Datum, Plattform und Grafik; **Diagnose kopieren** legt diese Angaben für einen Fehlerbericht in die Zwischenablage. Siehe auch [Lizenzen](../../ueber/lizenzen/).
+**F1** öffnet die Hilfe zu dem Fenster, in dem du gerade bist – in den Einstellungen zur aktuellen Seite. Im Menü **…** der Aktionsleiste stehen außerdem **Hilfe**, **Tastenkürzel** und **Über Franko**; **Hilfe** und **Über Franko** gibt es auch unten in der Navigation der Einstellungen. **Über Franko** zeigt Version, Commit, Build-Datum, Plattform und Grafik; **Diagnose kopieren** legt diese Angaben für einen Fehlerbericht in die Zwischenablage. Siehe auch [Lizenzen](../../ueber/lizenzen/).

@@ -65,4 +65,4 @@ Use **Tab** to move between the folder pane, the list and the preview pane. In t
 
 ## Help and “About Franko”
 
-**F1** opens the help for the window you are in – in the settings, for the current page. The **…** menu of the action bar also has **Help**, **Keyboard shortcuts** and **About Franko**. **About Franko** shows the version, commit, build date, platform and graphics; **Copy diagnostics** puts these details on the clipboard for a bug report. See also [Licenses](../../ueber/lizenzen/).
+**F1** opens the help for the window you are in – in the settings, for the current page. The **…** menu of the action bar also has **Help**, **Keyboard shortcuts** and **About Franko**; **Help** and **About Franko** are also at the bottom of the navigation in **Settings**. **About Franko** shows the version, commit, build date, platform and graphics; **Copy diagnostics** puts these details on the clipboard for a bug report. See also [Licenses](../../ueber/lizenzen/).
