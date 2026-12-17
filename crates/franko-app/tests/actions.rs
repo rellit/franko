@@ -550,6 +550,47 @@ fn drag_and_drop_on_roles_folders_and_across_accounts() {
     );
 }
 
+/// Echte Mausereignisse auf einer gewöhnlichen Zeile (keine Konversation): Drücken beginnt Auswahl
+/// und Drag & Drop, Rechtsklick öffnet ihr Kontextmenü. Bis f27ea92 wählte eine solche Zeile nur
+/// aus – Ziehen, Strg/Shift-Klick und Kontextmenü gingen in der App nicht, obwohl die Tests mit
+/// direkt gesendeten Nachrichten grün waren.
+#[test]
+fn plain_rows_start_drag_and_open_their_menu() {
+    use iced::mouse::{Button, Event as Mouse};
+    let s = setup(Vec::new(), None);
+    let first = s.h.app.list.ids[0];
+    assert!(!franko_app::reader::is_thread(first), "gewöhnliche Zeile");
+    let row_height = Tokens::bundled().unwrap().size.list_row_two_line;
+    let messages = |button: Button| -> Vec<Message> {
+        let mut ui = s.h.main_ui();
+        let list = ui
+            .find(iced::widget::Id::new(main_window::ids::LIST_SCROLL))
+            .unwrap()
+            .bounds();
+        let at = iced::Point::new(list.x + list.width / 2.0, list.y + row_height / 2.0);
+        ui.point_at(at);
+        ui.simulate([
+            iced::Event::Mouse(Mouse::CursorMoved { position: at }),
+            iced::Event::Mouse(Mouse::ButtonPressed(button)),
+        ]);
+        ui.into_messages().collect()
+    };
+    assert!(
+        messages(Button::Left).iter().any(|m| matches!(
+            m,
+            Message::Action(ActionMsg::Drag(DragMsg::PressRow(id))) if *id == first
+        )),
+        "Drücken beginnt Auswahl und Ziehen"
+    );
+    assert!(
+        messages(Button::Right).iter().any(|m| matches!(
+            m,
+            Message::Action(ActionMsg::RowMenu(Some(id))) if *id == first
+        )),
+        "Rechtsklick: Kontextmenü"
+    );
+}
+
 /// Mehrfachauswahl mit Strg- und Shift-Klick und Shift+↓, Kontextmenü einer Zeile, Rückfrage
 /// beim Löschen im Papierkorb, Ordneraktionen aus dem Kontextmenü.
 #[test]

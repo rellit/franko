@@ -1997,26 +1997,9 @@ fn list_row<'a>(
             .padding([0.0, ui.gap(3)])
             .clip(true),
     ];
-    let cell = column![
-        container(content)
-            .height(height - 1.0)
-            .width(Length::Fill)
-            .clip(true),
-        container(Space::new())
-            .height(1)
-            .width(Length::Fill)
-            .style(style::fill(p.border_soft)),
-    ];
-    mouse_area(
-        container(cell)
-            .height(height)
-            .width(Length::Fill)
-            .style(style::list_row(p, selected)),
-    )
-    .on_press(Message::SelectMessage(id))
-    .on_double_click(Message::OpenWindow(id))
-    .interaction(mouse::Interaction::Pointer)
-    .into()
+    // Derselbe Rahmen wie bei Konversationen: Drücken beginnt Auswahl bzw. Drag & Drop (mit
+    // Strg/Shift), Doppelklick öffnet, Rechtsklick zeigt das Kontextmenü.
+    row_frame(ui, content.into(), height, selected, id)
 }
 
 /// Zeile einer Konversation: Pfeil, Beteiligte, Anzahl, letzte Aktivität, Betreff.
