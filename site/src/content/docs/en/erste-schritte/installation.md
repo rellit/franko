@@ -6,7 +6,7 @@ sidebar:
 ---
 
 :::caution[No version released yet]
-Franko is still in development. The package sources below apply from version 1.0 on; until then, you can [build Franko from source](#building-from-source).
+Franko is still in development. The packages below appear on the [releases page](https://github.com/rellit/franko/releases) with version 1.0; until then, you can [build Franko from source](#building-from-source).
 :::
 
 ## System requirements
@@ -29,9 +29,20 @@ With **winget** in a Command Prompt or PowerShell:
 winget install rellit.Franko
 ```
 
-Alternatively, download the installer (`.msi`) from the [releases page](https://github.com/rellit/franko/releases) and run it. Because the installer isn't digitally signed yet, Windows SmartScreen may show a warning: click **More info** and then **Run anyway**.
+Alternatively, download the installer from the [releases page](https://github.com/rellit/franko/releases) and run it:
+
+| Computer | File |
+| --- | --- |
+| Intel or AMD (x64) | `franko-<Version>-windows-x86_64.msi` |
+| ARM (e.g. Snapdragon) | `franko-<Version>-windows-aarch64.msi` |
+
+The installer sets Franko up for all users and adds an entry to the Start menu. Because it isn't digitally signed yet, Windows SmartScreen may show a warning: click **More info** and then **Run anyway**.
+
+To use Franko without installing it, take the ZIP archive `franko-<Version>-windows-x86_64.zip` (or `-aarch64.zip`): unpack it and run `franko.exe`.
 
 ## Linux
+
+The packages are available for `x86_64` (Intel/AMD) and `aarch64` (ARM64). Franko runs on distributions that are at least as recent as Ubuntu 22.04 (glibc 2.35).
 
 **Arch Linux and derivatives** (AUR):
 
@@ -39,18 +50,25 @@ Alternatively, download the installer (`.msi`) from the [releases page](https://
 yay -S franko-bin
 ```
 
-**All distributions** (AppImage): download `Franko-<Version>-x86_64.AppImage` from the [releases page](https://github.com/rellit/franko/releases), make the file executable and run it:
+**All distributions** (AppImage): download `franko-<Version>-linux-x86_64.AppImage` from the [releases page](https://github.com/rellit/franko/releases), make the file executable and run it:
 
 ```sh
-chmod +x Franko-*.AppImage
-./Franko-*.AppImage
+chmod +x franko-*-linux-x86_64.AppImage
+./franko-*-linux-x86_64.AppImage
+```
+
+**Without AppImage** (archive): `franko-<Version>-linux-x86_64.tar.gz` contains the program as `bin/franko` and the launcher, icon and description under `share/`. You can run `bin/franko` directly, or copy both into your home folder so that Franko shows up in the application menu:
+
+```sh
+tar xzf franko-*-linux-x86_64.tar.gz
+cp -r franko-*-linux-x86_64/bin franko-*-linux-x86_64/share ~/.local/
 ```
 
 To store passwords securely, Franko needs a **keyring service** (Secret Service) such as GNOME Keyring or KWallet. On the common desktops it's already running. If it's missing, Franko asks for your passwords every time it starts.
 
 ## macOS
 
-Download `Franko-<Version>.dmg` from the [releases page](https://github.com/rellit/franko/releases), open the disk image and drag Franko into the **Applications** folder.
+Download `franko-<Version>-macos-universal.dmg` from the [releases page](https://github.com/rellit/franko/releases). It runs on Macs with Apple silicon and with Intel. Open the disk image and drag Franko into the **Applications** folder.
 
 :::note[First launch on a Mac]
 Franko isn't signed and notarized by Apple for macOS yet. That's why macOS reports that the app can't be opened the first time you launch it. Here's how to allow it once:
@@ -60,8 +78,21 @@ Franko isn't signed and notarized by Apple for macOS yet. That's why macOS repor
 3. Scroll down to "“Franko” was blocked …" and click **Open Anyway**.
 4. Confirm with your password or Touch ID.
 
-After that, Franko starts normally. If you want to make sure the file hasn't been tampered with, check the SHA-256 checksum on the releases page first.
+Up to macOS 14 there's a shortcut: in the **Applications** folder, right-click Franko, choose **Open** and confirm with **Open**.
+
+After that, Franko starts normally.
 :::
+
+## Verifying the download
+
+The releases page has a file `SHA256SUMS` with the checksums of all packages. Download it into the same folder as the package and check:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS          # Linux
+shasum -a 256 --check --ignore-missing SHA256SUMS      # macOS
+```
+
+On Windows, `Get-FileHash franko-<Version>-windows-x86_64.msi` in PowerShell shows the checksum; compare it with the line in `SHA256SUMS`.
 
 ## Updating
 
@@ -81,7 +112,7 @@ Delete saved passwords in your system's keyring (the entries start with "franko"
 
 ## Building from source
 
-You need a current [Rust toolchain](https://rustup.rs/) (1.88 or later). On Linux, you also need the development packages for Wayland/X11 and D-Bus (the exact list is in the repository's README).
+You need a current [Rust toolchain](https://rustup.rs/) (1.98 or later). On Linux, you also need the development packages for Wayland/X11 and D-Bus (the exact list is in the repository's README).
 
 ```sh
 git clone https://github.com/rellit/franko.git
