@@ -498,7 +498,7 @@ impl Franko {
             crate::ui::compose_window::ComposeCtx {
                 accounts: &self.settings.accounts,
                 signatures: &self.settings.signatures,
-                languages: &self.spell.languages,
+                languages: self.spell.ready.then_some(self.spell.languages.as_slice()),
                 saved,
             },
         )

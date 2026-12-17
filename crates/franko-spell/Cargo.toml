@@ -15,5 +15,15 @@ publish.workspace = true
 # libhunspell zur Laufzeit laden (ADR 0008, Weg L2); steckt über wgpu schon im Baum
 libloading = "0.8"
 
+[target.'cfg(windows)'.dependencies]
+# Spell Checking API von Windows (ISpellChecker); Version wie im Baum über winit/wgpu
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# NSSpellChecker; Versionen wie im Baum über winit
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSSpellChecker"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSEnumerator", "NSRange"] }
+
 [lints]
 workspace = true

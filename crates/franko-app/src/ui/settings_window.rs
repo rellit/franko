@@ -257,10 +257,14 @@ pub fn view<'a>(
                     Message::SendDelaySelected(seconds),
                 ));
             }
-            column![
+            let mut page = column![
                 ui.text(tr("Schreiben"), scale.preview_subject, p.text),
                 delay
-            ]
+            ];
+            if let Some(spell) = folders.spell {
+                page = page.push(super::dictionary_page::view(ui, spell));
+            }
+            page
         }
         Page::Account(i) => match settings.accounts.get(i) {
             None => column![],

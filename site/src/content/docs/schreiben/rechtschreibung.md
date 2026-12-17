@@ -17,9 +17,9 @@ Nicht geprüft werden Zitate, deine Signatur, E-Mail- und Webadressen sowie Code
 
 ## Sprache wählen
 
-Die Sprache steht unten im Verfassen-Fenster und lässt sich pro Mail umschalten. Die Vorgabe legst du pro [Identität](../identitaeten-und-signaturen/) fest. Sprachen, für die auf deinem System kein Wörterbuch installiert ist, sind in der Auswahl als „nicht verfügbar“ gekennzeichnet; für sie bleibt die Prüfung aus.
+Die Sprache steht unten im Verfassen-Fenster und lässt sich pro Mail umschalten; **Nicht prüfen** schaltet die Prüfung für diese Mail aus. Die Vorgabe legst du pro [Identität](../identitaeten-und-signaturen/) fest, **Wie das System** nimmt die Sprache deines Systems. Zur Auswahl stehen nur Sprachen, für die auf deinem System ein Wörterbuch installiert ist. Gibt es gar keins, steht unten „Kein Wörterbuch installiert – Prüfung aus“.
 
-Dein Benutzerwörterbuch bearbeitest du unter **Einstellungen → Schreiben → Benutzerwörterbuch**.
+Dein Benutzerwörterbuch findest du unter **Einstellungen → Schreiben → Benutzerwörterbuch**: Dort fügst du Wörter hinzu und entfernst sie wieder; **Rückgängig** holt ein entferntes Wort zurück. Es gilt auf jedem System gleich und liegt als `woerterbuch.txt` in Frankos Datenordner.
 
 ## Wörterbücher installieren
 

@@ -5,6 +5,7 @@ pub mod compose_highlight;
 pub mod compose_window;
 pub mod contacts_page;
 pub mod controls;
+pub mod dictionary_page;
 pub mod focus;
 pub mod html_view;
 pub mod identities;

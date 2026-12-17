@@ -93,8 +93,9 @@ pub struct ComposeCtx<'a> {
     pub accounts: &'a [Account],
     /// Signaturen zur Auswahl (M11).
     pub signatures: &'a franko_core::signature::Signatures,
-    /// Wörterbücher der Rechtschreibprüfung; leer: keine Auswahl.
-    pub languages: &'a [String],
+    /// Wörterbücher der Rechtschreibprüfung; leer: Hinweis statt Auswahl, `None`: noch nicht
+    /// geladen.
+    pub languages: Option<&'a [String]>,
     /// „Entwurf gespeichert · 10:12“.
     pub saved: Option<String>,
 }
@@ -441,7 +442,7 @@ fn options_row<'a>(
     window: window::Id,
     c: &'a Composer,
     signatures_list: &'a franko_core::signature::Signatures,
-    languages: &'a [String],
+    languages: Option<&'a [String]>,
 ) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
@@ -484,7 +485,14 @@ fn options_row<'a>(
     )]
     .spacing(ui.gap(4))
     .align_y(Alignment::Center);
-    if !languages.is_empty() {
+    if languages.is_some_and(|l| l.is_empty()) {
+        out = out.push(ui.text(
+            tr(crate::app::spell::NO_DICTIONARY),
+            ui.t.typography.scale.meta,
+            ui.p.text_tertiary,
+        ));
+    }
+    if let Some(languages) = languages.filter(|l| !l.is_empty()) {
         let mut langs = vec![Choice {
             value: None,
             label: tr(NO_CHECK).to_owned(),

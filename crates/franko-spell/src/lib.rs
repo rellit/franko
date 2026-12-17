@@ -1,7 +1,8 @@
 //! Rechtschreibung (M11, ADR 0007/0008): Prüfung mit den Wörterbüchern des Systems.
 //!
 //! - Linux: Hunspell-Wörterbücher mit der System-`libhunspell` ([`hunspell`]).
-//! - Windows: `ISpellChecker`, macOS: `NSSpellChecker` (folgen; bis dahin keine Sprachen).
+//! - Windows: Spell Checking API des Systems (`ISpellChecker`, [`win`]).
+//! - macOS: `NSSpellChecker` ([`mac`]).
 //!
 //! Was geprüft wird, bestimmt [`scan`] (keine Zitate, Signatur, URLs, Adressen, Code); das
 //! eigene Wörterbuch ([`user_dict`]) gilt auf allen Plattformen. Ohne Wörterbuch gibt es keine
@@ -11,8 +12,12 @@ use std::ops::Range;
 
 #[cfg(target_os = "linux")]
 pub mod hunspell;
+#[cfg(target_os = "macos")]
+pub mod mac;
 pub mod scan;
 pub mod user_dict;
+#[cfg(windows)]
+pub mod win;
 
 pub use user_dict::UserDictionary;
 
@@ -47,6 +52,14 @@ pub fn system() -> Box<dyn SpellChecker> {
     #[cfg(target_os = "linux")]
     if let Some(h) = hunspell::Hunspell::open() {
         return Box::new(h);
+    }
+    #[cfg(windows)]
+    if let Some(w) = win::WindowsChecker::open() {
+        return Box::new(w);
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(m) = mac::MacChecker::open() {
+        return Box::new(m);
     }
     Box::new(NoChecker)
 }

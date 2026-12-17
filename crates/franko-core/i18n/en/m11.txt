@@ -246,3 +246,22 @@ DNS-Einträge der Domain
 
 Übliche Servernamen, Verbindung getestet
 = Common server names, connection tested
+
+# Benutzerwörterbuch (Einstellungen → Schreiben)
+BENUTZERWÖRTERBUCH
+= USER DICTIONARY
+
+Wörter, die Franko nie als Fehler markiert – auf allen Systemen gleich.
+= Words Franko never marks as mistakes – the same on every system.
+
+Wort hinzufügen
+= Add a word
+
+Hinzufügen
+= Add
+
+Noch keine Wörter. Im Verfassen-Fenster nimmt ein Rechtsklick auf ein markiertes Wort es auf.
+= No words yet. In the compose window, right-click a marked word to add it.
+
+„{word}“ entfernt
+= “{word}” removed

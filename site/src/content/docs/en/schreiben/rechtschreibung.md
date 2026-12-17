@@ -17,9 +17,9 @@ Quotes, your signature, email and web addresses, and code are not checked.
 
 ## Choosing the language
 
-The language is shown at the bottom of the compose window and can be switched for each email. You set the default per [identity](../identitaeten-und-signaturen/). Languages for which no dictionary is installed on your system are marked **not available** in the list; spell checking stays off for them.
+The language is shown at the bottom of the compose window and can be switched for each email; **Don't check** turns spell checking off for that email. You set the default per [identity](../identitaeten-und-signaturen/); **Same as system** uses your system language. The list only offers languages that have a dictionary installed on your system. If there is none at all, the bottom of the window says “No dictionary installed – checking off”.
 
-You edit your user dictionary under **Settings → Writing → User dictionary**.
+You find your user dictionary under **Settings → Writing → User dictionary**: add words there and remove them again; **Undo** brings back a removed word. It is the same on every system and is stored as `woerterbuch.txt` in Franko's data folder.
 
 ## Installing dictionaries
 

@@ -49,6 +49,8 @@ pub struct Context<'a> {
     pub signatures: Option<&'a crate::app::signatures::SignatureEditor>,
     /// Sprachen der Rechtschreibprüfung (Kontoseite); leer = keine Wörterbücher.
     pub spell_languages: &'a [String],
+    /// Benutzerwörterbuch (Seite „Schreiben“).
+    pub spell: Option<&'a crate::app::spell::Spell>,
     /// Zuletzt entfernte Identität (Rückgängig auf der Kontoseite).
     pub identity_removed: Option<&'a (
         franko_core::account::AccountId,

@@ -1,6 +1,7 @@
 //! Persönliches in der Oberfläche (M11, ADR 0014/0015): Signaturen beim Schreiben (Identität,
 //! Antwort, Wechsel, von Hand geändert), Identitäten bearbeiten mit Rückgängig, Kontofarbe,
-//! Kontakte als erste Vorschläge, eigene Fensterleiste ein- und ausschalten.
+//! Kontakte als erste Vorschläge, eigene Fensterleiste ein- und ausschalten, ohne Wörterbuch
+//! keine Prüfung, aber ein Hinweis; Benutzerwörterbuch in den Einstellungen.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -8,18 +9,21 @@ mod common;
 use common::{Harness, PASSWORD, account, now, secrets_with};
 use franko_app::app::contacts::ContactsMsg;
 use franko_app::app::identities::IdentityMsg;
+use franko_app::app::spell::{self, Shared, SpellMsg};
 use franko_app::app::{ComposeMsg, Franko, Message, Pane, WindowKind};
 use franko_app::compose::{Field, Kind};
 use franko_app::folders::Role;
 use franko_app::sync::CacheLocation;
 use franko_app::theme::Tokens;
 use franko_app::ui::settings_window::{self, Page};
+use franko_app::ui::{dictionary_page, identities};
 use franko_core::account::{AccountId, Identity};
 use franko_core::signature::Signature;
 use franko_imap::testing::{MockConfig, MockServer};
 use iced::widget::text_editor::{Action, Edit, Motion};
 use iced::window;
 use iced_test::Simulator;
+use std::sync::{Arc, Mutex};
 
 const PARENT: &str = "From: Anna Groß <anna@example.org>\r\nTo: Tim <tim@example.org>\r\n\
 Subject: Angebot\r\nDate: Tue, 15 Dec 2026 09:00:00 +0100\r\n\
@@ -263,4 +267,91 @@ fn contacts_come_first_in_suggestions() {
         .map(|s| s.email.as_str())
         .collect();
     assert_eq!(suggestions.first(), Some(&"zoe@example.net"));
+}
+
+#[test]
+fn without_a_dictionary_nothing_is_marked_and_a_hint_says_why() {
+    let Setup { mut h, .. } = setup();
+    // Erst die echte Prüfung fertig laden lassen, dann ein System ohne Wörterbuch vorgeben.
+    h.until("Prüfung geladen", |app| app.spell.ready);
+    let none: Box<dyn franko_spell::SpellChecker> = Box::new(franko_spell::NoChecker);
+    h.send(Message::Spell(SpellMsg::Ready(
+        Shared(Arc::new(Mutex::new(none))),
+        Vec::new(),
+    )));
+    h.send(Message::NewMail);
+    h.until("Fenster offen", |app| app.composers.len() == 1);
+    let w = composer(&h.app);
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Edit(Action::Edit(Edit::Paste("Ein Feher".to_owned().into()))),
+    ));
+    assert!(h.app.composers[&w].spell.lang.is_none(), "keine Sprache");
+    assert!(
+        h.app.composers[&w].spell.misspelled.is_empty(),
+        "nichts markiert"
+    );
+
+    let tokens = Tokens::bundled().unwrap();
+    let mut ui = Simulator::with_size(
+        franko_app::iced_settings(&tokens),
+        (1000.0, 800.0),
+        h.app.view(w),
+    );
+    ui.find(spell::NO_DICTIONARY).unwrap();
+    drop(ui);
+
+    let settings = window::Id::unique();
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    h.send(Message::SettingsPage(Page::Account(0)));
+    let mut ui = Simulator::with_size(
+        franko_app::iced_settings(&tokens),
+        (900.0, 1400.0),
+        h.app.view(settings),
+    );
+    ui.find(identities::NO_DICTIONARY).unwrap();
+}
+
+#[test]
+fn user_dictionary_on_the_writing_page() {
+    let Setup { mut h, .. } = setup();
+    let settings = window::Id::unique();
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    h.send(Message::SettingsPage(Page::Writing));
+    h.send(Message::Spell(SpellMsg::WordInput(" Franko ".into())));
+    h.send(Message::Spell(SpellMsg::WordAdd));
+    assert_eq!(h.app.spell.words, ["Franko"]);
+    assert!(h.app.spell.word_input.is_empty());
+    // Zwei Wörter auf einmal nimmt Franko nicht; die Eingabe bleibt zum Korrigieren stehen.
+    h.send(Message::Spell(SpellMsg::WordInput("zwei Wörter".into())));
+    h.send(Message::Spell(SpellMsg::WordAdd));
+    assert_eq!(h.app.spell.words, ["Franko"]);
+    assert_eq!(h.app.spell.word_input, "zwei Wörter");
+
+    let tokens = Tokens::bundled().unwrap();
+    fn render<'a>(app: &'a Franko, tokens: &Tokens, w: window::Id) -> Simulator<'a, Message> {
+        Simulator::with_size(
+            franko_app::iced_settings(tokens),
+            (900.0, 1000.0),
+            app.view(w),
+        )
+    }
+    let mut ui = render(&h.app, &tokens, settings);
+    ui.find(dictionary_page::TITLE).unwrap();
+    ui.find("Franko").unwrap();
+    ui.click(dictionary_page::REMOVE).unwrap();
+    for m in ui.into_messages().collect::<Vec<_>>() {
+        h.send(m);
+    }
+    assert!(h.app.spell.words.is_empty());
+    assert!(!h.app.spell.user.lock().unwrap().contains("Franko"));
+
+    let mut ui = render(&h.app, &tokens, settings);
+    ui.find("„Franko“ entfernt").unwrap();
+    ui.click(dictionary_page::UNDO).unwrap();
+    for m in ui.into_messages().collect::<Vec<_>>() {
+        h.send(m);
+    }
+    assert_eq!(h.app.spell.words, ["Franko"]);
+    assert!(h.app.spell.user.lock().unwrap().contains("Franko"));
 }

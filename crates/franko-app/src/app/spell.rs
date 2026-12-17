@@ -45,6 +45,12 @@ pub struct Spell {
     /// Geladen (auch wenn es keine Sprachen gibt).
     pub ready: bool,
     pub user: Arc<Mutex<UserDictionary>>,
+    /// Wörter des Benutzerwörterbuchs für die Einstellungsseite (Abbild von `user`).
+    pub words: Vec<String>,
+    /// Eingabefeld „Wort hinzufügen“.
+    pub word_input: String,
+    /// Zuletzt entferntes Wort (Rückgängig).
+    pub word_removed: Option<String>,
 }
 
 impl Spell {
@@ -59,9 +65,31 @@ impl Spell {
             }),
             _ => UserDictionary::default(),
         };
+        let words = user.words().map(str::to_owned).collect();
         Self {
             user: Arc::new(Mutex::new(user)),
+            words,
             ..Self::default()
+        }
+    }
+
+    /// Nimmt ein Wort ins Benutzerwörterbuch auf (speichert sofort).
+    fn learn(&mut self, word: &str) {
+        if let Ok(mut user) = self.user.lock() {
+            if let Err(e) = user.add(word) {
+                tracing::warn!("Wörterbuch nicht gespeichert: {e}");
+            }
+            self.words = user.words().map(str::to_owned).collect();
+        }
+    }
+
+    /// Entfernt ein Wort aus dem Benutzerwörterbuch (speichert sofort).
+    fn forget(&mut self, word: &str) {
+        if let Ok(mut user) = self.user.lock() {
+            if let Err(e) = user.remove(word) {
+                tracing::warn!("Wörterbuch nicht gespeichert: {e}");
+            }
+            self.words = user.words().map(str::to_owned).collect();
         }
     }
 }
@@ -106,6 +134,11 @@ pub enum SpellMsg {
     Ignore(window::Id),
     AddWord(window::Id),
     CloseMenu(window::Id),
+    /// Einstellungen → Schreiben → Benutzerwörterbuch.
+    WordInput(String),
+    WordAdd,
+    WordRemove(String),
+    WordRestore,
 }
 
 fn msg(m: SpellMsg) -> Message {
@@ -190,6 +223,24 @@ impl Franko {
             },
             move |set| msg(SpellMsg::Checked(window, n, Arc::new(set))),
         )
+    }
+
+    /// Ein Wort gilt wieder als richtig: Es verschwindet in allen offenen Fenstern.
+    fn unmark(&mut self, word: &str) {
+        for c in self.composers.values_mut() {
+            if c.spell.misspelled.contains(word) {
+                let mut set = (*c.spell.misspelled).clone();
+                set.remove(word);
+                c.spell.misspelled = Arc::new(set);
+                c.spell.generation += 1;
+            }
+        }
+    }
+
+    /// Prüft alle offenen Fenster neu (nach dem Entfernen eines Worts aus dem Wörterbuch).
+    fn recheck_all(&mut self) -> Task<Message> {
+        let ids: Vec<window::Id> = self.composers.keys().copied().collect();
+        Task::batch(ids.into_iter().map(|id| self.spell_schedule(id)))
     }
 
     pub fn spell_update(&mut self, m: SpellMsg) -> Task<Message> {
@@ -292,20 +343,36 @@ impl Franko {
                 else {
                     return Task::none();
                 };
-                if let Ok(mut user) = self.spell.user.lock()
-                    && let Err(e) = user.add(&menu.word)
-                {
-                    tracing::warn!("Wörterbuch nicht gespeichert: {e}");
+                self.spell.learn(&menu.word);
+                self.unmark(&menu.word);
+                Task::none()
+            }
+            SpellMsg::WordInput(v) => {
+                self.spell.word_input = v;
+                Task::none()
+            }
+            SpellMsg::WordAdd => {
+                let word = std::mem::take(&mut self.spell.word_input);
+                let word = word.trim();
+                if word.is_empty() || word.contains(char::is_whitespace) {
+                    self.spell.word_input = word.to_owned();
+                    return Task::none();
                 }
-                // Das Wort verschwindet in allen offenen Fenstern.
-                for c in self.composers.values_mut() {
-                    if c.spell.misspelled.contains(&menu.word) {
-                        let mut set = (*c.spell.misspelled).clone();
-                        set.remove(&menu.word);
-                        c.spell.misspelled = Arc::new(set);
-                        c.spell.generation += 1;
-                    }
-                }
+                self.spell.learn(word);
+                self.unmark(word);
+                Task::none()
+            }
+            SpellMsg::WordRemove(word) => {
+                self.spell.forget(&word);
+                self.spell.word_removed = Some(word);
+                self.recheck_all()
+            }
+            SpellMsg::WordRestore => {
+                let Some(word) = self.spell.word_removed.take() else {
+                    return Task::none();
+                };
+                self.spell.learn(&word);
+                self.unmark(&word);
                 Task::none()
             }
             SpellMsg::CloseMenu(window) => {

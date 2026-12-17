@@ -41,7 +41,7 @@ flowchart LR
 | [M08](meilensteine/M08-aktionen.md) | Aktionen | Verschieben, Löschen, Spam, eigene Knöpfe, Drag & Drop, Mehrfachauswahl, Tastenkürzel, Rückgängig | fertig |
 | [M09](meilensteine/M09-suche.md) | Suche | Volltextsuche lokal und am Server, Filter-Chips | fertig |
 | [M10](meilensteine/M10-versand-verfassen.md) | Versand & Verfassen | Schreiben, Antworten, Weiterleiten, Markdown, Entwürfe, Postausgang | fertig |
-| [M11](meilensteine/M11-signaturen-rechtschreibung.md) | Signaturen & Rechtschreibung | Identitäten mit Signaturen, Rechtschreibprüfung auf allen Plattformen | offen |
+| [M11](meilensteine/M11-signaturen-rechtschreibung.md) | Signaturen & Rechtschreibung | Identitäten mit Signaturen, Rechtschreibprüfung auf allen Plattformen | fertig |
 | [M12](meilensteine/M12-smime-openpgp.md) | S/MIME & OpenPGP | Signaturen prüfen, entschlüsseln, signieren, verschlüsseln, Schlüssel verwalten | offen |
 | [M13](meilensteine/M13-einrichten-komfort.md) | Einrichten-Komfort | Autodiscovery, OAuth2, Client-Zertifikate | offen |
 | [M14](meilensteine/M14-desktop-einstellungen.md) | Desktop & Einstellungen | Layout-Varianten, Benachrichtigungen, Tray, vollständige Einstellungen, About mit Lizenzen, Hilfe-Menü | offen |

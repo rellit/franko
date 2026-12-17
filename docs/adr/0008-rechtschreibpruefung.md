@@ -70,5 +70,12 @@ Bibliothek oder Wörterbuch, gibt es keine Sprachen; der Verfassen-Dialog sagt d
 Wörterbuchs (UTF-8 oder ISO-8859-x) wird beachtet. Der Test „Feher“ → „Fehler“ läuft mit der echten
 Bibliothek und einem kleinen Wörterbuch und wird übersprungen, wenn `libhunspell` fehlt.
 
+Windows und macOS (`franko-spell::win`, `franko-spell::mac`) nutzen die Prüfung des Systems:
+Windows die Spell Checking API (`ISpellCheckerFactory`, Crate `windows`), macOS `NSSpellChecker`
+(Crate `objc2-app-kit`); beide Crates stecken über winit schon im Baum. Der Test „Feher“ → „Fehler“
+läuft dort mit den Wörterbüchern des CI-Rechners und wird übersprungen, wenn Deutsch fehlt. Unter
+Windows ruft Franko die API nur aus Threads im Multithread-Apartment auf, unter macOS jeden Aufruf
+in einem eigenen Autorelease-Pool.
+
 Gibt der Maintainer MPL-2.0 für `spellbook` frei, ersetzt ein zweites Backend hinter demselben Trait
 die Bibliothek; Benutzerwörterbuch, Ausklammern und Oberfläche bleiben gleich.

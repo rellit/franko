@@ -2479,6 +2479,7 @@ impl Franko {
             contacts: Some(&self.contacts),
             signatures: Some(&self.signature_editor),
             spell_languages: &self.spell.languages,
+            spell: Some(&self.spell),
             identity_removed: self.identity_removed.as_ref(),
             ..ui::roles_page::Context::default()
         };
