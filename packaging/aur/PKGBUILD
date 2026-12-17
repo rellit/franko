@@ -2,7 +2,7 @@
 #
 # Vorlage des AUR-Pakets franko-bin: das Linux-tar.gz eines GitHub-Releases. Der Release-Workflow
 # füllt pkgver und die Prüfsummen aus SHA256SUMS (packaging/fill-manifests.sh) und legt das
-# fertige PKGBUILD als Artefakt „package-manifests“ an den Lauf. Ins AUR geht es von Hand
+# fertige PKGBUILD als Artefakt „manifests“ an den Lauf. Ins AUR geht es von Hand
 # (docs/plan/RELEASE.md). Änderungen am Paket hier, nicht im AUR-Repository.
 
 pkgname=franko-bin
