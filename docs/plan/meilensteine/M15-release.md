@@ -17,7 +17,7 @@
 
 ## Abnahmekriterien
 
-- [ ] Tag `v1.0.0` erzeugt alle Artefakte ohne Handarbeit. – Vorbereitet (17.12.2026): `.github/workflows/release.yml` baut Windows x64/ARM64 (MSI, ZIP), Linux x86_64/aarch64 (AppImage, tar.gz), macOS Universal (`.dmg`) und `SHA256SUMS`, füllt PKGBUILD und winget-Manifeste; Skripte unter `packaging/`, Ablauf in [`docs/plan/RELEASE.md`](../RELEASE.md), Entscheidungen in [ADR 0019](../../adr/0019-pakete-und-release.md). Lokal geprüft: tar.gz, AUR-Paket (`makepkg`), Manifeste, Starter und Metainfo. Der Workflow ist noch nie gelaufen – erst Probelauf (Actions → Release → Run workflow ohne Tag).
+- [ ] Tag `v1.0.0` erzeugt alle Artefakte ohne Handarbeit. – Vorbereitet (17.12.2026): `.github/workflows/release.yml` baut Windows x64/ARM64 (MSI, ZIP), Linux x86_64/aarch64 (AppImage, tar.gz), macOS Universal (`.dmg`) und `SHA256SUMS`, füllt PKGBUILD und winget-Manifeste; Skripte unter `packaging/`, Ablauf in [`docs/plan/RELEASE.md`](../RELEASE.md), Entscheidungen in [ADR 0019](../../adr/0019-pakete-und-release.md). Lokal geprüft: tar.gz, AUR-Paket (`makepkg`), Manifeste, Starter und Metainfo. **Erster Probelauf grün** (17.12.2026, Lauf 50059112965, Push auf `main`): alle sechs Pakete einschließlich Windows ARM64 und AppImage aarch64, `SHA256SUMS`, gefüllte Manifeste. Erstes echtes Release: `v0.9.0`.
 - [ ] Installation und Start auf frischen Systemen: Windows 11, Ubuntu LTS, Arch, Fedora, macOS (aktuell und Vorversion) – Checkliste abgehakt. – Checkliste angelegt: [`docs/plan/checklisten/installation-m15.md`](../checklisten/installation-m15.md), noch nicht abgehakt.
 - [ ] Alle Leistungsziele erreicht oder Abweichung begründet und als Issue erfasst. – [`docs/plan/LEISTUNG.md`](../LEISTUNG.md): unter Linux erfüllt sind Start bis erstes Bild (151–162 ms, ohne Konto), Ordnerwechsel flach (32–56 ms bei 100 000 Mails) und Mail anzeigen (0,16–0,18 ms). Abweichung: Ordnerwechsel als Konversationen 307–322 ms (bekannt seit M06), Issue fehlt noch. Noch zu messen: echter Kaltstart, Start mit drei Konten, Speicher im Leerlauf, Windows und macOS.
 - [ ] Hilfe enthält keine Platzhalter mehr; Link-Check grün; jeder Menüpunkt der App ist beschrieben. – `erste-schritte/installation.md` (de/en) nennt die echten Paketnamen, `npm run build` grün; Komplett-Review steht aus.
@@ -36,7 +36,6 @@ Komplett-Review, `erste-schritte/installation.md` mit echten Paketnamen (erledig
 - Signierung (Windows Authenticode, Apple Developer ID) bewusst erst nach V1.
 - **Von Hand, Maintainer:**
   - Markenrecherche „Franko“ in TMview (DPMA, EUIPO u. a.; Klassen 9 und 42) vor der Ankündigung.
-  - Probelauf des Release-Workflows (Actions → Release → Run workflow ohne Tag); ungeprüft sind besonders der Querbau für Windows ARM64 (ring braucht clang), das ARM64-MSI und die AppImage auf `ubuntu-22.04-arm`.
   - Installation auf frischen Systemen nach [`checklisten/installation-m15.md`](../checklisten/installation-m15.md).
   - Version in `Cargo.toml` auf 1.0.0, `CHANGELOG.md` „Unreleased“ → `[1.0.0]`, Release-Eintrag in der Metainfo, dann Tag `v1.0.0` setzen und pushen (`docs/plan/RELEASE.md`).
   - AUR und winget einschalten: Secrets und Variablen nach `docs/plan/RELEASE.md` (Abschnitt „AUR und winget“) anlegen, dann *Actions → Publish → Run workflow* mit dem Release-Tag. Beim ersten winget-Pull-Request dem CLA von Microsoft zustimmen.
