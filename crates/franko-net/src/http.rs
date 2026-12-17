@@ -91,6 +91,32 @@ impl Fetcher {
         self.body(response).await
     }
 
+    /// Wie [`Fetcher::get`], aber mit `User-Agent` (Schnittstellen wie die GitHub-API verlangen
+    /// einen). Externe Inhalte (Bilder) laden weiter ohne, um weniger preiszugeben.
+    pub async fn get_with_agent(
+        &self,
+        url: &str,
+        agent: &'static str,
+    ) -> Result<Vec<u8>, FetchError> {
+        use reqwest::header::{ACCEPT, HeaderValue, USER_AGENT};
+        let parsed = reqwest::Url::parse(url).map_err(|_| FetchError::Scheme)?;
+        if parsed.scheme() != "https" {
+            return Err(FetchError::Scheme);
+        }
+        let response = self
+            .client
+            .get(parsed)
+            .header(USER_AGENT, HeaderValue::from_static(agent))
+            .header(ACCEPT, HeaderValue::from_static("application/json"))
+            .send()
+            .await
+            .map_err(failed)?;
+        if !response.status().is_success() {
+            return Err(FetchError::Status(response.status().as_u16()));
+        }
+        self.body(response).await
+    }
+
     /// Sendet ein Formular (`application/x-www-form-urlencoded`) und liefert Status und Inhalt –
     /// auch bei Fehlerstatus, denn OAuth2 erklärt Fehler im JSON-Inhalt (RFC 6749, 5.2).
     pub async fn post_form(&self, url: &str, form: String) -> Result<(u16, Vec<u8>), FetchError> {

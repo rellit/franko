@@ -175,6 +175,11 @@ pub enum Message {
     AskPassword(AccountId),
     /// Schlüsselablage geöffnet (oder nicht, M12).
     CryptoReady(Result<crate::crypto::Crypto, String>),
+    /// Ergebnis der Update-Prüfung (M15).
+    UpdateChecked(Option<crate::updates::Release>),
+    /// Hinweis auf die neue Version: Release-Seite öffnen bzw. ausblenden.
+    OpenUpdate,
+    DismissUpdate,
     /// Einstellungen → Schlüssel & Zertifikate.
     Keys(keys::KeysMsg),
     /// Cache geöffnet (oder nicht).
@@ -342,6 +347,10 @@ pub struct Franko {
     secrets: Option<Arc<dyn SecretStore>>,
     /// Schlüsselablage für S/MIME und OpenPGP (M12), sobald geöffnet.
     crypto: Option<crate::crypto::Crypto>,
+    /// Beim Start nach neuen Versionen fragen dürfen (nur das echte Programm, nie Tests).
+    update_check: bool,
+    /// Neuere Version gefunden (Hinweis in der Statusleiste, bis er weggeklickt wird).
+    pub update: Option<crate::updates::Release>,
     /// Einstellungsseite „Schlüssel & Zertifikate“.
     pub keys: keys::KeysPage,
     /// Hinweis in der Ordnerleiste, wenn kein Schlüsselbund verfügbar ist (deutsch, übersetzt
@@ -521,6 +530,8 @@ impl Franko {
             locale: config.locale,
             secrets: config.secrets,
             crypto: None,
+            update_check: false,
+            update: None,
             keys: keys::KeysPage::default(),
             secrets_note: None,
             wizard: None,
@@ -635,6 +646,12 @@ impl Franko {
         if self.settings.accounts.is_empty() && !self.startup_probe {
             tasks.push(self.open_account_wizard());
         }
+        if self.update_check && self.settings.general.check_updates && !self.startup_probe {
+            tasks.push(Task::perform(
+                crate::updates::check(env!("CARGO_PKG_VERSION")),
+                Message::UpdateChecked,
+            ));
+        }
         (self, Task::batch(tasks))
     }
 
@@ -658,6 +675,12 @@ impl Franko {
     }
 
     /// Schlüsselablage vorgeben (Tests; sonst öffnet `boot` sie im Datenverzeichnis).
+    /// Update-Prüfung beim Start erlauben (nur `lib::run`; Tests fragen nie im Netz).
+    pub fn with_update_check(mut self, on: bool) -> Self {
+        self.update_check = on;
+        self
+    }
+
     pub fn with_crypto(mut self, crypto: crate::crypto::Crypto) -> Self {
         self.crypto = Some(crypto);
         self
@@ -684,7 +707,17 @@ impl Franko {
 
     /// Fenster-Einstellungen mit eigener oder System-Leiste (ADR 0014).
     pub(crate) fn decorate(&self, settings: window::Settings) -> window::Settings {
-        ui::window_bar::apply(settings, self.settings.appearance.system_titlebar)
+        let mut settings =
+            ui::window_bar::apply(settings, self.settings.appearance.system_titlebar);
+        // Fenstersymbol (X11, Windows; Wayland nimmt es über die App-ID aus der .desktop-Datei).
+        settings.icon =
+            crate::desktop::icon::render(crate::desktop::ICON_SIZE, self.icon_colors(), 0)
+                .and_then(|i| window::icon::from_rgba(i.data, i.width, i.height).ok());
+        #[cfg(target_os = "linux")]
+        {
+            settings.platform_specific.application_id = crate::desktop::APP_ID.to_owned();
+        }
+        settings
     }
 
     /// Eigene Leiste für ein Fenster, wenn sie an ist.
@@ -842,6 +875,26 @@ impl Franko {
             },
             Message::SecretsReady(ready) => self.secrets_ready(ready),
             Message::CryptoReady(result) => self.crypto_ready(result),
+            Message::UpdateChecked(release) => {
+                if self.settings.general.check_updates {
+                    if let Some(r) = &release {
+                        tracing::info!(version = %r.version, "Neue Version erschienen");
+                    }
+                    self.update = release;
+                }
+                Task::none()
+            }
+            Message::OpenUpdate => match self.update.as_ref() {
+                Some(r) => {
+                    let url = r.url.clone();
+                    self.update(Message::OpenLink(url))
+                }
+                None => Task::none(),
+            },
+            Message::DismissUpdate => {
+                self.update = None;
+                Task::none()
+            }
             Message::Keys(msg) => self.keys_update(msg),
             Message::OpenAccountWizard => self.open_account_wizard(),
             Message::Wizard(msg) => self.wizard_update(msg),
@@ -2891,6 +2944,7 @@ impl Franko {
                 junk: self.viewing_junk(),
                 keymap: &self.keymap,
                 toast: self.toast.as_ref(),
+                update: self.update.as_ref(),
                 confirm: self.confirm.as_ref(),
                 row_menu: self.row_menu,
                 folder_form: self.folder_form.as_ref(),

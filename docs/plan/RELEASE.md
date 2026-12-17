@@ -37,15 +37,16 @@ Die Skripte unter `packaging/` laufen auch lokal (Aufruf im Kopf jedes Skripts);
 2. Version in `Cargo.toml` (`[workspace.package] version`) setzen, `Cargo.lock` mit `cargo check` nachziehen.
 3. In `CHANGELOG.md` den Abschnitt `[Unreleased]` in `## [1.0.0] - JJJJ-MM-TT` umbenennen (Einträge einzeilig: GitHub zeigt jeden Zeilenumbruch).
 4. In `packaging/linux/org.franko_mail.Franko.metainfo.xml` unter `<releases>` einen Eintrag `<release version="1.0.0" date="JJJJ-MM-TT"/>` ergänzen.
-5. Committen, Tag setzen und pushen:
+5. Nur bei 1.0.0: In der Hilfe den Hinweis „In Entwicklung“ auf der Startseite (`site/src/content/docs/index.mdx`, `en/index.mdx`) und den Satz „Franko befindet sich in Entwicklung …“ in `erste-schritte/installation.md` (de/en) entfernen – die Seite geht mit dem Push live.
+6. Committen, Tag setzen und pushen:
 
    ```sh
    git tag v1.0.0
    git push origin main v1.0.0
    ```
 
-6. Release prüfen: Pakete laden, Prüfsummen vergleichen, Installation nach `checklisten/installation-m15.md` auf frischen Systemen.
-7. AUR und winget (unten) mit dem Artefakt `manifests` des Laufs.
+7. Release prüfen: Pakete laden, Prüfsummen vergleichen, Installation nach `checklisten/installation-m15.md` auf frischen Systemen.
+8. AUR und winget (unten) mit dem Artefakt `manifests` des Laufs.
 
 Ein Release für einen vorhandenen Tag lässt sich nachholen: *Run workflow* mit Tag und **publish**.
 

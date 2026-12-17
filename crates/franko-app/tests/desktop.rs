@@ -186,3 +186,37 @@ fn shortcuts_can_be_changed_cleared_and_reset() {
         Some(&Command::Archive.default_shortcut())
     );
 }
+
+/// M15: Hinweis auf eine neue Version in der Statusleiste – ausblendbar, abschaltbar; ohne
+/// `with_update_check` fragt Franko nie im Netz (Tests).
+#[test]
+fn update_notice_shows_hides_and_respects_the_setting() {
+    use franko_app::ui::main_window::UPDATE_AVAILABLE;
+    use franko_app::updates::Release;
+    let (mut h, _server, _id) = setup();
+    h.send(Message::WindowOpened(
+        window::Id::unique(),
+        WindowKind::Main,
+    ));
+    let text = UPDATE_AVAILABLE.replace("{version}", "9.0.0");
+    assert!(
+        h.main_ui().find(text.as_str()).is_err(),
+        "kein Hinweis ohne Prüfung"
+    );
+    let release = Release {
+        version: "9.0.0".into(),
+        url: "https://github.com/rellit/franko/releases/tag/v9.0.0".into(),
+    };
+    h.send(Message::UpdateChecked(Some(release.clone())));
+    assert!(h.main_ui().find(text.as_str()).is_ok(), "Hinweis sichtbar");
+    h.send(Message::DismissUpdate);
+    assert!(h.main_ui().find(text.as_str()).is_err(), "ausgeblendet");
+
+    // Abgeschaltet: Ergebnis wird verworfen, ein vorhandener Hinweis verschwindet.
+    h.send(Message::UpdateChecked(Some(release.clone())));
+    h.send(Message::System(SystemMsg::CheckUpdates(false)));
+    assert!(!h.app.settings.general.check_updates);
+    assert!(h.app.update.is_none());
+    h.send(Message::UpdateChecked(Some(release)));
+    assert!(h.app.update.is_none(), "nichts zeigen, wenn abgeschaltet");
+}

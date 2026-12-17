@@ -33,13 +33,14 @@ impl Tray {
             return None;
         }
         let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        // muda erwartet den Handler als `Arc` (MenuEventHandler), tray-icon nimmt die Closure.
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
             if event.id == open_id {
                 send(DesktopEvent::Show);
             } else if event.id == quit_id {
                 send(DesktopEvent::Quit);
             }
-        }));
+        })));
         TrayIconEvent::set_event_handler(Some(|event: TrayIconEvent| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -97,6 +98,10 @@ const MAX_WAITING: usize = 16;
 pub fn notify(title: String, body: String, open: Option<i64>, _open_label: String) {
     let mut n = notify_rust::Notification::new();
     n.summary(&title).body(&body).appname("Franko");
+    #[cfg(windows)]
+    if let Some(id) = app_user_model_id() {
+        n.app_id(id);
+    }
     // Unter macOS wartet jede Meldung (siehe `show`), unter Windows nur die mit Ziel.
     let wants_wait = open.is_some() || cfg!(target_os = "macos");
     let wait = wants_wait && WAITING.fetch_add(1, Ordering::SeqCst) < MAX_WAITING;
@@ -149,4 +154,27 @@ fn show(
         return Ok(());
     }
     notify_rust::NotificationHandle::new(n).wait_for_response(on_response)
+}
+
+/// AppUserModelID am Startmenü-Eintrag des MSI (`packaging/windows/franko.wxs`).
+#[cfg(windows)]
+const APP_USER_MODEL_ID: &str = "rellit.Franko";
+
+/// Die eigene Kennung nur, wenn das MSI den Startmenü-Eintrag angelegt hat: Eine Kennung ohne
+/// Verknüpfung zeigt Windows gar nicht an (ZIP-Paket); dann bleibt die Vorgabe von notify-rust.
+#[cfg(windows)]
+fn app_user_model_id() -> Option<&'static str> {
+    use std::path::PathBuf;
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let found = *FOUND.get_or_init(|| {
+        let link = |base: &str| {
+            std::env::var_os(base).map(|b| {
+                PathBuf::from(b)
+                    .join(r"Microsoft\Windows\Start Menu\Programs\Franko.lnk")
+                    .is_file()
+            })
+        };
+        link("ProgramData").unwrap_or(false) || link("APPDATA").unwrap_or(false)
+    });
+    found.then_some(APP_USER_MODEL_ID)
 }

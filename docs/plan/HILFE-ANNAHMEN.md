@@ -30,7 +30,7 @@ Die Anwenderhilfe in `site/` beschreibt den geplanten V1-Stand. An einigen Stell
 - [x] **Einstellungen → Lesen** (M05): **Bevorzugte Fassung** *HTML* / *Nur Text*; **Externe Inhalte** *Nie automatisch* / *Vertrauenswürdige Absender* / *Immer*; **Freigegebene Absender** mit Entfernen (`settings.toml`: `[reading] prefer`, `external`, `[reading.approved] senders`, `domains`). „Nie automatisch“ lädt für ausdrücklich freigegebene Absender trotzdem. Die Regel pro Konto (`[account] images`) wirkt schon, ihre Einstellungsseite folgt mit M14.
 - [x] Mail-Fenster mit eigener Aktionsleiste (M08): **Archivieren**, **Spam** bzw. **Kein Spam**, **Löschen**, **Gelesen umschalten**, **Markieren**; wirkt auf die Mail im Fenster, danach springt das Fenster zur nächsten Mail oder schließt sich (`erste-schritte/oberflaeche.md`, `ordnen/aktionen.md`).
 - [ ] Bild-Vorschauen in der Anhangleiste (Konzept „Bild-Thumbnails“, `lesen/mails-lesen.md` nennt sie nicht mehr).
-- [ ] Update-Hinweis beim Start, abschaltbar unter **Einstellungen → Allgemein** (M15).
+- [x] Update-Hinweis beim Start, abschaltbar unter **Einstellungen → Allgemein** (M15): **Nach Updates suchen**, Hinweis „Franko … ist erschienen“ rechts in der Statusleiste.
 
 ## Einstellungsseiten (M14)
 

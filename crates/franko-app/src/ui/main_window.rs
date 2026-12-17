@@ -43,6 +43,8 @@ pub const EMPTY_LIST_TEXT: &str = "Keine Nachrichten";
 
 /// Aktionsleiste und Menüs (auch für Tests).
 pub const NEW_MAIL: &str = "Neu";
+/// Hinweis in der Statusleiste, wenn eine neue Version erschienen ist (M15).
+pub const UPDATE_AVAILABLE: &str = "Franko {version} ist erschienen";
 pub const REPLY: &str = "Antworten";
 pub const REPLY_ALL: &str = "Allen antworten";
 pub const FORWARD: &str = "Weiterleiten";
@@ -190,6 +192,8 @@ pub struct MainData<'a> {
     pub junk: bool,
     pub keymap: &'a Keymap,
     pub toast: Option<&'a Toast>,
+    /// Neuere Version erschienen (M15): Hinweis rechts in der Statusleiste.
+    pub update: Option<&'a crate::updates::Release>,
     pub confirm: Option<&'a Confirm>,
     pub row_menu: Option<i64>,
     pub folder_form: Option<&'a FolderForm>,
@@ -436,6 +440,38 @@ fn status_bar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                 ui.icon(icon, t.size.icon_small, color),
                 ui.text(entry.text.clone(), scale.meta, color)
                     .wrapping(iced::widget::text::Wrapping::None),
+            ]
+            .spacing(ui.gap(1))
+            .align_y(Alignment::Center),
+        );
+    }
+    if let Some(release) = data.update {
+        line = line.push(Space::new().width(Length::Fill));
+        line = line.push(
+            row![
+                button(
+                    row![
+                        ui.icon(Icon::Download, t.size.icon_small, p.accent_text),
+                        ui.text(
+                            trf(UPDATE_AVAILABLE, &[("version", &release.version)]),
+                            scale.meta,
+                            p.accent_text
+                        )
+                        .wrapping(iced::widget::text::Wrapping::None),
+                    ]
+                    .spacing(ui.gap(1))
+                    .align_y(Alignment::Center),
+                )
+                .padding([0.0, ui.gap(1)])
+                .on_press(Message::OpenUpdate)
+                .style(style::flat_button(p, t.radius.small)),
+                ui.tip(
+                    button(ui.icon(Icon::X, t.size.icon_small, p.text_tertiary))
+                        .padding(2)
+                        .on_press(Message::DismissUpdate)
+                        .style(style::flat_button(p, t.radius.small)),
+                    tr("Hinweis ausblenden"),
+                ),
             ]
             .spacing(ui.gap(1))
             .align_y(Alignment::Center),

@@ -1,0 +1,16 @@
+# M15: Release 1.0 – Hinweis auf neue Versionen
+
+UPDATES
+= UPDATES
+
+Nach Updates suchen
+= Check for updates
+
+Beim Start fragt Franko bei GitHub nach, ob eine neue Version erschienen ist, und zeigt dann einen Hinweis in der Statusleiste. Franko lädt nichts herunter und installiert nichts selbst.
+= At startup, Franko asks GitHub whether a new version has been released and then shows a notice in the status bar. Franko does not download or install anything by itself.
+
+Franko {version} ist erschienen
+= Franko {version} is available
+
+Hinweis ausblenden
+= Hide notice

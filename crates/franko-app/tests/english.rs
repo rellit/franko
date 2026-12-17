@@ -408,6 +408,13 @@ fn every_window_speaks_english() {
             .is_some_and(|r| r.loaded().is_some())
     });
     check.screen("Hauptfenster", &h.app, main, (1440.0, 900.0));
+    // Hinweis auf eine neue Version (M15).
+    h.send(Message::UpdateChecked(Some(franko_app::updates::Release {
+        version: "1.0.1".into(),
+        url: "https://github.com/rellit/franko/releases/tag/v1.0.1".into(),
+    })));
+    check.screen("Update-Hinweis", &h.app, main, (1440.0, 900.0));
+    h.send(Message::DismissUpdate);
     h.send(Message::Reader(Pane::Preview, ReaderMsg::Menu(true)));
     check.screen("Mailkopf-Menü", &h.app, main, (1440.0, 900.0));
     h.send(Message::Reader(Pane::Preview, ReaderMsg::Menu(false)));

@@ -67,7 +67,11 @@
                   Description="Read and write email"
                   Target="[#Program]"
                   WorkingDirectory="INSTALLFOLDER"
-                  Icon="franko.ico" />
+                  Icon="franko.ico">
+          <!-- Kennung für Benachrichtigungen: Franko meldet sich damit als „Franko“ statt
+               „Windows PowerShell“ (crates/franko-app/src/desktop/native.rs, APP_USER_MODEL_ID). -->
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="rellit.Franko" />
+        </Shortcut>
         <RegistryValue Root="HKCU" Key="Software\Franko" Name="StartMenuShortcut"
                        Type="integer" Value="1" KeyPath="yes" />
       </Component>

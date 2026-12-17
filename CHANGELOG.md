@@ -8,17 +8,31 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ### In Arbeit
 
-- **M12 S/MIME & OpenPGP** (in Arbeit): Signaturen prüfen, entschlüsseln, signieren, verschlüsseln; eigene und fremde Schlüssel verwalten; Einstellungsseite **Schlüssel & Zertifikate**.
-- **M13 Einrichten-Komfort** (in Arbeit): Autodiscovery (Autoconfig, ISPDB, DNS-SRV), OAuth2 mit System-Browser, Client-Zertifikate.
-- **M15 Release 1.0** (in Arbeit): Abschluss-Audit, Durchsicht der Anwenderhilfe, Hinweis auf neue Versionen, Prüfung auf frischen Systemen, Markenrecherche.
+- **M15 Release 1.0** (in Arbeit): Probelauf des Release-Workflows, Prüfung auf frischen Systemen, Markenrecherche, Durchsicht der Anwenderhilfe mit Screenreader-/Tastatur-Durchgang.
 
 ### Hinzugefügt
 
-#### M15 Release 1.0 – Pakete (17.12.2026)
+#### M15 Release 1.0 (17.12.2026)
 
 - Release-Workflow für Tags `v*`: Windows x64 und ARM64 (MSI und ZIP), Linux x86_64 und aarch64 (AppImage und tar.gz), macOS Universal (`.dmg`, unsigniert), `SHA256SUMS` über alle Dateien.
 - Paketdateien unter `packaging/`: Linux-Starter und AppStream-Metainfo, AUR-Paket `franko-bin`, winget-Manifeste für `rellit.Franko`, Programmsymbole für alle Systeme (`cargo xtask icons`).
 - Installationsanleitung mit den echten Paketnamen; Leistungsmessung in `docs/plan/LEISTUNG.md`.
+- **Nach Updates suchen** (Einstellungen → Allgemein): Hinweis in der Statusleiste, wenn eine neue Version erschienen ist; Franko lädt nichts selbst herunter.
+- Programmsymbol in `franko.exe` und in allen Fenstern, Wayland-App-ID `franko`; Windows-Benachrichtigungen erscheinen als „Franko“.
+
+#### M12 S/MIME & OpenPGP (17.12.2026)
+
+- Signaturen prüfen mit Siegel im Mailkopf (gültig, unbekannt/neu, ungültig), Details mit Fingerabdruck bzw. Zertifikat; manipulierte Mails zeigen den Inhalt mit Warnung.
+- Verschlüsselte Mails lesen (PGP/MIME, Inline-PGP, S/MIME); der Klartext bleibt im Arbeitsspeicher, nie in Cache, Suche oder Protokoll.
+- **Signieren** und **Verschlüsseln** im Verfassen-Fenster, Verfahren und Standard je Identität; fehlende Empfängerschlüssel am Chip markiert, Suche per Web Key Directory, **Nur signieren**; nie ein stiller Versand im Klartext.
+- Einstellungsseite **Schlüssel & Zertifikate**: OpenPGP-Schlüssel erzeugen, Schlüssel und PKCS#12 importieren, exportieren und sichern, Vertrauen (Fingerabdruck überprüft, Zertifikat vertrauen), Autocrypt.
+- Entwürfe vertraulicher Mails liegen lokal und auf dem Server nur verschlüsselt.
+
+#### M13 Einrichten-Komfort (17.12.2026)
+
+- Kontoeinrichtung findet die Server selbst (Autoconfig des Anbieters, Thunderbird-Datenbank, DNS-SRV, MX, Vermutung) und zeigt, woher der Vorschlag stammt.
+- Anmeldung per OAuth2 im System-Browser (PKCE), Tokens im Schlüsselbund; Client-Zertifikate (PKCS#12, PEM).
+- **Server ändern …** und **Konto entfernen** auf der Kontoseite.
 
 #### M14 Desktop & Einstellungen (17.12.2026)
 

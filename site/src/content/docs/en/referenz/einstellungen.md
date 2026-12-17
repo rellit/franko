@@ -12,7 +12,7 @@ You open **Settings** with **Ctrl+,** (macOS: **Cmd+,**). Changes take effect im
 Page **General**:
 
 - **Minimize to the notification area on close** – Franko keeps running, notifies you of new mail and shows the number of unread messages in the unified Inbox on its icon. Clicking the icon brings the window back; the icon's menu has **Open Franko** and **Quit**. If your system has no notification area (some Linux desktops), a note says so below the setting, and closing quits Franko as usual.
-- **Check for updates** – a notice at startup when a new version has been released.
+- **Check for updates** (section **UPDATES**) – at startup, Franko asks GitHub for the latest version. If a newer one has been released, the right end of the status bar shows "Franko … is available"; clicking it opens the release page in your browser, the ✕ hides the notice. Franko does not download or install anything by itself.
 
 ## Appearance
 
