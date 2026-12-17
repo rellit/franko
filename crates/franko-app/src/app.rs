@@ -3304,9 +3304,14 @@ fn main_window_settings() -> window::Settings {
     }
 }
 
+/// Anfangsgröße des Einstellungsfensters.
+pub const SETTINGS_WINDOW_SIZE: Size = Size::new(1000.0, 700.0);
+
 fn settings_window_settings() -> window::Settings {
     window::Settings {
-        size: Size::new(760.0, 520.0),
+        // So breit, dass die breiteste Seite (Tastenkürzel) ohne Abschneiden passt, und so hoch,
+        // dass die Navigation mit einem Konto samt Hilfe und „Über Franko“ ganz zu sehen ist.
+        size: SETTINGS_WINDOW_SIZE,
         min_size: Some(Size::new(560.0, 400.0)),
         ..window::Settings::default()
     }

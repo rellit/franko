@@ -56,6 +56,9 @@ impl Page {
     ];
 }
 
+/// Id des Inhalts der gewählten Seite (Tests messen seine Breite).
+pub const PAGE: &str = "einstellungen-seite";
+
 /// Beschriftung „Fensterleiste des Systems“ (auch für Tests).
 pub const SYSTEM_TITLEBAR: &str = "Fensterleiste des Systems verwenden";
 
@@ -105,8 +108,7 @@ pub fn view<'a>(
     let scheme = settings.appearance.color_scheme;
     let mark_read = settings.reading.mark_read;
 
-    let entry = move |icon: Icon, label: &'a str, target: Page| {
-        let selected = page == target;
+    let item = move |icon: Icon, label: &'a str, selected: bool, message: Message| {
         let color = if selected { p.accent_text } else { p.text };
         button(
             container(
@@ -138,8 +140,11 @@ pub fn view<'a>(
         .width(Length::Fill)
         .height(t.size.folder_row)
         .padding([0.0, ui.gap(2)])
-        .on_press(Message::SettingsPage(target))
+        .on_press(message)
         .style(style::nav_item(p, selected, t.radius.medium))
+    };
+    let entry = move |icon: Icon, label: &'a str, target: Page| {
+        item(icon, label, page == target, Message::SettingsPage(target))
     };
     let mut nav = column![
         container(
@@ -167,7 +172,12 @@ pub fn view<'a>(
         entry(Icon::HardDrive, tr("Erweitert"), Page::Advanced),
     ]
     .spacing(2)
-    .padding([0.0, ui.gap(2)]);
+    .padding(iced::Padding {
+        top: 0.0,
+        right: ui.gap(2),
+        bottom: ui.gap(2),
+        left: ui.gap(2),
+    });
     if !settings.accounts.is_empty() {
         nav = nav.push(
             container(ui.text(tr("KONTEN"), scale.label, p.text_tertiary)).padding(iced::Padding {
@@ -594,15 +604,43 @@ pub fn view<'a>(
             ]
         }
     };
-    let page = content.spacing(ui.gap(4)).padding(ui.gap(5));
+    // Volle Breite für jede Seite: Ohne verlangte Breite schrumpfte eine Seite aus lauter
+    // Optionen (Darstellung, Lesen) auf ihren Inhalt, samt Scrollleiste mitten im Fenster.
+    let body = container(content.spacing(ui.gap(4)).padding(ui.gap(5)))
+        .id(PAGE)
+        .width(Length::Fill);
+
+    // Hilfe und „Über Franko“ stehen unten fest unter den Konten; die Seiten darüber rollen,
+    // wenn viele Konten nicht mehr in das Fenster passen.
+    let footer = column![
+        item(
+            Icon::CircleHelp,
+            tr(super::main_window::HELP),
+            false,
+            Message::Help(crate::help::Topic::Settings(page)),
+        ),
+        item(
+            Icon::Info,
+            tr(super::main_window::ABOUT),
+            false,
+            Message::About(crate::app::AboutMsg::Open),
+        ),
+    ]
+    .spacing(2)
+    .padding(ui.gap(2));
+    let sidebar = column![
+        ui.grip(scrollable(nav).width(Length::Fill).height(Length::Fill)),
+        ui.hline_soft(),
+        footer,
+    ];
 
     row![
-        container(nav)
+        container(sidebar)
             .width(220)
             .height(Length::Fill)
             .style(style::surface(p.sidebar, p.text)),
         ui.vline(),
-        container(ui.grip(scrollable(page).height(Length::Fill)))
+        container(ui.grip(scrollable(body).width(Length::Fill).height(Length::Fill)))
             .width(Length::Fill)
             .height(Length::Fill)
             .style(style::surface(p.background, p.text)),

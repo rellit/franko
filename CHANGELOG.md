@@ -10,6 +10,22 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
 
+## [0.9.1] - 2026-12-17
+
+Kleine Verbesserungen an Einstellungsfenster und Aktionsleiste.
+
+### Hinzugefügt
+
+- **Hilfe** und **Über Franko** auch in den Einstellungen: unten in der Navigation, unter den Konten.
+
+### Geändert
+
+- Das Einstellungsfenster öffnet größer (1000 × 700 statt 760 × 520), damit keine Seite seitlich abgeschnitten wird; jede Seite nutzt die volle Breite des Fensters.
+
+### Behoben
+
+- Das Menü **…** der Aktionsleiste öffnet direkt unter seinem Knopf statt weiter rechts, wenn das Fenster breit ist.
+
 ## [0.9.0] - 2026-12-17
 
 Erste veröffentlichte Version: alle für 1.0 geplanten Funktionen, noch ohne die Prüfung auf frischen Systemen. Rückmeldungen gern als [Issue](https://github.com/rellit/franko/issues).
