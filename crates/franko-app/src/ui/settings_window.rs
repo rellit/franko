@@ -364,7 +364,7 @@ pub fn view<'a>(
                 column![
                     ui.text(account.display_name.as_str(), scale.preview_subject, p.text),
                     colors,
-                    super::system_pages::account(ui, account),
+                    super::system_pages::account(ui, account, system),
                     sent,
                     modes,
                     super::identities::view(

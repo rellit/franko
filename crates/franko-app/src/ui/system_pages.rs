@@ -25,6 +25,8 @@ pub struct Context<'a> {
     pub locations: &'a [(&'static str, PathBuf)],
     /// Konten, deren Cache gerade geleert wird.
     pub clearing: &'a [franko_core::account::AccountId],
+    /// Konto, dessen Entfernen gerade bestätigt werden soll (M13).
+    pub removing: Option<&'a franko_core::account::AccountId>,
 }
 
 /// Beschriftungen (auch für Tests).
@@ -33,6 +35,9 @@ pub const NOTIFY: &str = "Bei neuen Mails im Posteingang benachrichtigen";
 pub const CHECK_SUBJECT: &str = "Auf leeren Betreff hinweisen";
 pub const CHECK_ATTACHMENT: &str = "Auf vergessenen Anhang hinweisen";
 pub const CLEAR_CACHE: &str = "Cache leeren";
+pub const EDIT_SERVERS: &str = "Server ändern …";
+pub const REMOVE_ACCOUNT: &str = "Konto entfernen";
+pub const REMOVE_CONFIRM: &str = "Endgültig entfernen";
 pub const CLEAR_ALL: &str = "Cache aller Konten leeren";
 pub const OPEN_FOLDER: &str = "Öffnen";
 pub const CHANGE: &str = "Ändern";
@@ -166,8 +171,9 @@ pub fn general<'a>(ui: Ui<'a>, settings: &'a Settings, ctx: Context<'a>) -> Colu
 }
 
 /// Ergänzungen der Kontoseite: Benachrichtigungen, Synchronisation, externe Inhalte.
-pub fn account<'a>(ui: Ui<'a>, account: &'a Account) -> Column<'a, Message> {
+pub fn account<'a>(ui: Ui<'a>, account: &'a Account, ctx: Context<'a>) -> Column<'a, Message> {
     let id = account.id.clone();
+    let server = servers(ui, account, ctx);
     let notify = column![
         heading(ui, "BENACHRICHTIGUNGEN"),
         check(
@@ -256,7 +262,88 @@ pub fn account<'a>(ui: Ui<'a>, account: &'a Account) -> Column<'a, Message> {
             sys(SystemMsg::Images(id.clone(), rule)),
         ));
     }
-    column![notify, sync, images].spacing(ui.gap(4))
+    column![server, notify, sync, images].spacing(ui.gap(4))
+}
+
+/// Abschnitt „Server“ der Kontoseite: Übersicht, „Server ändern …“, „Konto entfernen“ (M13).
+fn servers<'a>(ui: Ui<'a>, account: &'a Account, ctx: Context<'a>) -> Column<'a, Message> {
+    use franko_core::account::{AuthMethod, Protocol};
+    let p = ui.p;
+    let scale = &ui.t.typography.scale;
+    let id = account.id.clone();
+    let line = |protocol: Protocol| {
+        let s = account.server(protocol);
+        let how = match s.auth {
+            AuthMethod::OAuth2 => tr("Anmeldung im Browser (OAuth2)").to_owned(),
+            AuthMethod::External => tr("Client-Zertifikat").to_owned(),
+            _ if s.client_cert.is_some() => tr("Passwort und Client-Zertifikat").to_owned(),
+            _ => tr("Passwort").to_owned(),
+        };
+        let name = match protocol {
+            Protocol::Imap => "IMAP",
+            Protocol::Smtp => "SMTP",
+        };
+        row![
+            ui.text(name, scale.list_unread, p.text)
+                .width(Length::Fixed(60.0)),
+            ui.text(format!("{}:{}", s.host, s.port), scale.list, p.text)
+                .width(Length::Fill),
+            ui.text(how, scale.meta, p.text_secondary),
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center)
+    };
+    let mut col = column![
+        heading(ui, "SERVER"),
+        line(Protocol::Imap),
+        line(Protocol::Smtp),
+    ]
+    .spacing(ui.gap(2));
+    if ctx.removing == Some(&account.id) {
+        col =
+            col.push(
+                container(
+                    column![
+                    ui.text(
+                        tr("Franko entfernt das Konto mit seinem Cache, dem Postausgang und den \
+                            gespeicherten Passwörtern, Tokens und Zertifikat-Passphrasen. Die \
+                            Mails auf dem Server bleiben."),
+                        scale.meta,
+                        p.text
+                    ),
+                    row![
+                        button(ui.text(tr(REMOVE_CONFIRM), scale.list, p.on_accent))
+                            .padding([ui.gap(1), ui.gap(2)])
+                            .on_press(sys(SystemMsg::RemoveAccount(id.clone(), true)))
+                            .style(style::danger_button(p, ui.t.radius.medium)),
+                        small_button(ui, tr("Abbrechen"), Some(sys(SystemMsg::CancelRemove))),
+                    ]
+                    .spacing(ui.gap(2)),
+                ]
+                    .spacing(ui.gap(2)),
+                )
+                .padding(ui.gap(3))
+                .width(Length::Fill)
+                .style(style::card(p.background, p.danger, ui.t.radius.medium)),
+            );
+    } else {
+        col = col.push(
+            row![
+                small_button(
+                    ui,
+                    tr(EDIT_SERVERS),
+                    Some(sys(SystemMsg::EditServers(id.clone())))
+                ),
+                small_button(
+                    ui,
+                    tr(REMOVE_ACCOUNT),
+                    Some(sys(SystemMsg::RemoveAccount(id.clone(), false)))
+                ),
+            ]
+            .spacing(ui.gap(2)),
+        );
+    }
+    col
 }
 
 /// Ergänzung der Seite „Schreiben“: Prüfungen vor dem Senden.

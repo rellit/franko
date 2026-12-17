@@ -160,7 +160,11 @@ pub enum Message {
     /// Cache geöffnet (oder nicht).
     StoreReady(Result<Arc<Store>, String>),
     FoldersLoaded(AccountId, Result<Vec<Folder>, String>),
-    PasswordLoaded(AccountId, Result<Option<Secret>, String>),
+    /// Zugang (Passwort, OAuth2-Token, Client-Zertifikat) für die Engine geladen (M13).
+    AccessLoaded(
+        AccountId,
+        Result<crate::access::Access, crate::access::Missing>,
+    ),
     /// Meldung einer Sync-Engine.
     Sync(AccountId, SyncUpdate),
     /// Ordner oder gemeinsame Ansicht in der Ordnerleiste gewählt.
@@ -438,6 +442,8 @@ pub struct Franko {
     capture: Option<franko_core::keys::Command>,
     /// Konten, deren Cache gerade geleert wird.
     clearing: Vec<AccountId>,
+    /// Konto, dessen Entfernen in der Kontoseite bestätigt werden soll (M13).
+    removing: Option<AccountId>,
     /// Was nach dem Anhalten einer Engine geschieht.
     after_stop: HashMap<AccountId, AfterStop>,
     /// Speicherorte (Einstellungen → Erweitert).
@@ -562,6 +568,7 @@ impl Franko {
             notices: Vec::new(),
             capture: None,
             clearing: Vec::new(),
+            removing: None,
             after_stop: HashMap::new(),
             locations,
             about: AboutState::default(),
@@ -699,8 +706,20 @@ impl Franko {
         if self.wizard.is_none() {
             self.wizard = Some(Wizard::new());
         }
+        self.open_wizard_window()
+    }
+
+    fn open_wizard_window(&self) -> Task<Message> {
         let (_, open) = window::open(self.decorate(account_window_settings()));
         open.map(|id| Message::WindowOpened(id, WindowKind::AccountWizard))
+    }
+
+    /// Ordner für geschützte Kopien von Client-Zertifikaten (im Datenverzeichnis).
+    pub(crate) fn cert_dir(&self) -> Option<std::path::PathBuf> {
+        match &self.cache {
+            CacheLocation::Disk { data, .. } => Some(data.clone()),
+            CacheLocation::Memory | CacheLocation::Off => None,
+        }
     }
 
     fn close_window(&self, kind: WindowKind) -> Task<Message> {
@@ -845,7 +864,7 @@ impl Franko {
                 }
                 Task::batch(tasks)
             }
-            Message::PasswordLoaded(account, result) => self.password_loaded(account, result),
+            Message::AccessLoaded(account, result) => self.access_loaded(account, result),
             Message::Sync(account, update) => self.sync_update(account, update),
             Message::OpenSettings => {
                 if let Some((id, _)) = self
@@ -2188,6 +2207,73 @@ impl Franko {
             return Task::none();
         };
         match msg {
+            WizardMessage::Next => {
+                w.problems = w.check_start();
+                if !w.problems.is_empty() {
+                    return Task::none();
+                }
+                w.step = wizard::Step::Searching;
+                return Task::perform(wizard::discover(w.address.trim().to_owned()), |p| {
+                    Message::Wizard(WizardMessage::Discovered(p))
+                });
+            }
+            WizardMessage::Manual => {
+                w.step = wizard::Step::Servers;
+                w.problems.clear();
+            }
+            WizardMessage::Discovered(proposal) => {
+                // Inzwischen „Manuell einrichten“ gewählt: das Formular nicht überschreiben.
+                if w.step == wizard::Step::Searching {
+                    w.apply_proposal(proposal.map(|p| *p));
+                }
+            }
+            WizardMessage::UseCert(protocol, on) => w.set_use_cert(protocol, on),
+            WizardMessage::Untrust(protocol, index) => w.untrust(protocol, index),
+            WizardMessage::ChooseFile(protocol, key) => {
+                let title = if key {
+                    tr("Schlüsseldatei wählen")
+                } else {
+                    tr("Client-Zertifikat wählen")
+                };
+                return Task::perform(
+                    async move {
+                        rfd::AsyncFileDialog::new()
+                            .set_title(title)
+                            .add_filter(
+                                tr("Zertifikate und Schlüssel"),
+                                &["p12", "pfx", "pem", "crt", "key"],
+                            )
+                            .add_filter(tr("Alle Dateien"), &["*"])
+                            .pick_file()
+                            .await
+                            .map(|f| f.path().to_path_buf())
+                    },
+                    move |path| Message::Wizard(WizardMessage::FileChosen(protocol, key, path)),
+                );
+            }
+            WizardMessage::FileChosen(protocol, key, path) => {
+                if let Some(path) = path {
+                    let field = if key {
+                        wizard::Field::KeyPath(protocol)
+                    } else {
+                        wizard::Field::CertPath(protocol)
+                    };
+                    w.edit(field, path.display().to_string());
+                }
+            }
+            WizardMessage::SignIn => {
+                let provider = w.provider();
+                if let Err(e) = provider.check() {
+                    w.sign_in = wizard::SignIn::Failed(e.to_string());
+                    return Task::none();
+                }
+                w.sign_in = wizard::SignIn::Waiting;
+                return Task::perform(
+                    wizard::sign_in(provider, w.address.trim().to_owned()),
+                    |r| Message::Wizard(WizardMessage::SignedIn(r)),
+                );
+            }
+            WizardMessage::SignedIn(result) => w.signed_in_with(result),
             WizardMessage::Edit(field, value) => w.edit(field, value),
             WizardMessage::Security(protocol, security) => w.set_security(protocol, security),
             WizardMessage::Auth(protocol, auth) => w.set_auth(protocol, auth),
@@ -2200,12 +2286,14 @@ impl Franko {
                 w.problems.clear();
             }
             WizardMessage::Test => {
-                return run_tests(w.begin_test(&[Protocol::Imap, Protocol::Smtp]));
+                let jobs = w.begin_test(&[Protocol::Imap, Protocol::Smtp]);
+                return run_tests(jobs, self.secrets.clone());
             }
             WizardMessage::TestDone(protocol, outcome) => w.apply_outcome(protocol, outcome),
             WizardMessage::TrustCertificate => {
                 let retest = w.trust_current();
-                return run_tests(w.begin_test(&retest));
+                let jobs = w.begin_test(&retest);
+                return run_tests(jobs, self.secrets.clone());
             }
             WizardMessage::RejectCertificate => w.reject_current(),
             WizardMessage::Finish => {
@@ -2220,42 +2308,44 @@ impl Franko {
                 let color = self
                     .settings
                     .next_account_color(self.tokens.color.accounts.len());
-                match w.build(new_account_id(), color) {
+                let id = match &w.editing {
+                    Some(existing) => existing.id.clone(),
+                    None => new_account_id(),
+                };
+                let data_dir = self.cert_dir();
+                let Some(w) = self.wizard.as_mut() else {
+                    return Task::none();
+                };
+                match w.build(id, color) {
                     Err(problems) => w.problems = problems,
                     Ok(account) => {
                         w.saving = true;
-                        let task = Task::perform(
-                            wizard::store_passwords(
-                                store,
-                                account.id.clone(),
-                                account.display_name.clone(),
-                                w.password_for(Protocol::Imap),
-                                w.password_for(Protocol::Smtp),
-                            ),
-                            |r| Message::Wizard(WizardMessage::Saved(r)),
-                        );
-                        w.pending_account = Some(account);
-                        return task;
+                        let job = w.persist_job(account);
+                        return Task::perform(wizard::persist(store, job, data_dir), |r| {
+                            Message::Wizard(WizardMessage::Saved(r))
+                        });
                     }
                 }
             }
-            WizardMessage::Saved(Ok(())) => {
-                if let Some(account) = w.pending_account.take() {
-                    tracing::info!(konto = %account.id, "Konto angelegt");
-                    self.settings.upsert_account(account);
-                    self.save_settings();
-                }
+            WizardMessage::Saved(Ok(account)) => {
+                let editing = w.editing.is_some();
+                let account = *account;
+                let id = account.id.clone();
+                tracing::info!(konto = %id, geaendert = editing, "Konto gespeichert");
+                self.settings.upsert_account(account);
+                self.save_settings();
                 self.wizard = None;
-                return Task::batch([
-                    self.close_window(WindowKind::AccountWizard),
-                    self.start_engines(),
-                    self.ensure_source(),
-                ]);
+                let close = self.close_window(WindowKind::AccountWizard);
+                if editing {
+                    // Neue Server bzw. Zugangsdaten: Engine neu starten.
+                    self.sync_status.remove(&id);
+                    return Task::batch([close, self.stop_engine(id, system::AfterStop::Restart)]);
+                }
+                return Task::batch([close, self.start_engines(), self.ensure_source()]);
             }
             WizardMessage::Saved(Err(e)) => {
                 w.saving = false;
-                w.pending_account = None;
-                w.problems = vec![trf("Passwort nicht gespeichert: {error}", &[("error", &e)])];
+                w.problems = vec![e];
             }
             WizardMessage::Cancel => {
                 self.wizard = None;
@@ -2286,31 +2376,42 @@ impl Franko {
                     && !self.after_stop.contains_key(id)
             })
             .collect();
-        Task::batch(ids.into_iter().map(|id| {
+        let accounts: Vec<_> = ids
+            .into_iter()
+            .filter_map(|id| self.settings.accounts.iter().find(|a| a.id == id).cloned())
+            .collect();
+        Task::batch(accounts.into_iter().map(|account| {
+            let id = account.id.clone();
             self.starting.insert(id.clone());
             Task::perform(
-                engines::load_password(secrets.clone(), id.clone()),
-                move |r| Message::PasswordLoaded(id.clone(), r),
+                crate::access::load(secrets.clone(), account, Protocol::Imap),
+                move |r| Message::AccessLoaded(id.clone(), r),
             )
         }))
     }
 
-    fn password_loaded(
+    fn access_loaded(
         &mut self,
         account: AccountId,
-        result: Result<Option<Secret>, String>,
+        result: Result<crate::access::Access, crate::access::Missing>,
     ) -> Task<Message> {
-        let password = match result {
-            Ok(Some(p)) => p,
-            Ok(None) => {
+        use crate::access::Missing;
+        let access = match result {
+            Ok(access) => access,
+            Err(missing) => {
                 self.starting.remove(&account);
-                self.sync_status.insert(account, SyncStatus::NoPassword);
-                return Task::none();
-            }
-            Err(e) => {
-                tracing::error!(error = %e, "Passwort nicht gelesen");
-                self.starting.remove(&account);
-                self.sync_status.insert(account, SyncStatus::NoPassword);
+                let status = match missing {
+                    Missing::Password => SyncStatus::NoPassword,
+                    Missing::Authorization(e) => {
+                        tracing::warn!(error = %e, "OAuth2: Anmeldung im Browser nötig");
+                        SyncStatus::SignIn
+                    }
+                    Missing::Failed(e) => {
+                        tracing::error!(error = %e, "Zugangsdaten nicht gelesen");
+                        SyncStatus::NoAccess(e)
+                    }
+                };
+                self.sync_status.insert(account, status);
                 return Task::none();
             }
         };
@@ -2322,7 +2423,12 @@ impl Franko {
             return Task::none();
         };
         self.sync_status.insert(account, SyncStatus::Connecting);
-        engines::engine_task(EngineConfig::new(acc, password, store))
+        let mut cfg = EngineConfig::new(acc, access.secret.clone(), store);
+        cfg.imap = crate::access::imap_config(&acc.imap, &access);
+        if let Some(tokens) = access.tokens {
+            cfg = cfg.with_tokens(tokens);
+        }
+        engines::engine_task(cfg)
     }
 
     fn sync_update(&mut self, account: AccountId, update: SyncUpdate) -> Task<Message> {
@@ -2667,6 +2773,7 @@ impl Franko {
                 capture: self.capture,
                 locations: &self.locations,
                 clearing: &self.clearing,
+                removing: self.removing.as_ref(),
             },
             contacts: Some(&self.contacts),
             signatures: Some(&self.signature_editor),
@@ -2992,9 +3099,13 @@ fn new_account_id() -> AccountId {
 }
 
 /// Startet Verbindungstests im Hintergrund.
-fn run_tests(jobs: Vec<(Protocol, franko_core::account::ServerConfig, Secret)>) -> Task<Message> {
-    Task::batch(jobs.into_iter().map(|(protocol, cfg, password)| {
-        Task::perform(wizard::run_test(protocol, cfg, password), move |outcome| {
+fn run_tests(
+    jobs: Vec<wizard::TestJob>,
+    secrets: Option<Arc<dyn franko_secrets::SecretStore>>,
+) -> Task<Message> {
+    Task::batch(jobs.into_iter().map(|job| {
+        let protocol = job.protocol;
+        Task::perform(wizard::run_job(job, secrets.clone()), move |outcome| {
             Message::Wizard(WizardMessage::TestDone(protocol, outcome))
         })
     }))

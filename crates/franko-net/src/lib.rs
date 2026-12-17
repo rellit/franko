@@ -29,7 +29,7 @@ use rustls::{DigitallySignedStruct, SignatureScheme};
 use tokio::net::TcpStream;
 
 pub use cert::{CertInfo, CertProblem, fingerprint};
-pub use client_cert::{ClientCertError, ClientIdentity};
+pub use client_cert::{ClientCertError, ClientIdentity, random_passphrase};
 pub use stream::Stream;
 
 /// Zeitlimits je Schritt.

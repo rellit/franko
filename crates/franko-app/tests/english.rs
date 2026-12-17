@@ -406,6 +406,14 @@ fn every_window_speaks_english() {
                     franko_app::app::contacts::ContactsMsg::Add,
                 ));
             }
+            Page::Account(0) => {
+                // „Konto entfernen“ fragt in der Seite nach.
+                use franko_app::app::SystemMsg;
+                let id = h.app.settings.accounts[0].id.clone();
+                h.send(Message::System(SystemMsg::RemoveAccount(id, false)));
+                check.screen("Konto entfernen", &h.app, settings, (900.0, 900.0));
+                h.send(Message::System(SystemMsg::CancelRemove));
+            }
             Page::Shortcuts => {
                 // Aufnahme läuft, und ein doppelt belegtes Kürzel zeigt die Warnung.
                 use franko_app::app::SystemMsg;
@@ -439,11 +447,86 @@ fn every_window_speaks_english() {
         check.licenses("Lizenzfilter", &h.app, about, (1000.0, 760.0));
     }
 
-    // Konto hinzufügen.
-    h.send(Message::OpenAccountWizard);
-    let wizard = window::Id::unique();
-    h.send(Message::WindowOpened(wizard, WindowKind::AccountWizard));
-    check.screen("Konto hinzufügen", &h.app, wizard, (760.0, 1400.0));
+    // Konto hinzufügen: Start, Suche, Vorschlag (unsicher, mit OAuth2-Hinweis), nichts gefunden,
+    // Client-Zertifikat und OAuth2; danach „Server ändern“.
+    {
+        use franko_app::wizard::{Field, SignIn, Step, WizardMessage};
+        use franko_core::account::{AuthMethod, Protocol, Security};
+        h.send(Message::OpenAccountWizard);
+        let wizard = window::Id::unique();
+        h.send(Message::WindowOpened(wizard, WindowKind::AccountWizard));
+        check.screen("Konto hinzufügen", &h.app, wizard, (760.0, 1400.0));
+        h.app.wizard.as_mut().unwrap().step = Step::Searching;
+        check.screen("Suche", &h.app, wizard, (760.0, 1400.0));
+        let server = |host: &str, auth| franko_discovery::Server {
+            host: host.into(),
+            port: 143,
+            security: Security::None,
+            auth,
+            username: "tim@example.org".into(),
+        };
+        let found = franko_discovery::Proposal {
+            source: franko_discovery::Source::Provider { secure: false },
+            display_name: None,
+            imap: server("imap.example.org", franko_discovery::Auth::OAuth2),
+            smtp: Some(server("smtp.example.org", franko_discovery::Auth::Password)),
+        };
+        h.send(Message::Wizard(WizardMessage::Discovered(Some(Box::new(
+            found,
+        )))));
+        check.screen("Vorschlag", &h.app, wizard, (760.0, 1800.0));
+        for source in [
+            franko_discovery::Source::Provider { secure: true },
+            franko_discovery::Source::Ispdb,
+            franko_discovery::Source::Mx {
+                hoster: "example.net".into(),
+            },
+            franko_discovery::Source::Srv,
+            franko_discovery::Source::Guess,
+        ] {
+            let mut w = h.app.wizard.take().unwrap();
+            w.found = Some((source.label(), false));
+            h.app.wizard = Some(w);
+            check.screen("Quelle", &h.app, wizard, (760.0, 1800.0));
+        }
+        h.app.wizard.as_mut().unwrap().step = Step::Searching;
+        h.send(Message::Wizard(WizardMessage::Discovered(None)));
+        h.send(Message::Wizard(WizardMessage::UseCert(
+            Protocol::Imap,
+            true,
+        )));
+        h.send(Message::Wizard(WizardMessage::Auth(
+            Protocol::Smtp,
+            AuthMethod::OAuth2,
+        )));
+        check.screen("Zertifikat und OAuth2", &h.app, wizard, (760.0, 2600.0));
+        h.send(Message::Wizard(WizardMessage::Finish));
+        check.screen("Assistent Fehler", &h.app, wizard, (760.0, 2600.0));
+        for state in [SignIn::Waiting, SignIn::Done, SignIn::Failed("x".into())] {
+            h.app.wizard.as_mut().unwrap().sign_in = state;
+            check.screen("Anmeldung", &h.app, wizard, (760.0, 2600.0));
+        }
+        h.send(Message::Wizard(WizardMessage::Edit(
+            Field::OAuthAuthUrl,
+            "http://example.org".into(),
+        )));
+        h.send(Message::Wizard(WizardMessage::SignIn));
+        check.screen("Anmeldung unsicher", &h.app, wizard, (760.0, 2600.0));
+        h.send(Message::Wizard(WizardMessage::Cancel));
+        h.send(Message::WindowClosed(wizard));
+
+        let id = h.app.settings.accounts[0].id.clone();
+        h.send(Message::System(franko_app::app::SystemMsg::EditServers(id)));
+        let edit = window::Id::unique();
+        h.send(Message::WindowOpened(edit, WindowKind::AccountWizard));
+        h.send(Message::Wizard(WizardMessage::UseCert(
+            Protocol::Imap,
+            true,
+        )));
+        check.screen("Server ändern", &h.app, edit, (760.0, 2000.0));
+        h.send(Message::Wizard(WizardMessage::Cancel));
+        h.send(Message::WindowClosed(edit));
+    }
 
     // Verfassen.
     h.send(Message::NewMail);

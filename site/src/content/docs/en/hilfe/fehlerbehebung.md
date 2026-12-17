@@ -26,6 +26,14 @@ You chose STARTTLS, but the server doesn't support it. Franko then stops on purp
 - Does IMAP access have to be enabled in your provider's settings first? With some providers it's turned off at the start.
 - Have you changed your password recently? If the server rejects the sign-in while Franko is running, the folder pane shows **Sign-in rejected** below the account, with the button **Enter password**. Enter your current password there; Franko saves it in the keyring and reconnects right away. Until then, Franko doesn't retry, so that the server doesn't lock your account because of too many failed attempts.
 
+### "Sign-in with browser needed"
+
+The account signs in with [OAuth2](../../erste-schritte/konto-einrichten/#browser-sign-in-oauth2), and the authorization has expired or was revoked with your provider. Click **Sign in again …** below the account, then **Sign in with browser** in the wizard, then **Done**.
+
+### "Credentials not readable"
+
+Franko could not load the password, token or client certificate – usually the keyring is locked, or the certificate file was moved or deleted. The reason is shown in the status bar. Unlock the keyring, or choose the certificate file again with **Change servers …** on the account page.
+
 ### Certificate warning
 
 See [Certificate warnings](../../sicherheit/anmeldung-und-zertifikate/#certificate-warnings). If the warning suddenly appears for a server that used to work, and you can't find an explanation (such as an announced certificate change), click **Cancel** and ask your provider.

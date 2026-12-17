@@ -1794,6 +1794,7 @@ dependencies = [
  "anyhow",
  "etcetera",
  "franko-core",
+ "franko-discovery",
  "franko-html",
  "franko-imap",
  "franko-mime",

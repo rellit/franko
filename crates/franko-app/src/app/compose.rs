@@ -1076,9 +1076,20 @@ impl Franko {
         if acc.smtp.host.trim().is_empty() {
             return Task::none();
         }
-        let cfg = franko_smtp::SmtpConfig::from_server(&acc.smtp);
+        let mut cfg = franko_smtp::SmtpConfig::from_server(&acc.smtp);
+        // Server mit TLS-Client-Auth lassen ohne Zertifikat nicht einmal `EHLO` zu (M13).
+        let identity = acc.smtp.client_cert.is_some().then(|| {
+            let secrets = self.secrets.clone();
+            (secrets, acc.clone())
+        });
         Task::perform(
-            async move { franko_smtp::probe_size(&cfg).await.ok().flatten() },
+            async move {
+                if let Some((Some(secrets), account)) = identity {
+                    cfg.trust.client =
+                        crate::access::client_identity(secrets, &account, Protocol::Smtp).await;
+                }
+                franko_smtp::probe_size(&cfg).await.ok().flatten()
+            },
             move |limit| Message::Compose(window, ComposeMsg::Limit(limit)),
         )
     }
@@ -1599,19 +1610,6 @@ pub(super) fn open_drafts(store: &Store) -> Result<Vec<(Draft, Vec<DraftFile>)>,
         out.push((draft, files));
     }
     Ok(out)
-}
-
-/// Passwort für den Postausgang eines Kontos.
-pub(super) async fn smtp_password(
-    secrets: Arc<dyn franko_secrets::SecretStore>,
-    account: franko_core::account::AccountId,
-) -> Result<Option<franko_core::secret::Secret>, String> {
-    let key = franko_secrets::SecretKey::new(account, Protocol::Smtp);
-    match tokio::task::spawn_blocking(move || secrets.get(&key)).await {
-        Ok(Ok(secret)) => Ok(secret),
-        Ok(Err(e)) => Err(e.to_string()),
-        Err(e) => Err(e.to_string()),
-    }
 }
 
 #[cfg(test)]

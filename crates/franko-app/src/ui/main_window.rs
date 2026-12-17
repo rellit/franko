@@ -116,6 +116,7 @@ pub const ADD_ACCOUNT: &str = "Konto hinzufügen";
 
 /// Beschriftung des Knopfs bei abgelehnter Anmeldung (Tests).
 pub const ENTER_PASSWORD: &str = "Passwort eingeben";
+pub const SIGN_IN_AGAIN: &str = "Neu anmelden …";
 
 /// Beschriftungen der Schnellfilter.
 pub const FILTER_ALL: &str = "Alle";
@@ -897,6 +898,17 @@ fn account_section<'a>(
                 button(ui.text(tr(ENTER_PASSWORD), scale.meta, p.accent_text))
                     .padding([2.0, ui.gap(1)])
                     .on_press(Message::AskPassword(account.id.clone()))
+                    .style(style::flat_button(p, t.radius.small)),
+            );
+        }
+        if matches!(status, SyncStatus::SignIn) {
+            // OAuth2-Freigabe abgelaufen: im Assistenten („Server ändern“) neu anmelden.
+            block = block.push(
+                button(ui.text(tr(SIGN_IN_AGAIN), scale.meta, p.accent_text))
+                    .padding([2.0, ui.gap(1)])
+                    .on_press(Message::System(crate::app::SystemMsg::EditServers(
+                        account.id.clone(),
+                    )))
                     .style(style::flat_button(p, t.radius.small)),
             );
         }

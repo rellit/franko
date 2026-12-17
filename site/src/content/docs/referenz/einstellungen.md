@@ -37,7 +37,7 @@ Siehe [Kontakte](../../schreiben/kontakte/).
 Pro Konto:
 
 - **Anzeigename** und **Kontofarbe**.
-- **Server:** IMAP und SMTP mit Adresse, Port, Verschlüsselung, Anmeldeverfahren, Benutzername, vertrauenswürdigen Zertifikaten. Mit **Verbindung testen** prüfst du die Angaben. Siehe [Anmeldung und Zertifikate](../../sicherheit/anmeldung-und-zertifikate/).
+- **SERVER:** IMAP und SMTP mit Adresse, Port und Anmeldeverfahren. **Server ändern …** öffnet den Assistenten mit Verschlüsselung, Benutzername, Anmeldung, Client-Zertifikat, OAuth2 und vertrauenswürdigen Zertifikaten; mit **Verbindung testen** prüfst du die Angaben. Siehe [Konto einrichten](../../erste-schritte/konto-einrichten/#server-ändern) und [Anmeldung und Zertifikate](../../sicherheit/anmeldung-und-zertifikate/).
 - **Identitäten:** siehe [Identitäten und Signaturen](../../schreiben/identitaeten-und-signaturen/).
 - **Synchronisation:**
   - **Inhalte vorab laden:** Zeitraum, für den Franko Mailinhalte vorab herunterlädt (Standard: 30 Tage). Kopfzeilen lädt es immer für alle Mails, Mails über 1 MB erst beim Öffnen.
@@ -46,7 +46,7 @@ Pro Konto:
 - **Externe Inhalte:** überschreibt die globale Einstellung für dieses Konto.
 - **Kopie in Gesendet ablegen:** abschalten, wenn der Server selbst eine Kopie ablegt.
 - **Benachrichtigungen:** **Bei neuen Mails im Posteingang benachrichtigen** (an). Franko meldet neue ungelesene Mails mit Absender und Betreff; ein Klick auf die Meldung öffnet die Mail. Kommen mehr als drei auf einmal, gibt es eine Sammelmeldung. Beim Start meldet Franko nichts, was schon vorher da war.
-- **Konto entfernen.**
+- **Konto entfernen** (unter **SERVER**, mit **Endgültig entfernen** bestätigen): löscht Cache, Postausgang und gespeicherte Zugangsdaten des Kontos; die Mails auf dem Server bleiben. Siehe [Konto entfernen](../../erste-schritte/konto-einrichten/#konto-entfernen).
 
 ## Sonderordner
 

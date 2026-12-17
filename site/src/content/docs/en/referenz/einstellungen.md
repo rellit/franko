@@ -41,7 +41,7 @@ See [Contacts](../../schreiben/kontakte/).
 Page **Accounts**, for each account:
 
 - **Display name** and **Account color**.
-- **Server:** IMAP and SMTP with address, port, encryption, authentication method, user name and trusted certificates. Use **Test connection** to check the details. See [Sign-in and certificates](../../sicherheit/anmeldung-und-zertifikate/).
+- **SERVERS:** IMAP and SMTP with address, port and sign-in method. **Change servers …** opens the wizard with encryption, username, sign-in, client certificate, OAuth2 and trusted certificates; use **Test connection** to check the details. See [Setting up an account](../../erste-schritte/konto-einrichten/#changing-servers) and [Sign-in and certificates](../../sicherheit/anmeldung-und-zertifikate/).
 - **Identities**: see [Identities and signatures](../../schreiben/identitaeten-und-signaturen/).
 - **Synchronization**:
   - **Preload content**: the period for which Franko downloads email content in advance (default: 30 days). Headers are always loaded for all emails; emails over 1 MB only when you open them.
@@ -50,7 +50,7 @@ Page **Accounts**, for each account:
 - **External content**: overrides the global setting for this account.
 - **Save copy in Sent**: turn this off if the server saves a copy itself.
 - **Notifications:** **Notify me of new mail in the Inbox** (on). Franko reports new unread messages with sender and subject; clicking the notification opens the message. If more than three arrive at once, you get one summary. At startup, Franko does not report anything that was already there.
-- **Remove account**.
+- **Remove account** (under **SERVERS**, confirm with **Remove permanently**): deletes the account's cache, outbox and saved credentials; the messages on the server stay. See [Removing an account](../../erste-schritte/konto-einrichten/#removing-an-account).
 
 ## Special folders
 

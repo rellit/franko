@@ -72,6 +72,13 @@ pub fn entries(
             Some(SyncStatus::NoPassword) => {
                 Some(Entry::problem(tr("Kein Passwort gespeichert").into()))
             }
+            Some(SyncStatus::SignIn) => {
+                Some(Entry::problem(tr("Anmeldung im Browser nötig").into()))
+            }
+            Some(SyncStatus::NoAccess(reason)) => Some(Entry::problem(trf(
+                "Zugangsdaten nicht lesbar: {reason}",
+                &[("reason", reason)],
+            ))),
             None => None,
         };
         if let Some(mut e) = entry {
