@@ -515,3 +515,34 @@ fn column_headers_sort_move_and_toggle() {
     run(&mut app, messages);
     assert!(app.settings.appearance.columns.shows(Column::Size));
 }
+
+/// 0.9.1: Das „…“-Menü geht am Knopf auf, auch wenn das Fenster breit ist und zwischen Knopf und
+/// Suchfeld viel Platz bleibt (vorher stand es fest vor dem Suchfeld, weit rechts vom Knopf).
+#[test]
+fn overflow_menu_opens_at_its_button_in_any_width() {
+    for width in [960.0, 1440.0, 2560.0] {
+        let mut app = franko(ColorScheme::Light);
+        app.main_width = width;
+        let _ = app.update(Message::Action(franko_app::app::ActionMsg::Overflow(true)));
+        let tokens = Tokens::bundled().unwrap();
+        let mut ui = Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (width, 900.0),
+            app.main_view(),
+        );
+        let more = ui
+            .find(widget::Id::new(ids::MORE))
+            .expect("Knopf „…“")
+            .bounds();
+        let about = ui.find("Über Franko").expect("Eintrag im Menü").bounds();
+        assert!(
+            about.y > more.y + more.height,
+            "{width}: Menü unter dem Knopf: {about:?} / {more:?}"
+        );
+        // Linksbündig am Knopf: Der Text beginnt hinter Rand, Innenabstand und Icon des Eintrags.
+        assert!(
+            (more.x..more.x + 60.0).contains(&about.x),
+            "{width}: Menü am Knopf: {about:?} / {more:?}"
+        );
+    }
+}

@@ -103,6 +103,8 @@ pub mod ids {
     pub const PREVIEW: &str = "vorschau";
     /// Suchfeld in der Aktionsleiste.
     pub const SEARCH: &str = "suchfeld";
+    /// Knopf „…“ der Aktionsleiste.
+    pub const MORE: &str = "mehr";
 }
 
 /// Suche (M09): Überschrift, leere Trefferliste, Chip, Kennzeichen und Hinweise.
@@ -273,7 +275,7 @@ pub fn role_icon(role: Role) -> Icon {
 /// Vorschau stehen nebeneinander, untereinander oder es gibt nur die Liste.
 pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     let layout = &data.layout;
-    let (bar, overflowed) = toolbar(ui, &data);
+    let bar = toolbar(ui, &data);
     let content: Element<'a, Message> = if data.show_outbox {
         outbox_view(ui, &data)
     } else {
@@ -339,10 +341,6 @@ pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     };
     let base: Element<'a, Message> = column![main, ui.hline(), status_bar(ui, &data)].into();
     let mut layers = vec![base];
-    if data.overflow {
-        layers.push(click_catcher());
-        layers.push(overflow_menu(ui, &data, overflowed));
-    }
     if let Some(toast) = data.toast {
         layers.push(toast_bar(ui, toast));
     }
@@ -360,14 +358,6 @@ pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     stack(layers)
         .width(Length::Fill)
         .height(Length::Fill)
-        .into()
-}
-
-/// Unsichtbare Fläche unter einem offenen Menü: ein Klick daneben schließt es.
-fn click_catcher<'a>() -> Element<'a, Message> {
-    mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
-        .on_press(Message::Action(ActionMsg::CloseMenus))
-        .on_right_press(Message::Action(ActionMsg::CloseMenus))
         .into()
 }
 
@@ -1364,7 +1354,7 @@ fn tools(data: &MainData<'_>) -> Vec<Tool> {
 }
 
 /// Aktionsleiste; was nicht in die Breite passt, steht im „…“-Menü (zweiter Rückgabewert).
-fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<Tool>) {
+fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -1498,7 +1488,9 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
             overflowed.push(tool);
         }
     }
-    bar = bar.push(
+    // Das Menü hängt am Knopf selbst: Er steht je nach Fensterbreite und Zahl der Knöpfe an
+    // einer anderen Stelle, eine feste Lage vom rechten Rand aus traf ihn nur bei schmalem Fenster.
+    let more = container(
         ui.tip(
             button(ui.icon(Icon::Ellipsis, icon_size, p.text_secondary))
                 .padding(ui.gap(1) + 2.0)
@@ -1506,6 +1498,16 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
                 .style(style::toggle_button(p, data.overflow, t.radius.small)),
             tr(MORE),
         ),
+    )
+    .id(ids::MORE);
+    bar = bar.push(
+        ContextMenu::new(
+            more,
+            overflow_menu(ui, data, overflowed),
+            data.overflow,
+            Message::Action(ActionMsg::CloseMenus),
+        )
+        .width(OVERFLOW_WIDTH),
     );
     bar = bar.push(Space::new().width(Length::Fill)).push(search);
 
@@ -1536,16 +1538,13 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
         .center_y(t.size.toolbar_height)
         .width(Length::Fill)
         .style(style::surface(p.background, p.text));
-    (
-        match data.chrome {
-            Some(chrome) => {
-                let window = chrome.window;
-                super::window_bar::drag_area(bar, move |cmd| Message::Window(window, cmd))
-            }
-            None => bar.into(),
-        },
-        overflowed,
-    )
+    match data.chrome {
+        Some(chrome) => {
+            let window = chrome.window;
+            super::window_bar::drag_area(bar, move |cmd| Message::Window(window, cmd))
+        }
+        None => bar.into(),
+    }
 }
 
 /// Aktionsleiste eines Mail-Fensters: wirkt auf die angezeigte Mail.
@@ -1618,13 +1617,15 @@ pub fn window_bar<'a>(
         .into()
 }
 
+/// Breite des „…“-Menüs.
+const OVERFLOW_WIDTH: f32 = 280.0;
+
 /// „…“-Menü: Knöpfe, die nicht in die Leiste passen, und „Endgültig löschen“.
 fn overflow_menu<'a>(
     ui: Ui<'a>,
     data: &MainData<'a>,
     overflowed: Vec<Tool>,
 ) -> Element<'a, Message> {
-    let t = ui.t;
     let any = data.selected_count > 0;
     let mut items: Vec<(Icon, String, Option<Message>)> = overflowed
         .into_iter()
@@ -1672,13 +1673,7 @@ fn overflow_menu<'a>(
         tr(ABOUT).to_owned(),
         Some(Message::About(crate::app::AboutMsg::Open)),
     ));
-    let menu = menu_card(ui, items);
-    let width = 280.0;
-    let x = (data.width - ui.gap(3) - 320.0 - ui.gap(3) - width).max(0.0);
-    pin(container(menu).width(width))
-        .x(x)
-        .y(t.size.toolbar_height - ui.gap(1))
-        .into()
+    menu_card(ui, items)
 }
 
 /// Füllt den Rest einer Zeile und schneidet überlangen Text ab, damit er nicht in die Icons
