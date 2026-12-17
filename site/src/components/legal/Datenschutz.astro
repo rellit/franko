@@ -1,0 +1,211 @@
+---
+import { maintainer } from '../../data/maintainer';
+
+/**
+ * Die Datenschutzerklärung, übernommen von strax-edit.dev und an franko-mail.org angepasst
+ * (Starlight, Suche, Farbschema, das Mailprogramm). Der Text ist auf beiden Sprachfassungen der
+ * Seite deutsch; datenschutz.mdx und en/datenschutz.mdx binden ihn ein. Links sind relativ, weil
+ * beide Seiten unter / und /en/ gleich tief liegen.
+ *
+ * Bei Änderungen an der Seite, am Kontakt-Relay oder an Frankos Netzverbindungen prüfen und das
+ * Datum unter „Stand“ nachziehen.
+ */
+const githubPrivacy = 'https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement';
+---
+
+<div lang="de">
+	<p class="legal-date">Stand: Dezember 2026</p>
+
+	<h2>1. Verantwortlicher</h2>
+	<p>
+		Verantwortlich für die Datenverarbeitung auf dieser Website im Sinne der Datenschutz-Grundverordnung
+		(DSGVO) ist:
+	</p>
+	<p>
+		{maintainer.name}<br />
+		{maintainer.street}<br />
+		{`${maintainer.postcode} ${maintainer.city}`}<br />
+		{maintainer.country}<br />
+		E-Mail: <a href={`mailto:${maintainer.email}`}>{maintainer.email}</a>
+	</p>
+	<p>
+		Ein Datenschutzbeauftragter ist nicht bestellt, da die gesetzlichen Voraussetzungen dafür (§&nbsp;38 BDSG)
+		nicht vorliegen.
+	</p>
+
+	<h2>2. Das Wichtigste vorweg</h2>
+	<p>
+		franko-mail.org ist eine statische Seite mit der Anwenderhilfe zum Mailprogramm Franko. Es gibt kein
+		Nutzerkonto, keine Cookies, keine Analyse- oder Trackingdienste und keine Werbung. Bilder, Skripte und
+		die Suche kommen von dieser Seite selbst, nicht von fremden Servern oder einem CDN. Schriften lädt die
+		Seite keine; sie nutzt die deines Systems.
+	</p>
+	<p>
+		Personenbezogene Daten fallen nur an zwei Stellen an: beim Abruf der Seite über den Hoster GitHub (Ziffer
+		3) und wenn du mir über das Kontaktformular oder per E-Mail schreibst (Ziffern 5 und 6).
+	</p>
+	<p>
+		<strong>Sprache.</strong> Die Seite gibt es auf Deutsch und auf Englisch. Ist dein Browser nicht auf Deutsch
+		eingestellt, leitet dich ein kurzes Skript zur englischen Fassung; die Spracheinstellung liest es dafür
+		nur in deinem Browser aus. Wählst du die Sprache selbst über die Sprachauswahl oben auf der Seite, merkt
+		sich dein Browser diese Wahl im lokalen Speicher dieser Seite (<code>localStorage</code>, Eintrag <code>franko-lang</code>), damit die Weiterleitung sie beim nächsten Besuch nicht wieder umkehrt.
+	</p>
+	<p>
+		<strong>Darstellung.</strong> Im selben Speicher steht der Eintrag <code>starlight-theme</code>. Er hält das
+		Farbschema fest, wenn du es oben auf der Seite selbst auf hell oder dunkel stellst, und bleibt sonst leer.
+		Welche Gruppen der Seitenleiste du auf- oder zugeklappt hast, merkt sich der Browser bis zum Schließen
+		des Tabs (<code>sessionStorage</code>, Eintrag <code>sl-sidebar-state</code>).
+	</p>
+	<p>
+		Diese Einträge sind keine Cookies, verlassen deinen Browser nicht und lassen sich mit den Website-Daten im
+		Browser löschen. Sie dienen allein der von dir gewählten Sprache und Darstellung und sind dafür unbedingt
+		erforderlich (§&nbsp;25 Abs. 2 Nr. 2 TDDDG).
+	</p>
+	<p>
+		<strong>Suche.</strong> Die Suche läuft vollständig in deinem Browser: Sie lädt ihr Verzeichnis von dieser
+		Seite, deine Suchbegriffe verlassen den Browser nicht.
+	</p>
+
+	<h2>3. Hosting bei GitHub Pages</h2>
+	<p>
+		Die Seite liegt bei GitHub Pages, einem Dienst der GitHub, Inc., 88 Colin P. Kelly Jr. Street, San
+		Francisco, CA 94107, USA. Wenn du sie aufrufst, verarbeitet GitHub deine IP-Adresse und die Angaben deiner
+		Anfrage (aufgerufene Adresse, Zeitpunkt, Browser und Betriebssystem), um die Seite auszuliefern und den
+		Dienst vor Angriffen zu schützen. Wie lange GitHub diese Protokolle aufbewahrt, legt GitHub fest; ich
+		selbst bekomme sie nicht zu sehen.
+	</p>
+	<p>
+		Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO. Mein berechtigtes Interesse liegt in einer zuverlässigen
+		und sicheren Auslieferung der Projektseite. GitHub ist nach dem EU-U.S. Data Privacy Framework
+		zertifiziert; für die Übermittlung in die USA gilt damit der Angemessenheitsbeschluss der EU-Kommission
+		vom 10. Juli 2023 (Art. 45 DSGVO). Einzelheiten stehen in der <a href={githubPrivacy} hreflang="en">Datenschutzerklärung von GitHub</a>.
+	</p>
+
+	<h2>4. Links zu GitHub und anderen Seiten</h2>
+	<p>
+		Quelltext, Downloads und Fehlermeldungen von Franko liegen auf GitHub; auch „Seite bearbeiten“ unten auf
+		jeder Hilfeseite führt dorthin. Diese und andere externe Links werden erst aufgerufen, wenn du sie
+		anklickst. Für die Verarbeitung auf den verlinkten Seiten ist der jeweilige Anbieter verantwortlich; es
+		gilt dessen Datenschutzerklärung.
+	</p>
+
+	<h2>5. Kontaktformular</h2>
+	<p>
+		Das <a href="../kontakt/">Kontaktformular</a> fragt nach deiner E-Mail-Adresse, deiner Nachricht und, wenn du
+		magst, deinem Namen. Beim Absenden schickt dein Browser diese Angaben verschlüsselt an einen kleinen
+		Dienst auf meinem Server unter rellit.de. Der Dienst prüft die Anfrage und stellt mir die Nachricht auf
+		demselben Server zu; er selbst speichert nichts davon. Deine E-Mail-Adresse brauche ich, um dir antworten
+		zu können, deshalb ist sie ein Pflichtfeld.
+	</p>
+	<p>
+		<strong>Spamschutz (ALTCHA).</strong> Vor dem Versand holt dein Browser eine kleine Rechenaufgabe von meinem
+		Server und löst sie, was etwa eine Sekunde dauert. Das hält automatisierte Massenanfragen fern, ohne dass
+		du Bilder abtippen musst. Dabei werden keine Cookies gesetzt und keine Mausbewegungen oder Tastenanschläge
+		ausgewertet; ein Drittanbieter ist nicht beteiligt, die Software dafür kommt von dieser Seite. Soweit
+		dafür auf dein Endgerät zugegriffen wird, ist das für den von dir gewünschten Versand unbedingt
+		erforderlich (§&nbsp;25 Abs. 2 Nr. 2 TDDDG).
+	</p>
+	<p>
+		<strong>Begrenzung der Anfragen.</strong> Damit niemand das Formular für massenhafte Anfragen missbraucht,
+		zählt der Dienst, wie oft Anfragen vom selben Absender kommen. Dafür speichert er nicht deine IP-Adresse,
+		sondern einen mit einem zufälligen Schlüssel gebildeten Hashwert davon (bei IPv6 von den ersten 64 Bit),
+		nur im Arbeitsspeicher und längstens rund 24 Stunden. Bei einem Neustart des Dienstes ist alles weg.
+		Außerdem zählt er die Anfragen aller Absender zusammen, ohne Bezug zu einzelnen Personen. Ist eine Grenze
+		erreicht, zeigt das Formular, welche es ist und ab wann es wieder Nachrichten annimmt. Deine IP-Adresse
+		steht nicht in der Nachricht an mich.
+	</p>
+	<p>
+		<strong>Server-Logfiles auf rellit.de.</strong> Der Webserver unter rellit.de protokolliert die Anfragen an
+		den Dienst wie jeden Seitenabruf: IP-Adresse, Datum und Uhrzeit, aufgerufene Adresse, Antwortstatus,
+		übertragene Datenmenge, Referrer und User-Agent. Die Logfiles werden nach 10 Tagen automatisch gelöscht,
+		sofern sie nicht ausnahmsweise zur Aufklärung eines konkreten Sicherheitsvorfalls länger benötigt werden.
+	</p>
+	<p>
+		<strong>Server und Auftragsverarbeitung.</strong> Den Server administriere ich selbst. Rechenzentrum,
+		Netzanbindung und Virtualisierung stellt die ispOne business GmbH, Weißdornweg 3, 77955 Ettenheim,
+		Deutschland. Sie verarbeitet die Daten nicht für eigene Zwecke; mit ihr wird ein Vertrag über die
+		Auftragsverarbeitung nach Art. 28 DSGVO geschlossen.
+	</p>
+	<p>
+		Rechtsgrundlage für all das ist Art. 6 Abs. 1 lit. f DSGVO. Mein berechtigtes Interesse liegt darin, deine
+		Nachricht zu beantworten und das Formular vor Missbrauch zu schützen. Deine Nachricht lösche ich, sobald
+		dein Anliegen erledigt ist und keine gesetzlichen Aufbewahrungspflichten entgegenstehen.
+	</p>
+
+	<h2>6. Kontakt per E-Mail</h2>
+	<p>
+		Wenn du mir direkt an {maintainer.email} schreibst, verarbeite ich deine Angaben (E-Mail-Adresse, Name,
+		Inhalt der Nachricht) ausschließlich zur Bearbeitung deines Anliegens. Rechtsgrundlage ist Art. 6 Abs. 1
+		lit. f DSGVO. Ich lösche diese Daten, sobald dein Anliegen abschließend bearbeitet ist und keine
+		gesetzlichen Aufbewahrungsfristen entgegenstehen.
+	</p>
+
+	<h2>7. Verschlüsselung</h2>
+	<p>
+		Diese Seite und der Dienst hinter dem Kontaktformular sind nur über TLS-verschlüsselte Verbindungen (HTTPS)
+		erreichbar. Damit sind die übertragenen Daten gegen Mitlesen durch Dritte geschützt.
+	</p>
+
+	<h2>8. Das Mailprogramm Franko</h2>
+	<p>
+		Diese Erklärung gilt für die Website. Das Mailprogramm Franko selbst schickt keine Nutzungsdaten, weder an
+		mich noch an andere. Es verbindet sich mit den Mailservern der Konten, die du einrichtest; deine Mails
+		gehen nur zwischen deinem Rechner und diesen Servern hin und her, ich erfahre davon nichts.
+	</p>
+	<p>
+		Beim Einrichten eines Kontos sucht Franko die passenden Servereinstellungen: über DNS-Abfragen, beim
+		Anbieter deiner E-Mail-Adresse, der dabei die Adresse erfährt, und in der öffentlichen Datenbank des
+		Thunderbird-Projekts (<code>autoconfig.thunderbird.net</code>), die nur den Teil hinter dem @ erfährt. Meldest
+		du dich per OAuth2 an, öffnet Franko die Anmeldeseite deines Anbieters in deinem Browser. Bilder und andere
+		Inhalte aus dem Internet lädt Franko nur nach deiner Freigabe oder wenn du es so eingestellt hast; dann
+		sieht der Server, von dem sie kommen, deine IP-Adresse. Mehr dazu unter <a href="../lesen/bilder-und-datenschutz/">Bilder und Datenschutz</a>. Andere Verbindungen baut Franko
+		nicht auf.
+	</p>
+
+	<h2>9. Deine Rechte</h2>
+	<p>Dir stehen die folgenden Rechte hinsichtlich deiner personenbezogenen Daten zu:</p>
+	<ul>
+		<li>Recht auf Auskunft (Art. 15 DSGVO),</li>
+		<li>Recht auf Berichtigung (Art. 16 DSGVO),</li>
+		<li>Recht auf Löschung (Art. 17 DSGVO),</li>
+		<li>Recht auf Einschränkung der Verarbeitung (Art. 18 DSGVO),</li>
+		<li>Recht auf Datenübertragbarkeit (Art. 20 DSGVO),</li>
+		<li>Recht auf Widerspruch gegen die Verarbeitung (Art. 21 DSGVO).</li>
+	</ul>
+	<p>
+		Zur Ausübung genügt eine formlose Nachricht an {maintainer.email}. Bitte beachte, dass ich Anfragen nur
+		beantworten kann, soweit mir überhaupt Daten zu dir vorliegen. Bei einem reinen Seitenbesuch ist das nicht
+		der Fall.
+	</p>
+	<p>
+		<strong>Widerspruchsrecht:</strong> Soweit Daten auf Grundlage berechtigter Interessen nach Art. 6 Abs. 1
+		lit. f DSGVO verarbeitet werden, kannst du dieser Verarbeitung aus Gründen, die sich aus deiner besonderen
+		Situation ergeben, jederzeit widersprechen.
+	</p>
+	<p>
+		<strong>Beschwerderecht:</strong> Unabhängig davon steht dir nach Art. 77 DSGVO ein Beschwerderecht bei
+		einer Datenschutz-Aufsichtsbehörde zu, insbesondere in dem Mitgliedstaat deines Aufenthaltsorts, deines
+		Arbeitsplatzes oder des Orts des mutmaßlichen Verstoßes. Zuständig ist hier: Der Hessische Beauftragte für
+		Datenschutz und Informationsfreiheit.
+	</p>
+
+	<h2>10. Keine automatisierte Entscheidungsfindung</h2>
+	<p>
+		Spamschutz und Begrenzung entscheiden nur, ob eine Nachricht angenommen wird. Eine automatisierte
+		Entscheidung im Sinne von Art. 22 DSGVO, die dir gegenüber rechtliche Wirkung entfaltet, oder ein
+		Profiling findet nicht statt.
+	</p>
+
+	<h2>11. Änderungen dieser Erklärung</h2>
+	<p>
+		Ich passe diese Erklärung an, sobald Änderungen an der Website oder an der Rechtslage es erfordern. Es gilt
+		jeweils die hier abrufbare Fassung; das Datum oben nennt den Stand. Die Anschrift für Rückfragen steht im <a href="../impressum/">Impressum</a>.
+	</p>
+</div>
+
+<style>
+	.legal-date {
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-3);
+	}
+</style>

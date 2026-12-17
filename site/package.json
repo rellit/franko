@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.3",
+    "altcha": "3.8.0",
     "astro": "^7.5.1",
     "sharp": "^0.35.6"
   }
