@@ -35,19 +35,25 @@ Under **Settings → Appearance**:
 
 | Setting | Options |
 | --- | --- |
-| **Folder pane** | **left**, **right**, **hidden** |
-| **List and preview** | **side by side**, **stacked**, **list only** |
-| **List rows** | **zweizeilig** (*two lines*; default with **side by side**) or **einzeilig mit Spalten** (*single line with columns*; default with **stacked**) |
-| **Density** | **comfortable**, **compact** |
+| **Folder pane** | **Left**, **Right**, **Hidden** |
+| **List and preview** | **Side by side**, **Stacked**, **List only** |
+| **List rows** | **Follow the layout** (two lines with **Side by side**, otherwise one line with columns), **Two lines**, **One line with columns** |
+| **Density** | **Comfortable**, **Compact** (lower rows in the list and folder pane) |
 | **Color scheme** | **same as system**, **light**, **dark** |
 | **Language** | **Same as system**, **Deutsch**, **English** |
 | **Use the system title bar** | off (Franko draws it), on |
 
-You can drag the dividers between the areas with the mouse – for example to the right of the folder pane and to the right of the message list. Over a divider the mouse pointer turns into a double arrow and the line takes on the accent color. Franko remembers their widths and heights.
+If the folder pane is on the **Right** or **Hidden**, the action bar spans the full width of the window; minimize, maximize and close stay at the top right. **F9** hides the folder pane and shows it again – on the side where it was before. The same command is in the **…** menu of the action bar; while the folder pane is hidden, **Settings** is there as well.
+
+With **Stacked**, the preview sits below the list and uses the full width. With **List only** there is no preview: a click only selects a message (it stays unread), **Enter** or a double-click opens it in its own window.
+
+You can drag the dividers between the areas with the mouse – next to the folder pane (to its left when it is on the right), to the right of the list and, with **Stacked**, below the list. Over a divider the mouse pointer turns into a double arrow and the line takes on the accent color. Franko remembers their widths and heights.
 
 ![Franko in the dark color scheme, with its own title bar buttons at the top right](../../../../assets/screens/en/franko-hauptfenster-dark.png)
 
-In the single-line list layout, you can right-click the column headers to show or hide columns (e.g. **Folder**, **Size**) and drag and drop them to change their order. Clicking a column header sorts by that column.
+Single-line lists show column headers: **Sender**, **Subject**, **Date** and, if you like, **Folder** and **Size**. Clicking a column header sorts by it, a second click reverses the order. Drag a column header onto another one to move the column there. Right-click the column headers to show or hide columns; **Subject** always stays visible.
+
+![Franko with the folder pane on the right and the list above the preview, one line with columns](../../../../assets/screens/en/franko-untereinander-light.png)
 
 ## Messages in their own windows
 

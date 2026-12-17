@@ -221,3 +221,297 @@ fn rendered_colors_follow_the_tokens() {
         );
     }
 }
+
+fn franko_with(settings: Settings, path: Option<std::path::PathBuf>) -> Franko {
+    Franko::new(BootConfig {
+        tokens: Tokens::bundled().unwrap(),
+        settings,
+        settings_path: path,
+        started: Instant::now(),
+        startup_probe: false,
+        locale: Some("de-DE".into()),
+        secrets: None,
+        cache: franko_app::sync::CacheLocation::Off,
+    })
+    .unwrap()
+}
+
+/// Abnahmekriterium M14: Alle Layout-Kombinationen (Ordnerleiste × Liste/Vorschau) rendern ihre
+/// Bereiche an der richtigen Stelle. Mit `FRANKO_SNAPSHOT_DIR` entstehen Bilder zum Ansehen.
+#[test]
+fn every_layout_combination_places_its_areas() {
+    use franko_core::layout::{FolderPane, ReadingPane};
+    let tokens = Tokens::bundled().unwrap();
+    let (w, h) = (1440.0, 900.0);
+    for folders in FolderPane::ALL {
+        for reading in ReadingPane::ALL {
+            let mut settings = Settings::default();
+            settings.appearance.color_scheme = ColorScheme::Light;
+            settings.appearance.folder_pane = folders;
+            settings.appearance.reading_pane = reading;
+            let app = franko_with(settings, None);
+            let mut ui = simulator(&app);
+            let case = format!("{folders:?}/{reading:?}");
+            let find = |ui: &mut Simulator<'_, Message>, id: &'static str| {
+                ui.find(widget::Id::new(id)).ok().map(|t| t.bounds())
+            };
+            let toolbar = find(&mut ui, ids::TOOLBAR).expect("Aktionsleiste");
+            let list = find(&mut ui, ids::LIST).expect("Liste");
+            let pane = find(&mut ui, ids::FOLDER_PANE);
+            let preview = find(&mut ui, ids::PREVIEW);
+
+            // Ordnerleiste.
+            match folders {
+                FolderPane::Left => {
+                    let pane = pane.expect(&case);
+                    assert_eq!(pane.x, 0.0, "{case}");
+                    assert!(toolbar.x >= pane.width, "{case}: Leiste rechts der Ordner");
+                    assert!(list.x > pane.x + pane.width - 1.0, "{case}");
+                }
+                FolderPane::Right => {
+                    let pane = pane.expect(&case);
+                    assert!(
+                        (pane.x + pane.width - w).abs() < 0.5,
+                        "{case}: rechts bündig"
+                    );
+                    assert_eq!(pane.width, tokens.size.sidebar_width, "{case}");
+                    assert!(
+                        pane.y >= toolbar.y + toolbar.height,
+                        "{case}: unter der Leiste"
+                    );
+                    assert_eq!(toolbar.x, 0.0, "{case}: Leiste über die ganze Breite");
+                    assert!((toolbar.width - w).abs() < 0.5, "{case}");
+                    assert_eq!(list.x, 0.0, "{case}");
+                    assert!(list.x + list.width <= pane.x, "{case}");
+                }
+                FolderPane::Hidden => {
+                    assert!(pane.is_none(), "{case}: keine Ordnerleiste");
+                    assert_eq!(toolbar.x, 0.0, "{case}");
+                    assert_eq!(list.x, 0.0, "{case}");
+                }
+            }
+            // Rechte Kante des Bereichs für Liste und Vorschau.
+            let right = match folders {
+                FolderPane::Right => w - tokens.size.sidebar_width - 1.0,
+                _ => w,
+            };
+
+            // Liste und Vorschau.
+            assert!(list.y >= toolbar.y + toolbar.height, "{case}");
+            match reading {
+                ReadingPane::Beside => {
+                    let preview = preview.expect(&case);
+                    assert_eq!(list.width, tokens.size.list_width, "{case}");
+                    assert!(preview.x >= list.x + list.width, "{case}");
+                    assert!((preview.x + preview.width - right).abs() < 0.5, "{case}");
+                    assert_eq!(preview.y, list.y, "{case}");
+                }
+                ReadingPane::Below => {
+                    let preview = preview.expect(&case);
+                    assert_eq!(list.height, tokens.size.list_height, "{case}");
+                    assert!((list.x + list.width - right).abs() < 0.5, "{case}");
+                    assert!(preview.y >= list.y + list.height, "{case}: darunter");
+                    assert_eq!(preview.x, list.x, "{case}");
+                    assert_eq!(preview.width, list.width, "{case}");
+                    let status_top = h - tokens.size.status_bar_height;
+                    assert!(
+                        (preview.y + preview.height - (status_top - 1.0)).abs() < 0.5,
+                        "{case}: bis zur Statusleiste"
+                    );
+                }
+                ReadingPane::Off => {
+                    assert!(preview.is_none(), "{case}: keine Vorschau");
+                    assert!((list.x + list.width - right).abs() < 0.5, "{case}");
+                }
+            }
+            // Einzeilige Liste (Standard außer bei „nebeneinander“) zeigt Spaltenköpfe.
+            let heads = ui.find("Absender").is_ok() && ui.find("Datum").is_ok();
+            assert_eq!(
+                heads,
+                reading != ReadingPane::Beside,
+                "{case}: Spaltenköpfe"
+            );
+
+            if let Some(dir) = std::env::var_os("FRANKO_SNAPSHOT_DIR") {
+                let snapshot = ui.snapshot(&app.ui().p.iced_theme()).unwrap();
+                write_png(
+                    &snapshot,
+                    std::path::Path::new(&dir),
+                    &format!("layout-{folders:?}-{reading:?}").to_lowercase(),
+                );
+            }
+        }
+    }
+}
+
+/// Layout-Einstellungen bleiben nach einem Neustart erhalten.
+#[test]
+fn layout_survives_a_restart() {
+    use franko_app::app::LayoutMsg;
+    use franko_core::layout::{Column, Density, FolderPane, ListRows, ReadingPane};
+    let dir = std::env::temp_dir().join(format!("franko-layout-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.toml");
+    let _ = std::fs::remove_file(&path);
+
+    let mut app = franko_with(Settings::default(), Some(path.clone()));
+    for msg in [
+        LayoutMsg::FolderPane(FolderPane::Right),
+        LayoutMsg::ReadingPane(ReadingPane::Below),
+        LayoutMsg::ListRows(ListRows::OneLine),
+        LayoutMsg::Density(Density::Compact),
+        LayoutMsg::ToggleColumn(Column::Size),
+    ] {
+        let _ = app.update(Message::Layout(msg));
+    }
+    let tokens = Tokens::bundled().unwrap();
+    assert_eq!(app.row_height(), tokens.size.list_row_one_line_compact);
+
+    let loaded = franko_app::settings_file::load(&path);
+    let again = franko_with(loaded.settings, Some(path.clone()));
+    let a = &again.settings.appearance;
+    assert_eq!(a.folder_pane, FolderPane::Right);
+    assert_eq!(a.reading_pane, ReadingPane::Below);
+    assert_eq!(a.list_rows, ListRows::OneLine);
+    assert_eq!(a.density, Density::Compact);
+    assert!(a.columns.shows(Column::Size));
+    assert_eq!(again.row_height(), tokens.size.list_row_one_line_compact);
+
+    // F9 blendet die Ordnerleiste aus und auf derselben Seite wieder ein.
+    let mut again = again;
+    let _ = again.update(Message::Layout(LayoutMsg::ToggleFolderPane));
+    assert_eq!(again.settings.appearance.folder_pane, FolderPane::Hidden);
+    let _ = again.update(Message::Layout(LayoutMsg::ToggleFolderPane));
+    assert_eq!(again.settings.appearance.folder_pane, FolderPane::Right);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Zieht eine Trennlinie von `at` nach `to` und liefert die Nachrichten.
+fn drag(app: &Franko, at: iced::Point, to: iced::Point) -> Vec<Message> {
+    use iced::mouse::{Button, Event as Mouse};
+    let mut ui = simulator(app);
+    ui.point_at(at);
+    ui.simulate([
+        iced::Event::Mouse(Mouse::CursorMoved { position: at }),
+        iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+    ]);
+    ui.point_at(to);
+    ui.simulate([
+        iced::Event::Mouse(Mouse::CursorMoved { position: to }),
+        iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+    ]);
+    ui.into_messages().collect()
+}
+
+fn bounds_of(app: &Franko, id: &'static str) -> iced::Rectangle {
+    simulator(app).find(widget::Id::new(id)).unwrap().bounds()
+}
+
+/// Rechts stehende Ordnerleiste: Ihre Linie links lässt sich ziehen (nach links = breiter).
+/// Untereinander: Die Linie unter der Liste ändert deren Höhe.
+#[test]
+fn right_folders_and_stacked_list_resize() {
+    use franko_app::ui::resizable::PaneEdge;
+    use franko_core::layout::{FolderPane, ReadingPane};
+    let tokens = Tokens::bundled().unwrap();
+    let mut settings = Settings::default();
+    settings.appearance.folder_pane = FolderPane::Right;
+    settings.appearance.reading_pane = ReadingPane::Below;
+    let mut app = franko_with(settings, None);
+
+    let pane = bounds_of(&app, ids::FOLDER_PANE);
+    let at = iced::Point::new(pane.x + 2.0, pane.y + 200.0);
+    let messages = drag(&app, at, iced::Point::new(at.x - 50.0, at.y));
+    assert!(
+        messages.iter().all(|m| matches!(
+            m,
+            Message::PaneWidth(PaneEdge::Folders, _) | Message::PaneWidthDone
+        )),
+        "nur die Breite: {messages:?}"
+    );
+    for m in messages {
+        let _ = app.update(m);
+    }
+    let wider = tokens.size.sidebar_width + 50.0;
+    assert_eq!(app.settings.appearance.folder_width, Some(wider as u32));
+    assert_eq!(bounds_of(&app, ids::FOLDER_PANE).width, wider);
+
+    let list = bounds_of(&app, ids::LIST);
+    let at = iced::Point::new(list.x + 200.0, list.y + list.height);
+    let messages = drag(&app, at, iced::Point::new(at.x, at.y + 80.0));
+    assert!(
+        messages.iter().all(|m| matches!(
+            m,
+            Message::PaneWidth(PaneEdge::ListHeight, _) | Message::PaneWidthDone
+        )),
+        "nur die Höhe: {messages:?}"
+    );
+    for m in messages {
+        let _ = app.update(m);
+    }
+    let taller = tokens.size.list_height + 80.0;
+    assert_eq!(app.settings.appearance.list_height, Some(taller as u32));
+    assert_eq!(bounds_of(&app, ids::LIST).height, taller);
+}
+
+/// Spaltenköpfe: Klick sortiert, Ziehen auf einen anderen Kopf verschiebt, Rechtsklick öffnet
+/// das Menü zum Ein- und Ausblenden.
+#[test]
+fn column_headers_sort_move_and_toggle() {
+    use franko_app::app::LayoutMsg;
+    use franko_core::layout::{Column, ListRows};
+    use franko_store::SortKey;
+    use iced::mouse::{Button, Event as Mouse};
+    let mut settings = Settings::default();
+    settings.appearance.list_rows = ListRows::OneLine;
+    let mut app = franko_with(settings, None);
+
+    let click = |app: &Franko, from: &str, to: &str, button: Button| -> Vec<Message> {
+        let mut ui = simulator(app);
+        let a = ui.find(from).unwrap().bounds().center();
+        let b = ui.find(to).unwrap().bounds().center();
+        ui.point_at(a);
+        ui.simulate([
+            iced::Event::Mouse(Mouse::CursorMoved { position: a }),
+            iced::Event::Mouse(Mouse::ButtonPressed(button)),
+        ]);
+        ui.point_at(b);
+        ui.simulate([
+            iced::Event::Mouse(Mouse::CursorMoved { position: b }),
+            iced::Event::Mouse(Mouse::ButtonReleased(button)),
+        ]);
+        ui.into_messages().collect()
+    };
+    let run = |app: &mut Franko, messages: Vec<Message>| {
+        for m in messages {
+            let _ = app.update(m);
+        }
+    };
+
+    // Klick auf „Absender“ sortiert nach Absender.
+    let messages = click(&app, "Absender", "Absender", Button::Left);
+    run(&mut app, messages);
+    assert_eq!(app.list.query.sort, SortKey::From);
+    // „Datum“ auf „Absender“ ziehen: Datum steht vorn.
+    let messages = click(&app, "Datum", "Absender", Button::Left);
+    run(&mut app, messages);
+    assert_eq!(
+        app.settings.appearance.columns.visible(),
+        [Column::Date, Column::From, Column::Subject]
+    );
+    assert_eq!(app.list.query.sort, SortKey::From, "Ziehen sortiert nicht");
+    // Rechtsklick öffnet das Menü; „Größe“ blendet die Spalte ein.
+    let messages = click(&app, "Betreff", "Betreff", Button::Right);
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Layout(LayoutMsg::ColumnMenu(true)))),
+        "{messages:?}"
+    );
+    run(&mut app, messages);
+    let mut ui = simulator(&app);
+    ui.click("Größe").expect("Menüeintrag Größe");
+    let messages: Vec<Message> = ui.into_messages().collect();
+    run(&mut app, messages);
+    assert!(app.settings.appearance.columns.shows(Column::Size));
+}

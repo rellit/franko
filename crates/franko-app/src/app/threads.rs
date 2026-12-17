@@ -174,9 +174,8 @@ impl Franko {
                 self.list.selected = Some(key);
             }
         }
-        let t = &self.tokens.size;
-        let (two, one) = (t.list_row_two_line, t.list_row_one_line);
-        self.list.flatten(two, one);
+        let (row, member) = (self.row_height(), self.member_height());
+        self.list.flatten(row, member);
         self.request_rows()
     }
 
@@ -215,7 +214,13 @@ impl Franko {
         id: i64,
         result: Result<Fetched, String>,
     ) -> Task<Message> {
-        let delay = self.settings.reading.mark_read.delay_secs();
+        // „Nur Liste“: Der Verlauf ist nicht zu sehen, also auch nicht gelesen.
+        let delay =
+            if self.settings.appearance.reading_pane == franko_core::layout::ReadingPane::Off {
+                None
+            } else {
+                self.settings.reading.mark_read.delay_secs()
+            };
         let engine = {
             let Some(c) = self.conversation.as_mut() else {
                 return Task::none();

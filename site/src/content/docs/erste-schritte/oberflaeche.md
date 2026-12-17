@@ -33,19 +33,25 @@ Unter **Einstellungen → Darstellung**:
 
 | Einstellung | Möglichkeiten |
 | --- | --- |
-| Ordnerleiste | links, rechts, ausgeblendet |
-| Liste und Vorschau | nebeneinander, untereinander, nur Liste |
-| Listenzeilen | zweizeilig (Standard bei „nebeneinander“) oder einzeilig mit Spalten (Standard bei „untereinander“) |
-| Dichte | komfortabel, kompakt |
+| Ordnerleiste | **Links**, **Rechts**, **Ausgeblendet** |
+| Liste und Vorschau | **Nebeneinander**, **Untereinander**, **Nur Liste** |
+| Listenzeilen | **Wie das Layout** (zweizeilig bei „Nebeneinander“, sonst einzeilig mit Spalten), **Zweizeilig**, **Einzeilig mit Spalten** |
+| Dichte | **Komfortabel**, **Kompakt** (niedrigere Zeilen in Liste und Ordnerleiste) |
 | Farbschema | wie das System, hell, dunkel |
 | Sprache | wie das System, Deutsch, English |
 | Fensterleiste des Systems verwenden | aus (Franko zeichnet sie), an |
 
-Die Trennlinien zwischen den Bereichen lassen sich mit der Maus ziehen – etwa rechts der Ordnerleiste und rechts der Liste. Über einer Trennlinie wird der Mauszeiger zum Doppelpfeil, die Linie färbt sich in der Akzentfarbe. Franko merkt sich Breiten und Höhen.
+Steht die Ordnerleiste **rechts** oder ist sie **ausgeblendet**, reicht die Aktionsleiste über die ganze Fensterbreite; Minimieren, Maximieren und Schließen bleiben oben rechts. **F9** blendet die Ordnerleiste aus und wieder ein – auf der Seite, auf der sie vorher stand. Den Eintrag dafür findest du auch im Menü **…** der Aktionsleiste; ist die Ordnerleiste ausgeblendet, stehen dort auch die **Einstellungen**.
+
+Bei **Untereinander** steht die Vorschau unter der Liste und nutzt die ganze Breite. Bei **Nur Liste** gibt es keine Vorschau: Ein Klick wählt eine Mail nur aus (sie bleibt ungelesen), **Enter** oder ein Doppelklick öffnet sie im eigenen Fenster.
+
+Die Trennlinien zwischen den Bereichen lassen sich mit der Maus ziehen – neben der Ordnerleiste (links von ihr, wenn sie rechts steht), rechts der Liste und bei **Untereinander** unter der Liste. Über einer Trennlinie wird der Mauszeiger zum Doppelpfeil, die Linie färbt sich in der Akzentfarbe. Franko merkt sich Breiten und Höhen.
 
 ![Franko im dunklen Farbschema mit eigener Fensterleiste oben rechts](../../../assets/screens/franko-hauptfenster-dunkel.png)
 
-Im einzeiligen Listenlayout kannst du per Rechtsklick auf die Spaltenköpfe Spalten ein- und ausblenden (z. B. **Ordner**, **Größe**) und sie per Drag & Drop umsortieren. Ein Klick auf einen Spaltenkopf sortiert danach.
+Einzeilige Listen zeigen Spaltenköpfe: **Absender**, **Betreff**, **Datum** und auf Wunsch **Ordner** und **Größe**. Ein Klick auf einen Spaltenkopf sortiert danach, ein zweiter Klick kehrt die Reihenfolge um. Ziehst du einen Spaltenkopf auf einen anderen, rückt die Spalte an dessen Stelle. Per Rechtsklick auf die Spaltenköpfe blendest du Spalten ein und aus; der **Betreff** bleibt immer sichtbar.
+
+![Franko mit Ordnerleiste rechts und der Liste über der Vorschau, einzeilig mit Spalten](../../../assets/screens/franko-untereinander-hell.png)
 
 ## Mails in eigenen Fenstern
 

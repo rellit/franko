@@ -12,6 +12,7 @@ use franko_core::account::{Account, AccountId};
 use franko_core::buttons::MoveButton;
 use franko_core::i18n::{number, tr, trf};
 use franko_core::keys::{Command, Keymap};
+use franko_core::layout::{Column, FolderPane, ReadingPane};
 use franko_store::{Folder, FolderId, MessageSummary, SortKey};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, pick_list, pin, row, scrollable, stack,
@@ -68,6 +69,10 @@ pub const MENU_ALL_SEEN: &str = "Alle als gelesen markieren";
 pub const MENU_EMPTY: &str = "Leeren …";
 pub const FORM_CREATE: &str = "Anlegen";
 pub const FORM_RENAME: &str = "Umbenennen";
+/// „…“-Menü: Ordnerleiste (F9) und Einstellungen.
+pub const SHOW_FOLDERS: &str = "Ordnerleiste einblenden";
+pub const HIDE_FOLDERS: &str = "Ordnerleiste ausblenden";
+pub const SETTINGS: &str = "Einstellungen";
 
 /// Vorschau bei Mehrfachauswahl.
 pub fn selected_label(n: usize) -> String {
@@ -192,6 +197,8 @@ pub struct MainData<'a> {
     pub width: f32,
     /// Breiten von Ordnerleiste und Liste (ziehbar, siehe `Franko::pane_widths`).
     pub pane_widths: (f32, f32),
+    /// Layout-Varianten (M14).
+    pub layout: crate::app::Layout,
     /// Suche (M09).
     pub search: &'a SearchState,
     /// Postausgang (M10); die Liste zeigt ihn statt eines Ordners.
@@ -251,43 +258,78 @@ pub fn role_icon(role: Role) -> Icon {
 }
 
 /// Das ganze Hauptfenster.
+///
+/// Die Bereiche je Layout (Konzept, „Layout-Varianten“): Ordnerleiste links – sie reicht bis
+/// nach oben, die Aktionsleiste steht über Liste und Vorschau; rechts oder ausgeblendet – die
+/// Aktionsleiste reicht über die ganze Breite, die Fensterknöpfe bleiben oben rechts. Liste und
+/// Vorschau stehen nebeneinander, untereinander oder es gibt nur die Liste.
 pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
+    let layout = &data.layout;
     let (bar, overflowed) = toolbar(ui, &data);
     let content: Element<'a, Message> = if data.show_outbox {
         outbox_view(ui, &data)
     } else {
-        row![
-            Resizable::new(
-                list(ui, &data),
-                data.pane_widths.1,
-                |w| Message::PaneWidth(PaneEdge::List, w),
-                Message::PaneWidthDone,
-                ui.p.accent,
-            ),
+        match layout.reading {
+            ReadingPane::Beside => row![
+                Resizable::new(
+                    list(ui, &data),
+                    data.pane_widths.1,
+                    |w| Message::PaneWidth(PaneEdge::List, w),
+                    Message::PaneWidthDone,
+                    ui.p.accent,
+                ),
+                ui.vline(),
+                preview(ui, &data)
+            ]
+            .height(Length::Fill)
+            .into(),
+            ReadingPane::Below => column![
+                Resizable::new(
+                    list(ui, &data),
+                    layout.list_height,
+                    |h| Message::PaneWidth(PaneEdge::ListHeight, h),
+                    Message::PaneWidthDone,
+                    ui.p.accent,
+                )
+                .vertical(),
+                ui.hline(),
+                preview(ui, &data)
+            ]
+            .height(Length::Fill)
+            .into(),
+            ReadingPane::Off => list(ui, &data),
+        }
+    };
+    let folders = |leading: bool| {
+        let pane = Resizable::new(
+            folder_pane(ui, &data, !leading),
+            data.pane_widths.0,
+            |w| Message::PaneWidth(PaneEdge::Folders, w),
+            Message::PaneWidthDone,
+            ui.p.accent,
+        );
+        if leading { pane.leading() } else { pane }
+    };
+    let main: Element<'a, Message> = match layout.folders {
+        FolderPane::Left => row![
+            folders(false),
             ui.vline(),
-            preview(ui, &data)
+            column![bar, ui.hline(), content]
         ]
         .height(Length::Fill)
-        .into()
-    };
-    let right = column![bar, ui.hline(), content];
-    let base: Element<'a, Message> = column![
-        row![
-            Resizable::new(
-                folder_pane(ui, &data),
-                data.pane_widths.0,
-                |w| Message::PaneWidth(PaneEdge::Folders, w),
-                Message::PaneWidthDone,
-                ui.p.accent,
-            ),
-            ui.vline(),
-            right
+        .into(),
+        FolderPane::Right => column![
+            bar,
+            ui.hline(),
+            row![content, ui.vline(), folders(true)].height(Length::Fill)
         ]
-        .height(Length::Fill),
-        ui.hline(),
-        status_bar(ui, &data),
-    ]
-    .into();
+        .height(Length::Fill)
+        .into(),
+        FolderPane::Hidden => column![bar, ui.hline(), content]
+            .height(Length::Fill)
+            .into(),
+    };
+    let base: Element<'a, Message> = column![main, ui.hline(), status_bar(ui, &data)].into();
     let mut layers = vec![base];
     if data.overflow {
         layers.push(click_catcher());
@@ -473,7 +515,9 @@ pub fn account_color(ui: Ui<'_>, index: usize) -> iced::Color {
         .unwrap_or(ui.p.text_tertiary)
 }
 
-fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
+/// Ordnerleiste. `top`: Sie reicht bis an den oberen Fensterrand (links) und trägt dort Logo
+/// und Zugfläche; rechts steht die Aktionsleiste darüber.
+fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -667,7 +711,7 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     ]
     .spacing(ui.gap(1));
 
-    let content = column![
+    let head: Element<'a, Message> = if top {
         {
             // Unter macOS stehen die Ampelknöpfe über dem Logo: Platz lassen.
             let lead = if data.chrome.is_some() && super::window_bar::SYSTEM_BUTTONS {
@@ -688,7 +732,12 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                 }
                 None => brand.into(),
             }
-        },
+        }
+    } else {
+        Space::new().height(ui.gap(2)).into()
+    };
+    let content = column![
+        head,
         ui.grip(scrollable(column![shared, accounts]).height(Length::Fill)),
         note,
         ui.hline(),
@@ -1410,6 +1459,13 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
     bar = bar.push(Space::new().width(Length::Fill)).push(search);
 
     let mut padding = iced::Padding::from([0.0, ui.gap(3)]);
+    // Ohne Ordnerleiste links stehen die Ampelknöpfe von macOS über der Aktionsleiste.
+    if data.chrome.is_some()
+        && super::window_bar::SYSTEM_BUTTONS
+        && data.layout.folders != FolderPane::Left
+    {
+        padding.left = super::window_bar::SYSTEM_BUTTONS_WIDTH;
+    }
     if let Some(chrome) = data.chrome {
         // Knöpfe bündig in der Ecke; leere Flächen der Leiste ziehen das Fenster.
         let window = chrome.window;
@@ -1531,6 +1587,24 @@ fn overflow_menu<'a>(
         with_key(DELETE_FOREVER, data.keymap, Command::DeleteForever),
         any.then_some(Message::Action(ActionMsg::Run(Verb::DeleteForever))),
     ));
+    // Layout: Ordnerleiste ein-/ausblenden (F9); ohne Ordnerleiste auch die Einstellungen.
+    let hidden = !data.layout.folders.visible();
+    items.push((
+        Icon::List,
+        with_key(
+            if hidden { SHOW_FOLDERS } else { HIDE_FOLDERS },
+            data.keymap,
+            Command::ToggleFolderPane,
+        ),
+        Some(Message::Layout(crate::app::LayoutMsg::ToggleFolderPane)),
+    ));
+    if hidden {
+        items.push((
+            Icon::Settings,
+            tr(SETTINGS).to_owned(),
+            Some(Message::OpenSettings),
+        ));
+    }
     let menu = menu_card(ui, items);
     let width = 280.0;
     let x = (data.width - ui.gap(3) - 320.0 - ui.gap(3) - width).max(0.0);
@@ -1791,7 +1865,7 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                 .height(Length::Fill),
         )
     } else {
-        let row_height = t.size.list_row_two_line;
+        let row_height = data.layout.row_height;
         let range = state.range(row_height);
         let shared = matches!(state.source, Source::Shared(_));
         let rows = state.ids[range.clone()].iter().map(move |id| {
@@ -1848,13 +1922,16 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
             .width(ROW_MENU_WIDTH)
             .at(at)
             .into();
-    let body = column![
+    let mut body = column![
         container(header).padding([ui.gap(3), ui.gap(3)]),
         container(sort).padding([0.0, ui.gap(3)]),
         container(Space::new()).height(ui.gap(1)),
         ui.hline(),
-        container(rows).height(Length::Fill),
     ];
+    if data.layout.one_line {
+        body = body.push(column_header(ui, data)).push(ui.hline());
+    }
+    let body = body.push(container(rows).height(Length::Fill));
 
     container(body)
         .id(ids::LIST)
@@ -1876,7 +1953,7 @@ fn list_row<'a>(
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
-    let height = t.size.list_row_two_line;
+    let height = data.layout.row_height;
     let Some(m) = row else {
         // Zeile noch nicht geladen: leerer Platzhalter gleicher Höhe.
         return container(Space::new())
@@ -1953,6 +2030,62 @@ fn list_row<'a>(
     } else {
         scale.list
     };
+    if data.layout.one_line {
+        let date_color = if unread {
+            p.accent_text
+        } else {
+            p.text_tertiary
+        };
+        let cells = data.layout.columns.iter().map(|column| {
+            let content: Element<'a, Message> = match column {
+                Column::From => ui
+                    .marked(from, needles, weight, p.text)
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .into(),
+                Column::Subject => row![
+                    clipped(
+                        ui.marked(
+                            subject,
+                            needles,
+                            scale.list,
+                            if unread { p.text } else { p.text_secondary }
+                        )
+                        .wrapping(iced::widget::text::Wrapping::None)
+                    ),
+                    icons_one_line(ui, data, m, id),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center)
+                .into(),
+                Column::Folder => ui
+                    .text(
+                        data.folder_names
+                            .get(&m.shown_folder())
+                            .cloned()
+                            .unwrap_or_default(),
+                        scale.meta,
+                        p.text_tertiary,
+                    )
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .into(),
+                Column::Date => ui
+                    .text(date.clone(), scale.meta, date_color)
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .into(),
+                Column::Size => ui
+                    .text(
+                        crate::reader::human_size(m.size as usize),
+                        scale.meta,
+                        p.text_tertiary,
+                    )
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .into(),
+            };
+            cell(ui, *column, content)
+        });
+        let content = one_line_row(ui, stripe, dot, Space::new().into(), cells);
+        return row_frame(ui, content, height, selected, id);
+    }
     let lines = column![
         row![
             clipped(
@@ -2014,7 +2147,7 @@ fn thread_row<'a>(
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
-    let height = t.size.list_row_two_line;
+    let height = data.layout.row_height;
     let unread = entry.unread > 0;
     let stripe: Element<'a, Message> = match (shared, data.folder_account.get(&entry.folder)) {
         (true, Some(i)) => container(Space::new())
@@ -2092,6 +2225,74 @@ fn thread_row<'a>(
     } else {
         entry.subject.as_str()
     };
+    if data.layout.one_line {
+        let date_color = if unread {
+            p.accent_text
+        } else {
+            p.text_tertiary
+        };
+        let mut names = Some(names);
+        let mut badge = Some(badge);
+        let mut fresh = Some(fresh);
+        let mut icons = Some(icons);
+        let cells: Vec<Element<'a, Message>> = data
+            .layout
+            .columns
+            .iter()
+            .map(|column| {
+                let content: Element<'a, Message> = match column {
+                    Column::From => row![
+                        clipped(
+                            ui.text(names.take().unwrap_or_default(), weight, p.text)
+                                .wrapping(iced::widget::text::Wrapping::None)
+                        ),
+                        badge
+                            .take()
+                            .map_or_else(|| Space::new().into(), Element::from),
+                    ]
+                    .spacing(ui.gap(1))
+                    .align_y(Alignment::Center)
+                    .into(),
+                    Column::Subject => row![
+                        clipped(
+                            ui.text(
+                                subject,
+                                scale.list,
+                                if unread { p.text } else { p.text_secondary }
+                            )
+                            .wrapping(iced::widget::text::Wrapping::None)
+                        ),
+                        fresh.take().unwrap_or_else(|| Space::new().into()),
+                        icons
+                            .take()
+                            .map_or_else(|| Space::new().into(), Element::from),
+                    ]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::Center)
+                    .into(),
+                    Column::Folder => ui
+                        .text(
+                            data.folder_names
+                                .get(&entry.folder)
+                                .cloned()
+                                .unwrap_or_default(),
+                            scale.meta,
+                            p.text_tertiary,
+                        )
+                        .wrapping(iced::widget::text::Wrapping::None)
+                        .into(),
+                    Column::Date => ui
+                        .text(date.clone(), scale.meta, date_color)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                        .into(),
+                    Column::Size => Space::new().into(),
+                };
+                cell(ui, *column, content)
+            })
+            .collect();
+        let content = one_line_row(ui, stripe, dot, chevron.into(), cells.into_iter());
+        return row_frame(ui, content, height, selected, entry.key);
+    }
     let lines = column![
         row![
             chevron,
@@ -2226,6 +2427,184 @@ fn member_row<'a>(
     row_frame(ui, content.into(), height, selected, id)
 }
 
+/// Breite einer Spalte der einzeiligen Liste; der Betreff füllt den Rest.
+pub fn column_width(column: Column) -> Length {
+    match column {
+        Column::From => Length::Fixed(200.0),
+        Column::Subject => Length::Fill,
+        Column::Folder => Length::Fixed(140.0),
+        Column::Date => Length::Fixed(110.0),
+        Column::Size => Length::Fixed(72.0),
+    }
+}
+
+/// Inhalt einer Spalte: feste Breite, abgeschnitten, Datum und Größe rechtsbündig.
+fn cell<'a>(ui: Ui<'a>, column: Column, content: Element<'a, Message>) -> Element<'a, Message> {
+    let right = matches!(column, Column::Date | Column::Size);
+    container(content)
+        .width(column_width(column))
+        .align_x(if right {
+            Alignment::End
+        } else {
+            Alignment::Start
+        })
+        .padding(iced::Padding {
+            top: 0.0,
+            right: ui.gap(2),
+            bottom: 0.0,
+            left: 0.0,
+        })
+        .clip(true)
+        .into()
+}
+
+/// Platz vor den Spalten: Kontostreifen, Ungelesen-Punkt, Pfeil einer Konversation.
+fn one_line_lead(ui: Ui<'_>) -> f32 {
+    ui.t.size.account_stripe + 8.0 + ui.gap(2) * 2.0 + ui.t.size.icon_small + ui.gap(1)
+}
+
+/// Einzeilige Zeile aus Streifen, Punkt, Pfeil (oder Platz) und den Spalten.
+fn one_line_row<'a>(
+    ui: Ui<'a>,
+    stripe: Element<'a, Message>,
+    dot: Element<'a, Message>,
+    chevron: Element<'a, Message>,
+    cells: impl Iterator<Item = Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut columns = row![].align_y(Alignment::Center);
+    for c in cells {
+        columns = columns.push(c);
+    }
+    row![
+        stripe,
+        container(dot)
+            .center_y(Length::Fill)
+            .padding([0.0, ui.gap(2)]),
+        container(chevron)
+            .center_y(Length::Fill)
+            .width(ui.t.size.icon_small + ui.gap(1)),
+        container(columns)
+            .center_y(Length::Fill)
+            .padding(iced::Padding {
+                top: 0.0,
+                right: ui.gap(1),
+                bottom: 0.0,
+                left: 0.0,
+            })
+            .clip(true),
+    ]
+    .into()
+}
+
+/// Icons einer einzeiligen Zeile hinter dem Betreff: Markierung, Anhang, Server-Treffer.
+fn icons_one_line<'a>(
+    ui: Ui<'a>,
+    data: &MainData<'a>,
+    m: &MessageSummary,
+    id: i64,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let mut icons = row![].spacing(ui.gap(1)).align_y(Alignment::Center);
+    if m.flagged {
+        icons = icons.push(ui.icon(Icon::Star, t.size.icon_small, p.warning));
+    }
+    if m.has_attachments {
+        icons = icons.push(ui.icon(Icon::Paperclip, t.size.icon_small, p.text_tertiary));
+    }
+    if data.list.server.contains(&id) {
+        icons = icons.push(ui.tip(
+            ui.icon(Icon::Server, t.size.icon_small, p.accent_text),
+            tr(SERVER_HIT),
+        ));
+    }
+    icons.into()
+}
+
+/// Breite des Kontextmenüs der Spaltenköpfe.
+const COLUMN_MENU_WIDTH: f32 = 200.0;
+
+/// Spaltenköpfe der einzeiligen Liste: Klick sortiert (zweiter Klick kehrt um), Ziehen auf einen
+/// anderen Kopf verschiebt die Spalte, Rechtsklick blendet Spalten ein und aus.
+fn column_header<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
+    use crate::app::LayoutMsg;
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let layout = &data.layout;
+    let q = data.list.query;
+    let mut heads = row![].align_y(Alignment::Center);
+    for column in layout.columns.iter().copied() {
+        let sorted = crate::app::layout::sort_key(column) == Some(q.sort);
+        let dragged = layout.column_drag == Some(column);
+        let color = if sorted || dragged {
+            p.accent_text
+        } else {
+            p.text_secondary
+        };
+        let mut label = row![
+            ui.text(tr(column.label()), scale.meta, color)
+                .wrapping(iced::widget::text::Wrapping::None)
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center);
+        if sorted {
+            label = label.push(ui.icon(
+                if q.reverse {
+                    Icon::ChevronUp
+                } else {
+                    Icon::ChevronDown
+                },
+                t.size.icon_small - 2.0,
+                color,
+            ));
+        }
+        heads = heads.push(
+            mouse_area(cell(ui, column, label.into()))
+                .on_press(Message::Layout(LayoutMsg::ColumnPressed(column)))
+                .on_release(Message::Layout(LayoutMsg::ColumnReleased(column)))
+                .on_right_press(Message::Layout(LayoutMsg::ColumnMenu(true)))
+                .interaction(mouse::Interaction::Pointer),
+        );
+    }
+    // Rechts derselbe Rand wie in den Zeilen (`one_line_row`), damit die Spalten fluchten.
+    let bar =
+        container(row![Space::new().width(one_line_lead(ui)), heads].align_y(Alignment::Center))
+            .padding(iced::Padding {
+                top: 0.0,
+                right: ui.gap(1),
+                bottom: 0.0,
+                left: 0.0,
+            })
+            .center_y(t.size.list_row_one_line_compact)
+            .width(Length::Fill)
+            .style(style::surface(p.sidebar, p.text));
+    let items = Column::ALL
+        .iter()
+        .filter(|c| c.can_hide())
+        .map(|c| {
+            let shown = layout.columns.contains(c);
+            (
+                if shown { Icon::Check } else { Icon::Square },
+                tr(c.label()).to_owned(),
+                Some(Message::Layout(LayoutMsg::ToggleColumn(*c))),
+            )
+        })
+        .collect();
+    ContextMenu::new(
+        bar,
+        menu_card(ui, items),
+        layout.column_menu,
+        Message::Action(ActionMsg::CloseMenus),
+    )
+    .width(COLUMN_MENU_WIDTH)
+    .at(Point::new(
+        one_line_lead(ui),
+        t.size.list_row_one_line_compact,
+    ))
+    .into()
+}
+
 /// Markierung „Gesendet“ für eigene Antworten.
 pub fn sent_tag<'a>(ui: Ui<'a>) -> Element<'a, Message> {
     let p = ui.p;
@@ -2278,7 +2657,7 @@ fn row_menu<'a>(
 ) -> Option<(Element<'a, Message>, Point)> {
     let state = data.list;
     let index = state.index_of(key)?;
-    let row_height = ui.t.size.list_row_two_line;
+    let row_height = data.layout.row_height;
     let top = if state.has_offsets() {
         state.offsets.get(index + 1).copied()?
     } else {

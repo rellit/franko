@@ -318,6 +318,24 @@ fn every_window_speaks_english() {
     check.screen("Suche", &h.app, main, (1440.0, 900.0));
     h.send(Message::Search(franko_app::app::SearchMsg::Clear));
 
+    // Layout-Varianten (M14): einzeilig mit Spalten und deren Menü, ohne Ordnerleiste mit „…“.
+    {
+        use franko_app::app::LayoutMsg;
+        use franko_core::layout::{Column, FolderPane, ReadingPane};
+        h.send(Message::Layout(LayoutMsg::ReadingPane(ReadingPane::Below)));
+        h.send(Message::Layout(LayoutMsg::ToggleColumn(Column::Folder)));
+        h.send(Message::Layout(LayoutMsg::ToggleColumn(Column::Size)));
+        h.send(Message::Layout(LayoutMsg::ColumnMenu(true)));
+        check.screen("Spalten", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Layout(LayoutMsg::ColumnMenu(false)));
+        h.send(Message::Layout(LayoutMsg::FolderPane(FolderPane::Hidden)));
+        h.send(Message::Action(ActionMsg::Overflow(true)));
+        check.screen("Ohne Ordnerleiste", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Action(ActionMsg::Overflow(false)));
+        h.send(Message::Layout(LayoutMsg::FolderPane(FolderPane::Left)));
+        h.send(Message::Layout(LayoutMsg::ReadingPane(ReadingPane::Beside)));
+    }
+
     // Mail im eigenen Fenster.
     h.send(Message::OpenWindow(first));
     let mail = *h.app.mail_windows.keys().next().expect("Mail-Fenster");

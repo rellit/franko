@@ -10,6 +10,7 @@ pub mod contacts;
 pub mod external;
 pub mod i18n;
 pub mod keys;
+pub mod layout;
 pub mod mailbox;
 pub mod roles;
 pub mod sasl;

@@ -17,7 +17,7 @@
 
 ## Abnahmekriterien
 
-- [ ] Alle Layout-Kombinationen (Ordnerleiste × Liste/Vorschau) rendern korrekt (Snapshot-Tests) und bleiben nach Neustart erhalten.
+- [x] Alle Layout-Kombinationen (Ordnerleiste × Liste/Vorschau) rendern korrekt (Snapshot-Tests) und bleiben nach Neustart erhalten. (`tests/layout.rs`: `every_layout_combination_places_its_areas`, `layout_survives_a_restart`, `right_folders_and_stacked_list_resize`, `column_headers_sort_move_and_toggle`)
 - [ ] Benachrichtigung erscheint für neue Mail im Posteingang eines Kontos mit eingeschalteter Benachrichtigung und sonst nicht (manuelle Prüfung je Plattform, Logik als Unit-Test).
 - [ ] „Diagnose kopieren“ legt Version, Commit, Plattform und Grafik-Backend in die Zwischenablage.
 - [ ] About-Dialog listet jede Laufzeit-Abhängigkeit mit Lizenz; Abgleich gegen `cargo about` im Test.

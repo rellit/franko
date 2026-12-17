@@ -162,6 +162,29 @@ pub struct Appearance {
     /// Gezogene Breite der Nachrichtenliste in px; fehlt: Vorgabe aus dem Design.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list_width: Option<u32>,
+    /// Gezogene Höhe der Liste im Layout „untereinander“ in px; fehlt: Vorgabe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_height: Option<u32>,
+    /// Ordnerleiste links, rechts oder ausgeblendet.
+    pub folder_pane: crate::layout::FolderPane,
+    /// Seite der Ordnerleiste, bevor sie ausgeblendet wurde (für F9).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_pane_was: Option<crate::layout::FolderPane>,
+    /// Liste und Vorschau nebeneinander, untereinander oder nur Liste.
+    pub reading_pane: crate::layout::ReadingPane,
+    /// Listenzeilen zweizeilig, einzeilig mit Spalten oder wie das Layout.
+    pub list_rows: crate::layout::ListRows,
+    /// Dichte komfortabel oder kompakt.
+    pub density: crate::layout::Density,
+    /// Spalten der einzeiligen Liste in ihrer Reihenfolge.
+    pub columns: crate::layout::Columns,
+}
+
+impl Appearance {
+    /// Zeigt die Liste einzeilige Zeilen mit Spalten?
+    pub fn one_line(&self) -> bool {
+        self.list_rows.one_line(self.reading_pane)
+    }
 }
 
 /// Seite „Kontakte“ (ADR 0015).
@@ -498,6 +521,39 @@ mod tests {
         assert!(!settings.shared.shown(0));
         assert!(!settings.shared.shown(1));
         assert!(settings.shared.shown(2));
+    }
+
+    #[test]
+    fn layout_defaults_and_roundtrip() {
+        use crate::layout::{Column, Density, FolderPane, ListRows, ReadingPane};
+        // Datei von vor M14: Ordner links, nebeneinander, zweizeilig, komfortabel.
+        let old = Settings::from_toml("[appearance]\ncolor-scheme = \"dark\"\n").unwrap();
+        let a = &old.appearance;
+        assert_eq!(a.folder_pane, FolderPane::Left);
+        assert_eq!(a.reading_pane, ReadingPane::Beside);
+        assert_eq!(a.list_rows, ListRows::Auto);
+        assert_eq!(a.density, Density::Comfortable);
+        assert!(!a.one_line());
+
+        let mut s = Settings::default();
+        s.appearance.folder_pane = FolderPane::Right;
+        s.appearance.reading_pane = ReadingPane::Below;
+        s.appearance.density = Density::Compact;
+        s.appearance.list_height = Some(300);
+        s.appearance.columns.toggle(Column::Size);
+        let text = s.to_toml().unwrap();
+        for key in [
+            "folder-pane = \"right\"",
+            "reading-pane = \"below\"",
+            "density = \"compact\"",
+            "list-height = 300",
+            "columns = [",
+        ] {
+            assert!(text.contains(key), "{key} fehlt in\n{text}");
+        }
+        let back = Settings::from_toml(&text).unwrap();
+        assert_eq!(back, s);
+        assert!(back.appearance.one_line());
     }
 
     #[test]

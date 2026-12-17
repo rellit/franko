@@ -272,6 +272,7 @@ impl Franko {
                 }
             }
             ActionMsg::CloseMenus => {
+                self.column_menu = false;
                 self.row_menu = None;
                 self.folder_menu = None;
                 self.account_menu = None;
@@ -696,6 +697,7 @@ impl Franko {
                 Task::none()
             }
             Command::Search => self.search_update(super::SearchMsg::Focus),
+            Command::ToggleFolderPane => self.layout_update(super::LayoutMsg::ToggleFolderPane),
             Command::NewMail => self.new_mail(),
             Command::Reply => self.respond(Kind::Reply, Pane::Preview),
             Command::ReplyAll => self.respond(Kind::ReplyAll, Pane::Preview),
