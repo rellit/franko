@@ -1,0 +1,199 @@
+---
+import { contactEndpoint } from '../data/contact';
+import { maintainer } from '../data/maintainer';
+
+/**
+ * Das Kontaktformular mit der E-Mail-Adresse als zweitem Weg und dem Hinweis auf den Datenschutz.
+ * Übernommen von strax-edit.dev. Ohne JavaScript bleibt das Formular gesperrt, weil es den
+ * Spamschutz (ALTCHA) nicht bestehen könnte. Das Skript unten wählt die Texte seiner Meldungen
+ * nach der Sprache der Seite. Der Link zur Datenschutzerklärung ist relativ: Die Kontaktseite
+ * liegt unter / und /en/ gleich tief.
+ */
+interface Props {
+	lang: 'de' | 'en';
+}
+
+const { lang } = Astro.props;
+
+const texts = {
+	de: {
+		name: 'Name',
+		optional: '(optional)',
+		email: 'E-Mail-Adresse',
+		message: 'Nachricht',
+		send: 'Nachricht senden',
+		noscript: 'Das Formular braucht JavaScript für seinen Spamschutz. Ohne JavaScript schreib bitte eine E-Mail.',
+		preferMail: 'Lieber per E-Mail? Schreib an',
+		privacyLead: '. Was mit deinen Daten geschieht, steht in der',
+		privacy: 'Datenschutzerklärung',
+		privacyAfter: '.',
+	},
+	en: {
+		name: 'Name',
+		optional: '(optional)',
+		email: 'E-mail address',
+		message: 'Message',
+		send: 'Send message',
+		noscript: 'The form needs JavaScript for its spam check. Without it, please write an e-mail.',
+		preferMail: 'Prefer e-mail? Write to',
+		privacyLead: '. What happens to your data is explained in the',
+		privacy: 'privacy policy',
+		privacyAfter: ' (in German).',
+	},
+}[lang];
+---
+
+<div class="not-content">
+	<form id="contact-form" class="contact-form" data-endpoint={contactEndpoint}>
+		<fieldset class="contact-fields" disabled>
+			<label>
+				<span>{texts.name} <span class="optional">{texts.optional}</span></span>
+				<input name="name" type="text" maxlength="100" autocomplete="name" />
+			</label>
+			<label>
+				{texts.email}
+				<input name="email" type="email" maxlength="254" autocomplete="email" required />
+			</label>
+			<label>
+				{texts.message}
+				<textarea name="message" rows="8" maxlength="5000" required></textarea>
+			</label>
+			<div class="contact-actions">
+				<button type="submit">{texts.send}</button>
+				<p class="form-status" role="status" aria-live="polite"></p>
+			</div>
+		</fieldset>
+	</form>
+
+	<noscript>
+		<p class="form-status form-error">{texts.noscript}</p>
+	</noscript>
+</div>
+
+<p>
+	{texts.preferMail} <a href={`mailto:${maintainer.email}`}>{maintainer.email}</a>{texts.privacyLead} <a href="../datenschutz/">{texts.privacy}</a>{texts.privacyAfter}
+</p>
+
+<script>
+	import { connectContactForm } from '../scripts/contact-form';
+	import { contactTexts } from '../scripts/contact-texts';
+
+	const form = document.querySelector<HTMLFormElement>('#contact-form');
+	if (form) {
+		const lang = document.documentElement.lang === 'de' ? 'de' : 'en';
+		connectContactForm(form, contactTexts[lang]);
+	}
+</script>
+
+<style>
+	.contact-form {
+		max-width: 36rem;
+		margin: 1.5rem 0;
+	}
+
+	.contact-fields {
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.contact-fields:disabled {
+		opacity: 0.6;
+	}
+
+	label {
+		display: flex;
+		flex-direction: column;
+		gap: 0.375rem;
+		font-size: var(--sl-text-sm);
+		font-weight: 600;
+		color: var(--sl-color-white);
+	}
+
+	.optional {
+		font-weight: 400;
+		color: var(--sl-color-gray-3);
+	}
+
+	input,
+	textarea {
+		padding: 0.625rem 0.75rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.5rem;
+		background: var(--sl-color-black);
+		color: var(--sl-color-white);
+		font: inherit;
+		font-size: var(--sl-text-base);
+		font-weight: 400;
+	}
+
+	input:focus-visible,
+	textarea:focus-visible {
+		outline: 2px solid var(--sl-color-text-accent);
+		outline-offset: 1px;
+	}
+
+	textarea {
+		min-height: 9em;
+		resize: vertical;
+	}
+
+	.contact-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 1rem;
+	}
+
+	button {
+		padding: 0.625rem 1.25rem;
+		border: 0;
+		border-radius: 999rem;
+		background: var(--sl-color-text-accent);
+		color: var(--sl-color-black);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	button:hover {
+		background: var(--sl-color-white);
+	}
+
+	button:disabled {
+		cursor: progress;
+		opacity: 0.7;
+	}
+
+	.form-status {
+		margin: 0;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-2);
+	}
+
+	.form-status:empty {
+		display: none;
+	}
+
+	.form-error {
+		color: var(--sl-color-red-high);
+	}
+
+	.form-success {
+		color: var(--sl-color-green-high);
+	}
+
+	/* Abweisung durch eine Grenze: warum und ab wann das Formular wieder annimmt. Über die volle
+	   Breite unter dem gesperrten Knopf, damit man es nicht übersieht. */
+	.form-status.form-limit {
+		flex-basis: 100%;
+		padding: 0.625rem 0.875rem;
+		border-radius: 0.5rem;
+		background: var(--sl-color-orange-low);
+		color: var(--sl-color-orange-high);
+	}
+</style>

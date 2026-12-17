@@ -1,0 +1,52 @@
+---
+import Default from '@astrojs/starlight/components/Footer.astro';
+
+// Starlights Fußzeile, darunter Kontakt, Impressum und Datenschutz auf jeder Seite (auch auf der
+// Startseite und der 404-Seite). Die Fußzeile steht auf Seiten jeder Tiefe, darum gehen die Links
+// von BASE_URL aus statt relativ; ein geändertes `base` gilt so auch hier.
+const en = Astro.locals.starlightRoute.lang === 'en';
+const root = import.meta.env.BASE_URL.replace(/\/?$/, '/') + (en ? 'en/' : '');
+const links = en
+	? [
+			['kontakt/', 'Contact'],
+			['impressum/', 'Impressum'],
+			['datenschutz/', 'Privacy'],
+		]
+	: [
+			['kontakt/', 'Kontakt'],
+			['impressum/', 'Impressum'],
+			['datenschutz/', 'Datenschutz'],
+		];
+---
+
+<Default />
+
+<nav class="legal-links" aria-label={en ? 'Contact and legal notices' : 'Kontakt und Rechtliches'}>
+	{
+		links.map(([path, label], index) => (
+			<>
+				{index > 0 && <span aria-hidden="true"> · </span>}
+				<a href={root + path}>{label}</a>
+			</>
+		))
+	}
+</nav>
+
+<style>
+	.legal-links {
+		margin-top: 1.5rem;
+		font-size: var(--sl-text-sm);
+		text-align: center;
+		color: var(--sl-color-gray-3);
+	}
+
+	.legal-links a {
+		color: var(--sl-color-gray-3);
+		text-decoration: none;
+	}
+
+	.legal-links a:hover {
+		color: var(--sl-color-white);
+		text-decoration: underline;
+	}
+</style>

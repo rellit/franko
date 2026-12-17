@@ -1,0 +1,42 @@
+---
+import { maintainer } from '../../data/maintainer';
+
+/**
+ * Das Impressum, übernommen von strax-edit.dev. Der Text ist auf beiden Sprachfassungen der Seite
+ * deutsch; impressum.mdx und en/impressum.mdx binden ihn ein. Links sind relativ, weil beide
+ * Seiten unter / und /en/ gleich tief liegen und dort jeweils die passende Kontaktseite finden.
+ */
+const contact = new URL('../kontakt/', Astro.url);
+const contactLabel = `${contact.host}${contact.pathname}`.replace(/\/$/, '');
+---
+
+<div lang="de">
+	<h2>Angaben gemäß §&nbsp;5 DDG</h2>
+	<p>
+		{maintainer.name}<br />
+		{maintainer.street}<br />
+		{`${maintainer.postcode} ${maintainer.city}`}<br />
+		{maintainer.country}
+	</p>
+
+	<h2>Kontakt</h2>
+	<p>
+		E-Mail: <a href={`mailto:${maintainer.email}`}>{maintainer.email}</a><br />
+		Kontaktformular: <a href="../kontakt/">{contactLabel}</a>
+	</p>
+
+	<h2>Verantwortlich für den Inhalt nach §&nbsp;18 Abs. 2 MStV</h2>
+	<p>{maintainer.name}, Anschrift wie oben</p>
+
+	<h2>Über dieses Angebot</h2>
+	<p>
+		franko-mail.org ist die Projektseite und Anwenderhilfe des freien Mailprogramms Franko, das unter der
+		MIT-Lizenz steht. Franko wird von {maintainer.name} entwickelt und betreut; mehr über mich auf <a href={maintainer.website}>{maintainer.websiteLabel}</a>. Auf dieser Seite wird nichts verkauft, und es
+		werden keine Verträge geschlossen.
+	</p>
+
+	<h2>Datenschutz</h2>
+	<p>
+		Welche Daten beim Besuch dieser Seite und beim Kontaktformular anfallen, steht in der <a href="../datenschutz/">Datenschutzerklärung</a>.
+	</p>
+</div>

@@ -24,6 +24,8 @@ export default defineConfig({
 			},
 			head: [{ tag: 'script', content: readFileSync(new URL('./src/lang-redirect.js', import.meta.url), 'utf8') }],
 			routeMiddleware: './src/routeData.ts',
+			// Fußzeile mit Kontakt, Impressum und Datenschutz auf jeder Seite.
+			components: { Footer: './src/components/Footer.astro' },
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/rellit/franko' }],
 			editLink: { baseUrl: 'https://github.com/rellit/franko/edit/main/site/' },
 			customCss: ['./src/styles/custom.css'],
@@ -36,7 +38,8 @@ export default defineConfig({
 				{ label: 'Sicherheit', translations: { en: 'Security' }, items: [{ autogenerate: { directory: 'sicherheit' } }] },
 				{ label: 'Referenz', translations: { en: 'Reference' }, items: [{ autogenerate: { directory: 'referenz' } }] },
 				{ label: 'Hilfe', translations: { en: 'Help' }, items: [{ autogenerate: { directory: 'hilfe' } }] },
-				{ label: 'Über Franko', translations: { en: 'About Franko' }, items: [{ autogenerate: { directory: 'ueber' } }] },
+				// Impressum und Datenschutz stehen nur in der Fußzeile (src/components/Footer.astro).
+				{ label: 'Über Franko', translations: { en: 'About Franko' }, items: [{ autogenerate: { directory: 'ueber' } }, 'kontakt'] },
 			],
 		}),
 	],
