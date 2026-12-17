@@ -1,18 +1,19 @@
 name: Release
 
-# Testbinaries je Meilenstein: Ein Tag `franko-M<NN>` (auch `franko-M<NN>-<zusatz>`) baut Franko im
-# Release-Profil für Linux, Windows und macOS und hängt die Archive an ein GitHub-Release gleichen
-# Namens (als Vorabversion markiert, bis V1 erscheint). macOS-Builds sind unsigniert (Konzept).
+# Veröffentlichte Versionen: Ein Tag `v<version>` baut Franko im Release-Profil für Linux,
+# Windows und macOS und hängt die Archive an ein GitHub-Release gleichen Namens. Versionen mit
+# Bindestrich (`v1.0.0-rc.1`) sind Vorabversionen. macOS-Builds sind unsigniert (Konzept).
+# Meilensteine bekommen kein GitHub-Release; sie werden lokal gebaut (`cargo xtask release`).
 #
-#   git tag franko-M14 && git push origin franko-M14
+#   git tag v1.0.0 && git push origin v1.0.0
 
 on:
   push:
-    tags: ["franko-M*"]
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Vorhandener Tag, z. B. franko-M14"
+        description: "Vorhandener Tag, z. B. v1.0.0"
         required: true
 
 permissions:
@@ -91,20 +92,18 @@ jobs:
       - name: Release-Text
         run: |
           {
-            echo "Testbinaries für **${TAG}** (Commit ${GITHUB_SHA::7})."
+            echo "Franko **${TAG}** (Commit ${GITHUB_SHA::7})."
             echo
             echo "- Linux x86_64: \`${TAG}-linux-x86_64.tar.gz\` – entpacken, \`./franko\` starten."
             echo "- Windows x86_64: \`${TAG}-windows-x86_64.zip\` – entpacken, \`franko.exe\` starten (SmartScreen: „Weitere Informationen → Trotzdem ausführen“)."
             echo "- macOS (Apple Silicon): \`${TAG}-macos-arm64.tar.gz\` – unsigniert; nach dem Entpacken \`xattr -d com.apple.quarantine franko\`, dann \`./franko\`."
-            echo
-            echo "Stand der Meilensteine: [ROADMAP](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/plan/ROADMAP.md)."
           } > notes.md
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}
           body_path: notes.md
-          prerelease: true
+          prerelease: ${{ contains(env.TAG, '-') }}
           files: |
             dist/*.zip
             dist/*.tar.gz

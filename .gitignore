@@ -26,3 +26,6 @@ Thumbs.db
 
 # Spikes (M01)
 /spikes/target/
+
+# Lokale Meilenstein-Releases (cargo xtask release)
+/releases/
