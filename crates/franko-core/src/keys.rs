@@ -29,6 +29,8 @@ pub enum Command {
     Undo,
     Search,
     SelectAll,
+    /// Ordnerleiste aus- und wieder einblenden (M14).
+    ToggleFolderPane,
     Move1,
     Move2,
     Move3,
@@ -41,7 +43,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 23] = [
+    pub const ALL: [Command; 24] = [
         Command::NewMail,
         Command::Reply,
         Command::ReplyAll,
@@ -56,6 +58,7 @@ impl Command {
         Command::Undo,
         Command::Search,
         Command::SelectAll,
+        Command::ToggleFolderPane,
         Command::Move1,
         Command::Move2,
         Command::Move3,
@@ -92,6 +95,7 @@ impl Command {
             Command::Undo => s("Strg+Z"),
             Command::Search => s("Strg+F"),
             Command::SelectAll => s("Strg+A"),
+            Command::ToggleFolderPane => s("F9"),
             other => {
                 let n = other.move_button().unwrap_or(0) + 1;
                 s(&format!("Alt+{n}"))
@@ -333,6 +337,7 @@ mod tests {
             ("S", Command::ToggleFlag),
             ("Strg+Z", Command::Undo),
             ("Strg+A", Command::SelectAll),
+            ("F9", Command::ToggleFolderPane),
             ("Alt+1", Command::Move1),
             ("Alt+9", Command::Move9),
         ] {

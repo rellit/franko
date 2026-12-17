@@ -37,6 +37,7 @@ The arrow keys work in the area you last clicked or selected with **Tab**: in th
 | Expand / collapse conversation | → / ← |
 | Open email in its own window | Enter |
 | Switch between folder pane, list and preview pane | Tab / Shift+Tab |
+| Hide and show the folder pane | F9 |
 | Next / previous input field (Settings, account setup, composing) | Tab / Shift+Tab |
 | Close mail window | Esc |
 | Search | Ctrl+F |

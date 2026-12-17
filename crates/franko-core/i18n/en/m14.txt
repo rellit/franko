@@ -1,0 +1,55 @@
+# M14: Layout-Varianten, Spalten der einzeiligen Liste, Ordnerleiste ein-/ausblenden.
+
+ORDNERLEISTE
+= FOLDER PANE
+
+Links
+= Left
+
+Rechts
+= Right
+
+Ausgeblendet
+= Hidden
+
+LISTE UND VORSCHAU
+= LIST AND PREVIEW
+
+Nebeneinander
+= Side by side
+
+Untereinander
+= Stacked
+
+Nur Liste
+= List only
+
+LISTENZEILEN
+= LIST ROWS
+
+Wie das Layout
+= Follow the layout
+
+Zweizeilig
+= Two lines
+
+Einzeilig mit Spalten
+= One line with columns
+
+DICHTE
+= DENSITY
+
+Komfortabel
+= Comfortable
+
+Kompakt
+= Compact
+
+Ordner
+= Folder
+
+Ordnerleiste einblenden
+= Show folder pane
+
+Ordnerleiste ausblenden
+= Hide folder pane

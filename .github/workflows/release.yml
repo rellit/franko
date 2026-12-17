@@ -1,0 +1,110 @@
+name: Release
+
+# Testbinaries je Meilenstein: Ein Tag `franko-M<NN>` (auch `franko-M<NN>-<zusatz>`) baut Franko im
+# Release-Profil für Linux, Windows und macOS und hängt die Archive an ein GitHub-Release gleichen
+# Namens (als Vorabversion markiert, bis V1 erscheint). macOS-Builds sind unsigniert (Konzept).
+#
+#   git tag franko-M14 && git push origin franko-M14
+
+on:
+  push:
+    tags: ["franko-M*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Vorhandener Tag, z. B. franko-M14"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            exe: franko
+          - name: windows-x86_64
+            os: windows-latest
+            exe: franko.exe
+          - name: macos-arm64
+            os: macos-latest
+            exe: franko
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Linux-Abhängigkeiten
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libdbus-1-dev libfontconfig1-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - name: Bauen
+        shell: bash
+        env:
+          FRANKO_BUILD_TAG: ${{ env.TAG }}
+        run: cargo build --release -p franko-app --locked
+      - name: Packen
+        shell: bash
+        run: |
+          name="${TAG}-${{ matrix.name }}"
+          mkdir -p "dist/$name"
+          cp "target/release/${{ matrix.exe }}" "dist/$name/"
+          cp LICENSE README.md "dist/$name/"
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "$name.zip" "$name" > /dev/null
+          else
+            tar czf "$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release-Text
+        run: |
+          {
+            echo "Testbinaries für **${TAG}** (Commit ${GITHUB_SHA::7})."
+            echo
+            echo "- Linux x86_64: \`${TAG}-linux-x86_64.tar.gz\` – entpacken, \`./franko\` starten."
+            echo "- Windows x86_64: \`${TAG}-windows-x86_64.zip\` – entpacken, \`franko.exe\` starten (SmartScreen: „Weitere Informationen → Trotzdem ausführen“)."
+            echo "- macOS (Apple Silicon): \`${TAG}-macos-arm64.tar.gz\` – unsigniert; nach dem Entpacken \`xattr -d com.apple.quarantine franko\`, dann \`./franko\`."
+            echo
+            echo "Stand der Meilensteine: [ROADMAP](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/plan/ROADMAP.md)."
+          } > notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
+          body_path: notes.md
+          prerelease: true
+          files: |
+            dist/*.zip
+            dist/*.tar.gz

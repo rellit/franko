@@ -135,12 +135,16 @@ pub struct Radius {
 pub struct Sizes {
     pub list_row_two_line: f32,
     pub list_row_one_line: f32,
+    pub list_row_two_line_compact: f32,
+    pub list_row_one_line_compact: f32,
     pub folder_row: f32,
+    pub folder_row_compact: f32,
     pub account_stripe: f32,
     pub toolbar_height: f32,
     pub status_bar_height: f32,
     pub sidebar_width: f32,
     pub list_width: f32,
+    pub list_height: f32,
     pub icon_small: f32,
     pub icon_regular: f32,
     pub min_target: f32,
@@ -155,6 +159,18 @@ impl Tokens {
     /// Die mitgelieferten Tokens.
     pub fn bundled() -> Result<Self, TokenError> {
         Self::from_json(BUNDLED_TOKENS)
+    }
+
+    /// Tokens für eine Dichte: Kompakt setzt die kompakten Zeilenhöhen ein. Alle Widgets lesen
+    /// danach nur `list_row_*` und `folder_row`.
+    pub fn with_density(&self, density: franko_core::layout::Density) -> Self {
+        let mut t = self.clone();
+        if density == franko_core::layout::Density::Compact {
+            t.size.list_row_two_line = t.size.list_row_two_line_compact;
+            t.size.list_row_one_line = t.size.list_row_one_line_compact;
+            t.size.folder_row = t.size.folder_row_compact;
+        }
+        t
     }
 }
 

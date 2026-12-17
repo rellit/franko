@@ -500,6 +500,23 @@ fn website_screenshots() {
         });
         shoot(&h.app, main, (1440.0, 900.0), lang.code, "hauptfenster");
 
+        // Layout-Variante (M14): Ordnerleiste rechts, Liste über der Vorschau, einzeilig mit
+        // Spalten (Ordner eingeblendet).
+        {
+            use franko_app::app::LayoutMsg;
+            use franko_core::layout::{Column, FolderPane, ReadingPane};
+            h.send(Message::Layout(LayoutMsg::FolderPane(FolderPane::Right)));
+            h.send(Message::Layout(LayoutMsg::ReadingPane(ReadingPane::Below)));
+            h.send(Message::Layout(LayoutMsg::ToggleColumn(Column::Folder)));
+            h.until("Zeilen geladen", |app| {
+                app.list.missing(app.row_height()).is_empty()
+            });
+            shoot(&h.app, main, (1440.0, 900.0), lang.code, "untereinander");
+            h.send(Message::Layout(LayoutMsg::FolderPane(FolderPane::Left)));
+            h.send(Message::Layout(LayoutMsg::ReadingPane(ReadingPane::Beside)));
+            h.send(Message::Layout(LayoutMsg::ToggleColumn(Column::Folder)));
+        }
+
         // Verfassen: Antwort auf die Mail in der Vorschau, mit einer erfundenen Prüfung.
         h.until("Prüfung geladen", |app| app.spell.ready);
         let languages = vec![lang.spell.to_owned()];

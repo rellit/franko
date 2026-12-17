@@ -38,6 +38,7 @@ mod compose;
 pub mod contacts;
 mod html;
 pub mod identities;
+pub mod layout;
 mod outbox;
 mod roles;
 mod search;
@@ -50,6 +51,7 @@ pub use actions::{
 };
 pub use compose::{CloseChoice, ComposeMsg, Composer, Forwarded, ids as compose_ids};
 pub use html::{HtmlMsg, Release};
+pub use layout::{Layout, LayoutMsg};
 pub use outbox::{OutboxMsg, Report, backoff};
 pub use roles::{AssignForm, RoleMsg};
 pub use search::{
@@ -205,6 +207,8 @@ pub enum Message {
     PaneWidth(ui::resizable::PaneEdge, f32),
     /// Trennlinie losgelassen: Breite speichern.
     PaneWidthDone,
+    /// Layout-Varianten und Spaltenköpfe (M14).
+    Layout(LayoutMsg),
     /// Aktionen (M08): Leiste, Tastatur, Kontextmenüs, Drag & Drop, Rückgängig.
     Action(ActionMsg),
     /// Zeile einer angezeigten Mail neu gelesen (Flags nach einer Aktion).
@@ -278,7 +282,10 @@ pub struct BootConfig {
 
 /// Der Anwendungszustand.
 pub struct Franko {
+    /// Tokens in der gewählten Dichte (siehe [`Tokens::with_density`]).
     tokens: Tokens,
+    /// Tokens, wie sie geladen wurden.
+    base_tokens: Tokens,
     /// Sprache des Systems (siehe [`BootConfig::locale`]).
     locale: Option<String>,
     palettes: Palettes,
@@ -366,6 +373,12 @@ pub struct Franko {
     pub row_menu: Option<i64>,
     /// Breite des Hauptfensters (Überlauf der Aktionsleiste).
     pub main_width: f32,
+    /// Höhe des Hauptfensters (Höhe der Liste „untereinander“).
+    pub main_height: f32,
+    /// Spaltenkopf, der gerade gezogen wird (einzeilige Liste).
+    column_drag: Option<franko_core::layout::Column>,
+    /// Kontextmenü der Spaltenköpfe offen.
+    column_menu: bool,
     /// Formular „Neuer Unterordner“ bzw. „Umbenennen“.
     pub folder_form: Option<FolderForm>,
     /// „…“-Menü der Aktionsleiste offen.
@@ -419,7 +432,10 @@ impl Franko {
                 .resolve(config.locale.as_deref()),
         );
         Ok(Self {
-            tokens: config.tokens,
+            tokens: config
+                .tokens
+                .with_density(config.settings.appearance.density),
+            base_tokens: config.tokens,
             palettes,
             themes,
             settings: config.settings,
@@ -479,6 +495,9 @@ impl Franko {
             modifiers: Modifiers::empty(),
             row_menu: None,
             main_width: main_window_settings().size.width,
+            main_height: main_window_settings().size.height,
+            column_drag: None,
+            column_menu: false,
             folder_form: None,
             overflow: false,
             drag: crate::drag::Drag::default(),
@@ -573,6 +592,7 @@ impl Franko {
             a.folder_width,
             a.list_width,
             (self.tokens.size.sidebar_width, self.tokens.size.list_width),
+            a.folder_pane.visible(),
         )
     }
 
@@ -798,16 +818,20 @@ impl Franko {
                 match edge {
                     PaneEdge::Folders => self.settings.appearance.folder_width = wanted,
                     PaneEdge::List => self.settings.appearance.list_width = wanted,
+                    PaneEdge::ListHeight => self.settings.appearance.list_height = wanted,
                 }
                 // In den Grenzen speichern, sonst „klebt“ die Linie nach einem Zug über den Rand.
                 let (folders, list) = self.pane_widths();
+                let height = self.list_height();
                 let a = &mut self.settings.appearance;
                 match edge {
                     PaneEdge::Folders => a.folder_width = Some(folders.round() as u32),
                     PaneEdge::List => a.list_width = Some(list.round() as u32),
+                    PaneEdge::ListHeight => a.list_height = Some(height.round() as u32),
                 }
                 Task::none()
             }
+            Message::Layout(msg) => self.layout_update(msg),
             Message::PaneWidthDone => {
                 self.save_settings();
                 Task::none()
@@ -861,7 +885,7 @@ impl Franko {
                 }
                 match result {
                     Ok(rows) => {
-                        let row_height = self.tokens.size.list_row_two_line;
+                        let row_height = self.row_height();
                         self.list.add_rows(rows, row_height);
                         self.request_rows()
                     }
@@ -1025,6 +1049,7 @@ impl Franko {
             Message::Resized(window, size) => {
                 if self.windows.get(&window) == Some(&WindowKind::Main) {
                     self.main_width = size.width;
+                    self.main_height = size.height;
                 }
                 window::is_maximized(window).map(move |on| Message::WindowMaximized(window, on))
             }
@@ -1316,7 +1341,7 @@ impl Franko {
         self.list.generation += 1;
         let generation = self.list.generation;
         let mut query = self.list.query;
-        let range = self.list.range(self.tokens.size.list_row_two_line);
+        let range = self.list.range(self.row_height());
         let window = range.start.saturating_sub(32)..range.end + 32;
         if searching {
             query.since = self.search.period.since(self.now().timestamp().as_second());
@@ -1357,9 +1382,8 @@ impl Franko {
         self.list.loading = false;
         match result {
             Ok(page) => {
-                let row_height = self.tokens.size.list_row_two_line;
-                self.list
-                    .set_page(&page, row_height, self.tokens.size.list_row_one_line);
+                let row_height = self.row_height();
+                self.list.set_page(&page, row_height, self.member_height());
                 self.list.prune_selection();
                 self.list.rows.clear();
                 self.list.add_rows(page.rows, row_height);
@@ -1392,7 +1416,7 @@ impl Franko {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
-        let missing = self.list.missing(self.tokens.size.list_row_two_line);
+        let missing = self.list.missing(self.row_height());
         if missing.is_empty() {
             return Task::none();
         }
@@ -1426,7 +1450,7 @@ impl Franko {
             return Task::none();
         };
         let mut tasks = vec![self.select_message(id)];
-        let row_height = self.tokens.size.list_row_two_line;
+        let row_height = self.row_height();
         if let Some(index) = self.list.index_of(id)
             && let Some(offset) = self.list.scroll_to_show(index, row_height)
         {
@@ -1622,7 +1646,10 @@ impl Franko {
             .reader(pane)
             .and_then(|r| r.summary.as_ref())
             .is_none_or(|s| s.seen);
-        if seen {
+        // „Nur Liste“: Die Vorschau ist nicht zu sehen, also auch nicht gelesen.
+        let hidden = pane == Pane::Preview
+            && self.settings.appearance.reading_pane == franko_core::layout::ReadingPane::Off;
+        if seen || hidden {
             return Task::none();
         }
         match self.settings.reading.mark_read.delay_secs() {
@@ -1956,15 +1983,26 @@ impl Franko {
     }
 
     fn main_key(&mut self, key: Key, modifiers: Modifiers) -> Task<Message> {
-        let page =
-            virtual_list::page(self.tokens.size.list_row_two_line, self.list.height) as isize;
+        let page = virtual_list::page(self.row_height(), self.list.height) as isize;
         match key.as_ref() {
             Key::Named(Named::Tab) => {
-                self.focus = match (self.focus, modifiers.shift()) {
+                // Ausgeblendete Bereiche (Ordnerleiste, Vorschau bei „Nur Liste“) überspringen.
+                let a = &self.settings.appearance;
+                let shown = |area: Area| match area {
+                    Area::Folders => a.folder_pane.visible(),
+                    Area::List => true,
+                    Area::Preview => a.reading_pane != franko_core::layout::ReadingPane::Off,
+                };
+                let next = |area: Area| match (area, modifiers.shift()) {
                     (Area::Folders, false) | (Area::Preview, true) => Area::List,
                     (Area::List, false) | (Area::Folders, true) => Area::Preview,
                     (Area::Preview, false) | (Area::List, true) => Area::Folders,
                 };
+                let mut area = next(self.focus);
+                while !shown(area) {
+                    area = next(area);
+                }
+                self.focus = area;
                 Task::none()
             }
             Key::Named(Named::ArrowDown | Named::ArrowUp) => {
@@ -2496,6 +2534,7 @@ impl Franko {
                 selected_count: self.selected_count(),
                 width: self.main_width,
                 pane_widths: self.pane_widths(),
+                layout: self.layout(),
                 search: &self.search,
                 outbox: &self.outbox,
                 show_outbox: self.show_outbox,

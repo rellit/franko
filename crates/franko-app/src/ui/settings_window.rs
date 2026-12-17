@@ -360,10 +360,50 @@ pub fn view<'a>(
             super::toolbar_page::view(ui, settings, ctx)
         }
         Page::Appearance => {
+            use crate::app::LayoutMsg;
+            use franko_core::layout::{Density, FolderPane, ListRows, ReadingPane};
             let language = settings.appearance.language;
             let speak = move |label: &'a str, value: Language| {
                 option(label, value == language, Message::LanguageSelected(value))
             };
+            let a = &settings.appearance;
+            let mut folders = column![ui.text(tr("ORDNERLEISTE"), scale.label, p.text_tertiary)]
+                .spacing(ui.gap(2));
+            for value in FolderPane::ALL {
+                folders = folders.push(option(
+                    tr(value.label()),
+                    a.folder_pane == value,
+                    Message::Layout(LayoutMsg::FolderPane(value)),
+                ));
+            }
+            let mut reading =
+                column![ui.text(tr("LISTE UND VORSCHAU"), scale.label, p.text_tertiary)]
+                    .spacing(ui.gap(2));
+            for value in ReadingPane::ALL {
+                reading = reading.push(option(
+                    tr(value.label()),
+                    a.reading_pane == value,
+                    Message::Layout(LayoutMsg::ReadingPane(value)),
+                ));
+            }
+            let mut rows = column![ui.text(tr("LISTENZEILEN"), scale.label, p.text_tertiary)]
+                .spacing(ui.gap(2));
+            for value in ListRows::ALL {
+                rows = rows.push(option(
+                    tr(value.label()),
+                    a.list_rows == value,
+                    Message::Layout(LayoutMsg::ListRows(value)),
+                ));
+            }
+            let mut density =
+                column![ui.text(tr("DICHTE"), scale.label, p.text_tertiary)].spacing(ui.gap(2));
+            for value in Density::ALL {
+                density = density.push(option(
+                    tr(value.label()),
+                    a.density == value,
+                    Message::Layout(LayoutMsg::Density(value)),
+                ));
+            }
             column![
                 ui.text(tr("Darstellung"), scale.preview_subject, p.text),
                 column![
@@ -395,6 +435,10 @@ pub fn view<'a>(
                     ),
                 ]
                 .spacing(ui.gap(2)),
+                folders,
+                reading,
+                rows,
+                density,
             ]
         }
         Page::Reading => {
