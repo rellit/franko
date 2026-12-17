@@ -88,10 +88,13 @@ impl Default for Settings {
     }
 }
 
-/// Bereich „Gemeinsam“ im Ordnerbaum: Posteingang aller Konten und diese Rollen.
+/// Bereich „Gemeinsam“ im Ordnerbaum: Posteingang aller Konten (abschaltbar) und diese Rollen.
+/// Er erscheint erst ab [`Shared::MIN_ACCOUNTS`] Konten.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Shared {
+    /// Gemeinsamen Posteingang zeigen.
+    pub inbox: bool,
     pub roles: Vec<crate::roles::SpecialRole>,
 }
 
@@ -99,8 +102,19 @@ impl Default for Shared {
     fn default() -> Self {
         use crate::roles::SpecialRole;
         Self {
+            inbox: true,
             roles: vec![SpecialRole::Sent, SpecialRole::Drafts],
         }
+    }
+}
+
+impl Shared {
+    /// Mit nur einem Konto wiederholt „Gemeinsam“ dessen Ordner – dann bleibt der Bereich weg.
+    pub const MIN_ACCOUNTS: usize = 2;
+
+    /// Steht „Gemeinsam“ bei so vielen Konten in der Ordnerleiste?
+    pub fn shown(&self, accounts: usize) -> bool {
+        accounts >= Self::MIN_ACCOUNTS
     }
 }
 
@@ -142,6 +156,12 @@ pub struct Appearance {
     pub language: crate::i18n::Language,
     /// Fensterleiste des Systems statt der eigenen (ADR 0014).
     pub system_titlebar: bool,
+    /// Gezogene Breite der Ordnerleiste in px; fehlt: Vorgabe aus dem Design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_width: Option<u32>,
+    /// Gezogene Breite der Nachrichtenliste in px; fehlt: Vorgabe aus dem Design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_width: Option<u32>,
 }
 
 /// Seite „Kontakte“ (ADR 0015).
@@ -464,6 +484,20 @@ mod tests {
             !plain.contains("[keys]") && !plain.contains("buttons"),
             "{plain}"
         );
+    }
+
+    #[test]
+    fn shared_inbox_is_optional_and_needs_two_accounts() {
+        // Ältere Dateien kennen `inbox` nicht: Der gemeinsame Posteingang bleibt an.
+        let old = Settings::from_toml("[shared]\nroles = [\"sent\"]").unwrap();
+        assert!(old.shared.inbox);
+        let mut settings = Settings::default();
+        settings.shared.inbox = false;
+        let back = Settings::from_toml(&settings.to_toml().unwrap()).unwrap();
+        assert!(!back.shared.inbox);
+        assert!(!settings.shared.shown(0));
+        assert!(!settings.shared.shown(1));
+        assert!(settings.shared.shown(2));
     }
 
     #[test]

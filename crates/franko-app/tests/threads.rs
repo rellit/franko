@@ -338,7 +338,9 @@ fn appended_reply_joins_the_thread() {
 #[test]
 fn switch_threads_per_view_and_default() {
     let (mut h, _server, _uids) = setup(MarkRead::Never);
-    let inbox = Source::Shared(Role::Inbox);
+    // Mit einem Konto ist dessen Posteingang die Startansicht (kein „Gemeinsam“).
+    let inbox = h.app.list.source;
+    assert!(matches!(inbox, Source::Role(0, Role::Inbox)), "{inbox:?}");
     h.send(Message::Thread(ThreadMsg::Menu(Some(inbox))));
     {
         let mut ui = h.main_ui();
@@ -351,7 +353,8 @@ fn switch_threads_per_view_and_default() {
             .settings
             .reading
             .thread_exceptions
-            .contains("gemeinsam:inbox")
+            .iter()
+            .any(|k| k.ends_with(":rolle:inbox"))
     );
     h.until("einzelne Mails", |app| {
         app.list.loaded

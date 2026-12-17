@@ -13,7 +13,7 @@ Franko's interface is currently available in German only, so this guide names me
 
 ## The areas
 
-**Folder pane.** At the very top is **Unified**, with the inbox of all accounts (plus sent messages and drafts). Below that comes each account with its color, its [special folders](../../ordnen/sonderordner/) (**Inbox**, **Drafts**, **Sent**, **Archive**, **Spam**, **Trash** — *Inbox, Drafts, Sent, Archive, Spam, Trash*) and its other folders. Numbers show unread messages. Clicking the account name collapses the account; the number of unread messages in its inbox then appears next to the name. A small layers icon means that there are several folders on the server behind this entry.
+**Folder pane.** If you have more than one account, the very top shows **Unified**, with the inbox of all accounts (plus sent messages and drafts). Below that comes each account with its color, its [special folders](../../ordnen/sonderordner/) (**Inbox**, **Drafts**, **Sent**, **Archive**, **Spam**, **Trash** — *Inbox, Drafts, Sent, Archive, Spam, Trash*) and its other folders. Numbers show unread messages. Clicking the account name collapses the account; the number of unread messages in its inbox then appears next to the name. A small layers icon means that there are several folders on the server behind this entry.
 
 **Action bar.** From left to right: **New** · **Reply**, **Reply all**, **Forward** · **Archive**, **Spam**, **Delete** · your own [move buttons](../../ordnen/verschiebe-knoepfe/) · **Toggle read**, **Flag** · and on the right, **Search**. If the window is too narrow, the buttons at the end move into the **…** menu.
 
@@ -24,6 +24,8 @@ Franko's interface is currently available in German only, so this guide names me
 **Status bar.** At the very bottom, Franko shows what it is doing right now – per account and folder, for example "Privat: Posteingang: 1.500 von 4.200 neuen Mails" (*Inbox: 1,500 of 4,200 new emails*) during the first sync, or "Privat: Archiv: Inhalte 20 von 50 werden geladen" (*Archive: loading contents 20 of 50*) while Franko downloads emails in advance for offline use. If you open an email whose content is still missing in the meantime, Franko fetches it first ("Mail wird geladen …", *Loading email …*). When nothing is running, it says **All up to date** with the time of the last sync. Problems such as "Offline – Franko versucht es weiter" (*Offline – Franko keeps trying*) or "Anmeldung abgelehnt" (*Sign-in rejected*) appear there too, with a warning icon.
 
 **Title bar.** Franko draws its own title bar. Minimize, Maximize and Close sit at the top right of the action bar; drag the window by an empty spot in the action bar or above the folder pane, and double-click there to maximize it. Right-clicking there opens the system's window menu. A thin frame sets the window apart from others; resize it at these edges. On macOS, the system's three colored buttons stay at the top left. Prefer your system's title bar, for example with a tiling window manager? Turn on **Use the system title bar** under **Settings → Appearance**.
+
+**Menus.** Right-clicking an email, a folder or an account opens a context menu. A click outside it only closes the menu – it doesn't select anything else. **Esc** closes the menu too.
 
 **Undo bar.** After every action, a bar briefly appears at the bottom, such as "3 Nachrichten nach Archiv verschoben – Rückgängig" (*3 messages moved to Archive – Undo*). There's more on this under [Actions and undo](../../ordnen/aktionen/).
 
@@ -41,7 +43,7 @@ Under **Settings → Appearance**:
 | **Language** | **Same as system**, **Deutsch**, **English** |
 | **Use the system title bar** | off (Franko draws it), on |
 
-You can drag the dividers between the areas with the mouse. Franko remembers their widths and heights.
+You can drag the dividers between the areas with the mouse – for example to the right of the folder pane and to the right of the message list. Over a divider the mouse pointer turns into a double arrow and the line takes on the accent color. Franko remembers their widths and heights.
 
 ![Franko in the dark color scheme, with its own title bar buttons at the top right](../../../../assets/screens/en/franko-hauptfenster-dark.png)
 

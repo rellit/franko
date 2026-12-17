@@ -208,8 +208,8 @@ Verfügbar, sobald Franko mit dem Server verbunden ist.
 GEMEINSAME ANSICHT
 = UNIFIED VIEW
 
-Unter „Gemeinsam“ in der Ordnerleiste stehen der Posteingang aller Konten und diese Rollen:
-= Under “Unified” in the folder pane you see the inbox of every account and these roles:
+Ab zwei Konten stehen unter „Gemeinsam“ in der Ordnerleiste diese Ordner aller Konten zusammen:
+= With two or more accounts, “Unified” in the folder pane shows these folders of all accounts together:
 
 # Aktionsleiste (toolbar_page.rs)
 Aktionsleiste

@@ -1,9 +1,11 @@
-//! Unauffälliger Knopf, der ein Menü unter sich aufklappt (das „…“ im Kopf einer Mail).
+//! Menüs über allem anderen: der unauffällige Knopf mit aufklappbarem Menü (das „…“ im Kopf einer
+//! Mail) und Kontextmenüs (Rechtsklick auf Zeile, Ordner, Konto, falsch geschriebenes Wort).
 //!
 //! Iced hat dafür kein Widget: `pick_list` zeigt nur Text in seiner eigenen Breite. Hier ist das
-//! Menü ein beliebiges Element (dieselbe Karte wie die übrigen Menüs), rechtsbündig unter dem
-//! Knopf bzw. darüber, wenn unten kein Platz ist. Ob es offen ist, bestimmt die App, wie bei den
-//! anderen Menüs: ein Klick auf den Knopf oder daneben meldet `on_toggle`, Esc schließt es dort.
+//! Menü ein beliebiges Element (dieselbe Karte wie die übrigen Menüs) in einer Ebene über dem
+//! ganzen Fenster. Ob es offen ist, bestimmt die App. Solange es offen ist, gehören alle Klicks
+//! dieser Ebene: Ein Klick daneben schließt das Menü und wirkt sonst nirgends (er wird
+//! verschluckt), Esc schließt es in der App.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::overlay;
@@ -132,12 +134,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for MenuButton<'a
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
+                // Offen fängt die Menü-Ebene alle Klicks ab (auch den auf den Knopf).
                 if cursor.is_over(layout.bounds()) {
                     shell.publish((self.on_toggle)(!self.open));
-                    shell.capture_event();
-                } else if self.open {
-                    // Das Menü hat den Klick nicht genommen: er ging daneben.
-                    shell.publish((self.on_toggle)(false));
                     shell.capture_event();
                 }
             }
@@ -231,6 +230,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for MenuButton<'a
             anchor: layout.bounds() + translation,
             width: self.width,
             gap: self.gap,
+            placement: Placement::BelowRight,
+            on_close: (self.on_toggle)(false),
         })))
     }
 }
@@ -241,17 +242,212 @@ impl<'a, Message: Clone + 'a> From<MenuButton<'a, Message>> for Element<'a, Mess
     }
 }
 
-/// Das aufgeklappte Menü.
+/// Wo ein Menü erscheint.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Placement {
+    /// Rechtsbündig unter dem Knopf.
+    BelowRight,
+    /// Linksbündig unter dem Element.
+    BelowLeft,
+    /// An einem Punkt, gemessen von der linken oberen Ecke des Elements.
+    At(Point),
+}
+
+/// Ein Element mit Kontextmenü: Es selbst bleibt, wie es ist; offen liegt das Menü in einer
+/// Ebene darüber (linksbündig darunter oder an einem Punkt). Jeder Klick außerhalb des Menüs
+/// meldet `on_close` und wird verschluckt.
+pub struct ContextMenu<'a, Message> {
+    /// Element und Menü.
+    items: [Element<'a, Message>; 2],
+    open: bool,
+    on_close: Message,
+    width: f32,
+    gap: f32,
+    placement: Placement,
+}
+
+impl<'a, Message: Clone + 'a> ContextMenu<'a, Message> {
+    pub fn new(
+        content: impl Into<Element<'a, Message>>,
+        menu: impl Into<Element<'a, Message>>,
+        open: bool,
+        on_close: Message,
+    ) -> Self {
+        Self {
+            items: [content.into(), menu.into()],
+            open,
+            on_close,
+            width: 240.0,
+            gap: 2.0,
+            placement: Placement::BelowLeft,
+        }
+    }
+
+    /// Breite des Menüs.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Menü an diesem Punkt (von der linken oberen Ecke des Elements aus) statt darunter.
+    pub fn at(mut self, point: Point) -> Self {
+        self.placement = Placement::At(point);
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for ContextMenu<'a, Message> {
+    fn children(&self) -> Vec<Tree> {
+        self.items.iter().map(Tree::new).collect()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&self.items);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.items[0].as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.items[0].as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.items[0]
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.items[0]
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.items[0].as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.items[0].as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.items[0].as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        let [content, menu] = &mut self.items;
+        let (content_tree, menu_tree) = tree.children.split_at_mut(1);
+        if !self.open {
+            return content.as_widget_mut().overlay(
+                &mut content_tree[0],
+                layout,
+                renderer,
+                viewport,
+                translation,
+            );
+        }
+        Some(overlay::Element::new(Box::new(Menu {
+            menu,
+            tree: &mut menu_tree[0],
+            anchor: layout.bounds() + translation,
+            width: self.width,
+            gap: self.gap,
+            placement: self.placement,
+            on_close: self.on_close.clone(),
+        })))
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<ContextMenu<'a, Message>> for Element<'a, Message> {
+    fn from(menu: ContextMenu<'a, Message>) -> Self {
+        Element::new(menu)
+    }
+}
+
+/// Das aufgeklappte Menü: eine Ebene über dem ganzen Fenster, das Menü darin.
 struct Menu<'a, 'b, Message> {
     menu: &'a mut Element<'b, Message>,
     tree: &'a mut Tree,
-    /// Grenzen des Knopfs im Fenster.
+    /// Grenzen des Knopfs bzw. Elements im Fenster.
     anchor: Rectangle,
     width: f32,
     gap: f32,
+    placement: Placement,
+    /// Klick neben das Menü.
+    on_close: Message,
 }
 
-impl<Message> overlay::Overlay<Message, Theme, Renderer> for Menu<'_, '_, Message> {
+impl<Message: Clone> overlay::Overlay<Message, Theme, Renderer> for Menu<'_, '_, Message> {
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
         let limits =
             layout::Limits::new(Size::ZERO, Size::new(self.width, bounds.height)).width(self.width);
@@ -260,7 +456,16 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Menu<'_, '_, Messag
             .as_widget_mut()
             .layout(self.tree, renderer, &limits);
         let size = node.size();
-        node.move_to(place(self.anchor, size, bounds, self.gap))
+        let at = match self.placement {
+            Placement::BelowRight => place(self.anchor, size, bounds, self.gap),
+            Placement::BelowLeft => place_left(self.anchor, size, bounds, self.gap),
+            Placement::At(p) => clamp(
+                Point::new(self.anchor.x + p.x, self.anchor.y + p.y),
+                size,
+                bounds,
+            ),
+        };
+        layout::Node::with_children(bounds, vec![node.move_to(at)])
     }
 
     fn draw(
@@ -271,21 +476,26 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Menu<'_, '_, Messag
         layout: Layout<'_>,
         cursor: mouse::Cursor,
     ) {
+        let Some(menu) = layout.children().next() else {
+            return;
+        };
         self.menu.as_widget().draw(
             self.tree,
             renderer,
             theme,
             style,
-            layout,
+            menu,
             cursor,
-            &layout.bounds(),
+            &menu.bounds(),
         );
     }
 
     fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
-        self.menu
-            .as_widget_mut()
-            .operate(self.tree, layout, renderer, operation);
+        if let Some(menu) = layout.children().next() {
+            self.menu
+                .as_widget_mut()
+                .operate(self.tree, menu, renderer, operation);
+        }
     }
 
     fn update(
@@ -297,13 +507,25 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Menu<'_, '_, Messag
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
-        let bounds = layout.bounds();
+        let Some(menu) = layout.children().next() else {
+            return;
+        };
+        let bounds = menu.bounds();
         self.menu.as_widget_mut().update(
-            self.tree, event, layout, cursor, renderer, clipboard, shell, &bounds,
+            self.tree, event, menu, cursor, renderer, clipboard, shell, &bounds,
         );
-        // Klicks ins Menü (auch auf den Rand) schließen es nicht.
-        if cursor.is_over(bounds) && matches!(event, Event::Mouse(_) | Event::Touch(_)) {
-            shell.capture_event();
+        match event {
+            // Daneben gedrückt (welche Taste auch immer): schließen und verschlucken.
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+            | Event::Touch(touch::Event::FingerPressed { .. })
+                if !cursor.is_over(bounds) =>
+            {
+                shell.publish(self.on_close.clone());
+                shell.capture_event();
+            }
+            // Alles andere mit Maus oder Finger bleibt in dieser Ebene, solange das Menü offen ist.
+            Event::Mouse(_) | Event::Touch(_) => shell.capture_event(),
+            _ => {}
         }
     }
 
@@ -313,16 +535,23 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Menu<'_, '_, Messag
         cursor: mouse::Cursor,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if !cursor.is_over(layout.bounds()) {
-            return mouse::Interaction::None;
+        let Some(menu) = layout.children().next() else {
+            return mouse::Interaction::Idle;
+        };
+        if !cursor.is_over(menu.bounds()) {
+            // Nicht `None`: Darunter reagiert nichts auf den Zeiger, solange das Menü offen ist.
+            return mouse::Interaction::Idle;
         }
-        self.menu.as_widget().mouse_interaction(
+        match self.menu.as_widget().mouse_interaction(
             self.tree,
-            layout,
+            menu,
             cursor,
-            &layout.bounds(),
+            &menu.bounds(),
             renderer,
-        )
+        ) {
+            mouse::Interaction::None => mouse::Interaction::Idle,
+            other => other,
+        }
     }
 }
 
@@ -339,9 +568,46 @@ pub fn place(anchor: Rectangle, size: Size, window: Size, gap: f32) -> Point {
     Point::new(x, y)
 }
 
+/// Linksbündig unter dem Element; reicht der Platz unten nicht, darüber.
+pub fn place_left(anchor: Rectangle, size: Size, window: Size, gap: f32) -> Point {
+    let below = anchor.y + anchor.height + gap;
+    let y = if below + size.height <= window.height {
+        below
+    } else {
+        anchor.y - gap - size.height
+    };
+    clamp(Point::new(anchor.x, y), size, window)
+}
+
+/// Ganz im Fenster.
+fn clamp(at: Point, size: Size, window: Size) -> Point {
+    Point::new(
+        at.x.clamp(0.0, (window.width - size.width).max(0.0)),
+        at.y.clamp(0.0, (window.height - size.height).max(0.0)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn context_menu_left_below_or_above_and_inside_the_window() {
+        let anchor = Rectangle::new(Point::new(10.0, 100.0), Size::new(200.0, 30.0));
+        assert_eq!(
+            place_left(anchor, Size::new(240.0, 150.0), WINDOW, 2.0),
+            Point::new(10.0, 132.0)
+        );
+        let low = Rectangle::new(Point::new(700.0, 500.0), Size::new(200.0, 30.0));
+        assert_eq!(
+            place_left(low, Size::new(240.0, 150.0), WINDOW, 2.0),
+            Point::new(560.0, 348.0)
+        );
+        assert_eq!(
+            clamp(Point::new(-5.0, 590.0), Size::new(100.0, 50.0), WINDOW),
+            Point::new(0.0, 550.0)
+        );
+    }
 
     const WINDOW: Size = Size::new(800.0, 600.0);
 

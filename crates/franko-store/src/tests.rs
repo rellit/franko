@@ -567,6 +567,47 @@ fn moving_setup() -> (Store, AccountId, FolderId, FolderId, Vec<i64>) {
     (s, a, inbox, archive, ids)
 }
 
+/// Eine noch wartende Flag-Änderung bleibt sichtbar, auch wenn der Abgleich vorher den alten
+/// Stand vom Server holt; ist sie erledigt, gilt wieder der Server.
+#[test]
+fn pending_flag_changes_survive_server_flags() {
+    let (s, a, inbox, archive, ids) = moving_setup();
+    // Neueste zuerst: ids[2] ist UID 1, ids[1] UID 2.
+    let seen = || vec!["\\Seen".to_owned()];
+    assert_eq!(
+        s.queue_flags(&a, ids[2], &seen(), &[], 1).unwrap(),
+        Moved::Queued
+    );
+    // Eine Mail unterwegs ins Archiv, dabei als gelesen markiert.
+    s.queue_move(&a, ids[1], archive, &seen(), &[], 1).unwrap();
+    // Der Abgleich bringt den Stand vor den Änderungen.
+    let stale = |uid| FlagUpdate {
+        uid,
+        flags: vec!["$Label".into()],
+        modseq: 50,
+    };
+    s.update_flags(inbox, &[stale(1), stale(2), stale(3)])
+        .unwrap();
+    let mut first = s.flags(inbox, 1).unwrap().unwrap();
+    first.sort();
+    assert_eq!(first, ["$Label", "\\Seen"], "wartendes Gelesen bleibt");
+    let mut second = s.flags(inbox, 2).unwrap().unwrap();
+    second.sort();
+    assert_eq!(
+        second,
+        ["$Label", "\\Seen"],
+        "Flags des Verschiebens bleiben"
+    );
+    assert_eq!(s.flags(inbox, 3).unwrap().unwrap(), ["$Label"]);
+
+    // Erledigt: wieder der Server.
+    for e in s.queued(&a).unwrap() {
+        s.dequeue(e.id).unwrap();
+    }
+    s.update_flags(inbox, &[stale(1)]).unwrap();
+    assert_eq!(s.flags(inbox, 1).unwrap().unwrap(), ["$Label"]);
+}
+
 fn shown(s: &Store, f: FolderId) -> usize {
     s.message_ids(&[f], ListQuery::default()).unwrap().len()
 }

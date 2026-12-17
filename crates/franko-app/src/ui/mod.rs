@@ -15,6 +15,7 @@ pub mod main_window;
 pub mod markdown;
 pub mod menu_button;
 pub mod passwords_window;
+pub mod resizable;
 pub mod roles_page;
 pub mod scroll_grip;
 pub mod settings_window;
@@ -29,6 +30,9 @@ use iced::{Color, Element, Length};
 
 use crate::icons::Icon;
 use crate::theme::{Palette, Tokens};
+
+/// Wartezeit, bis ein Tooltip erscheint (alle Tooltips gehen über [`Ui::tip`]).
+pub const TOOLTIP_DELAY: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// Was eine Ansicht zum Zeichnen braucht.
 #[derive(Clone, Copy)]
@@ -134,7 +138,8 @@ impl Ui<'_> {
             .style(style::fill(self.p.border_soft))
     }
 
-    /// Hängt einen Tooltip an (Pflicht für Icon-Knöpfe ohne Text, siehe DESIGN.md).
+    /// Hängt einen Tooltip an (Pflicht für Icon-Knöpfe ohne Text, siehe DESIGN.md). Er erscheint
+    /// erst nach [`TOOLTIP_DELAY`], damit er beim Überfahren nicht aufblitzt.
     pub fn tip<'b, M: 'b>(
         &self,
         content: impl Into<Element<'b, M>>,
@@ -147,6 +152,7 @@ impl Ui<'_> {
                 .style(style::surface(self.p.toast_background, self.p.toast_text)),
             tooltip::Position::Bottom,
         )
+        .delay(TOOLTIP_DELAY)
         .into()
     }
 }

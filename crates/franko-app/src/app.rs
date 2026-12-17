@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use franko_core::account::{AccountId, Protocol};
-use franko_core::action::Action;
 use franko_core::i18n::{tr, trf};
 use franko_core::keys::Keymap;
 use franko_core::secret::Secret;
@@ -202,6 +201,10 @@ pub enum Message {
     Modifiers(Modifiers),
     /// Fenstergröße geändert.
     Resized(window::Id, Size),
+    /// Trennlinie neben Ordnerleiste oder Liste gezogen (neue Breite in px).
+    PaneWidth(ui::resizable::PaneEdge, f32),
+    /// Trennlinie losgelassen: Breite speichern.
+    PaneWidthDone,
     /// Aktionen (M08): Leiste, Tastatur, Kontextmenüs, Drag & Drop, Rückgängig.
     Action(ActionMsg),
     /// Zeile einer angezeigten Mail neu gelesen (Flags nach einer Aktion).
@@ -501,6 +504,7 @@ impl Franko {
     /// Start: Hauptfenster öffnen, Farbschema des Systems abfragen, Schlüsselbund öffnen; ohne
     /// Konto zusätzlich den Assistenten „Konto hinzufügen“.
     pub fn boot(mut self) -> (Self, Task<Message>) {
+        self.list.source = self.home_source();
         let (_, open) = window::open(self.decorate(main_window_settings()));
         let mut tasks = vec![
             iced::system::theme().map(Message::SystemTheme),
@@ -559,6 +563,17 @@ impl Franko {
             window,
             maximized: self.maximized.contains(&window),
         })
+    }
+
+    /// Breiten von Ordnerleiste und Liste im Hauptfenster (gezogen oder Vorgabe, in den Grenzen).
+    pub fn pane_widths(&self) -> (f32, f32) {
+        let a = &self.settings.appearance;
+        ui::resizable::widths(
+            self.main_width,
+            a.folder_width,
+            a.list_width,
+            (self.tokens.size.sidebar_width, self.tokens.size.list_width),
+        )
     }
 
     /// Farbe des Fensterrahmens (mit ihm die Ränder zum Größeziehen): nur, wenn Franko die
@@ -776,6 +791,26 @@ impl Franko {
                 }
                 let (_, open) = window::open(self.decorate(settings_window_settings()));
                 open.map(|id| Message::WindowOpened(id, WindowKind::Settings))
+            }
+            Message::PaneWidth(edge, width) => {
+                use ui::resizable::PaneEdge;
+                let wanted = Some(width.round().max(0.0) as u32);
+                match edge {
+                    PaneEdge::Folders => self.settings.appearance.folder_width = wanted,
+                    PaneEdge::List => self.settings.appearance.list_width = wanted,
+                }
+                // In den Grenzen speichern, sonst „klebt“ die Linie nach einem Zug über den Rand.
+                let (folders, list) = self.pane_widths();
+                let a = &mut self.settings.appearance;
+                match edge {
+                    PaneEdge::Folders => a.folder_width = Some(folders.round() as u32),
+                    PaneEdge::List => a.list_width = Some(list.round() as u32),
+                }
+                Task::none()
+            }
+            Message::PaneWidthDone => {
+                self.save_settings();
+                Task::none()
             }
             Message::ColorSchemeSelected(scheme) => {
                 self.settings.appearance.color_scheme = scheme;
@@ -1408,16 +1443,49 @@ impl Franko {
         Task::batch(tasks)
     }
 
+    /// Einträge unter „Gemeinsam“ in der Ordnerleiste: der Posteingang (wenn an) und die
+    /// gewählten Rollen – leer, solange es nur ein Konto gibt.
+    pub fn shared_view(&self) -> Vec<Role> {
+        let shared = &self.settings.shared;
+        if !shared.shown(self.settings.accounts.len()) {
+            return Vec::new();
+        }
+        shared
+            .inbox
+            .then_some(Role::Inbox)
+            .into_iter()
+            .chain(shared.roles.iter().map(|r| Role::from(*r)))
+            .collect()
+    }
+
+    /// Ansicht beim Start und wenn die gewählte verschwindet: der gemeinsame Posteingang, sonst
+    /// der des ersten Kontos.
+    pub fn home_source(&self) -> Source {
+        if self.shared_view().contains(&Role::Inbox) || self.settings.accounts.is_empty() {
+            Source::Shared(Role::Inbox)
+        } else {
+            Source::Role(0, Role::Inbox)
+        }
+    }
+
+    /// Wechselt zur [`Franko::home_source`], wenn die gewählte gemeinsame Ansicht nicht mehr in
+    /// der Ordnerleiste steht (Einstellung geändert, zweites Konto hinzugekommen oder weg).
+    pub(crate) fn ensure_source(&mut self) -> Task<Message> {
+        match self.list.source {
+            Source::Shared(role) if !self.shared_view().contains(&role) => {
+                let home = self.home_source();
+                if home == self.list.source {
+                    return Task::none();
+                }
+                self.update(Message::SelectSource(home))
+            }
+            _ => Task::none(),
+        }
+    }
+
     /// Einträge der Ordnerleiste in Reihenfolge (für ↑/↓).
     fn source_order(&self) -> Vec<Source> {
-        let mut out = vec![Source::Shared(Role::Inbox)];
-        out.extend(
-            self.settings
-                .shared
-                .roles
-                .iter()
-                .map(|r| Source::Shared((*r).into())),
-        );
+        let mut out: Vec<Source> = self.shared_view().into_iter().map(Source::Shared).collect();
         for (index, account) in self.settings.accounts.iter().enumerate() {
             if self.collapsed.contains(&account.id) {
                 continue;
@@ -1603,15 +1671,10 @@ impl Franko {
         if summary.seen == seen {
             return Task::none();
         }
-        let (folder_id, uid) = (summary.folder, summary.uid);
-        let Some((account, folder)) = self.folder_by_id(folder_id) else {
+        let Some((account, _)) = self.folder_by_id(summary.folder) else {
             return Task::none();
         };
-        let (account, name, uidvalidity) = (
-            account.clone(),
-            folder.info.name.clone(),
-            folder.state.uidvalidity,
-        );
+        let account = account.clone();
         let update = |s: &mut MessageSummary| {
             s.seen = seen;
             s.flags.retain(|f| !f.eq_ignore_ascii_case("\\Seen"));
@@ -1642,24 +1705,14 @@ impl Franko {
         };
         let job_account = account.clone();
         let loads = self.list.loads;
+        let message = summary.id;
         Task::perform(
             engines::blocking(move || {
+                // Cache und Warteschlange in einem Schritt (siehe `Store::queue_flags`).
                 store
-                    .set_flags_local(folder_id, uid, &add, &remove)
-                    .map_err(|e| e.to_string())?;
-                if let Some(uidvalidity) = uidvalidity {
-                    let action = Action::SetFlags {
-                        folder: name,
-                        uidvalidity,
-                        uid,
-                        add,
-                        remove,
-                    };
-                    store
-                        .enqueue(&job_account, &action, unix_now())
-                        .map_err(|e| e.to_string())?;
-                }
-                Ok(())
+                    .queue_flags(&job_account, message, &add, &remove, unix_now())
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
             }),
             move |r| Message::FlagsWritten(account.clone(), loads, r),
         )
@@ -1976,8 +2029,11 @@ impl Franko {
                     None => Task::none(),
                 }
             }
-            Key::Named(Named::Escape) if self.folder_menu.is_some() => {
+            Key::Named(Named::Escape)
+                if self.folder_menu.is_some() || self.account_menu.is_some() =>
+            {
                 self.folder_menu = None;
+                self.account_menu = None;
                 Task::none()
             }
             _ => Task::none(),
@@ -2087,6 +2143,7 @@ impl Franko {
                 return Task::batch([
                     self.close_window(WindowKind::AccountWizard),
                     self.start_engines(),
+                    self.ensure_source(),
                 ]);
             }
             WizardMessage::Saved(Err(e)) => {
@@ -2415,7 +2472,7 @@ impl Franko {
                 folder_menu: self.folder_menu,
                 account_menu: self.account_menu,
                 roles: &self.roles,
-                shared_roles: &self.settings.shared.roles,
+                shared: self.shared_view(),
                 folder_names: &self.folder_names,
                 labels: self.list_labels(),
                 threads_on: self.folder_menu.is_some_and(|s| self.threads_on(s)),
@@ -2438,6 +2495,7 @@ impl Franko {
                 drag: &self.drag,
                 selected_count: self.selected_count(),
                 width: self.main_width,
+                pane_widths: self.pane_widths(),
                 search: &self.search,
                 outbox: &self.outbox,
                 show_outbox: self.show_outbox,

@@ -307,32 +307,59 @@ impl Store {
         })
     }
 
-    /// Übernimmt geänderte Flags. Unbekannte UIDs werden übergangen; liefert die Zahl der
-    /// geänderten Mails.
+    /// Übernimmt Flags vom Server. Unbekannte UIDs werden übergangen; liefert die Zahl der
+    /// geänderten Mails. Noch wartende eigene Änderungen (Warteschlange) bleiben obenauf: Ein
+    /// Abgleich, der den Stand vor dem Ausführen holt, überschreibt sonst z. B. „gelesen“.
     pub fn update_flags(&self, folder: FolderId, updates: &[FlagUpdate]) -> Result<usize> {
         self.tx(|tx| {
-            let mut q = tx.prepare_cached(
-                "UPDATE messages SET flags = ?3, seen = ?4, flagged = ?5, answered = ?6, \
-                 deleted = ?7, draft = ?8, modseq = MAX(modseq, ?9) \
-                 WHERE folder = ?1 AND uid = ?2",
-            )?;
-            let mut n = 0;
-            for u in updates {
-                let f = &u.flags;
-                n += q.execute(params![
-                    folder.0,
-                    u.uid,
-                    f.join(" "),
-                    has_flag(f, "\\Seen"),
-                    has_flag(f, "\\Flagged"),
-                    has_flag(f, "\\Answered"),
-                    has_flag(f, "\\Deleted"),
-                    has_flag(f, "\\Draft"),
-                    u.modseq as i64,
-                ])?;
+            let pending = moves::pending_flags(tx, folder)?;
+            if pending.is_empty() {
+                return write_flags(tx, folder, updates);
             }
-            Ok(n)
+            let merged: Vec<FlagUpdate> = updates
+                .iter()
+                .map(|u| {
+                    let mut flags = u.flags.clone();
+                    for (_, add, remove) in pending.iter().filter(|(uid, ..)| *uid == u.uid) {
+                        flags = moves::changed(&flags, add, remove);
+                    }
+                    FlagUpdate {
+                        uid: u.uid,
+                        flags,
+                        modseq: u.modseq,
+                    }
+                })
+                .collect();
+            write_flags(tx, folder, &merged)
         })
+    }
+
+    /// Ändert Flags sofort im Cache (optimistisch, vor dem Server). Liefert `false`, wenn es die
+    /// Mail nicht gibt.
+    pub fn set_flags_local(
+        &self,
+        folder: FolderId,
+        uid: u32,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<bool> {
+        let Some(flags) = self.flags(folder, uid)? else {
+            return Ok(false);
+        };
+        let flags = moves::changed(&flags, add, remove);
+        // modseq bleibt: der Server meldet die echte Änderung beim nächsten Abgleich.
+        self.tx(|tx| {
+            write_flags(
+                tx,
+                folder,
+                &[FlagUpdate {
+                    uid,
+                    flags,
+                    modseq: 0,
+                }],
+            )
+        })?;
+        Ok(true)
     }
 
     /// Entfernt Mails, die es am Server nicht mehr gibt.
@@ -660,36 +687,6 @@ impl Store {
         }
     }
 
-    /// Ändert Flags sofort im Cache (optimistisch, vor dem Server). Liefert `false`, wenn es die
-    /// Mail nicht gibt.
-    pub fn set_flags_local(
-        &self,
-        folder: FolderId,
-        uid: u32,
-        add: &[String],
-        remove: &[String],
-    ) -> Result<bool> {
-        let Some(mut flags) = self.flags(folder, uid)? else {
-            return Ok(false);
-        };
-        flags.retain(|f| !remove.iter().any(|r| r.eq_ignore_ascii_case(f)));
-        for a in add {
-            if !has_flag(&flags, a) {
-                flags.push(a.clone());
-            }
-        }
-        // modseq bleibt: der Server meldet die echte Änderung beim nächsten Abgleich.
-        self.update_flags(
-            folder,
-            &[FlagUpdate {
-                uid,
-                flags,
-                modseq: 0,
-            }],
-        )?;
-        Ok(true)
-    }
-
     // --------------------------------------------------------------------------------------------
     // Offline-Warteschlange
 
@@ -888,6 +885,31 @@ fn json<T: serde::Serialize>(value: &T) -> String {
 
 fn addresses(list: &[Address]) -> Option<String> {
     (!list.is_empty()).then(|| json(&list))
+}
+
+/// Schreibt Flags in die Zeilen eines Ordners; liefert die Zahl der geänderten Mails.
+fn write_flags(tx: &Transaction<'_>, folder: FolderId, updates: &[FlagUpdate]) -> Result<usize> {
+    let mut q = tx.prepare_cached(
+        "UPDATE messages SET flags = ?3, seen = ?4, flagged = ?5, answered = ?6, \
+             deleted = ?7, draft = ?8, modseq = MAX(modseq, ?9) \
+             WHERE folder = ?1 AND uid = ?2",
+    )?;
+    let mut n = 0;
+    for u in updates {
+        let f = &u.flags;
+        n += q.execute(params![
+            folder.0,
+            u.uid,
+            f.join(" "),
+            has_flag(f, "\\Seen"),
+            has_flag(f, "\\Flagged"),
+            has_flag(f, "\\Answered"),
+            has_flag(f, "\\Deleted"),
+            has_flag(f, "\\Draft"),
+            u.modseq as i64,
+        ])?;
+    }
+    Ok(n)
 }
 
 #[cfg(test)]

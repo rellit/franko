@@ -218,7 +218,7 @@ fn apply_flags(tx: &Transaction<'_>, id: i64, flags: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn changed(flags: &[String], add: &[String], remove: &[String]) -> Vec<String> {
+pub(crate) fn changed(flags: &[String], add: &[String], remove: &[String]) -> Vec<String> {
     let mut out: Vec<String> = flags
         .iter()
         .filter(|f| !remove.iter().any(|r| r.eq_ignore_ascii_case(f)))
@@ -230,6 +230,51 @@ fn changed(flags: &[String], add: &[String], remove: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+/// Wartende Flag-Änderung an einer Mail: `(uid, add, remove)`.
+pub(crate) type PendingFlags = (u32, Vec<String>, Vec<String>);
+
+/// Noch wartende Flag-Änderungen an Mails eines Ordners (aus `SetFlags` und `Move`), in der
+/// Reihenfolge der Warteschlange.
+pub(crate) fn pending_flags(tx: &Transaction<'_>, id: FolderId) -> Result<Vec<PendingFlags>> {
+    let Some((account, name)): Option<(String, String)> = tx
+        .query_row(
+            "SELECT account, name FROM folders WHERE id = ?1",
+            [id.0],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+    else {
+        return Ok(Vec::new());
+    };
+    let mut q = tx.prepare_cached("SELECT action FROM queue WHERE account = ?1 ORDER BY id")?;
+    let texts: Vec<String> = q
+        .query_map([account], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(texts
+        .iter()
+        .filter_map(|t| serde_json::from_str::<Action>(t).ok())
+        .filter_map(|action| match action {
+            Action::SetFlags {
+                folder,
+                uid,
+                add,
+                remove,
+                ..
+            }
+            | Action::Move {
+                folder,
+                uid,
+                add,
+                remove,
+                ..
+            } if folder == name && (!add.is_empty() || !remove.is_empty()) => {
+                Some((uid, add, remove))
+            }
+            _ => None,
+        })
+        .collect())
 }
 
 /// Flags zusammenführen: was zuletzt hinzukam, wird nicht mehr entfernt und umgekehrt.
@@ -275,6 +320,23 @@ impl Store {
                 |r| r.get(0).map(FolderId),
             )
             .optional()?)
+    }
+
+    /// Ändert Flags einer Mail im Cache und reiht das Setzen am Server ein – in einem Schritt,
+    /// damit kein Abgleich dazwischen den alten Stand zurückschreibt. Ist die Mail unterwegs,
+    /// wandern die Flags mit dem Verschieben.
+    pub fn queue_flags(
+        &self,
+        account: &AccountId,
+        id: i64,
+        add: &[String],
+        remove: &[String],
+        now: i64,
+    ) -> Result<Moved> {
+        match self.shown_folder(id)? {
+            Some(folder) => self.queue_move(account, id, folder, add, remove, now),
+            None => Ok(Moved::Nothing),
+        }
     }
 
     /// Verschiebt eine Mail im Cache in `target` (Ordner desselben Kontos) und reiht das

@@ -94,7 +94,83 @@ fn main_window_has_the_three_areas_in_place() {
     // Platzhalter-Inhalte sind da.
     ui.find(EMPTY_LIST_TEXT).expect("leere Liste");
     ui.find("Neu").expect("Knopf Neu");
-    ui.find("GEMEINSAM").expect("Abschnitt Gemeinsam");
+    // „Gemeinsam“ erst ab zwei Konten.
+    assert!(
+        ui.find("GEMEINSAM").is_err(),
+        "ohne zweites Konto kein Abschnitt Gemeinsam"
+    );
+}
+
+/// Zieht die Trennlinie rechts des Bereichs `id` um `dx` und liefert die Nachrichten.
+fn drag_edge(app: &Franko, id: &'static str, dx: f32) -> Vec<Message> {
+    use iced::mouse::{Button, Event as Mouse};
+    let mut ui = simulator(app);
+    let b = ui.find(widget::Id::new(id)).unwrap().bounds();
+    let at = iced::Point::new(b.x + b.width, b.y + 200.0);
+    let to = iced::Point::new(at.x + dx, at.y);
+    ui.point_at(at);
+    ui.simulate([
+        iced::Event::Mouse(Mouse::CursorMoved { position: at }),
+        iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+    ]);
+    ui.point_at(to);
+    ui.simulate([
+        iced::Event::Mouse(Mouse::CursorMoved { position: to }),
+        iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+    ]);
+    ui.into_messages().collect()
+}
+
+fn width_of(app: &Franko, id: &'static str) -> f32 {
+    simulator(app)
+        .find(widget::Id::new(id))
+        .unwrap()
+        .bounds()
+        .width
+}
+
+/// Die Trennlinien rechts von Ordnerleiste und Liste lassen sich ziehen; Franko merkt sich die
+/// Breite in den Grenzen. Der Druck auf die Linie wirkt nirgends sonst.
+#[test]
+fn dividers_resize_folders_and_list() {
+    use franko_app::ui::resizable::{FOLDERS_MAX, LIST_MIN, PaneEdge};
+    let mut app = franko(ColorScheme::Light);
+    let tokens = Tokens::bundled().unwrap();
+
+    let messages = drag_edge(&app, ids::FOLDER_PANE, 60.0);
+    assert!(
+        messages.iter().all(|m| matches!(
+            m,
+            Message::PaneWidth(PaneEdge::Folders, _) | Message::PaneWidthDone
+        )),
+        "nur die Breite"
+    );
+    assert!(matches!(messages.last(), Some(Message::PaneWidthDone)));
+    for m in messages {
+        let _ = app.update(m);
+    }
+    let wider = tokens.size.sidebar_width + 60.0;
+    assert_eq!(app.settings.appearance.folder_width, Some(wider as u32));
+    assert_eq!(width_of(&app, ids::FOLDER_PANE), wider);
+    assert_eq!(
+        width_of(&app, ids::LIST),
+        tokens.size.list_width,
+        "Liste bleibt"
+    );
+
+    // Über die Grenzen hinaus: Ordnerleiste höchstens FOLDERS_MAX, Liste mindestens LIST_MIN.
+    for m in drag_edge(&app, ids::FOLDER_PANE, 2000.0) {
+        let _ = app.update(m);
+    }
+    assert_eq!(
+        app.settings.appearance.folder_width,
+        Some(FOLDERS_MAX as u32)
+    );
+    for m in drag_edge(&app, ids::LIST, -2000.0) {
+        let _ = app.update(m);
+    }
+    assert_eq!(app.settings.appearance.list_width, Some(LIST_MIN as u32));
+    assert_eq!(width_of(&app, ids::LIST), LIST_MIN);
 }
 
 /// Hell/Dunkel: die Hintergrundfarbe im gerenderten Bild stammt aus den Tokens.

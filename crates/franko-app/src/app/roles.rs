@@ -9,7 +9,6 @@ use iced::Task;
 
 use super::{Franko, Message, unix_now};
 use crate::folders::{self, AccountRoles, Role};
-use crate::reader::Source;
 use crate::sync as engines;
 use crate::ui::settings_window::Page;
 
@@ -29,6 +28,8 @@ pub enum RoleMsg {
     MarkOnServer(usize, bool),
     /// Rolle im Bereich „Gemeinsam“ zeigen.
     Shared(SpecialRole, bool),
+    /// Gemeinsamen Posteingang zeigen.
+    SharedInbox(bool),
     /// Kontextmenü eines Kontos öffnen/schließen.
     Menu(Option<usize>),
     /// Kontextmenü: Alle Ordner anzeigen.
@@ -87,10 +88,12 @@ impl Franko {
                     roles.push(role);
                 }
                 self.save_settings();
-                if !on && self.list.source == Source::Shared(role.into()) {
-                    return self.update(Message::SelectSource(Source::Shared(Role::Inbox)));
-                }
-                Task::none()
+                self.ensure_source()
+            }
+            RoleMsg::SharedInbox(on) => {
+                self.settings.shared.inbox = on;
+                self.save_settings();
+                self.ensure_source()
             }
             RoleMsg::Menu(account) => {
                 self.account_menu = account;

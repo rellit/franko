@@ -42,6 +42,7 @@ Löschen im **Papierkorb** löscht endgültig (mit Rückfrage).
 - **Mails auf einen Ordner ziehen** verschiebt sie. Mit gedrückter **Strg**-Taste (macOS: **Alt**) wird kopiert.
 - **Mails auf eine Rolle ziehen** (z. B. Archiv) legt sie im Standardziel dieser Rolle ab.
 - **Mails auf einen Ordner eines anderen Kontos ziehen** kopiert sie dorthin und löscht sie im ursprünglichen Konto – nach einer Rückfrage.
+- **Mails auf den Namen eines zugeklappten Kontos ziehen** legt sie in dessen Posteingang ab.
 - **Ordner im Baum ziehen** hängt sie um.
 - **Dateien** aus dem Dateimanager kannst du ins Verfassen-Fenster ziehen, um sie anzuhängen.
 

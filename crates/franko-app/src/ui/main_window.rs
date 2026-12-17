@@ -12,15 +12,16 @@ use franko_core::account::{Account, AccountId};
 use franko_core::buttons::MoveButton;
 use franko_core::i18n::{number, tr, trf};
 use franko_core::keys::{Command, Keymap};
-use franko_core::roles::SpecialRole;
 use franko_store::{Folder, FolderId, MessageSummary, SortKey};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, pick_list, pin, row, scrollable, stack,
     text_input,
 };
-use iced::{Alignment, Element, Length, mouse};
+use iced::{Alignment, Element, Length, Point, mouse};
 use jiff::ZonedDateTime;
 
+use super::menu_button::ContextMenu;
+use super::resizable::{PaneEdge, Resizable};
 use super::{Ui, mail_view, style, virtual_list};
 use crate::actions::{Verb, message_count};
 use crate::app::{
@@ -163,7 +164,8 @@ pub struct MainData<'a> {
     /// Sonderordner-Rollen je Konto.
     pub roles: &'a HashMap<AccountId, AccountRoles>,
     /// Rollen im Bereich „Gemeinsam“ (außer dem Posteingang).
-    pub shared_roles: &'a [SpecialRole],
+    /// Einträge unter „Gemeinsam“ (leer: Bereich ausgeblendet).
+    pub shared: Vec<Role>,
     /// Ordner → Anzeigename (Etikett des Quellordners).
     pub folder_names: &'a HashMap<FolderId, String>,
     /// Liste zeigt das Etikett des Quellordners (Rolle mit mehreren Quellen).
@@ -188,6 +190,8 @@ pub struct MainData<'a> {
     pub selected_count: usize,
     /// Breite des Fensters (Überlauf der Aktionsleiste).
     pub width: f32,
+    /// Breiten von Ordnerleiste und Liste (ziehbar, siehe `Franko::pane_widths`).
+    pub pane_widths: (f32, f32),
     /// Suche (M09).
     pub search: &'a SearchState,
     /// Postausgang (M10); die Liste zeigt ihn statt eines Ordners.
@@ -252,13 +256,34 @@ pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     let content: Element<'a, Message> = if data.show_outbox {
         outbox_view(ui, &data)
     } else {
-        row![list(ui, &data), ui.vline(), preview(ui, &data)]
-            .height(Length::Fill)
-            .into()
+        row![
+            Resizable::new(
+                list(ui, &data),
+                data.pane_widths.1,
+                |w| Message::PaneWidth(PaneEdge::List, w),
+                Message::PaneWidthDone,
+                ui.p.accent,
+            ),
+            ui.vline(),
+            preview(ui, &data)
+        ]
+        .height(Length::Fill)
+        .into()
     };
     let right = column![bar, ui.hline(), content];
     let base: Element<'a, Message> = column![
-        row![folder_pane(ui, &data), ui.vline(), right].height(Length::Fill),
+        row![
+            Resizable::new(
+                folder_pane(ui, &data),
+                data.pane_widths.0,
+                |w| Message::PaneWidth(PaneEdge::Folders, w),
+                Message::PaneWidthDone,
+                ui.p.accent,
+            ),
+            ui.vline(),
+            right
+        ]
+        .height(Length::Fill),
         ui.hline(),
         status_bar(ui, &data),
     ]
@@ -279,9 +304,9 @@ pub fn view<'a>(ui: Ui<'a>, data: MainData<'a>) -> Element<'a, Message> {
     if let Some(confirm) = data.confirm {
         layers.push(confirm_dialog(ui, confirm));
     }
-    if layers.len() == 1 {
-        return layers.remove(0);
-    }
+    // Immer ein `stack`, auch mit nur einer Ebene: Wechselte die Wurzel zwischen Spalte und
+    // Stapel (Drag-Abbild, Hinweisleiste), verlöre jedes Element des Fensters seinen Zustand –
+    // Liste und Ordnerleiste sprangen nach oben, die Liste zeigte kurz nur ihren Abstandshalter.
     stack(layers)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -516,15 +541,15 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
             })
             .sum()
     };
-    let mut shared = column![
-        container(ui.text(tr("GEMEINSAM"), scale.label, p.text_tertiary))
-            .padding([ui.gap(1), ui.gap(2)]),
-    ]
-    .spacing(2);
-    let shared_list: Vec<Role> = std::iter::once(Role::Inbox)
-        .chain(data.shared_roles.iter().map(|r| Role::from(*r)))
-        .collect();
-    for role in shared_list {
+    // „Gemeinsam“ erst ab zwei Konten und nur mit Einträgen; der Postausgang steht sonst allein.
+    let mut shared = column![].spacing(2);
+    if !data.shared.is_empty() {
+        shared = shared.push(
+            container(ui.text(tr("GEMEINSAM"), scale.label, p.text_tertiary))
+                .padding([ui.gap(1), ui.gap(2)]),
+        );
+    }
+    for role in data.shared.iter().copied() {
         let source = Source::Shared(role);
         let unread = if role == Role::Sent {
             0
@@ -673,7 +698,7 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
 
     container(content)
         .id(ids::FOLDER_PANE)
-        .width(t.size.sidebar_width)
+        .width(Length::Fill)
         .height(Length::Fill)
         .style(style::surface(p.sidebar, p.text))
         .into()
@@ -733,9 +758,24 @@ fn account_section<'a>(
     .padding([0.0, ui.gap(2)])
     .on_press(Message::ToggleAccount(account.id.clone()))
     .style(style::nav_item(p, false, t.radius.medium));
-    let head = mouse_area(head).on_right_press(Message::Roles(RoleMsg::Menu(Some(index))));
-    let mut col = column![head].spacing(2);
-    if data.account_menu == Some(index) {
+    // Zugeklappt nimmt der Kontoname Mails für den Posteingang des Kontos an (Drag & Drop).
+    let inbox = Source::Role(index, Role::Inbox);
+    let head: Element<'a, Message> = if collapsed && data.drag.highlights(inbox) {
+        container(head)
+            .style(style::card(p.selection, p.accent, t.radius.medium))
+            .into()
+    } else {
+        head.into()
+    };
+    let mut head = mouse_area(head).on_right_press(Message::Roles(RoleMsg::Menu(Some(index))));
+    if collapsed {
+        head = head
+            .on_enter(Message::Action(ActionMsg::Drag(DragMsg::Enter(inbox))))
+            .on_exit(Message::Action(ActionMsg::Drag(DragMsg::Exit(inbox))));
+    }
+    let open = data.account_menu == Some(index);
+    let mut menu: Element<'a, Message> = Space::new().into();
+    if open {
         let item = |label: &'a str, checked: Option<bool>, message: Message| {
             let mark: Element<'a, Message> = match checked {
                 Some(true) => ui
@@ -753,27 +793,31 @@ fn account_section<'a>(
             .on_press(message)
             .style(style::flat_button(p, t.radius.small))
         };
-        col = col.push(
-            container(
-                column![
-                    item(
-                        tr(MENU_SPECIAL_FOLDERS),
-                        None,
-                        Message::Roles(RoleMsg::Open(index))
-                    ),
-                    item(
-                        tr(MENU_ALL_FOLDERS),
-                        Some(account.folders.show_all),
-                        Message::Roles(RoleMsg::ShowAll(index))
-                    ),
-                ]
-                .spacing(2),
-            )
-            .padding(ui.gap(1))
-            .width(Length::Fill)
-            .style(style::card(p.background, p.border, t.radius.medium)),
-        );
+        menu = container(
+            column![
+                item(
+                    tr(MENU_SPECIAL_FOLDERS),
+                    None,
+                    Message::Roles(RoleMsg::Open(index))
+                ),
+                item(
+                    tr(MENU_ALL_FOLDERS),
+                    Some(account.folders.show_all),
+                    Message::Roles(RoleMsg::ShowAll(index))
+                ),
+            ]
+            .spacing(2),
+        )
+        .padding(ui.gap(1))
+        .width(Length::Fill)
+        .style(style::card(p.background, p.border, t.radius.medium))
+        .into();
     }
+    let mut col = column![
+        ContextMenu::new(head, menu, open, Message::Action(ActionMsg::CloseMenus))
+            .width(FOLDER_MENU_WIDTH)
+    ]
+    .spacing(2);
 
     if let Some(status) = data.status.get(&account.id)
         && let Some((text, problem)) = status.note()
@@ -906,6 +950,9 @@ fn account_section<'a>(
     col.into()
 }
 
+/// Breite der Kontextmenüs in der Ordnerleiste.
+const FOLDER_MENU_WIDTH: f32 = 240.0;
+
 /// Eintrag der Ordnerleiste mit Kontextmenü (Rechtsklick; das Menü erscheint direkt darunter),
 /// als Ziel für Drag & Drop und mit dem Formular „Neuer Unterordner“/„Umbenennen“.
 fn with_menu<'a>(
@@ -928,7 +975,6 @@ fn with_menu<'a>(
         .on_right_press(Message::Thread(ThreadMsg::Menu(Some(source))))
         .on_enter(Message::Action(ActionMsg::Drag(DragMsg::Enter(source))))
         .on_exit(Message::Action(ActionMsg::Drag(DragMsg::Exit(source))));
-    let mut col = column![area].spacing(2);
 
     // Ordner hinter dem Eintrag: der Ordner selbst bzw. das Standardziel der Rolle.
     let folder: Option<(&'a Folder, Role)> = match source {
@@ -948,7 +994,9 @@ fn with_menu<'a>(
         Source::Shared(_) => None,
     };
 
-    if data.folder_menu == Some(source) {
+    let open = data.folder_menu == Some(source);
+    let mut menu: Element<'a, Message> = Space::new().into();
+    if open {
         let check: Element<'a, Message> = if data.threads_on {
             ui.icon(Icon::Check, t.size.icon_small, p.accent_text)
                 .into()
@@ -1022,13 +1070,17 @@ fn with_menu<'a>(
                 ));
             }
         }
-        col = col.push(
-            container(items)
-                .padding(ui.gap(1))
-                .width(Length::Fill)
-                .style(style::card(p.background, p.border, t.radius.medium)),
-        );
+        menu = container(items)
+            .padding(ui.gap(1))
+            .width(Length::Fill)
+            .style(style::card(p.background, p.border, t.radius.medium))
+            .into();
     }
+    let mut col = column![
+        ContextMenu::new(area, menu, open, Message::Action(ActionMsg::CloseMenus))
+            .width(FOLDER_MENU_WIDTH)
+    ]
+    .spacing(2);
 
     if let (Some(form), Some((f, _))) = (data.folder_form, folder)
         && form.folder == f.id
@@ -1319,7 +1371,7 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> (Element<'a, Message>, Vec<To
     let all = tools(data);
     let more_width = icon_size + 2.0 * (ui.gap(1) + 2.0) + ui.gap(1);
     let mut room = data.width
-        - t.size.sidebar_width
+        - data.pane_widths.0
         - 1.0
         - 2.0 * ui.gap(3)
         - 96.0
@@ -1787,13 +1839,15 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         })
     };
 
-    let rows: Element<'a, Message> = match data.row_menu.and_then(|key| row_menu(ui, data, key)) {
-        Some(menu) => stack![rows, click_catcher(), menu]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into(),
-        None => rows,
-    };
+    // Kontextmenü einer Zeile: in einer Ebene darüber; ein Klick daneben schließt es nur.
+    let menu = data.row_menu.and_then(|key| row_menu(ui, data, key));
+    let open = menu.is_some();
+    let (menu, at) = menu.unwrap_or_else(|| (Space::new().into(), Point::ORIGIN));
+    let rows: Element<'a, Message> =
+        ContextMenu::new(rows, menu, open, Message::Action(ActionMsg::CloseMenus))
+            .width(ROW_MENU_WIDTH)
+            .at(at)
+            .into();
     let body = column![
         container(header).padding([ui.gap(3), ui.gap(3)]),
         container(sort).padding([0.0, ui.gap(3)]),
@@ -1804,7 +1858,7 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
 
     container(body)
         .id(ids::LIST)
-        .width(t.size.list_width)
+        .width(Length::Fill)
         .height(Length::Fill)
         .style(style::surface(p.background, p.text))
         .into()
@@ -2230,8 +2284,15 @@ fn row_frame<'a>(
     .into()
 }
 
-/// Kontextmenü einer Zeile, unter ihr im sichtbaren Bereich der Liste.
-fn row_menu<'a>(ui: Ui<'a>, data: &MainData<'a>, key: i64) -> Option<Element<'a, Message>> {
+/// Breite des Kontextmenüs einer Zeile.
+const ROW_MENU_WIDTH: f32 = 260.0;
+
+/// Kontextmenü einer Zeile und seine Lage (unter ihr im sichtbaren Bereich der Liste).
+fn row_menu<'a>(
+    ui: Ui<'a>,
+    data: &MainData<'a>,
+    key: i64,
+) -> Option<(Element<'a, Message>, Point)> {
     let state = data.list;
     let index = state.index_of(key)?;
     let row_height = ui.t.size.list_row_two_line;
@@ -2293,12 +2354,7 @@ fn row_menu<'a>(ui: Ui<'a>, data: &MainData<'a>, key: i64) -> Option<Element<'a,
     ));
     let height = items.len() as f32 * (ui.t.size.min_target + 2.0) + 2.0 * ui.gap(1);
     let y = top.min(state.height - height).max(0.0);
-    Some(
-        pin(container(menu_card(ui, items)).width(260))
-            .x(ui.gap(5))
-            .y(y)
-            .into(),
-    )
+    Some((menu_card(ui, items), Point::new(ui.gap(5), y)))
 }
 
 fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {

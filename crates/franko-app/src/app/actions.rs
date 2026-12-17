@@ -274,6 +274,7 @@ impl Franko {
             ActionMsg::CloseMenus => {
                 self.row_menu = None;
                 self.folder_menu = None;
+                self.account_menu = None;
                 self.overflow = false;
                 Task::none()
             }

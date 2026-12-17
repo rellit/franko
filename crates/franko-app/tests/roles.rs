@@ -345,10 +345,11 @@ fn settings_page_shows_and_changes_roles() {
         h.app.settings.shared.roles,
         [SpecialRole::Drafts, SpecialRole::Archive]
     );
+    // Mit nur einem Konto steht „Gemeinsam“ nicht in der Ordnerleiste.
+    assert!(h.app.shared_view().is_empty());
     let mut ui = h.main_ui();
-    ui.find("GEMEINSAM").unwrap();
-    // Archiv erscheint zweimal: gemeinsam und im Konto.
-    ui.find("Archiv").expect("Archiv im Baum");
+    assert!(ui.find("GEMEINSAM").is_err());
+    ui.find("Archiv").expect("Archiv im Baum des Kontos");
 }
 
 /// Kontextmenü eines Kontos: „Sonderordner …“ öffnet die Seite, „Alle Ordner anzeigen“ zeigt
@@ -463,7 +464,29 @@ fn shared_inbox_spans_accounts_sorted_by_date() {
         })
         .collect();
     assert_eq!(accounts, [1, 0, 1, 0]);
-    let mut ui = h.main_ui();
-    ui.find("Projekte").expect("zweites Konto im Baum");
-    common::save_snapshot(&h.app, &mut ui, "gemeinsamer-posteingang");
+    {
+        let mut ui = h.main_ui();
+        ui.find("Projekte").expect("zweites Konto im Baum");
+        ui.find("GEMEINSAM").expect("ab zwei Konten: Gemeinsam");
+        common::save_snapshot(&h.app, &mut ui, "gemeinsamer-posteingang");
+    }
+
+    // Gemeinsamer Posteingang abgeschaltet: Die Liste wechselt zum Posteingang des ersten Kontos,
+    // Gesendet und Entwürfe bleiben gemeinsam.
+    h.send(Message::Roles(RoleMsg::SharedInbox(false)));
+    assert!(!h.app.settings.shared.inbox);
+    assert_eq!(h.app.shared_view(), [Role::Sent, Role::Drafts]);
+    assert_eq!(h.app.list.source, Source::Role(0, Role::Inbox));
+    h.until("Posteingang des ersten Kontos", |app| {
+        app.list.loaded && subjects(app) == ["A neu", "A alt"]
+    });
+    // Ohne gemeinsame Rollen verschwindet der Abschnitt ganz.
+    h.send(Message::Roles(RoleMsg::Shared(SpecialRole::Sent, false)));
+    h.send(Message::Roles(RoleMsg::Shared(SpecialRole::Drafts, false)));
+    assert!(h.app.shared_view().is_empty());
+    assert!(h.main_ui().find("GEMEINSAM").is_err());
+    // Wieder an: Er ist zurück, die gewählte Ansicht bleibt.
+    h.send(Message::Roles(RoleMsg::SharedInbox(true)));
+    assert_eq!(h.app.shared_view(), [Role::Inbox]);
+    assert_eq!(h.app.list.source, Source::Role(0, Role::Inbox));
 }

@@ -438,10 +438,15 @@ fn default_shortcuts_work_and_rebinding_survives_restart() {
 fn drag_row(s: &mut Setup, subject: &str, target: Source, copy: bool) {
     let id = id_of(&s.h.app, subject);
     let drag = |s: &mut Setup, m| s.h.send(Message::Action(ActionMsg::Drag(m)));
+    // Das Drag-Abbild ändert die Wurzel des Fensters nicht: Sonst verlören Liste und Ordnerleiste
+    // ihren Zustand (Bildlauf) mitten im Ziehen.
+    let root = |s: &Setup| s.h.app.main_view().as_widget().tag();
+    let before = root(s);
     drag(s, DragMsg::PressRow(id));
     drag(s, DragMsg::Moved(300.0, 200.0));
     drag(s, DragMsg::Moved(300.0, 260.0));
     assert!(s.h.app.drag.active, "Ziehen ab 4 px");
+    assert_eq!(root(s), before, "Wurzel bleibt");
     if copy {
         // Kopieren beim Ablegen: Strg, auf dem Mac Alt.
         let copy = if cfg!(target_os = "macos") {
@@ -516,6 +521,33 @@ fn drag_and_drop_on_roles_folders_and_across_accounts() {
     s.server_has("umgehängt", |a, _| {
         a.folder_state("Projekte/Franko/2025").is_some() && a.folder_state("Archiv/2025").is_none()
     });
+
+    // Ein zugeklapptes Konto nimmt Mails über seinen Namen an (für seinen Posteingang).
+    s.h.send(Message::ToggleAccount(first.clone()));
+    let messages: Vec<Message> = {
+        let mut ui = s.h.main_ui();
+        let at = ui
+            .find("Privat")
+            .unwrap()
+            .visible_bounds()
+            .unwrap()
+            .center();
+        ui.point_at(at);
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        })]);
+        ui.into_messages().collect()
+    };
+    assert!(
+        messages.iter().any(|m| matches!(
+            m,
+            Message::Action(ActionMsg::Drag(DragMsg::Enter(Source::Role(
+                0,
+                Role::Inbox
+            ))))
+        )),
+        "Kontoname als Ziel"
+    );
 }
 
 /// Mehrfachauswahl mit Strg- und Shift-Klick und Shift+↓, Kontextmenü einer Zeile, Rückfrage
@@ -567,6 +599,65 @@ fn selection_context_menus_and_folder_actions() {
     };
     s.h.send(message);
     assert!(s.h.app.row_menu.is_none());
+
+    // Ein Klick neben ein Kontextmenü schließt es nur: Er wählt keinen Ordner und keine Zeile,
+    // auch mit der rechten Taste nicht.
+    s.h.send(Message::Action(ActionMsg::RowMenu(Some(ids[0]))));
+    let only_closes = |messages: Vec<Message>| {
+        assert!(
+            messages
+                .iter()
+                .any(|m| matches!(m, Message::Action(ActionMsg::CloseMenus))),
+            "schließt"
+        );
+        assert!(
+            !messages.iter().any(|m| matches!(
+                m,
+                Message::SelectSource(_)
+                    | Message::NewMail
+                    | Message::Thread(_)
+                    | Message::Action(ActionMsg::Drag(_) | ActionMsg::RowMenu(_))
+            )),
+            "verschluckt"
+        );
+    };
+    {
+        let mut ui = s.h.main_ui();
+        ui.click("Entwürfe").unwrap();
+        only_closes(ui.into_messages().collect());
+    }
+    {
+        let mut ui = s.h.main_ui();
+        let at = ui
+            .find("Entwürfe")
+            .unwrap()
+            .visible_bounds()
+            .unwrap()
+            .center();
+        ui.point_at(at);
+        ui.simulate([
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                iced::mouse::Button::Right,
+            )),
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                iced::mouse::Button::Right,
+            )),
+        ]);
+        only_closes(ui.into_messages().collect());
+    }
+    s.h.send(Message::Action(ActionMsg::CloseMenus));
+    assert!(s.h.app.row_menu.is_none());
+    // Ebenso das Menü eines Ordners: Ein Klick auf „Neu“ öffnet kein Fenster.
+    s.h.send(Message::Thread(ThreadMsg::Menu(Some(Source::Shared(
+        Role::Drafts,
+    )))));
+    {
+        let mut ui = s.h.main_ui();
+        ui.click(main_window::NEW_MAIL).unwrap();
+        only_closes(ui.into_messages().collect());
+    }
+    s.h.send(Message::Action(ActionMsg::CloseMenus));
+    assert!(s.h.app.folder_menu.is_none());
     s.h.until("zwei markiert", |app| {
         app.toast
             .as_ref()

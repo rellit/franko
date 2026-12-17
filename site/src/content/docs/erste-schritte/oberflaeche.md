@@ -11,7 +11,7 @@ Franko besteht aus einem Fenster mit drei Bereichen und genau einer Aktionsleist
 
 ## Die Bereiche
 
-**Ordnerleiste.** Ganz oben steht **Gemeinsam** mit dem Posteingang aller Konten (dazu Gesendet und Entwürfe). Darunter folgt jedes Konto mit seiner Farbe, seinen [Sonderordnern](../../ordnen/sonderordner/) (Posteingang, Entwürfe, Gesendet, Archiv, Spam, Papierkorb) und den übrigen Ordnern. Zahlen zeigen ungelesene Mails. Ein Klick auf den Kontonamen klappt das Konto zu; dann steht die Zahl der ungelesenen Mails im Posteingang neben dem Namen. Ein kleines Ebenen-Symbol bedeutet: Hinter diesem Eintrag stehen mehrere Ordner auf dem Server.
+**Ordnerleiste.** Hast du mehrere Konten, steht ganz oben **Gemeinsam** mit dem Posteingang aller Konten (dazu Gesendet und Entwürfe). Darunter folgt jedes Konto mit seiner Farbe, seinen [Sonderordnern](../../ordnen/sonderordner/) (Posteingang, Entwürfe, Gesendet, Archiv, Spam, Papierkorb) und den übrigen Ordnern. Zahlen zeigen ungelesene Mails. Ein Klick auf den Kontonamen klappt das Konto zu; dann steht die Zahl der ungelesenen Mails im Posteingang neben dem Namen. Ein kleines Ebenen-Symbol bedeutet: Hinter diesem Eintrag stehen mehrere Ordner auf dem Server.
 
 **Aktionsleiste.** Von links nach rechts: **Neu** · **Antworten**, **Allen antworten**, **Weiterleiten** · **Archivieren**, **Spam**, **Löschen** · deine eigenen [Verschiebe-Knöpfe](../../ordnen/verschiebe-knoepfe/) · **Gelesen umschalten**, **Markieren** · rechts die **Suche**. Ist das Fenster zu schmal, wandern die hinteren Knöpfe in das Menü **…**.
 
@@ -22,6 +22,8 @@ Franko besteht aus einem Fenster mit drei Bereichen und genau einer Aktionsleist
 **Statusleiste.** Ganz unten steht, was Franko gerade tut – je Konto und Ordner, zum Beispiel „Privat: Posteingang: 1.500 von 4.200 neuen Mails“ beim ersten Abgleich oder „Privat: Archiv: Inhalte 20 von 50 werden geladen“, während Franko Mails für die Offline-Nutzung vorlädt. Öffnest du währenddessen eine Mail, deren Inhalt noch fehlt, holt Franko sie zuerst („Mail wird geladen …“). Läuft nichts, steht dort **Alles aktuell** mit der Uhrzeit des letzten Abgleichs. Probleme wie „Offline – Franko versucht es weiter“ oder „Anmeldung abgelehnt“ erscheinen dort ebenfalls, mit einem Warnsymbol.
 
 **Fensterleiste.** Franko zeichnet seine Fensterleiste selbst. Minimieren, Maximieren und Schließen sitzen rechts oben in der Aktionsleiste; an einer leeren Stelle der Aktionsleiste oder über der Ordnerleiste ziehst du das Fenster, ein Doppelklick dort maximiert es. Ein Rechtsklick dort öffnet das Fenstermenü des Systems. Ein schmaler Rahmen grenzt das Fenster von anderen ab; die Größe änderst du an diesen Rändern. Unter macOS bleiben die drei farbigen Knöpfe des Systems links oben. Lieber die Leiste deines Systems, etwa mit einem Tiling-Fenstermanager? Schalte **Fensterleiste des Systems verwenden** unter **Einstellungen → Darstellung** ein.
+
+**Menüs.** Ein Rechtsklick auf eine Mail, einen Ordner oder ein Konto öffnet ein Kontextmenü. Ein Klick daneben schließt es nur – er wählt dabei nichts anderes aus. **Esc** schließt das Menü ebenfalls.
 
 **Rückgängig-Leiste.** Nach jeder Aktion erscheint unten kurz eine Leiste wie „3 Nachrichten nach Archiv verschoben – Rückgängig“. Mehr dazu unter [Aktionen und Rückgängig](../../ordnen/aktionen/).
 
@@ -39,7 +41,7 @@ Unter **Einstellungen → Darstellung**:
 | Sprache | wie das System, Deutsch, English |
 | Fensterleiste des Systems verwenden | aus (Franko zeichnet sie), an |
 
-Die Trennlinien zwischen den Bereichen lassen sich mit der Maus ziehen. Franko merkt sich Breiten und Höhen.
+Die Trennlinien zwischen den Bereichen lassen sich mit der Maus ziehen – etwa rechts der Ordnerleiste und rechts der Liste. Über einer Trennlinie wird der Mauszeiger zum Doppelpfeil, die Linie färbt sich in der Akzentfarbe. Franko merkt sich Breiten und Höhen.
 
 ![Franko im dunklen Farbschema mit eigener Fensterleiste oben rechts](../../../assets/screens/franko-hauptfenster-dunkel.png)
 

@@ -11,12 +11,13 @@ use franko_core::account::{Account, EditorMode};
 use franko_core::i18n::tr;
 use iced::widget::text_editor::{self, Binding, KeyPress};
 use iced::widget::{
-    Space, button, center, column, container, mouse_area, opaque, pick_list, pin, row, stack,
+    Space, button, center, column, container, mouse_area, opaque, pick_list, row, stack,
     text_editor as editor, text_input,
 };
 use iced::{Alignment, Background, Border, Color, Element, Length, Point, keyboard, window};
 
 use super::identities::Choice;
+use super::menu_button::ContextMenu;
 use super::{Ui, compose_highlight, style};
 use crate::app::spell::SpellMsg;
 use crate::app::{CloseChoice, ComposeMsg, Composer, Message, compose_ids as ids};
@@ -357,19 +358,26 @@ pub fn view<'a>(
             ))
         })
         .on_right_press(Message::Spell(SpellMsg::Context(window)));
-    let editor: Element<'a, Message> = match &c.spell.menu {
-        Some(menu) => stack![
-            editor,
-            mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
-                .on_press(Message::Spell(SpellMsg::CloseMenu(window)))
-                .on_right_press(Message::Spell(SpellMsg::CloseMenu(window))),
-            pin(spell_menu(ui, window, menu))
-                .x(menu.at.x + pad)
-                .y(menu.at.y + top + scale.mail_body.size * 1.5),
-        ]
-        .into(),
-        None => editor.into(),
+    // Vorschläge unter dem Wort, in einer Ebene darüber; ein Klick daneben schließt sie nur.
+    let (menu, at): (Element<'a, Message>, Point) = match &c.spell.menu {
+        Some(menu) => (
+            spell_menu(ui, window, menu),
+            Point::new(
+                menu.at.x + pad,
+                menu.at.y + top + scale.mail_body.size * 1.5,
+            ),
+        ),
+        None => (Space::new().into(), Point::ORIGIN),
     };
+    let editor: Element<'a, Message> = ContextMenu::new(
+        editor,
+        menu,
+        c.spell.menu.is_some(),
+        Message::Spell(SpellMsg::CloseMenu(window)),
+    )
+    .width(SPELL_MENU_WIDTH)
+    .at(at)
+    .into();
 
     // Anhänge und Sicherungsstand.
     let mut files = row![].spacing(ui.gap(2)).align_y(Alignment::Center);
@@ -561,13 +569,15 @@ fn spell_menu<'a>(
             p.text,
             Some(Message::Spell(SpellMsg::AddWord(window))),
         ));
-    opaque(
-        container(col)
-            .padding(ui.gap(1))
-            .width(240)
-            .style(style::card(p.background, p.border, t.radius.medium)),
-    )
+    container(col)
+        .padding(ui.gap(1))
+        .width(Length::Fill)
+        .style(style::card(p.background, p.border, t.radius.medium))
+        .into()
 }
+
+/// Breite des Menüs mit Vorschlägen.
+const SPELL_MENU_WIDTH: f32 = 240.0;
 
 /// Tasten im Editor: Strg+Enter sendet, Strg+B/I/K formatieren (nur *Formatiert*).
 fn key_binding(window: window::Id, formatted: bool, kp: KeyPress) -> Option<Binding<Message>> {

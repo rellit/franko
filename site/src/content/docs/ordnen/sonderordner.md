@@ -60,9 +60,9 @@ Dafür muss dein Server Sonderordner nachträglich festlegen können (die Erweit
 
 ## Der gemeinsame Posteingang
 
-Ganz oben im Ordnerbaum steht **Gemeinsam** mit dem **Posteingang** aller Konten. Jede Zeile trägt links den Farbstreifen ihres Kontos. Aktionen wirken immer im richtigen Konto: Ein Klick auf **Spam** verschiebt jede Mail in den Spam-Ordner **ihres eigenen** Kontos.
+Sobald du zwei oder mehr Konten hast, steht ganz oben im Ordnerbaum **Gemeinsam** mit dem **Posteingang** aller Konten. Mit nur einem Konto fehlt der Abschnitt; Franko startet dann im Posteingang des Kontos. Jede Zeile trägt links den Farbstreifen ihres Kontos. Aktionen wirken immer im richtigen Konto: Ein Klick auf **Spam** verschiebt jede Mail in den Spam-Ordner **ihres eigenen** Kontos.
 
-Welche Rollen außer dem Posteingang unter **Gemeinsam** erscheinen, wählst du auf der Seite **Sonderordner** (bei einem beliebigen Konto) im Abschnitt **Gemeinsame Ansicht**. Anfangs sind es **Gesendet** und **Entwürfe**. Eine gemeinsame Rolle zeigt alle Ordner dieser Rolle aus allen Konten zusammen, nach Datum sortiert.
+Welche Ordner unter **Gemeinsam** erscheinen, wählst du auf der Seite **Sonderordner** (bei einem beliebigen Konto) im Abschnitt **Gemeinsame Ansicht**. Anfangs sind es **Posteingang**, **Gesendet** und **Entwürfe**. Auch den gemeinsamen Posteingang kannst du dort abschalten; Franko zeigt dann beim Start den Posteingang deines ersten Kontos. Wählst du gar nichts, verschwindet der Abschnitt **Gemeinsam**. Eine gemeinsame Rolle zeigt alle Ordner dieser Rolle aus allen Konten zusammen, nach Datum sortiert.
 
 ## Ordner verwalten
 

@@ -60,9 +60,9 @@ Your server has to be able to set special folders after the fact (the METADATA e
 
 ## The unified inbox
 
-At the very top of the folder tree is **Unified** with the **Inbox** of all accounts. Each row has its account's color stripe on the left. Actions always take effect in the right account: a click on **Spam** moves each email to the Spam folder of **its own** account.
+As soon as you have two or more accounts, the very top of the folder tree shows **Unified** with the **Inbox** of all accounts. With just one account the section is not there; Franko then starts in that account's inbox. Each row has its account's color stripe on the left. Actions always take effect in the right account: a click on **Spam** moves each email to the Spam folder of **its own** account.
 
-You choose which roles besides the inbox appear under **Unified** on the **Special folders** page (of any account) in the **Unified view** section. Initially these are **Sent** and **Drafts**. A unified role shows all folders of that role from all accounts together, sorted by date.
+You choose which folders appear under **Unified** on the **Special folders** page (of any account) in the **Unified view** section. Initially these are **Inbox**, **Sent** and **Drafts**. You can switch off the unified inbox there too; Franko then starts in the inbox of your first account. If you select nothing, the **Unified** section disappears. A unified role shows all folders of that role from all accounts together, sorted by date.
 
 ## Managing folders
 

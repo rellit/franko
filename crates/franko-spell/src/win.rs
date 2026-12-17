@@ -3,13 +3,15 @@
 #![allow(unsafe_code)]
 
 use std::collections::BTreeMap;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
 
 use windows::Win32::Globalization::{
     ISpellChecker, ISpellCheckerFactory, ISpellingError, SpellCheckerFactory,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    IEnumString,
+    CoUninitialize, IEnumString,
 };
 use windows::core::{HRESULT, HSTRING, PWSTR};
 
@@ -18,24 +20,19 @@ use crate::SpellChecker;
 /// `S_OK`: Es gibt (noch) ein Element.
 const S_OK: HRESULT = HRESULT(0);
 
-/// Die Prüfung von Windows mit einem Prüfer je Sprache.
-pub struct WindowsChecker {
-    factory: ISpellCheckerFactory,
-    checkers: BTreeMap<String, ISpellChecker>,
-    languages: Vec<String>,
+/// Auftrag an den COM-Thread.
+enum Job {
+    Check(String, String, mpsc::Sender<bool>),
+    Suggest(String, String, mpsc::Sender<Vec<String>>),
 }
 
-// SAFETY: Die Zeiger entstehen im Multithread-Apartment und werden nur in Threads benutzt, die
-// `com()` vorher dort angemeldet hat (sonst bricht der Aufruf ab). Innerhalb dieses Apartments
-// darf jeder Thread einen COM-Zeiger benutzen; ist die Klasse an ein anderes Apartment gebunden,
-// liefert COM einen Proxy. Franko greift nur über einen Mutex zu – nie zwei Threads gleichzeitig.
-unsafe impl Send for WindowsChecker {}
-
-/// Meldet den aktuellen Thread im Multithread-Apartment an. `false`, wenn er schon in einem
-/// Single-Thread-Apartment steckt – dann dürfen die Zeiger hier nicht benutzt werden.
-fn com() -> bool {
-    // SAFETY: Mehrfache Aufrufe je Thread sind erlaubt; `S_FALSE` heißt „schon angemeldet“.
-    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok()
+/// Die Prüfung von Windows. Alle COM-Zeiger leben in einem eigenen Thread, der sie anlegt,
+/// benutzt und vor seinem Ende selbst freigibt: Ein `Release` aus einem fremden Thread nach dem
+/// Ende des Apartments (etwa beim Beenden eines Tokio-Laufzeitsystems) stürzte sonst ab.
+pub struct WindowsChecker {
+    jobs: Option<mpsc::Sender<Job>>,
+    thread: Option<JoinHandle<()>>,
+    languages: Vec<String>,
 }
 
 /// Liest eine `IEnumString` aus und gibt jeden String frei.
@@ -61,12 +58,15 @@ fn strings(list: &IEnumString) -> Vec<String> {
     out
 }
 
-impl WindowsChecker {
-    /// `None`, wenn die API fehlt (vor Windows 8) oder nicht startet.
-    pub fn open() -> Option<Self> {
-        if !com() {
-            return None;
-        }
+/// Fabrik und Prüfer je Sprache; existiert nur im COM-Thread.
+struct Com {
+    factory: ISpellCheckerFactory,
+    checkers: BTreeMap<String, ISpellChecker>,
+    languages: Vec<String>,
+}
+
+impl Com {
+    fn open() -> Option<Self> {
         // SAFETY: COM ist für diesen Thread angemeldet; die Klasse ist Teil von Windows.
         let factory: ISpellCheckerFactory =
             unsafe { CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) }.ok()?;
@@ -88,21 +88,12 @@ impl WindowsChecker {
         if !self.languages.iter().any(|l| l == lang) {
             return None;
         }
-        if !com() {
-            return None;
-        }
         if !self.checkers.contains_key(lang) {
             // SAFETY: gültige Fabrik, Sprache aus ihrer eigenen Liste.
             let checker = unsafe { self.factory.CreateSpellChecker(&HSTRING::from(lang)) }.ok()?;
             self.checkers.insert(lang.to_owned(), checker);
         }
         self.checkers.get(lang)
-    }
-}
-
-impl SpellChecker for WindowsChecker {
-    fn languages(&self) -> Vec<String> {
-        self.languages.clone()
     }
 
     fn check_word(&mut self, lang: &str, word: &str) -> bool {
@@ -127,6 +118,87 @@ impl SpellChecker for WindowsChecker {
         unsafe { checker.Suggest(&HSTRING::from(word)) }
             .ok()
             .map(|list| strings(&list))
+            .unwrap_or_default()
+    }
+}
+
+/// Der COM-Thread: anmelden, Prüfer anlegen, Aufträge abarbeiten, bis der Besitzer geht; dann
+/// alle Zeiger freigeben und abmelden – alles in diesem einen Thread.
+fn serve(ready: mpsc::Sender<Option<Vec<String>>>, jobs: mpsc::Receiver<Job>) {
+    // SAFETY: Erste COM-Anmeldung dieses (eigenen, frischen) Threads.
+    if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
+        let _ = ready.send(None);
+        return;
+    }
+    if let Some(mut com) = Com::open() {
+        let _ = ready.send(Some(com.languages.clone()));
+        for job in jobs {
+            match job {
+                Job::Check(lang, word, back) => {
+                    let _ = back.send(com.check_word(&lang, &word));
+                }
+                Job::Suggest(lang, word, back) => {
+                    let _ = back.send(com.suggest(&lang, &word));
+                }
+            }
+        }
+        drop(com);
+    } else {
+        let _ = ready.send(None);
+    }
+    // SAFETY: Gegenstück zur erfolgreichen Anmeldung oben; kein COM-Zeiger lebt mehr.
+    unsafe { CoUninitialize() };
+}
+
+impl WindowsChecker {
+    /// `None`, wenn die API fehlt (vor Windows 8) oder nicht startet.
+    pub fn open() -> Option<Self> {
+        let (ready_tx, ready) = mpsc::channel();
+        let (jobs, jobs_rx) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("franko-spell-com".into())
+            .spawn(move || serve(ready_tx, jobs_rx))
+            .ok()?;
+        let Ok(Some(languages)) = ready.recv() else {
+            let _ = thread.join();
+            return None;
+        };
+        Some(Self {
+            jobs: Some(jobs),
+            thread: Some(thread),
+            languages,
+        })
+    }
+
+    fn ask<T>(&self, job: impl FnOnce(mpsc::Sender<T>) -> Job) -> Option<T> {
+        let (back, answer) = mpsc::channel();
+        self.jobs.as_ref()?.send(job(back)).ok()?;
+        answer.recv().ok()
+    }
+}
+
+impl Drop for WindowsChecker {
+    fn drop(&mut self) {
+        // Ende der Aufträge: Der Thread gibt seine Zeiger frei und meldet sich ab.
+        self.jobs = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl SpellChecker for WindowsChecker {
+    fn languages(&self) -> Vec<String> {
+        self.languages.clone()
+    }
+
+    fn check_word(&mut self, lang: &str, word: &str) -> bool {
+        self.ask(|back| Job::Check(lang.to_owned(), word.to_owned(), back))
+            .unwrap_or(true)
+    }
+
+    fn suggest(&mut self, lang: &str, word: &str) -> Vec<String> {
+        self.ask(|back| Job::Suggest(lang.to_owned(), word.to_owned(), back))
             .unwrap_or_default()
     }
 }

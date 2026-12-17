@@ -393,12 +393,17 @@ pub fn view<'a>(
     let mut shared = column![
         ui.text(tr(SHARED), scale.label, p.text_tertiary),
         ui.text(
-            tr("Unter „Gemeinsam“ in der Ordnerleiste stehen der Posteingang aller Konten und diese Rollen:"),
+            tr("Ab zwei Konten stehen unter „Gemeinsam“ in der Ordnerleiste diese Ordner aller Konten zusammen:"),
             scale.meta,
             p.text_secondary,
         ),
     ]
     .spacing(ui.gap(2));
+    shared = shared.push(check(
+        role_title(Role::Inbox),
+        settings.shared.inbox,
+        Some(Message::Roles(RoleMsg::SharedInbox(!settings.shared.inbox))),
+    ));
     for role in SpecialRole::ALL {
         let on = settings.shared.roles.contains(&role);
         shared = shared.push(check(

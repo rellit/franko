@@ -42,6 +42,7 @@ Deleting in the **Trash** deletes permanently (after confirmation).
 - **Dragging emails onto a folder** moves them. Hold down **Ctrl** (macOS: **Alt**) to copy instead.
 - **Dragging emails onto a role** (e.g. Archive) puts them in that role's default destination.
 - **Dragging emails onto a folder of another account** copies them there and deletes them in the original account—after asking you first.
+- **Dragging emails onto the name of a collapsed account** puts them in that account's inbox.
 - **Dragging folders in the tree** moves them under a new parent.
 - **Files** from your file manager can be dragged into the compose window to attach them.
 

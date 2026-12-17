@@ -99,6 +99,23 @@ fn server_seen(server: &MockServer, uid: u32) -> bool {
         .any(|f| f == "\\Seen")
 }
 
+/// Gelesen erreicht den Server auch, wenn die Ordnerliste der Oberfläche noch keine UIDVALIDITY
+/// kennt (Stand vor dem ersten Abgleich; auf langsamen Rechnern kam „M“ sonst nie am Server an).
+#[test]
+fn seen_reaches_the_server_with_a_stale_folder_list() {
+    let (mut h, server, uids) = setup();
+    for folders in h.app.folders.values_mut() {
+        for f in folders.iter_mut() {
+            f.state.uidvalidity = None;
+        }
+    }
+    let quotes = id_of(&h.app, uids.quotes);
+    h.send(Message::SelectMessage(quotes));
+    h.until("Vorschau", |app| ready(app, Pane::Preview));
+    assert!(h.app.list.rows[&quotes].seen);
+    h.eventually("\\Seen am Server", |_| server_seen(&server, uids.quotes));
+}
+
 #[test]
 fn list_preview_and_seen_sync() {
     let (mut h, server, uids) = setup();
@@ -381,7 +398,8 @@ fn keyboard_sort_and_filters() {
     h.send(key(Named::Tab));
     assert_eq!(h.app.focus, franko_app::app::Area::Folders);
     h.send(key(Named::ArrowDown));
-    assert_eq!(h.app.list_title(), "Gesendet");
+    // Ein Konto: nach seinem Posteingang folgt der nächste Ordner des Kontos.
+    assert_eq!(h.app.list_title(), "Entwürfe");
     h.send(key(Named::ArrowUp));
     h.until("Posteingang wieder geladen", |app| {
         app.list.loaded && app.list.ids.len() == 5
