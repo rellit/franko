@@ -1,0 +1,138 @@
+//! Desktop-Integration (M14): Symbol im Infobereich mit Zahl ungelesener Mails und
+//! Benachrichtigungen über neue Mails.
+//!
+//! - Linux: eigener StatusNotifierItem und `org.freedesktop.Notifications`, beides über D-Bus
+//!   (zbus, ADR 0018) – ohne GTK.
+//! - Windows und macOS: `tray-icon` und `notify-rust`.
+//!
+//! Was der Nutzer dort anklickt, kommt als [`DesktopEvent`] über [`events`] in die App.
+
+pub mod icon;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
+
+#[cfg(any(windows, target_os = "macos"))]
+mod native;
+#[cfg(any(windows, target_os = "macos"))]
+use native as platform;
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+mod platform {
+    //! Andere Systeme: weder Infobereich noch Benachrichtigungen.
+    use super::{Labels, icon::Rgba};
+
+    pub struct Tray;
+
+    impl Tray {
+        pub fn start(_labels: Labels, _icon: Rgba, _tooltip: String) -> Option<Self> {
+            None
+        }
+
+        pub fn update(&self, _icon: Rgba, _tooltip: String, _unread: u32) {}
+    }
+
+    pub fn notify(_title: String, _body: String, _open: Option<i64>, _open_label: String) {}
+}
+
+use std::sync::{Mutex, OnceLock};
+
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+/// Was im Infobereich oder in einer Benachrichtigung angeklickt wurde.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesktopEvent {
+    /// Hauptfenster zeigen (und nach vorn holen).
+    Show,
+    /// Hauptfenster zeigen oder, wenn es vorn ist, verstecken (Klick auf das Symbol).
+    Toggle,
+    /// Franko beenden.
+    Quit,
+    /// Mail öffnen (Zeilen-ID im Cache).
+    Open(i64),
+    /// Der Infobereich ist da bzw. fehlt (Linux: kein StatusNotifierWatcher).
+    TrayAvailable(bool),
+}
+
+type Channel = (
+    UnboundedSender<DesktopEvent>,
+    Mutex<Option<UnboundedReceiver<DesktopEvent>>>,
+);
+
+fn channel() -> &'static Channel {
+    static CHANNEL: OnceLock<Channel> = OnceLock::new();
+    CHANNEL.get_or_init(|| {
+        let (tx, rx) = unbounded_channel();
+        (tx, Mutex::new(Some(rx)))
+    })
+}
+
+/// Meldet ein Ereignis an die App (aus beliebigen Threads).
+pub(crate) fn send(event: DesktopEvent) {
+    let _ = channel().0.send(event);
+}
+
+/// Strom der Ereignisse für `Subscription::run`. Es gibt nur einen Empfänger; ein zweiter
+/// Strom bleibt still.
+pub fn events() -> impl iced::futures::Stream<Item = DesktopEvent> {
+    iced::stream::channel(
+        16,
+        async |mut out: iced::futures::channel::mpsc::Sender<DesktopEvent>| {
+            use iced::futures::SinkExt as _;
+            let rx = channel().1.lock().ok().and_then(|mut r| r.take());
+            let Some(mut rx) = rx else {
+                std::future::pending::<()>().await;
+                return;
+            };
+            while let Some(event) = rx.recv().await {
+                if out.send(event).await.is_err() {
+                    break;
+                }
+            }
+        },
+    )
+}
+
+/// Beschriftungen des Menüs im Infobereich (übersetzt).
+#[derive(Debug, Clone)]
+pub struct Labels {
+    pub title: String,
+    pub open: String,
+    pub quit: String,
+}
+
+/// Symbol im Infobereich. `None`, wenn das System keinen hat.
+pub struct Tray {
+    inner: platform::Tray,
+    shown: Option<(u32, String)>,
+}
+
+impl Tray {
+    /// Legt das Symbol an. Unter macOS und Windows auf dem Haupt-Thread aufrufen, wenn die
+    /// Ereignisschleife läuft (also aus `update`).
+    pub fn start(labels: Labels, icon: icon::Rgba, tooltip: String) -> Option<Self> {
+        platform::Tray::start(labels, icon, tooltip).map(|inner| Self { inner, shown: None })
+    }
+
+    /// Zahl ungelesener Mails zeigen; zeichnet nur neu, wenn sich etwas ändert.
+    pub fn show_unread(&mut self, unread: u32, tooltip: String, colors: icon::IconColors) {
+        if self.shown.as_ref() == Some(&(unread, tooltip.clone())) {
+            return;
+        }
+        let Some(img) = icon::render(ICON_SIZE, colors, unread) else {
+            return;
+        };
+        self.inner.update(img, tooltip.clone(), unread);
+        self.shown = Some((unread, tooltip));
+    }
+}
+
+/// Kantenlänge des gezeichneten Symbols; das System skaliert.
+pub const ICON_SIZE: u32 = 64;
+
+/// Benachrichtigung zeigen. `open`: Klick öffnet diese Mail (wo das System Klicks meldet).
+pub fn notify(title: String, body: String, open: Option<i64>, open_label: String) {
+    platform::notify(title, body, open, open_label);
+}

@@ -63,11 +63,22 @@ pub enum Icon {
     UserPlus,
     BookUser,
     Upload,
+    CircleHelp,
+    Info,
+    Globe,
+    Bug,
+    Bell,
+    Keyboard,
+    SlidersHorizontal,
+    HardDrive,
+    ShieldX,
+    LockOpen,
+    Key,
 }
 
 impl Icon {
     /// Alle Icons, z. B. für Tests und die spätere Icon-Auswahl der Verschiebe-Knöpfe.
-    pub const ALL: [Icon; 54] = [
+    pub const ALL: [Icon; 65] = [
         Icon::Archive,
         Icon::ArrowUpDown,
         Icon::Check,
@@ -122,6 +133,17 @@ impl Icon {
         Icon::UserPlus,
         Icon::BookUser,
         Icon::Upload,
+        Icon::CircleHelp,
+        Icon::Info,
+        Icon::Globe,
+        Icon::Bug,
+        Icon::Bell,
+        Icon::Keyboard,
+        Icon::SlidersHorizontal,
+        Icon::HardDrive,
+        Icon::ShieldX,
+        Icon::LockOpen,
+        Icon::Key,
     ];
 
     /// SVG-Quelltext.
@@ -181,6 +203,17 @@ impl Icon {
             Icon::UserPlus => include_bytes!("../assets/icons/user-plus.svg"),
             Icon::BookUser => include_bytes!("../assets/icons/book-user.svg"),
             Icon::Upload => include_bytes!("../assets/icons/upload.svg"),
+            Icon::CircleHelp => include_bytes!("../assets/icons/circle-help.svg"),
+            Icon::Info => include_bytes!("../assets/icons/info.svg"),
+            Icon::Globe => include_bytes!("../assets/icons/globe.svg"),
+            Icon::Bug => include_bytes!("../assets/icons/bug.svg"),
+            Icon::Bell => include_bytes!("../assets/icons/bell.svg"),
+            Icon::Keyboard => include_bytes!("../assets/icons/keyboard.svg"),
+            Icon::SlidersHorizontal => include_bytes!("../assets/icons/sliders-horizontal.svg"),
+            Icon::HardDrive => include_bytes!("../assets/icons/hard-drive.svg"),
+            Icon::ShieldX => include_bytes!("../assets/icons/shield-x.svg"),
+            Icon::LockOpen => include_bytes!("../assets/icons/lock-open.svg"),
+            Icon::Key => include_bytes!("../assets/icons/key.svg"),
         }
     }
 
@@ -242,6 +275,17 @@ impl Icon {
             Icon::UserPlus => "user-plus",
             Icon::BookUser => "book-user",
             Icon::Upload => "upload",
+            Icon::CircleHelp => "circle-help",
+            Icon::Info => "info",
+            Icon::Globe => "globe",
+            Icon::Bug => "bug",
+            Icon::Bell => "bell",
+            Icon::Keyboard => "keyboard",
+            Icon::SlidersHorizontal => "sliders-horizontal",
+            Icon::HardDrive => "hard-drive",
+            Icon::ShieldX => "shield-x",
+            Icon::LockOpen => "lock-open",
+            Icon::Key => "key",
         }
     }
 

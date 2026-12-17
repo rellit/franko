@@ -51,6 +51,8 @@ pub struct Context<'a> {
     pub spell_languages: &'a [String],
     /// Benutzerwörterbuch (Seite „Schreiben“).
     pub spell: Option<&'a crate::app::spell::Spell>,
+    /// Seiten „Allgemein“, „Tastenkürzel“, „Erweitert“ (M14).
+    pub system: super::system_pages::Context<'a>,
     /// Zuletzt entfernte Identität (Rückgängig auf der Kontoseite).
     pub identity_removed: Option<&'a (
         franko_core::account::AccountId,

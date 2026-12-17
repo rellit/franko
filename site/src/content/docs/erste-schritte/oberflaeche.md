@@ -60,3 +60,7 @@ Ein **Doppelklick** oder **Enter** öffnet die ausgewählte Mail in einem eigene
 ## Tastatur
 
 Mit **Tab** wechselst du zwischen Ordnerleiste, Liste und Vorschau. In Liste und Baum bewegst du dich mit den Pfeiltasten. In Fenstern mit Eingabefeldern – **Einstellungen**, **Konto hinzufügen**, Verfassen – springt **Tab** zum nächsten Feld und **Shift+Tab** zum vorigen; nach dem letzten Feld geht es wieder beim ersten los. Alle Kürzel stehen unter [Tastenkürzel](../../referenz/tastenkuerzel/).
+
+## Hilfe und „Über Franko“
+
+**F1** öffnet die Hilfe zu dem Fenster, in dem du gerade bist – in den Einstellungen zur aktuellen Seite. Im Menü **…** der Aktionsleiste stehen außerdem **Hilfe**, **Tastenkürzel** und **Über Franko**. **Über Franko** zeigt Version, Commit, Build-Datum, Plattform und Grafik; **Diagnose kopieren** legt diese Angaben für einen Fehlerbericht in die Zwischenablage. Siehe auch [Lizenzen](../../ueber/lizenzen/).

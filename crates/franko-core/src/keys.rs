@@ -77,6 +77,28 @@ impl Command {
         i.checked_sub(first)
     }
 
+    /// Name wie in der Anwenderhilfe (deutsch; Verschiebe-Knöpfe mit Platzhalter `{n}`).
+    pub fn label(self) -> &'static str {
+        match self {
+            Command::NewMail => "Neue Mail",
+            Command::Reply => "Antworten",
+            Command::ReplyAll => "Allen antworten",
+            Command::Forward => "Weiterleiten",
+            Command::Archive => "Archivieren",
+            Command::Spam => "Spam",
+            Command::NotSpam => "Kein Spam",
+            Command::Delete => "Löschen (in den Papierkorb)",
+            Command::DeleteForever => "Endgültig löschen",
+            Command::ToggleSeen => "Gelesen / ungelesen",
+            Command::ToggleFlag => "Markieren / Markierung entfernen",
+            Command::Undo => "Rückgängig",
+            Command::Search => "Suchen",
+            Command::SelectAll => "Alle auswählen",
+            Command::ToggleFolderPane => "Ordnerleiste aus- und einblenden",
+            _ => "Verschiebe-Knopf {n}",
+        }
+    }
+
     /// Standard-Kürzel laut Konzept.
     pub fn default_shortcut(self) -> Shortcut {
         let s = |text: &str| Shortcut::parse(text).unwrap_or_default();
@@ -263,6 +285,22 @@ impl Keymap {
             .map(|(_, c)| *c)
     }
 
+    /// Befehle, die dasselbe Kürzel wie `command` zugewiesen haben (Abweichung oder Standard).
+    /// Bei Doppelbelegung gewinnt die Abweichung, sonst der erste Befehl.
+    pub fn sharing(overrides: &KeyOverrides, command: Command) -> Vec<Command> {
+        let assigned = |c: Command| match overrides.get(&c) {
+            Some(text) => Shortcut::parse(text),
+            None => Some(c.default_shortcut()),
+        };
+        let Some(mine) = assigned(command) else {
+            return Vec::new();
+        };
+        Command::ALL
+            .into_iter()
+            .filter(|c| *c != command && assigned(*c).as_ref() == Some(&mine))
+            .collect()
+    }
+
     /// Kürzel eines Befehls (für Tooltips).
     pub fn shortcut(&self, command: Command) -> Option<&Shortcut> {
         self.bindings
@@ -367,5 +405,30 @@ mod tests {
         assert_eq!(map.shortcut(Command::ToggleSeen), None);
         // Leer = kein Kürzel.
         assert_eq!(map.lookup(&Shortcut::parse("J").unwrap()), None);
+    }
+
+    #[test]
+    fn shared_shortcuts_are_found() {
+        let mut o = KeyOverrides::new();
+        assert!(Keymap::sharing(&o, Command::Archive).is_empty());
+        o.insert(Command::ToggleFlag, "M".into());
+        assert_eq!(
+            Keymap::sharing(&o, Command::ToggleSeen),
+            [Command::ToggleFlag]
+        );
+        assert_eq!(
+            Keymap::sharing(&o, Command::ToggleFlag),
+            [Command::ToggleSeen]
+        );
+        o.insert(Command::Spam, String::new());
+        assert!(Keymap::sharing(&o, Command::Spam).is_empty(), "kein Kürzel");
+    }
+
+    #[test]
+    fn every_command_has_a_label() {
+        for c in Command::ALL {
+            assert!(!c.label().is_empty());
+        }
+        assert_eq!(Command::Move4.label(), "Verschiebe-Knopf {n}");
     }
 }

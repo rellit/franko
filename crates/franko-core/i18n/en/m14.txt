@@ -53,3 +53,225 @@ Ordnerleiste einblenden
 
 Ordnerleiste ausblenden
 = Hide folder pane
+
+# M14: Einstellungen Allgemein, Tastenkürzel, Erweitert, Konto, Prüfungen vor dem Senden.
+
+Allgemein
+= General
+
+Erweitert
+= Advanced
+
+Tastenkürzel
+= Keyboard shortcuts
+
+INFOBEREICH
+= NOTIFICATION AREA
+
+Beim Schließen in den Infobereich minimieren
+= Minimize to the notification area on close
+
+Franko läuft dann weiter, meldet neue Mails und zeigt die Zahl der ungelesenen im Symbol.
+= Franko keeps running, notifies you of new mail and shows the unread count in its icon.
+
+BENACHRICHTIGUNGEN
+= NOTIFICATIONS
+
+Bei neuen Mails im Posteingang benachrichtigen
+= Notify me of new mail in the Inbox
+
+SYNCHRONISATION
+= SYNCHRONIZATION
+
+Inhalte vorab laden
+= Download content in advance
+
+{n} Tage
+= {n} days
+
+Abfrageintervall
+= Polling interval
+
+{n} Min.
+= {n} min
+
+Verbindungen
+= Connections
+
+Kopfzeilen lädt Franko immer für alle Mails, Mails über 1 MB erst beim Öffnen. Mit einer Verbindung entfällt Push; dann fragt Franko auch den Posteingang im Intervall ab.
+= Franko always downloads the headers of all mail, and mail over 1 MB only when opened. With a single connection there is no push; Franko then polls the Inbox at the interval too.
+
+Wie unter „Lesen“ eingestellt
+= As set under “Reading”
+
+PRÜFUNGEN VOR DEM SENDEN
+= CHECKS BEFORE SENDING
+
+Auf leeren Betreff hinweisen
+= Warn if the subject is empty
+
+Auf vergessenen Anhang hinweisen
+= Warn about a missing attachment
+
+Zu große Mails meldet Franko immer, wenn der Server eine Grenze nennt.
+= Franko always warns about mail that is too large if the server states a limit.
+
+„Strg“ steht auf dem Mac für Cmd. Bei doppelt belegten Kürzeln gilt das geänderte.
+= On the Mac, “Ctrl” stands for Cmd. If a shortcut is assigned twice, the changed one wins.
+
+Ändern
+= Change
+
+Kein Kürzel
+= No shortcut
+
+Zurücksetzen
+= Reset
+
+Alle zurücksetzen
+= Reset all
+
+Tasten drücken … (Esc bricht ab)
+= Press keys … (Esc cancels)
+
+Neue Mail
+= New mail
+
+Löschen (in den Papierkorb)
+= Delete (to Trash)
+
+Gelesen / ungelesen
+= Read / unread
+
+Markieren / Markierung entfernen
+= Flag / unflag
+
+Alle auswählen
+= Select all
+
+Ordnerleiste aus- und einblenden
+= Show and hide the folder pane
+
+Verschiebe-Knopf {n}
+= Move button {n}
+
+CACHE
+= CACHE
+
+Cache leeren
+= Clear cache
+
+Löscht die lokale Kopie der Mails. Franko lädt sie vom Server neu; Postausgang, Entwürfe und noch nicht übertragene Änderungen bleiben erhalten.
+= Deletes the local copy of your mail. Franko downloads it again from the server; the Outbox, drafts and changes not yet sent to the server are kept.
+
+PROTOKOLL
+= LOG
+
+Normal
+= Normal
+
+Ausführlich
+= Detailed
+
+Das Protokoll enthält keine Passwörter und keine Mailinhalte, Adressen nur gekürzt.
+= The log contains no passwords and no email content, and addresses only shortened.
+
+SPEICHERORTE
+= STORAGE LOCATIONS
+
+# M14: Hilfe-Menü und „Über Franko“.
+
+Hilfe
+= Help
+
+Über Franko
+= About Franko
+
+Diagnose kopieren
+= Copy diagnostics
+
+Kopiert
+= Copied
+
+Info
+= Info
+
+Lizenzen
+= Licenses
+
+Komponenten durchsuchen
+= Search components
+
+Alle
+= All
+
+Version {version}
+= Version {version}
+
+Lizenz: {license}
+= License: {license}
+
+Grafik wird ermittelt …
+= Detecting graphics …
+
+Website
+= Website
+
+Quellcode
+= Source code
+
+Fehler melden
+= Report a bug
+
+Franko ist ein schlanker, vollständiger IMAP-Mailclient für Windows, Linux und macOS.
+= Franko is a lean, complete IMAP mail client for Windows, Linux and macOS.
+
+Franko steht unter der MIT-Lizenz und nutzt nur Komponenten mit permissiven Lizenzen.
+= Franko is licensed under the MIT License and only uses components with permissive licenses.
+
+{count} Komponenten. Franko steht unter der MIT-Lizenz und nutzt nur Komponenten mit permissiven Lizenzen.
+= {count} components. Franko is licensed under the MIT License and only uses components with permissive licenses.
+
+Komponente wählen, um ihre Lizenz zu lesen.
+= Select a component to read its license.
+
+Schrift
+= font
+
+Icons
+= icons
+
+# M14: Infobereich und Benachrichtigungen.
+
+Franko öffnen
+= Open Franko
+
+Beenden
+= Quit
+
+Öffnen
+= Open
+
+Keine ungelesenen Mails
+= No unread mail
+
+1 ungelesene Mail
+= 1 unread message
+
+{count} ungelesene Mails
+= {count} unread messages
+
+{count} neue Mails
+= {count} new messages
+
+Cache geleert – Franko lädt die Mails neu.
+= Cache cleared – Franko is downloading your mail again.
+
+Auf diesem System gibt es keinen Infobereich – Schließen beendet Franko.
+= This system has no notification area – closing quits Franko.
+
+Doppelt belegt mit: {commands}
+= Also assigned to: {commands}
+
+Wird geleert …
+= Clearing …

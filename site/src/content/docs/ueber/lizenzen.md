@@ -16,6 +16,7 @@ Franko baut auf vielen Open-Source-Bibliotheken auf. Damit Franko selbst frei un
 | Lizenz | Verwendung |
 | --- | --- |
 | MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, 0BSD, Unicode-3.0 und vergleichbare | Programmbibliotheken |
+| Mozilla Public License 2.0 (nur nach Freigabe, Dateiebene) | Stylo, der CSS-Teil der HTML-Darstellung |
 | SIL Open Font License 1.1 | Schrift Inter |
 | ISC | Icons von Lucide |
 
@@ -27,4 +28,4 @@ Bei jedem Build prüft ein Werkzeug automatisch alle Komponenten und bricht ab, 
 
 Öffne **Über Franko** und wechsle zum Reiter **Lizenzen**. Dort stehen alle enthaltenen Komponenten mit Version und Lizenz, oben eine Zusammenfassung je Lizenz. Du kannst die Liste durchsuchen und nach Lizenz filtern; ein Klick zeigt den vollständigen Lizenztext.
 
-![Über-Franko-Dialog mit Lizenzliste](../../../assets/screens/franko-about.png)
+![Über-Franko-Dialog mit Lizenzliste](../../../assets/screens/franko-about-hell.png)

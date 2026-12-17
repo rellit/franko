@@ -9,7 +9,7 @@ Die Einstellungen öffnest du mit **Strg+,** (macOS: **Cmd+,**). Änderungen gel
 
 ## Allgemein
 
-- **Beim Schließen in den Infobereich minimieren** – Franko läuft weiter und meldet neue Mails.
+- **Beim Schließen in den Infobereich minimieren** – Franko läuft weiter, meldet neue Mails und zeigt die Zahl der ungelesenen Mails im gemeinsamen Posteingang auf seinem Symbol. Ein Klick auf das Symbol holt das Fenster zurück, das Menü des Symbols hat **Franko öffnen** und **Beenden**. Gibt es auf deinem System keinen Infobereich (manche Linux-Desktops), steht das unter der Einstellung, und Schließen beendet Franko wie gewohnt.
 - **Nach Updates suchen** – Hinweis beim Start, wenn eine neue Version erschienen ist.
 
 ## Darstellung
@@ -45,7 +45,7 @@ Pro Konto:
   - **Verbindungen:** wie viele Verbindungen Franko gleichzeitig zum Server öffnen darf (Standard: 2 – eine hält Push für neue Mails offen, eine gleicht ab). Bei 1 entfällt Push, Franko fragt dann auch den Posteingang im Abfrageintervall ab.
 - **Externe Inhalte:** überschreibt die globale Einstellung für dieses Konto.
 - **Kopie in Gesendet ablegen:** abschalten, wenn der Server selbst eine Kopie ablegt.
-- **Benachrichtigungen** für neue Mails in diesem Konto.
+- **Benachrichtigungen:** **Bei neuen Mails im Posteingang benachrichtigen** (an). Franko meldet neue ungelesene Mails mit Absender und Betreff; ein Klick auf die Meldung öffnet die Mail. Kommen mehr als drei auf einmal, gibt es eine Sammelmeldung. Beim Start meldet Franko nichts, was schon vorher da war.
 - **Konto entfernen.**
 
 ## Sonderordner
@@ -68,7 +68,7 @@ Eigene Verschiebe-Knöpfe anlegen, sortieren, ausblenden. Siehe [Verschiebe-Knö
 
 - **Senden verzögern:** aus, 5, 10, 20 oder 30 Sekunden.
 - **Benutzerwörterbuch** der Rechtschreibprüfung.
-- Prüfungen vor dem Senden (leerer Betreff, vergessener Anhang) ein- oder ausschalten.
+- **Prüfungen vor dem Senden:** **Auf leeren Betreff hinweisen** und **Auf vergessenen Anhang hinweisen** ein- oder ausschalten. Auf zu große Mails weist Franko immer hin, wenn der Server eine Grenze nennt.
 
 ## Signaturen
 
@@ -80,10 +80,10 @@ Eigene und fremde OpenPGP-Schlüssel und S/MIME-Zertifikate. Siehe [Schlüssel v
 
 ## Tastenkürzel
 
-Alle Kürzel ändern oder zurücksetzen. Siehe [Tastenkürzel](../tastenkuerzel/).
+Die Liste aller Befehle mit ihrem Kürzel. **Ändern** und dann die neuen Tasten drücken (**Esc** bricht ab), **Kein Kürzel** nimmt das Kürzel weg, **Zurücksetzen** stellt den Standard wieder her, **Alle zurücksetzen** alle. Ist ein Kürzel doppelt belegt, steht darunter **Doppelt belegt mit: …**; es gilt das geänderte. Siehe [Tastenkürzel](../tastenkuerzel/).
 
 ## Erweitert
 
-- **Cache leeren:** löscht den lokalen Speicher eines oder aller Konten. Franko baut ihn vom Server neu auf; auf dem Server geht nichts verloren. Vorher verschickt Franko den Postausgang und legt lokal gesicherte Entwürfe auf dem Server ab.
-- **Protokoll:** Ausführlichkeit einstellen und Protokollordner öffnen. Das Protokoll enthält keine Passwörter und keine Mailinhalte.
-- **Speicherorte** von Einstellungen, Cache und Protokoll.
+- **Cache leeren:** je Konto oder für **Alle Konten**. Löscht die lokale Kopie der Mails; Franko lädt sie vom Server neu, auf dem Server geht nichts verloren. Postausgang, lokal gesicherte Entwürfe und noch nicht übertragene Änderungen bleiben erhalten.
+- **Protokoll:** **Normal** oder **Ausführlich** (für die Fehlersuche). Das Protokoll enthält keine Passwörter und keine Mailinhalte, Adressen nur gekürzt.
+- **Speicherorte** von Einstellungen, Cache und Protokoll, jeweils mit **Öffnen**.

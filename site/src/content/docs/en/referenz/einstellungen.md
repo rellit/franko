@@ -9,9 +9,9 @@ You open **Settings** with **Ctrl+,** (macOS: **Cmd+,**). Changes take effect im
 
 ## General
 
-Page **Allgemein**:
+Page **General**:
 
-- **Minimize to the notification area on close** – Franko keeps running and notifies you of new mail.
+- **Minimize to the notification area on close** – Franko keeps running, notifies you of new mail and shows the number of unread messages in the unified Inbox on its icon. Clicking the icon brings the window back; the icon's menu has **Open Franko** and **Quit**. If your system has no notification area (some Linux desktops), a note says so below the setting, and closing quits Franko as usual.
 - **Check for updates** – a notice at startup when a new version has been released.
 
 ## Appearance
@@ -49,7 +49,7 @@ Page **Accounts**, for each account:
   - **Connections**: how many connections Franko may open to the server at the same time (default: 2 – one keeps push open for new mail, one syncs). With 1 there is no push; Franko then also checks the inbox at the polling interval.
 - **External content**: overrides the global setting for this account.
 - **Save copy in Sent**: turn this off if the server saves a copy itself.
-- **Notifications** for new mail in this account.
+- **Notifications:** **Notify me of new mail in the Inbox** (on). Franko reports new unread messages with sender and subject; clicking the notification opens the message. If more than three arrive at once, you get one summary. At startup, Franko does not report anything that was already there.
 - **Remove account**.
 
 ## Special folders
@@ -76,7 +76,7 @@ Page **Writing**:
 
 - **Delay sending**: off, 5, 10, 20 or 30 seconds.
 - **User dictionary** for the spell checker.
-- Turn the checks before sending (empty subject, forgotten attachment) on or off.
+- **Checks before sending:** turn **Warn if the subject is empty** and **Warn about a missing attachment** on or off. Franko always warns about mail that is too large if the server states a limit.
 
 ## Signatures
 
@@ -88,12 +88,12 @@ Page **Schlüssel & Zertifikate**: your own and other people's OpenPGP keys and 
 
 ## Keyboard shortcuts
 
-Page **Tastenkürzel**: change or reset any shortcut. See [Keyboard shortcuts](../tastenkuerzel/).
+Page **Keyboard shortcuts**: the list of all commands with their shortcut. Click **Change** and press the new keys (**Esc** cancels); **No shortcut** removes the shortcut, **Reset** restores the default, **Reset all** restores all of them. If a shortcut is assigned twice, **Also assigned to: …** appears below it; the changed one wins. See [Keyboard shortcuts](../tastenkuerzel/).
 
 ## Advanced
 
-Page **Erweitert**:
+Page **Advanced**:
 
-- **Clear cache**: deletes the local storage of one or all accounts. Franko rebuilds it from the server; nothing on the server is lost. Before that, Franko sends whatever is in the Outbox and stores locally saved drafts on the server.
-- **Log**: set the level of detail and open the log folder. The log contains no passwords and no email content.
-- **Storage locations** of settings, cache and log.
+- **Clear cache**: for one account or for all of them. Deletes the local copy of your mail; Franko downloads it again from the server, and nothing on the server is lost. The Outbox, locally saved drafts and changes not yet sent to the server are kept.
+- **Log**: **Normal** or **Detailed** (for troubleshooting). The log contains no passwords and no email content, and addresses only shortened.
+- **Storage locations** of settings, cache and log, each with **Open**.

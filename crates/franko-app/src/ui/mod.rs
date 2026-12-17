@@ -1,5 +1,6 @@
 //! Ansichten der Fenster.
 
+pub mod about_window;
 pub mod account_window;
 pub mod compose_highlight;
 pub mod compose_window;
@@ -21,6 +22,7 @@ pub mod scroll_grip;
 pub mod settings_window;
 pub mod signatures_page;
 pub mod style;
+pub mod system_pages;
 pub mod toolbar_page;
 pub mod virtual_list;
 pub mod window_bar;
