@@ -6,7 +6,7 @@
 	--sl-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 :root[data-theme='light'] {
-	--sl-color-accent-low: #e1f0f0;
+	--sl-color-accent-low: #d5eaeb;
 	--sl-color-accent: #0b6b74;
 	--sl-color-accent-high: #08474d;
 }

@@ -141,6 +141,10 @@ pub struct ListState {
     pub rows_pending: bool,
     /// Suche: Treffer, die nur die Server-Suche gefunden hat (gekennzeichnet).
     pub server: Arc<std::collections::HashSet<i64>>,
+    /// Mails, die eine Aktion gerade aus der Ansicht nimmt (Löschen, Archiv, Spam, Verschieben):
+    /// Sie verschwinden sofort, nicht erst, wenn der Cache die Aktion bestätigt hat, und bleiben
+    /// auch aus Ladevorgängen weg, die vorher losgingen (bis [`ListState::unhide`]).
+    pub hidden: std::collections::HashSet<i64>,
 }
 
 /// Ansicht der Liste vor einer Suche (M09): Esc stellt sie samt Auswahl und Scrollstand wieder
@@ -215,9 +219,68 @@ impl ListState {
         self.threads = page.threads.clone();
         self.count = page.count;
         self.server = page.server.clone();
+        self.drop_hidden();
         let threads = &self.threads;
         self.expanded.retain(|k| threads.entries.contains_key(k));
         self.flatten(row_height, member_height);
+    }
+
+    /// Nimmt Mails sofort aus der Ansicht, während eine Aktion sie verschiebt oder löscht.
+    pub fn hide(
+        &mut self,
+        mails: impl IntoIterator<Item = i64>,
+        row_height: f32,
+        member_height: f32,
+    ) {
+        self.hidden.extend(mails);
+        self.drop_hidden();
+        self.flatten(row_height, member_height);
+        self.prune_selection();
+        let max = (self.total_height(row_height) - self.height).max(0.0);
+        self.offset = self.offset.min(max);
+    }
+
+    /// Die Aktion ist geschrieben: Was ab jetzt geladen wird, gilt wieder (Rückgängig bringt
+    /// die Mails so zurück).
+    pub fn unhide(&mut self) {
+        self.hidden.clear();
+    }
+
+    /// Nimmt ausgeblendete Mails aus `order` und den Konversationen; Konversationen, deren Mails
+    /// alle ausgeblendet sind, verschwinden ganz.
+    fn drop_hidden(&mut self) {
+        if self.hidden.is_empty() {
+            return;
+        }
+        let hidden = &self.hidden;
+        let mut gone = 0;
+        let mut empty = std::collections::HashSet::new();
+        let threads = Arc::make_mut(&mut self.threads);
+        for (key, entry) in &mut threads.entries {
+            let before = entry.targets().count();
+            entry.members.retain(|id| !hidden.contains(id));
+            let after = entry.targets().count();
+            gone += before - after;
+            if after == 0 {
+                empty.insert(*key);
+            }
+        }
+        threads.entries.retain(|key, _| !empty.contains(key));
+        threads
+            .of
+            .retain(|id, key| !hidden.contains(id) && !empty.contains(key));
+        Arc::make_mut(&mut self.order).retain(|key| {
+            if is_thread(*key) {
+                !empty.contains(key)
+            } else if hidden.contains(key) {
+                gone += 1;
+                false
+            } else {
+                true
+            }
+        });
+        self.expanded.retain(|key| !empty.contains(key));
+        self.count = self.count.saturating_sub(gone);
     }
 
     /// Baut `ids` und `offsets` aus `order` und den aufgeklappten Konversationen.
@@ -865,6 +928,8 @@ pub struct HtmlState {
     pub pending: BTreeSet<u32>,
     /// Zuletzt sichtbare Kacheln.
     pub range: Option<(u32, u32)>,
+    /// Zuletzt gemeldete Breite der Anzeige.
+    pub width: Option<f32>,
     /// Externe Inhalte dürfen geladen werden (Regel oder „Einmal laden“).
     pub allowed: bool,
     /// Geladene externe Inhalte.
@@ -1221,6 +1286,88 @@ pub fn human_size_in(lang: Lang, bytes: usize) -> String {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    fn thread(key: i64, members: &[i64]) -> ThreadEntry {
+        ThreadEntry {
+            key,
+            members: members.to_vec(),
+            own: BTreeSet::new(),
+            subject: String::new(),
+            participants: Vec::new(),
+            unread: 0,
+            latest: None,
+            flagged: false,
+            attachments: false,
+            folder: FolderId(1),
+        }
+    }
+
+    /// Liste mit drei Mails und einer aufgeklappten Konversation aus zwei Mails.
+    fn list() -> ListState {
+        let page = list_page_with_everything();
+        let mut list = ListState::default();
+        list.expanded.insert(-4);
+        list.set_page(&page, 30.0, 20.0);
+        list
+    }
+
+    /// B4: Was eine Aktion aus der Ansicht nimmt, ist sofort weg – auch aus einer Seite, die vor
+    /// dem Schreiben geladen wurde –, bis die Aktion geschrieben ist.
+    #[test]
+    fn hidden_mails_leave_the_list_at_once() {
+        let mut list = list();
+        assert_eq!(*list.ids, [1, 2, 3, -4, 4, 5]);
+        list.hide([2], 30.0, 20.0);
+        assert_eq!(*list.ids, [1, 3, -4, 4, 5]);
+        assert_eq!(list.count, 4);
+        assert_eq!(list.offsets.len(), list.ids.len() + 1, "Höhen passen");
+
+        // Eine Mail der Konversation: Die Konversation bleibt mit der anderen.
+        list.hide([4], 30.0, 20.0);
+        assert_eq!(*list.ids, [1, 3, -4, 5]);
+        assert_eq!(list.threads.entries[&-4].members, [5]);
+        assert_eq!(list.count, 3);
+
+        // Ältere Seite (noch mit 2 und 4): bleibt ohne sie.
+        let stale = list_page_with_everything();
+        list.set_page(&stale, 30.0, 20.0);
+        assert_eq!(*list.ids, [1, 3, -4, 5]);
+        assert_eq!(list.count, 3);
+
+        // Geschrieben (oder rückgängig gemacht): Die nächste Seite gilt wieder.
+        list.unhide();
+        list.set_page(&stale, 30.0, 20.0);
+        assert_eq!(*list.ids, [1, 2, 3, -4, 4, 5]);
+        assert_eq!(list.count, 5);
+    }
+
+    #[test]
+    fn hiding_all_mails_of_a_conversation_removes_it() {
+        let mut list = list();
+        list.select_all();
+        list.hide([4, 5], 30.0, 20.0);
+        assert_eq!(*list.ids, [1, 2, 3]);
+        assert!(list.threads.entries.is_empty());
+        assert!(list.expanded.is_empty());
+        assert!(
+            list.marked.iter().all(|k| list.ids.contains(k)),
+            "Auswahl ohne verschwundene Zeilen"
+        );
+    }
+
+    fn list_page_with_everything() -> ListPage {
+        let mut threads = Threads::default();
+        threads.entries.insert(-4, thread(-4, &[4, 5]));
+        threads.of.insert(4, -4);
+        threads.of.insert(5, -4);
+        ListPage {
+            ids: Arc::new(vec![1, 2, 3, -4]),
+            rows: Vec::new(),
+            threads: Arc::new(threads),
+            count: 5,
+            server: Arc::default(),
+        }
+    }
 
     fn line(depth: u8, text: &str) -> Line {
         Line::new(depth, text)

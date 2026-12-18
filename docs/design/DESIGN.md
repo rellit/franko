@@ -28,7 +28,7 @@ Alle Namen, Adressen und Inhalte in den Mockups sind erfunden.
 3. **Status-Farben** nur für Bedeutung: Grün = Signatur gültig, Gelb = Warnung (z. B. Schlüssel fehlt), Rot = ungültig/Fehler.
 4. **Schrift:** Inter, Basisgröße 14 px (bewusst größer als in IDEs). Ziffern tabellarisch nur in Zeit-/Datumsspalten.
 5. **Icons:** Lucide (ISC), Strich 1,75 px, 16–18 px, immer mit Tooltip bzw. Accessible Name, wenn ohne Text. Tooltips erscheinen nach 0,6 s, nie sofort.
-6. **Kontrast:** Text mindestens 4,5:1 – auch kleine graue Labels. Die Tokens sind darauf geprüft; neue Farben ebenfalls prüfen.
+6. **Kontrast:** Text mindestens 4,5:1 – auch kleine graue Labels. Die Tokens sind darauf geprüft; neue Farben ebenfalls prüfen. Auf der Auswahlfläche (`selection`, hell `#D5EAEB` seit 0.9.2, vorher `#E1F0F0`) erreicht `textTertiary` das nicht: Ausgewählte Listenzeilen zeigen Tertiärtext (Datum, Größe, Ordner) deshalb in `textSecondary`.
 7. **Keine Bestätigungsdialoge** für umkehrbare Aktionen; stattdessen Rückgängig-Leiste unten mittig (8 s).
 8. **Fensterleiste:** Franko zeichnet sie selbst (ADR 0014): Minimieren, Maximieren, Schließen als flache 16-px-Icons rechts in der Aktionsleiste bzw. in einer 36-px-Leiste mit Titel in Nebenfenstern; Schließen färbt sich beim Überfahren rot (`danger`). Ein 1-px-Rahmen in `windowFrame` grenzt das Fenster ab (nicht maximiert). Unter macOS die Ampelknöpfe des Systems. Die Systemleiste ist in den Einstellungen wählbar.
 9. **Hell/Dunkel** folgt dem System, manuell umschaltbar. Dichte: komfortabel (Default) / kompakt.

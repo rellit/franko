@@ -99,3 +99,38 @@ fn every_page_uses_the_full_width() {
         assert_eq!(content.width, width, "{page:?}");
     }
 }
+
+/// F3: Der Reiter „Info“ von „Über Franko“ nennt oben Version, Build-Datum und Commit.
+#[test]
+fn about_info_tab_shows_version_build_and_commit() {
+    use franko_app::about;
+    use franko_app::ui::about_window;
+    let app = franko();
+    assert_eq!(app.about.tab, franko_app::app::AboutTab::Info);
+    let tokens = Tokens::bundled().unwrap();
+    let mut ui = Simulator::with_size(
+        franko_app::iced_settings(&tokens),
+        (1000.0, 760.0),
+        about_window::view(app.ui(), &app.about),
+    );
+    let version = match about::BUILD_TAG {
+        Some(tag) => format!("{} ({tag})", about::VERSION),
+        None => about::VERSION.to_owned(),
+    };
+    for (label, value) in [
+        (about_window::FACT_VERSION, version.as_str()),
+        (about_window::FACT_BUILD, about::BUILD_DATE),
+        (about_window::FACT_COMMIT, about::COMMIT),
+    ] {
+        let label = ui.find(label).unwrap_or_else(|_| panic!("„{label}“"));
+        let value = ui
+            .find(value)
+            .unwrap_or_else(|_| panic!("Wert „{value}“"))
+            .bounds();
+        let label = label.bounds();
+        assert!(
+            (label.center().y - value.center().y).abs() < 1.0 && value.x > label.x,
+            "{label:?} / {value:?}: Wert in derselben Zeile"
+        );
+    }
+}

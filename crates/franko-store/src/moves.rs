@@ -523,18 +523,21 @@ impl Store {
         })
     }
 
-    /// Alle Mails eines Ordners als gelesen (im Cache sofort) und die Aktion einreihen.
+    /// Alle Mails eines Ordners als gelesen (im Cache sofort) und die Aktion einreihen. Liefert
+    /// die Mails, die bis eben ungelesen waren (für Rückgängig); `None`, wenn der Ordner noch nie
+    /// abgeglichen wurde (dann geschieht nichts).
     pub fn queue_mark_all_seen(
         &self,
         account: &AccountId,
         folder_id: FolderId,
         now: i64,
-    ) -> Result<bool> {
-        self.folder_action(account, folder_id, now, |tx, name, validity| {
+    ) -> Result<Option<Vec<i64>>> {
+        let mut marked = Vec::new();
+        let queued = self.folder_action(account, folder_id, now, |tx, name, validity| {
             let ids: Vec<(i64, String)> = {
                 let mut q = tx.prepare(
                     "SELECT id, flags FROM messages WHERE folder = ?1 AND seen = 0 \
-                     AND moving_entry IS NULL",
+                     AND deleted = 0 AND moving_entry IS NULL",
                 )?;
                 q.query_map([folder_id.0], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .collect::<rusqlite::Result<_>>()?
@@ -542,12 +545,14 @@ impl Store {
             for (id, flags) in ids {
                 let flags: Vec<String> = flags.split_whitespace().map(String::from).collect();
                 apply_flags(tx, id, &changed(&flags, &["\\Seen".to_owned()], &[]))?;
+                marked.push(id);
             }
             Ok(Action::MarkAllSeen {
                 folder: name,
                 uidvalidity: validity,
             })
-        })
+        })?;
+        Ok(queued.then_some(marked))
     }
 
     /// Ordner leeren (Spam, Papierkorb): im Cache sofort verborgen, am Server endgültig gelöscht.

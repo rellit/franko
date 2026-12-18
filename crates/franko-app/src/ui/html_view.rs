@@ -25,6 +25,10 @@ pub struct HtmlView<'a, Message> {
     height: f32,
     /// Breite, für die das Dokument gelayoutet ist.
     content_width: f32,
+    /// Was das Modell zuletzt von dieser Anzeige weiß: Breite und sichtbare Kacheln. Weicht es
+    /// vom Gemessenen ab, meldet das Widget neu – auch wenn es selbst nichts geändert hat (eine
+    /// andere Anzeige derselben Mail kann dazwischen gemeldet haben).
+    known: Known,
     tiles: &'a BTreeMap<u32, Handle>,
     /// Liegt der Zeiger auf einem Link? (Handzeiger)
     on_link: bool,
@@ -36,11 +40,40 @@ pub struct HtmlView<'a, Message> {
     on_click: Box<dyn Fn(Point) -> Message + 'a>,
 }
 
+/// Stand des Modells zu einer Anzeige (siehe [`HtmlView`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Known {
+    pub width: Option<f32>,
+    pub range: Option<(u32, u32)>,
+}
+
+impl Known {
+    /// Was die Anzeige beim Zeichnen melden muss: ihre Breite und die sichtbaren Kacheln, soweit
+    /// sie vom Stand des Modells abweichen. Hängt nur vom Modell ab, nicht von früheren
+    /// Meldungen dieser Anzeige – so heilt sie sich selbst, wenn das Modell inzwischen etwas
+    /// anderes gehört hat.
+    pub fn reports(
+        &self,
+        bounds: Rectangle,
+        viewport: Rectangle,
+        height: f32,
+    ) -> (Option<f32>, Option<(u32, u32)>) {
+        let width = self
+            .width
+            .is_none_or(|w| (w - bounds.width).abs() > 0.5)
+            .then_some(bounds.width);
+        let range =
+            visible_tiles(bounds, viewport, height).filter(|range| self.range != Some(*range));
+        (width, range)
+    }
+}
+
 impl<'a, Message> HtmlView<'a, Message> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         height: f32,
         content_width: f32,
+        known: Known,
         tiles: &'a BTreeMap<u32, Handle>,
         on_link: bool,
         paper: Color,
@@ -53,6 +86,7 @@ impl<'a, Message> HtmlView<'a, Message> {
         Self {
             height: height.max(1.0),
             content_width,
+            known,
             tiles,
             on_link,
             paper,
@@ -80,8 +114,6 @@ pub fn visible_tiles(bounds: Rectangle, viewport: Rectangle, height: f32) -> Opt
 
 #[derive(Default)]
 struct State {
-    width: Option<f32>,
-    range: Option<(u32, u32)>,
     pointer: Option<Point>,
     pressed: Option<Point>,
 }
@@ -172,16 +204,12 @@ impl<Message> Widget<Message, Theme, Renderer> for HtmlView<'_, Message> {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
         if let Event::Window(window::Event::RedrawRequested(_)) = event {
-            if state.width.is_none_or(|w| (w - bounds.width).abs() > 0.5) {
-                state.width = Some(bounds.width);
-                shell.publish((self.on_width)(bounds.width));
+            let (width, range) = self.known.reports(bounds, *viewport, self.height);
+            if let Some(width) = width {
+                shell.publish((self.on_width)(width));
             }
-            let range = visible_tiles(bounds, *viewport, self.height);
-            if range.is_some() && range != state.range {
-                state.range = range;
-                if let Some((first, last)) = range {
-                    shell.publish((self.on_visible)(first, last));
-                }
+            if let Some((first, last)) = range {
+                shell.publish((self.on_visible)(first, last));
             }
             return;
         }
@@ -262,5 +290,35 @@ mod tests {
             Some((3, 3))
         );
         assert_eq!(visible_tiles(bounds, view(3000.0, 800.0), 2000.0), None);
+    }
+    /// B6: Gemeldet wird gegen den Stand des Modells. Hat eine andere Anzeige dazwischen eine
+    /// schmale Breite und nur die erste Kachel gemeldet, meldet diese Anzeige beides neu.
+    #[test]
+    fn reports_follow_the_model_not_the_last_report() {
+        let bounds = Rectangle::new(Point::new(0.0, 100.0), Size::new(600.0, 2000.0));
+        let viewport = Rectangle::new(Point::ORIGIN, Size::new(600.0, 800.0));
+        assert_eq!(
+            Known::default().reports(bounds, viewport, 2000.0),
+            (Some(600.0), Some((0, 1))),
+            "noch nie gemeldet"
+        );
+        let settled = Known {
+            width: Some(600.2),
+            range: Some((0, 1)),
+        };
+        assert_eq!(
+            settled.reports(bounds, viewport, 2000.0),
+            (None, None),
+            "Modell kennt den Stand (Rundung zählt nicht)"
+        );
+        let foreign = Known {
+            width: Some(171.0),
+            range: Some((0, 0)),
+        };
+        assert_eq!(
+            foreign.reports(bounds, viewport, 2000.0),
+            (Some(600.0), Some((0, 1))),
+            "fremde Meldung dazwischen"
+        );
     }
 }

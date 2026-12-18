@@ -33,6 +33,8 @@ Bei mehreren ausgewählten Mails zeigt die Vorschau „N Nachrichten ausgewählt
 
 Löschen im **Papierkorb** löscht endgültig (mit Rückfrage).
 
+Was eine Aktion aus der Liste nimmt – Löschen, Archivieren, Spam, Verschieben –, verschwindet sofort; im selben Moment ist die nächste Mail ausgewählt (gab es keine, die vorige).
+
 ### Der Spam-Knopf
 
 **Spam** verschiebt die Mail und setzt zusätzlich eine Markierung, die viele Server zum Lernen nutzen: Ihr Spamfilter erkennt ähnliche Mails künftig selbst. Im Spam-Ordner wird aus dem Knopf **Kein Spam** – das verschiebt die Mail zurück in den Posteingang und teilt dem Server mit, dass er sich geirrt hat.
@@ -46,7 +48,7 @@ Löschen im **Papierkorb** löscht endgültig (mit Rückfrage).
 - **Ordner im Baum ziehen** hängt sie um.
 - **Dateien** aus dem Dateimanager kannst du ins Verfassen-Fenster ziehen, um sie anzuhängen.
 
-Beim Ziehen zeigt Franko an, wie viele Mails du gerade bewegst, und hebt das Ziel hervor.
+Beim Ziehen hängt unter dem Mauszeiger eine kleine Anzeige, wie viele Mails du gerade bewegst. Das Ziel unter dem Zeiger bekommt einen kräftigen Rahmen in der Akzentfarbe.
 
 ## Rückgängig statt Rückfrage
 
@@ -54,7 +56,7 @@ Franko fragt nicht „Wirklich verschieben?“. Stattdessen passiert die Aktion 
 
 > 3 Nachrichten nach Archiv verschoben – **Rückgängig**
 
-Ein Klick auf **Rückgängig** oder **Strg+Z** (macOS: **Cmd+Z**) holt alles zurück. Das funktioniert für Verschieben, Archivieren, Spam, Löschen, Gelesen und Markieren – auch mehrere Schritte hintereinander. Eine **Kopie** nimmst du nicht zurück, sondern löschst sie einfach.
+Ein Klick auf **Rückgängig** oder **Strg+Z** (macOS: **Cmd+Z**) holt alles zurück. Das funktioniert für Verschieben, Archivieren, Spam, Löschen, Gelesen, Markieren und **Alle als gelesen markieren** – auch mehrere Schritte hintereinander. Eine **Kopie** nimmst du nicht zurück, sondern löschst sie einfach.
 
 Nachgefragt wird nur, wo sich nichts einfach umkehren lässt: beim **endgültigen Löschen**, beim **Verschieben zwischen Konten** und beim **Löschen** oder **Leeren** eines Ordners. **Enter** bestätigt, **Esc** bricht ab.
 

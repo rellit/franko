@@ -135,6 +135,9 @@ impl Franko {
         match msg {
             HtmlMsg::Width(width) => {
                 let known = self.html_width.insert(pane, width);
+                if let Some(r) = self.reader_mut(pane) {
+                    r.html.width = Some(width);
+                }
                 let laid = self
                     .reader(pane)
                     .and_then(|r| r.html.layout.as_ref())

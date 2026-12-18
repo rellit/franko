@@ -853,7 +853,18 @@ fn copy_expunge_and_folder_actions() {
         .collect();
     assert_eq!(kinds, ["copy", "expunge"], "Verschieben gestrichen");
 
-    assert!(s.queue_mark_all_seen(&a, inbox, 4).unwrap());
+    assert_eq!(counts(&s, &a, "INBOX"), (2, 2));
+    let mut marked = s
+        .queue_mark_all_seen(&a, inbox, 4)
+        .unwrap()
+        .expect("abgeglichen");
+    marked.sort_unstable();
+    let mut unseen = vec![ids[0], ids[2]];
+    unseen.sort_unstable();
+    assert_eq!(
+        marked, unseen,
+        "die bis eben ungelesenen Mails (für Rückgängig)"
+    );
     assert_eq!(counts(&s, &a, "INBOX"), (2, 0));
     assert!(s.queue_empty(&a, inbox, 5).unwrap());
     assert_eq!(shown(&s, inbox), 0);

@@ -6,6 +6,24 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Rechtsklick auf ein Konto: **Alle als gelesen markieren** für alle Ordner des Kontos auf einmal, mit **Rückgängig**.
+- **Über Franko**: Der Reiter **Info** nennt oben Version, Build und Commit.
+
+### Geändert
+
+- Drag & Drop: Die Anzeige der gezogenen Mails hängt unter dem Mauszeiger, das Ziel bekommt einen kräftigen Rahmen in der Akzentfarbe.
+- Auswahlfarbe im hellen Schema etwas dunkler (`#D5EAEB` statt `#E1F0F0`), auch auf der Website; Datum, Größe und Ordner in ausgewählten Listenzeilen in Sekundärfarbe, damit der Kontrast reicht.
+- Der ganze Kopf der Ordnerleiste (wo „Franko“ steht) verschiebt und maximiert das Fenster, nicht nur Logo und Schriftzug.
+- **Hilfe**, **Tastenkürzel** und **Über Franko** stehen nicht mehr im Menü **…** der Aktionsleiste, sondern nur noch in den Einstellungen; **F1** öffnet weiter die Hilfe.
+- **Alle als gelesen markieren** an einem Ordner lässt sich rückgängig machen.
+
+### Behoben
+
+- HTML-Mails in der Vorschau schrumpften zu einem schmalen, unten abgeschnittenen Streifen, sobald ein anderes Fenster aufging (z. B. die Einstellungen).
+- Beim Löschen, Archivieren, Verschieben oder Spam war schon die nächste Mail ausgewählt, während die alte noch in der Liste stand; jetzt verschwindet sie im selben Moment.
+
 ### In Arbeit
 
 - **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.

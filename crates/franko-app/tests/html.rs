@@ -554,3 +554,151 @@ fn preview_snapshot_with_corpus_newsletter() {
     common::save_snapshot(&h.app, &mut ui, "html-vorschau");
     assert_eq!(http.count(), 0);
 }
+
+/// Lange HTML-Mail: mehrere Kacheln hoch.
+fn long_mail(server: &MockServer, _: &HttpServer) {
+    server.append(
+        "INBOX",
+        &html_mail(
+            "Lang",
+            "Laden <news@laden.example>",
+            "<body style=\"margin:0\"><div style=\"height:2400px;background:#eeeeee\">Anfang</div>\
+             <p>Ende</p></body>",
+        ),
+        &[],
+        now() - 100,
+    );
+}
+
+/// Zeichnet ein Fenster wie beim echten Bild (mit `RedrawRequested`) und liefert, was die
+/// Widgets dabei melden.
+fn redraw(app: &Franko, window: iced::window::Id, size: (f32, f32)) -> Vec<Message> {
+    let tokens = franko_app::theme::Tokens::bundled().unwrap();
+    let mut ui =
+        iced_test::Simulator::with_size(franko_app::iced_settings(&tokens), size, app.view(window));
+    ui.snapshot(&app.ui().p.iced_theme()).unwrap();
+    ui.into_messages().collect()
+}
+
+/// Meldungen der Vorschau im Hauptfenster (Breite, sichtbare Kacheln).
+fn preview_reports(messages: &[Message]) -> usize {
+    messages
+        .iter()
+        .filter(|m| {
+            matches!(
+                m,
+                Message::Html(Pane::Preview, HtmlMsg::Width(_) | HtmlMsg::Visible(_, _))
+            )
+        })
+        .count()
+}
+
+/// Layoutbreite und sichtbarer Bereich der Vorschau.
+fn preview_state(app: &Franko) -> (f32, Option<(u32, u32)>) {
+    let r = app.reader(Pane::Preview).unwrap();
+    (r.html.layout.as_ref().unwrap().width, r.html.range)
+}
+
+/// Hauptfenster zeichnen und die Meldungen der Vorschau abarbeiten, bis sie in ihrer Breite
+/// gelayoutet ist, alle sichtbaren Kacheln da sind und sie nichts mehr meldet.
+fn show_main(h: &mut Harness, main: iced::window::Id) {
+    for _ in 0..10 {
+        h.until("Vorschau gelayoutet und gekachelt", |app| {
+            app.reader(Pane::Preview).is_some_and(|r| {
+                let html = &r.html;
+                let Some(layout) = html.layout.as_ref() else {
+                    return false;
+                };
+                let laid = html.width.is_none_or(|w| (layout.width - w).abs() < 0.5);
+                let (first, last) = html.range.unwrap_or((0, 1));
+                let last = last.min(layout.tiles().saturating_sub(1));
+                laid && html.pending.is_empty()
+                    && (first..=last).all(|i| html.tiles.contains_key(&i))
+            })
+        });
+        let messages = redraw(&h.app, main, (1440.0, 900.0));
+        if preview_reports(&messages) == 0 {
+            return;
+        }
+        for m in messages {
+            h.send(m);
+        }
+    }
+    panic!("die Vorschau kommt nicht zur Ruhe");
+}
+
+/// B6: Ein neues Fenster (hier die Einstellungen) zeichnet von Anfang an seinen eigenen Inhalt,
+/// auch bevor sein Öffnen gemeldet ist. Früher zeichnete es bis dahin die Hauptansicht; deren
+/// zweite Vorschau meldete ihre schmale Breite und nur die erste Kachel, und die HTML-Mail im
+/// Hauptfenster blieb als schmaler, abgeschnittener Streifen stehen.
+#[test]
+fn opening_a_window_leaves_the_preview_alone() {
+    let Setup {
+        mut h,
+        http: _http,
+        _server,
+    } = setup(long_mail);
+    let main = iced::window::Id::unique();
+    h.send(Message::WindowOpened(main, WindowKind::Main));
+    open(&mut h, "Lang");
+    show_main(&mut h, main);
+    let before = preview_state(&h.app);
+    assert!(
+        before.1.is_some_and(|(_, last)| last >= 1),
+        "mehr als eine Kachel sichtbar: {before:?}"
+    );
+
+    h.send(Message::OpenSettings);
+    let settings = h
+        .app
+        .opening_window(WindowKind::Settings)
+        .expect("Einstellungen gehen auf");
+    assert_eq!(h.app.window_kind(settings), Some(WindowKind::Settings));
+    let messages = redraw(&h.app, settings, (1000.0, 700.0));
+    assert_eq!(
+        preview_reports(&messages),
+        0,
+        "das neue Fenster meldet nichts für die Vorschau"
+    );
+    for m in messages {
+        h.send(m);
+    }
+    settle(&mut h, 200);
+    assert_eq!(preview_state(&h.app), before, "Vorschau unverändert");
+
+    // Gemeldet: Die Einstellungen sind ein ganz normales Fenster.
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    assert_eq!(h.app.opening_window(WindowKind::Settings), None);
+    assert_eq!(h.app.window_kind(settings), Some(WindowKind::Settings));
+
+    // Ein Fenster, das Franko nicht kennt, zeichnet nichts.
+    let unknown = redraw(&h.app, iced::window::Id::unique(), (1000.0, 700.0));
+    assert_eq!(preview_reports(&unknown), 0);
+}
+
+/// B6, Absicherung: Kommt doch einmal eine fremde Meldung für die Vorschau (schmale Breite, nur
+/// die erste Kachel), holt sich die Vorschau beim nächsten Bild Breite und Kacheln zurück.
+#[test]
+fn preview_heals_after_a_foreign_report() {
+    let Setup {
+        mut h,
+        http: _http,
+        _server,
+    } = setup(long_mail);
+    let main = iced::window::Id::unique();
+    h.send(Message::WindowOpened(main, WindowKind::Main));
+    open(&mut h, "Lang");
+    show_main(&mut h, main);
+    let before = preview_state(&h.app);
+
+    h.send(Message::Html(Pane::Preview, HtmlMsg::Width(171.0)));
+    h.send(Message::Html(Pane::Preview, HtmlMsg::Visible(0, 0)));
+    h.until("schmal gelayoutet", |app| {
+        app.reader(Pane::Preview)
+            .and_then(|r| r.html.layout.as_ref())
+            .is_some_and(|l| (l.width - 171.0).abs() < 0.5)
+    });
+
+    show_main(&mut h, main);
+    assert_eq!(preview_state(&h.app), before, "Breite und Bereich zurück");
+}

@@ -19,6 +19,10 @@ pub const COPIED: &str = "Kopiert";
 pub const TAB_INFO: &str = "Info";
 pub const TAB_LICENSES: &str = "Lizenzen";
 pub const SEARCH: &str = "Komponenten durchsuchen";
+/// Zeilen oben im Reiter „Info“.
+pub const FACT_VERSION: &str = "Version";
+pub const FACT_BUILD: &str = "Build";
+pub const FACT_COMMIT: &str = "Commit";
 pub const ALL: &str = "Alle";
 
 const LICENSE: &str = include_str!("../../../../LICENSE");
@@ -152,10 +156,40 @@ pub fn view<'a>(ui: Ui<'a>, state: &'a AboutState) -> Element<'a, Message> {
         .into()
 }
 
+/// Version, Build-Datum und Commit als kleine Tabelle („Version · Build · Commit“).
+fn facts<'a>(ui: Ui<'a>) -> Element<'a, Message> {
+    let p = ui.p;
+    let scale = &ui.t.typography.scale;
+    let mut version = about::VERSION.to_owned();
+    if let Some(tag) = about::BUILD_TAG {
+        version.push_str(&format!(" ({tag})"));
+    }
+    let fact = |label: &'static str, value: String| {
+        row![
+            ui.text(tr(label), scale.mail_body, p.text_secondary)
+                .width(FACT_LABEL_WIDTH),
+            ui.text(value, scale.mail_body, p.text),
+        ]
+        .spacing(ui.gap(3))
+        .align_y(Alignment::Center)
+    };
+    column![
+        fact(FACT_VERSION, version),
+        fact(FACT_BUILD, about::BUILD_DATE.to_owned()),
+        fact(FACT_COMMIT, about::COMMIT.to_owned()),
+    ]
+    .spacing(ui.gap(1))
+    .into()
+}
+
+/// Breite der Beschriftungen in [`facts`].
+const FACT_LABEL_WIDTH: f32 = 96.0;
+
 fn info<'a>(ui: Ui<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let scale = &ui.t.typography.scale;
     let page = column![
+        facts(ui),
         ui.text(
             tr("Franko ist ein schlanker, vollständiger IMAP-Mailclient für Windows, Linux und macOS."),
             scale.mail_body,
