@@ -6,6 +6,14 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### In Arbeit
+
+- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
+
+## [0.9.2] - 2026-12-18
+
+Fehler und Wünsche nach 0.9.1: HTML-Vorschau, Löschen, Drag & Drop, Auswahlfarbe, Konto als gelesen markieren.
+
 ### Hinzugefügt
 
 - Rechtsklick auf ein Konto: **Alle als gelesen markieren** für alle Ordner des Kontos auf einmal, mit **Rückgängig**.
@@ -23,10 +31,6 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - HTML-Mails in der Vorschau schrumpften zu einem schmalen, unten abgeschnittenen Streifen, sobald ein anderes Fenster aufging (z. B. die Einstellungen).
 - Beim Löschen, Archivieren, Verschieben oder Spam war schon die nächste Mail ausgewählt, während die alte noch in der Liste stand; jetzt verschwindet sie im selben Moment.
-
-### In Arbeit
-
-- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
 
 ## [0.9.1] - 2026-12-17
 
