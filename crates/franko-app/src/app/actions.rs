@@ -83,6 +83,11 @@ pub enum ActionMsg {
     /// Offene Menüs schließen (Klick daneben).
     CloseMenus,
     Folder(FolderId, FolderVerb),
+    /// Konto-Kontextmenü: alle Ordner des Kontos als gelesen markieren.
+    AccountSeen(AccountId),
+    /// „Alle als gelesen markieren“ ist geschrieben: die Mails, die bis eben ungelesen waren
+    /// (Ordner und Mail, für Rückgängig).
+    AllSeen(AccountId, Result<Vec<(FolderId, i64)>, String>),
     FormName(String),
     FormSubmit,
     FormCancel,
@@ -283,6 +288,22 @@ impl Franko {
                 self.folder_menu = None;
                 self.folder_verb(folder, verb)
             }
+            ActionMsg::AccountSeen(account) => {
+                self.account_menu = None;
+                // Nur Ordner mit ungelesenen Mails: Die übrigen brauchen keinen Auftrag am Server.
+                let folders = self
+                    .folders
+                    .get(&account)
+                    .map(|list| {
+                        list.iter()
+                            .filter(|f| f.info.selectable && f.unseen > 0)
+                            .map(|f| f.id)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.mark_all_seen(account, folders)
+            }
+            ActionMsg::AllSeen(account, result) => self.all_seen(account, result),
             ActionMsg::FormName(name) => {
                 if let Some(f) = self.folder_form.as_mut() {
                     f.name = name;
@@ -457,14 +478,19 @@ impl Franko {
         match origin {
             Origin::List => {
                 let shown = &self.list.folders;
-                let leaves = plan.ops.iter().any(|op| match op {
-                    Op::Move { target, .. } => !shown.contains(target),
-                    Op::Copy { .. } => false,
-                    Op::Expunge { .. } => true,
-                    Op::Transfer { trash, .. } => trash.is_some(),
-                });
-                if leaves {
-                    tasks.push(self.select_after(keys));
+                let leaving: Vec<i64> = plan
+                    .ops
+                    .iter()
+                    .filter(|op| match op {
+                        Op::Move { target, .. } => !shown.contains(target),
+                        Op::Copy { .. } => false,
+                        Op::Expunge { .. } => true,
+                        Op::Transfer { trash, .. } => trash.is_some(),
+                    })
+                    .map(Op::id)
+                    .collect();
+                if !leaving.is_empty() {
+                    tasks.push(self.select_after(keys, leaving));
                 }
             }
             Origin::Window(window) => {
@@ -498,8 +524,10 @@ impl Franko {
         Task::batch(tasks)
     }
 
-    /// Nach dem Entfernen: die nächste nicht ausgewählte Zeile wählen (sonst die vorige).
-    fn select_after(&mut self, keys: &[i64]) -> Task<Message> {
+    /// Nach dem Entfernen: die Mails `leaving` sofort aus der Liste nehmen und die nächste nicht
+    /// ausgewählte Zeile wählen (sonst die vorige) – in einem Schritt, damit nie die alte Mail
+    /// noch dasteht, während schon die nächste gewählt ist.
+    fn select_after(&mut self, keys: &[i64], leaving: Vec<i64>) -> Task<Message> {
         let ids = self.list.ids.clone();
         let gone: BTreeSet<i64> = keys.iter().copied().collect();
         let last = keys.iter().filter_map(|k| self.list.index_of(*k)).max();
@@ -514,6 +542,8 @@ impl Franko {
             .or_else(|| first.and_then(|i| ids[..i].iter().rev().find(|id| !gone.contains(id))))
             .copied();
         self.list.marked.clear();
+        let (row_height, member_height) = (self.row_height(), self.member_height());
+        self.list.hide(leaving, row_height, member_height);
         match next {
             Some(id) => self.select_message(id),
             None => {
@@ -539,11 +569,17 @@ impl Franko {
     }
 
     fn applied(&mut self, result: Result<Applied, String>) -> Task<Message> {
+        // Was ab jetzt geladen wird, zeigt den geschriebenen Stand: Ausgeblendetes kommt mit dem
+        // Neuladen zurück, falls es doch noch da ist (Fehler, Rückgängig).
+        self.list.unhide();
         let applied = match result {
             Ok(a) => a,
             Err(e) => {
                 tracing::error!(error = %e, "Aktion nicht gespeichert");
-                return self.show_toast(trf("Nicht ausgeführt: {error}", &[("error", &e)]), None);
+                return Task::batch([
+                    self.show_toast(trf("Nicht ausgeführt: {error}", &[("error", &e)]), None),
+                    self.reload_list(true),
+                ]);
             }
         };
         for (op, folder, uid) in applied.waiting {
@@ -570,6 +606,63 @@ impl Franko {
             }
         }
         Task::batch(tasks)
+    }
+
+    /// „Alle als gelesen markieren“ für Ordner eines Kontos: im Cache sofort, am Server über die
+    /// Warteschlange; danach Hinweisleiste mit Rückgängig.
+    fn mark_all_seen(&mut self, account: AccountId, folders: Vec<FolderId>) -> Task<Message> {
+        let Some(store) = self.store.clone() else {
+            return Task::none();
+        };
+        let id = account.clone();
+        Task::perform(
+            engines::blocking(move || {
+                let mut marked = Vec::new();
+                for folder in folders {
+                    let ids = store
+                        .queue_mark_all_seen(&account, folder, unix_now())
+                        .map_err(|e| e.to_string())?;
+                    marked.extend(ids.into_iter().flatten().map(|id| (folder, id)));
+                }
+                Ok(marked)
+            }),
+            move |r| Message::Action(ActionMsg::AllSeen(id.clone(), r)),
+        )
+    }
+
+    /// Rückgängig entfernt `\Seen` wieder, aber nur an den Mails, die vorher ungelesen waren.
+    fn all_seen(
+        &mut self,
+        account: AccountId,
+        result: Result<Vec<(FolderId, i64)>, String>,
+    ) -> Task<Message> {
+        let marked = match &result {
+            Ok(marked) => marked.clone(),
+            Err(_) => Vec::new(),
+        };
+        let applied = self.applied(result.map(|_| Applied {
+            accounts: [account.clone()].into(),
+            waiting: Vec::new(),
+        }));
+        if marked.is_empty() {
+            return applied;
+        }
+        let text = trf(
+            "{count} als gelesen markiert",
+            &[("count", &plan::message_count(marked.len()))],
+        );
+        let undo = marked
+            .into_iter()
+            .map(|(folder, id)| Op::Move {
+                account: account.clone(),
+                id,
+                target: folder,
+                add: Vec::new(),
+                remove: vec![plan::SEEN.to_owned()],
+            })
+            .collect();
+        let step = self.undo.push(text.clone(), undo);
+        Task::batch([applied, self.show_toast(text, step)])
     }
 
     /// Liest die Zeile einer angezeigten Mail neu (Flags nach einer Aktion).
@@ -795,15 +888,7 @@ impl Franko {
             FolderVerb::Subscribe(on) => {
                 self.folder_action(account, Action::Subscribe { name, on })
             }
-            FolderVerb::MarkAllSeen => self.store_job(move |store| {
-                store
-                    .queue_mark_all_seen(&account, folder, unix_now())
-                    .map_err(|e| e.to_string())?;
-                Ok(Applied {
-                    accounts: [account].into(),
-                    waiting: Vec::new(),
-                })
-            }),
+            FolderVerb::MarkAllSeen => self.mark_all_seen(account, vec![folder]),
             FolderVerb::Empty => {
                 self.confirm = Some(Confirm {
                     text: trf(

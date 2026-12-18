@@ -396,7 +396,7 @@ Alle Namen, Adressen und Inhalte in den Mockups sind erfunden.
 | Text primär / sekundär | `#1D1D20` / `#62626A` | `#ECECEF` / `#A3A3AB` |  |
 | Linien | `#E5E4DF` | `#2D2D32` | 1 px, keine Schatten innerhalb des Fensters |
 | Akzent Petrol | `#0B6B74` | `#177C85`, Text `#7CCFD4` | Primärknopf, Auswahl, Ungelesen-Punkt, Links |
-| Auswahl-Hintergrund | `#E1F0F0` | `#163638` | Markierte Zeile, aktiver Ordner |
+| Auswahl-Hintergrund | `#D5EAEB` | `#163638` | Markierte Zeile, aktiver Ordner |
 
 - **Kontofarben:** acht Vorgaben (z. B. Koralle `#E0644F`, Violett `#7C5CD6`, Bernstein `#D49A1F`), frei wählbar. Sie erscheinen nur als 3-px-Streifen, Punkt und Chip, nie als Fläche – so konkurrieren sie nicht mit dem Akzent. Petrol ist dem Akzent vorbehalten und keine Kontofarbe.
 - **Schrift:** Inter, mitgeliefert. Basisgröße 14 px, bewusst größer als in IDEs; Betreff in der Vorschau 21 px halbfett; Metadaten 12–12,5 px; Ziffern tabellarisch nur in Zeit- und Datumsspalten.

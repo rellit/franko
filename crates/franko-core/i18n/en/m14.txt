@@ -208,6 +208,15 @@ Alle
 Version {version}
 = Version {version}
 
+Version
+= Version
+
+Build
+= Build
+
+Commit
+= Commit
+
 Lizenz: {license}
 = License: {license}
 

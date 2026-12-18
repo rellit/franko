@@ -534,15 +534,73 @@ fn overflow_menu_opens_at_its_button_in_any_width() {
             .find(widget::Id::new(ids::MORE))
             .expect("Knopf „…“")
             .bounds();
-        let about = ui.find("Über Franko").expect("Eintrag im Menü").bounds();
+        let keymap = franko_core::keys::Keymap::new(&app.settings.keys);
+        let delete = match keymap.shortcut(franko_core::keys::Command::DeleteForever) {
+            Some(key) => format!("Endgültig löschen ({key})"),
+            None => "Endgültig löschen".to_owned(),
+        };
+        let entry = ui.find(delete.as_str()).expect("Eintrag im Menü").bounds();
         assert!(
-            about.y > more.y + more.height,
-            "{width}: Menü unter dem Knopf: {about:?} / {more:?}"
+            entry.y > more.y + more.height,
+            "{width}: Menü unter dem Knopf: {entry:?} / {more:?}"
         );
         // Linksbündig am Knopf: Der Text beginnt hinter Rand, Innenabstand und Icon des Eintrags.
         assert!(
-            (more.x..more.x + 60.0).contains(&about.x),
-            "{width}: Menü am Knopf: {about:?} / {more:?}"
+            (more.x..more.x + 60.0).contains(&entry.x),
+            "{width}: Menü am Knopf: {entry:?} / {more:?}"
         );
+        // F2: Hilfe, Tastenkürzel und „Über Franko“ stehen nur noch in den Einstellungen.
+        for gone in ["Hilfe (F1)", "Tastenkürzel", "Über Franko"] {
+            assert!(ui.find(gone).is_err(), "{width}: „{gone}“ nicht im Menü");
+        }
     }
+}
+
+/// B5: Mit eigener Fensterleiste ist der ganze Kopf der Ordnerleiste ein Fenstergriff wie die
+/// Aktionsleiste – auch die freie Fläche rechts neben „Franko“: Ziehen verschiebt das Fenster,
+/// Doppelklick maximiert es.
+#[test]
+fn folder_pane_head_is_a_window_grip_across_its_width() {
+    use franko_app::app::WindowKind;
+    use franko_app::ui::window_bar::WindowCmd;
+    use iced::mouse::{Button, Event as Mouse};
+    let mut app = franko(ColorScheme::Light);
+    assert!(!app.settings.appearance.system_titlebar, "eigene Leiste");
+    let main = iced::window::Id::unique();
+    let _ = app.update(Message::WindowOpened(main, WindowKind::Main));
+    let mut ui = simulator(&app);
+    let pane = ui
+        .find(widget::Id::new(ids::FOLDER_PANE))
+        .expect("Ordnerleiste")
+        .bounds();
+    let name = ui
+        .find("Franko")
+        .expect("Schriftzug")
+        .visible_bounds()
+        .unwrap();
+    let at = iced::Point::new(pane.x + pane.width - 12.0, name.center().y);
+    assert!(at.x > name.x + name.width + 40.0, "deutlich rechts davon");
+    ui.point_at(at);
+    let press = || {
+        [
+            iced::Event::Mouse(Mouse::ButtonPressed(Button::Left)),
+            iced::Event::Mouse(Mouse::ButtonReleased(Button::Left)),
+        ]
+    };
+    ui.simulate([iced::Event::Mouse(Mouse::CursorMoved { position: at })]);
+    ui.simulate(press());
+    ui.simulate(press());
+    let messages: Vec<Message> = ui.into_messages().collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Window(w, WindowCmd::Drag) if *w == main)),
+        "Ziehen: {messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Window(w, WindowCmd::ToggleMaximize) if *w == main)),
+        "Doppelklick: {messages:?}"
+    );
 }

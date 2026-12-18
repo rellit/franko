@@ -33,6 +33,8 @@ With several emails selected, the preview pane shows “N messages selected”; 
 
 Deleting in the **Trash** deletes permanently (after confirmation).
 
+Whatever an action takes out of the list—deleting, archiving, spam, moving—disappears right away; at the same moment the next email is selected (or the previous one if there is none).
+
 ### The Spam button
 
 **Spam** moves the email and also sets a marker that many servers use to learn: their spam filter then recognizes similar emails on its own. In the Spam folder the button turns into **Not spam**—this moves the email back to the inbox and tells the server it got it wrong.
@@ -46,7 +48,7 @@ Deleting in the **Trash** deletes permanently (after confirmation).
 - **Dragging folders in the tree** moves them under a new parent.
 - **Files** from your file manager can be dragged into the compose window to attach them.
 
-While you drag, Franko shows how many emails you're moving and highlights the target.
+While you drag, a small label under the mouse pointer shows how many emails you're moving. The target under the pointer gets a bold frame in the accent color.
 
 ## Undo instead of confirmation
 
@@ -54,7 +56,7 @@ Franko doesn't ask “Really move?”. Instead, the action happens right away, a
 
 > 3 Nachrichten nach Archiv verschoben – **Undo**
 
-Clicking **Undo** or pressing **Ctrl+Z** (macOS: **Cmd+Z**) brings everything back. This works for moving, archiving, spam, deleting, read status and flagging—even for several steps in a row. A **copy** can't be undone; simply delete it.
+Clicking **Undo** or pressing **Ctrl+Z** (macOS: **Cmd+Z**) brings everything back. This works for moving, archiving, spam, deleting, read status, flagging and **Mark all as read**—even for several steps in a row. A **copy** can't be undone; simply delete it.
 
 Franko only asks first where nothing can easily be reversed: **deleting permanently**, **moving between accounts**, and **deleting** or **emptying** a folder. **Enter** confirms, **Esc** cancels.
 

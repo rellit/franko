@@ -11,8 +11,8 @@ use std::time::Instant;
 use common::{Harness, PASSWORD, account, now, secrets_with};
 use franko_app::actions::Verb;
 use franko_app::app::{
-    ActionMsg, BootConfig, CONFIRM_DELETE, DragMsg, FolderVerb, Franko, Message, ThreadMsg,
-    WindowKind,
+    ActionMsg, BootConfig, CONFIRM_DELETE, DragMsg, FolderVerb, Franko, Message, RoleMsg,
+    ThreadMsg, WindowKind,
 };
 use franko_app::folders::Role;
 use franko_app::reader::Source;
@@ -205,6 +205,111 @@ impl Setup {
         let (a, b) = (&self.a, &self.b);
         self.h.eventually(what, |_| check(a, b));
     }
+}
+
+/// B4: Beim Löschen verschwindet die Mail im selben Schritt, in dem die nächste gewählt wird –
+/// nicht erst, wenn der Cache das Löschen bestätigt hat. Rückgängig bringt sie zurück.
+#[test]
+fn deleting_moves_on_only_when_the_mail_is_gone() {
+    let mut s = setup(Vec::new(), None);
+    assert_eq!(subjects(&s.h.app), ["B eins", "A zwei", "A eins"]);
+    s.select("A zwei");
+    let middle = id_of(&s.h.app, "A zwei");
+    let next = id_of(&s.h.app, "A eins");
+    s.h.until("ausgewählt", |app| app.list.selected == Some(middle));
+
+    s.h.send(Message::Action(ActionMsg::Run(Verb::Delete)));
+    s.h.until("Auswahl weitergerückt", |app| {
+        app.list.selected != Some(middle)
+    });
+    assert_eq!(s.h.app.list.selected, Some(next), "die folgende Mail");
+    assert!(
+        !s.h.app.list.ids.contains(&middle),
+        "die gelöschte Mail ist im selben Schritt verschwunden"
+    );
+    assert_eq!(subjects(&s.h.app), ["B eins", "A eins"]);
+    assert!(s.h.app.toast.is_some(), "Hinweisleiste mit Rückgängig");
+
+    s.server_has("im Papierkorb", |a, _| {
+        a.subjects("Papierkorb") == ["A zwei"]
+    });
+    s.h.until("neu geladen ohne sie", |app| {
+        app.list.loaded && !app.list.loading && subjects(app) == ["B eins", "A eins"]
+    });
+    assert_eq!(s.h.app.list.selected, Some(next));
+
+    let step = s.h.app.toast.as_ref().unwrap().undo.unwrap();
+    s.h.send(Message::Action(ActionMsg::Undo(Some(step))));
+    s.h.until("wieder da", |app| {
+        subjects(app) == ["B eins", "A zwei", "A eins"]
+    });
+}
+
+/// Sind alle Mails des Ordners am Server gelesen?
+fn all_seen(server: &MockServer, folder: &str) -> bool {
+    server.uids(folder).iter().all(|u| {
+        server
+            .flags(folder, *u)
+            .unwrap()
+            .contains(&"\\Seen".to_owned())
+    })
+}
+
+/// Ist keine Mail des Ordners am Server gelesen?
+fn none_seen(server: &MockServer, folder: &str) -> bool {
+    server.uids(folder).iter().all(|u| {
+        !server
+            .flags(folder, *u)
+            .unwrap()
+            .contains(&"\\Seen".to_owned())
+    })
+}
+
+/// F1: Rechtsklick auf ein Konto → „Alle als gelesen markieren“ wirkt auf alle Ordner des Kontos
+/// (hier Posteingang und Spam), nicht auf andere Konten; Rückgängig macht genau diese Mails
+/// wieder ungelesen.
+#[test]
+fn account_menu_marks_all_folders_read() {
+    let mut s = setup(Vec::new(), None);
+    let first = s.first.clone();
+    s.h.until("Ungelesene in Posteingang und Spam", |app| {
+        let unseen = |name: &str| {
+            app.folders[&first]
+                .iter()
+                .find(|f| f.info.name == name)
+                .map_or(0, |f| f.unseen)
+        };
+        unseen("INBOX") == 2 && unseen("Spam") == 1
+    });
+
+    s.h.send(Message::Roles(RoleMsg::Menu(Some(0))));
+    let message = {
+        let mut ui = s.h.main_ui();
+        ui.find(main_window::MENU_SPECIAL_FOLDERS).unwrap();
+        ui.click(main_window::MENU_ALL_SEEN).unwrap();
+        ui.into_messages()
+            .find(|m| matches!(m, Message::Action(ActionMsg::AccountSeen(_))))
+            .expect("Eintrag im Kontomenü")
+    };
+    s.h.send(message);
+    assert!(s.h.app.account_menu.is_none(), "Menü zu");
+    s.server_has(
+        "Posteingang und Spam gelesen, anderes Konto nicht",
+        |a, b| all_seen(a, "INBOX") && all_seen(a, "Spam") && none_seen(b, "INBOX"),
+    );
+    s.h.until("Hinweisleiste mit Rückgängig", |app| {
+        app.toast.as_ref().is_some_and(|t| t.undo.is_some())
+    });
+    assert_eq!(
+        s.h.app.toast.as_ref().unwrap().text,
+        "3 Nachrichten als gelesen markiert"
+    );
+
+    let step = s.h.app.toast.as_ref().unwrap().undo.unwrap();
+    s.h.send(Message::Action(ActionMsg::Undo(Some(step))));
+    s.server_has("wieder ungelesen", |a, _| {
+        none_seen(a, "INBOX") && none_seen(a, "Spam")
+    });
 }
 
 fn role_button(label: &str, role: SpecialRole) -> MoveButton {
@@ -459,6 +564,82 @@ fn drag_row(s: &mut Setup, subject: &str, target: Source, copy: bool) {
     drag(s, DragMsg::Enter(target));
     drag(s, DragMsg::Released);
     s.h.send(Message::Modifiers(Modifiers::empty()));
+}
+
+/// B1/B2: Beim Ziehen liegt das Drag-Abbild unter dem Zeiger (Zeiger links auf der Pille,
+/// senkrecht mittig) und lässt Ziele darunter durch: Der Ordner unter dem Zeiger meldet sich als
+/// Ziel und bekommt einen Rand von 2 px in Akzentfarbe.
+#[test]
+fn drag_ghost_sits_under_the_pointer_and_the_target_stands_out() {
+    let mut s = setup(Vec::new(), None);
+    let id = id_of(&s.h.app, "A eins");
+    let drag = |s: &mut Setup, m| s.h.send(Message::Action(ActionMsg::Drag(m)));
+    drag(&mut s, DragMsg::PressRow(id));
+    drag(&mut s, DragMsg::Moved(300.0, 200.0));
+    drag(&mut s, DragMsg::Moved(300.0, 260.0));
+    assert!(s.h.app.drag.active);
+    let (label, target) = {
+        let mut ui = s.h.main_ui();
+        let label = ui.find("Papierkorb").unwrap().visible_bounds().unwrap();
+        (label, label.center())
+    };
+    drag(&mut s, DragMsg::Moved(target.x, target.y));
+    let messages: Vec<Message> = {
+        let mut ui = s.h.main_ui();
+        let ghost = ui.find("1 Nachricht").unwrap().visible_bounds().unwrap();
+        assert!(
+            ghost.x > target.x && ghost.x - target.x < 48.0,
+            "Zeiger links auf der Pille: {ghost:?} / {target:?}"
+        );
+        assert!(
+            (ghost.center().y - target.y).abs() < 3.0,
+            "senkrecht mittig: {ghost:?} / {target:?}"
+        );
+        ui.point_at(target);
+        let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: target,
+        })]);
+        ui.into_messages().collect()
+    };
+    let entered = messages
+        .iter()
+        .find_map(|m| match m {
+            Message::Action(ActionMsg::Drag(DragMsg::Enter(source))) => Some(*source),
+            _ => None,
+        })
+        .expect("der Ordner unter dem Abbild erkennt den Zeiger");
+    drag(&mut s, DragMsg::Enter(entered));
+    assert!(s.h.app.drag.highlights(entered));
+
+    // Rand des Ziels: links neben der Beschriftung, auf ihrer Höhe.
+    let palette = s.h.app.ui().p;
+    let snapshot = {
+        let mut ui = s.h.main_ui();
+        ui.snapshot(&palette.iced_theme()).unwrap()
+    };
+    let dir = std::env::temp_dir().join(format!("franko-drop-{}", std::process::id()));
+    let path = common::write_png(&snapshot, &dir, "ziel");
+    let (w, _, rgba) = common::image_rgba(&path);
+    let scale = w as f32 / 1440.0;
+    let y = (target.y * scale) as u32;
+    let px = |x: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    let [r, g, b, _] = palette.accent.into_rgba8();
+    let accent = [r, g, b];
+    let left = (0..(label.x * scale) as u32)
+        .find(|x| px(*x) == accent)
+        .expect("Rand in Akzentfarbe links vom Ziel");
+    let width = (left..(label.x * scale) as u32)
+        .take_while(|x| px(*x) == accent)
+        .count();
+    assert_eq!(
+        width as f32,
+        (franko_app::ui::style::DROP_BORDER * scale).round(),
+        "Randbreite"
+    );
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Kriterium 7 (UI): Ablegen auf eine Rolle schreibt ins Standardziel, auch wenn die Rolle zwei

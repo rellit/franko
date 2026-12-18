@@ -5,7 +5,7 @@ members = ["crates/*", "xtask"]
 exclude = ["spikes"]
 
 [workspace.package]
-version = "0.9.1"
+version = "0.9.2"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -130,6 +130,15 @@ unsafe_code = "deny"
 unwrap_used = "warn"
 expect_used = "warn"
 dbg_macro = "warn"
+
+# Debug-Builds klein halten: Jedes Testprogramm linkt den ganzen Grafik- und
+# HTML-Stapel; mit vollen Debug-Infos wäre es über 1 GB groß. Eigene Crates
+# behalten Zeilennummern für Stacktraces, Abhängigkeiten keine Debug-Infos.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = "thin"

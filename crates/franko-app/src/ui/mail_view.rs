@@ -6,7 +6,7 @@ use iced::widget::{Space, button, column, container, mouse_area, row, scrollable
 use iced::{Alignment, Color, Element, Font, Length};
 use jiff::ZonedDateTime;
 
-use super::html_view::HtmlView;
+use super::html_view::{self, HtmlView};
 use super::link_text::LinkText;
 use super::menu_button::MenuButton;
 use super::{Ui, style};
@@ -418,6 +418,10 @@ fn html_body<'a>(ui: Ui<'a>, reader: &'a Reader, pane: Pane) -> Element<'a, Mess
     col = col.push(HtmlView::new(
         height,
         width,
+        html_view::Known {
+            width: html.width,
+            range: html.range,
+        },
         &html.tiles,
         reader.hover.is_some(),
         // Das „Papier“ der Mail: HTML-Mails sind für hellen Grund gestaltet.

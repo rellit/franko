@@ -58,9 +58,9 @@ impl Franko {
                     return window::gain_focus(id);
                 }
                 self.about.copied = false;
-                let (_, open) = window::open(self.decorate(about_window_settings()));
+                let (_, open) = self.open_window(about_window_settings(), WindowKind::About);
                 Task::batch([
-                    open.map(|id| Message::WindowOpened(id, WindowKind::About)),
+                    open,
                     iced::system::information().map(|i| {
                         let graphics = if i.graphics_adapter.trim().is_empty() {
                             i.graphics_backend

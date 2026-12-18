@@ -46,6 +46,18 @@ pub struct Ui<'a> {
 }
 
 impl Ui<'_> {
+    /// Für Inhalte auf der Auswahlfläche (ausgewählte Listenzeilen): Tertiärtext wird zu
+    /// Sekundärtext, damit er auch dort 4,5 : 1 Kontrast hält.
+    pub fn on_selection(self) -> Self {
+        Self {
+            p: crate::theme::Palette {
+                text_tertiary: self.p.text_secondary,
+                ..self.p
+            },
+            ..self
+        }
+    }
+
     /// Abstand aus dem 4-px-Raster (`space.gap`), `index` 0 = 4 px … 5 = 32 px.
     pub fn gap(&self, index: usize) -> f32 {
         self.t

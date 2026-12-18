@@ -75,8 +75,8 @@ pub const FORM_RENAME: &str = "Umbenennen";
 pub const SHOW_FOLDERS: &str = "Ordnerleiste einblenden";
 pub const HIDE_FOLDERS: &str = "Ordnerleiste ausblenden";
 pub const SETTINGS: &str = "Einstellungen";
+/// Einträge unten in der Navigation der Einstellungen.
 pub const HELP: &str = "Hilfe";
-pub const SHORTCUTS: &str = "Tastenkürzel";
 pub const ABOUT: &str = "Über Franko";
 
 /// Vorschau bei Mehrfachauswahl.
@@ -512,7 +512,12 @@ fn confirm_dialog<'a>(ui: Ui<'a>, confirm: &'a Confirm) -> Element<'a, Message> 
     )
 }
 
-/// Drag-Abbild am Zeiger: Anzahl der gezogenen Mails.
+/// Wo der Zeiger auf dem Drag-Abbild liegt: so weit vom linken Rand, senkrecht mittig – als
+/// hielte man die Pille fest.
+pub const GHOST_GRIP: f32 = 12.0;
+
+/// Drag-Abbild unter dem Zeiger: Anzahl der gezogenen Mails. Es fängt keine Maus-Ereignisse ab
+/// (keine Interaktion, siehe `stack`): Ordner darunter erkennen den Zeiger weiter als Ziel.
 fn ghost<'a>(ui: Ui<'a>, data: &MainData<'a>, x: f32, y: f32) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
@@ -521,6 +526,10 @@ fn ghost<'a>(ui: Ui<'a>, data: &MainData<'a>, x: f32, y: f32) -> Element<'a, Mes
         Some(crate::drag::Dragged::Folder(_)) => tr("Ordner").to_owned(),
         _ => message_count(data.selected_count.max(1)),
     };
+    let line = iced::widget::text::LineHeight::default()
+        .to_absolute(scale.meta.size.into())
+        .0;
+    let height = t.size.icon_small.max(line) + 2.0 * ui.gap(1);
     pin(container(
         row![
             ui.icon(Icon::Mail, t.size.icon_small, p.on_accent),
@@ -529,10 +538,12 @@ fn ghost<'a>(ui: Ui<'a>, data: &MainData<'a>, x: f32, y: f32) -> Element<'a, Mes
         .spacing(ui.gap(1))
         .align_y(Alignment::Center),
     )
-    .padding([ui.gap(1), ui.gap(2)])
+    .height(height)
+    .center_y(height)
+    .padding([0.0, ui.gap(2)])
     .style(style::card(p.accent, p.accent, t.radius.medium)))
-    .x(x + 14.0)
-    .y(y + 10.0)
+    .x(x - GHOST_GRIP)
+    .y(y - height / 2.0)
     .into()
 }
 
@@ -741,6 +752,9 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
     ]
     .spacing(ui.gap(1));
 
+    // Mit eigener Fensterleiste ist der ganze Kopf ein Griff wie die Aktionsleiste (Ziehen
+    // verschiebt, Doppelklick maximiert, Rechtsklick öffnet das Fenstermenü) – über die volle
+    // Breite der Ordnerleiste, nicht nur Logo und Schriftzug.
     let head: Element<'a, Message> = if top {
         {
             // Unter macOS stehen die Ampelknöpfe über dem Logo: Platz lassen.
@@ -749,11 +763,11 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
             } else {
                 ui.gap(1)
             };
-            let brand = container(brand).padding(iced::Padding {
+            let brand = container(brand).width(Length::Fill).padding(iced::Padding {
                 top: ui.gap(3),
                 bottom: ui.gap(3),
-                left: lead,
-                right: ui.gap(1),
+                left: ui.gap(2) + lead,
+                right: ui.gap(2) + ui.gap(1),
             });
             match data.chrome {
                 Some(chrome) => {
@@ -768,12 +782,14 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
     };
     let content = column![
         head,
-        ui.grip(scrollable(column![shared, accounts]).height(Length::Fill)),
-        note,
-        ui.hline(),
-        container(footer).padding([ui.gap(2), 0.0]),
-    ]
-    .padding([0.0, ui.gap(2)]);
+        column![
+            ui.grip(scrollable(column![shared, accounts]).height(Length::Fill)),
+            note,
+            ui.hline(),
+            container(footer).padding([ui.gap(2), 0.0]),
+        ]
+        .padding([0.0, ui.gap(2)]),
+    ];
 
     container(content)
         .id(ids::FOLDER_PANE)
@@ -841,7 +857,7 @@ fn account_section<'a>(
     let inbox = Source::Role(index, Role::Inbox);
     let head: Element<'a, Message> = if collapsed && data.drag.highlights(inbox) {
         container(head)
-            .style(style::card(p.selection, p.accent, t.radius.medium))
+            .style(style::drop_target(p, t.radius.medium))
             .into()
     } else {
         head.into()
@@ -874,6 +890,12 @@ fn account_section<'a>(
         };
         menu = container(
             column![
+                item(
+                    tr(MENU_ALL_SEEN),
+                    None,
+                    Message::Action(ActionMsg::AccountSeen(account.id.clone()))
+                ),
+                ui.hline_soft(),
                 item(
                     tr(MENU_SPECIAL_FOLDERS),
                     None,
@@ -1056,7 +1078,7 @@ fn with_menu<'a>(
     let scale = &t.typography.scale;
     let entry: Element<'a, Message> = if data.drag.highlights(source) {
         container(entry)
-            .style(style::card(p.selection, p.accent, t.radius.medium))
+            .style(style::drop_target(p, t.radius.medium))
             .into()
     } else {
         entry
@@ -1657,22 +1679,8 @@ fn overflow_menu<'a>(
             Some(Message::OpenSettings),
         ));
     }
-    // Hilfe-Menü (M14).
-    items.push((
-        Icon::CircleHelp,
-        format!("{} (F1)", tr(HELP)),
-        Some(Message::Help(crate::help::Topic::Interface)),
-    ));
-    items.push((
-        Icon::Keyboard,
-        tr(SHORTCUTS).to_owned(),
-        Some(Message::Help(crate::help::Topic::Shortcuts)),
-    ));
-    items.push((
-        Icon::Info,
-        tr(ABOUT).to_owned(),
-        Some(Message::About(crate::app::AboutMsg::Open)),
-    ));
+    // Hilfe, Tastenkürzel und „Über Franko“ stehen in den Einstellungen (unten in der
+    // Navigation); F1 öffnet die Hilfe zur Oberfläche.
     menu_card(ui, items)
 }
 
@@ -2012,6 +2020,7 @@ fn list_row<'a>(
     selected: bool,
     shared: bool,
 ) -> Element<'a, Message> {
+    let ui = if selected { ui.on_selection() } else { ui };
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -2206,6 +2215,7 @@ fn thread_row<'a>(
     selected: bool,
     shared: bool,
 ) -> Element<'a, Message> {
+    let ui = if selected { ui.on_selection() } else { ui };
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -2418,6 +2428,7 @@ fn member_row<'a>(
     selected: bool,
     own: bool,
 ) -> Element<'a, Message> {
+    let ui = if selected { ui.on_selection() } else { ui };
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;

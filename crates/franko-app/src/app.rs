@@ -335,6 +335,11 @@ pub struct Franko {
     settings_path: Option<PathBuf>,
     pub system_mode: Option<Mode>,
     windows: BTreeMap<window::Id, WindowKind>,
+    /// Fenster, die Franko geöffnet hat, deren Öffnen aber noch nicht gemeldet ist. Ihre Art
+    /// steht schon fest: Sie zeichnen von Anfang an ihren eigenen Inhalt (sonst bekäme ein neues
+    /// Fenster in den ersten Bildern die Hauptansicht, deren HTML-Vorschau dann Breite und
+    /// sichtbare Kacheln der echten Vorschau überschreibt).
+    opening: BTreeMap<window::Id, WindowKind>,
     /// Maximierte Fenster (Symbol des Maximieren-Knopfs).
     maximized: BTreeSet<window::Id>,
     pub contacts: contacts::Contacts,
@@ -521,6 +526,7 @@ impl Franko {
             settings_path: config.settings_path,
             system_mode: None,
             windows: BTreeMap::new(),
+            opening: BTreeMap::new(),
             maximized: BTreeSet::new(),
             contacts: contacts::Contacts::load(&config.cache),
             signature_editor: signatures::SignatureEditor::default(),
@@ -620,10 +626,10 @@ impl Franko {
     /// Konto zusätzlich den Assistenten „Konto hinzufügen“.
     pub fn boot(mut self) -> (Self, Task<Message>) {
         self.list.source = self.home_source();
-        let (_, open) = window::open(self.decorate(main_window_settings()));
+        let (_, open) = self.open_window(main_window_settings(), WindowKind::Main);
         let mut tasks = vec![
             iced::system::theme().map(Message::SystemTheme),
-            open.map(|id| Message::WindowOpened(id, WindowKind::Main)),
+            open,
             self.load_system_contacts(),
             self.spell_boot(),
         ];
@@ -711,7 +717,35 @@ impl Franko {
     /// Fenster vergessen (beim Schließen); liefert seine Art.
     fn forget_window(&mut self, id: window::Id) -> Option<WindowKind> {
         self.maximized.remove(&id);
-        self.windows.remove(&id)
+        let opening = self.opening.remove(&id);
+        self.windows.remove(&id).or(opening)
+    }
+
+    /// Öffnet ein Fenster der Art `kind` und merkt sich die Art sofort (siehe `opening`).
+    pub(crate) fn open_window(
+        &mut self,
+        settings: window::Settings,
+        kind: WindowKind,
+    ) -> (window::Id, Task<Message>) {
+        let (id, open) = window::open(self.decorate(settings));
+        self.opening.insert(id, kind);
+        (id, open.map(move |id| Message::WindowOpened(id, kind)))
+    }
+
+    /// Art eines Fensters, auch wenn sein Öffnen noch nicht gemeldet ist.
+    pub fn window_kind(&self, id: window::Id) -> Option<WindowKind> {
+        self.windows
+            .get(&id)
+            .or_else(|| self.opening.get(&id))
+            .copied()
+    }
+
+    /// Ein Fenster der Art `kind`, dessen Öffnen noch nicht gemeldet ist.
+    pub fn opening_window(&self, kind: WindowKind) -> Option<window::Id> {
+        self.opening
+            .iter()
+            .find(|(_, k)| **k == kind)
+            .map(|(id, _)| *id)
     }
 
     /// Fenster-Einstellungen mit eigener oder System-Leiste (ADR 0014).
@@ -805,9 +839,9 @@ impl Franko {
         self.open_wizard_window()
     }
 
-    fn open_wizard_window(&self) -> Task<Message> {
-        let (_, open) = window::open(self.decorate(account_window_settings()));
-        open.map(|id| Message::WindowOpened(id, WindowKind::AccountWizard))
+    fn open_wizard_window(&mut self) -> Task<Message> {
+        self.open_window(account_window_settings(), WindowKind::AccountWizard)
+            .1
     }
 
     /// Ordner für geschützte Kopien von Client-Zertifikaten (im Datenverzeichnis).
@@ -852,6 +886,7 @@ impl Franko {
                 Task::none()
             }
             Message::WindowOpened(id, kind) => {
+                self.opening.remove(&id);
                 self.windows.insert(id, kind);
                 if kind == WindowKind::Main {
                     self.start_tray();
@@ -994,14 +1029,14 @@ impl Franko {
                     // Unter Wayland kann Franko sein Fenster nicht nach vorn holen: schließen und
                     // neu öffnen (die gewählte Seite steht in `settings_page` und bleibt).
                     if ui::window_bar::reopen_to_raise() {
-                        let (_, open) = window::open(self.decorate(settings_window_settings()));
-                        return window::close::<Message>(id)
-                            .chain(open.map(|id| Message::WindowOpened(id, WindowKind::Settings)));
+                        let (_, open) =
+                            self.open_window(settings_window_settings(), WindowKind::Settings);
+                        return window::close::<Message>(id).chain(open);
                     }
                     return window::gain_focus(id);
                 }
-                let (_, open) = window::open(self.decorate(settings_window_settings()));
-                open.map(|id| Message::WindowOpened(id, WindowKind::Settings))
+                self.open_window(settings_window_settings(), WindowKind::Settings)
+                    .1
             }
             Message::PaneWidth(edge, width) => {
                 use ui::resizable::PaneEdge;
@@ -1961,7 +1996,7 @@ impl Franko {
         } else {
             Arc::new(vec![id])
         };
-        let (window, open) = window::open(self.decorate(mail_window_settings()));
+        let (window, open) = self.open_window(mail_window_settings(), WindowKind::Mail);
         self.mail_windows.insert(
             window,
             MailWindow {
@@ -1969,10 +2004,7 @@ impl Franko {
                 order,
             },
         );
-        Task::batch([
-            open.map(|w| Message::WindowOpened(w, WindowKind::Mail)),
-            self.load_reader(Pane::Window(window), id),
-        ])
+        Task::batch([open, self.load_reader(Pane::Window(window), id)])
     }
 
     fn reader_update(&mut self, pane: Pane, msg: ReaderMsg) -> Task<Message> {
@@ -2438,8 +2470,8 @@ impl Franko {
             reason: ready.problem.unwrap_or_default(),
             kind: PromptKind::NoKeyring,
         });
-        let (_, open) = window::open(self.decorate(passwords_window_settings()));
-        open.map(|id| Message::WindowOpened(id, WindowKind::Passwords))
+        self.open_window(passwords_window_settings(), WindowKind::Passwords)
+            .1
     }
 
     fn wizard_update(&mut self, msg: WizardMessage) -> Task<Message> {
@@ -2800,8 +2832,8 @@ impl Franko {
         if let Some(id) = self.window_of(WindowKind::Passwords) {
             return window::gain_focus(id);
         }
-        let (_, open) = window::open(self.decorate(passwords_window_settings()));
-        open.map(|id| Message::WindowOpened(id, WindowKind::Passwords))
+        self.open_window(passwords_window_settings(), WindowKind::Passwords)
+            .1
     }
 
     fn submit_passwords(&mut self) -> Task<Message> {
@@ -2865,7 +2897,7 @@ impl Franko {
         // Nebenfenster bekommen oben die schlanke Leiste, das Hauptfenster hat die Knöpfe in
         // der Aktionsleiste.
         let content = match self.chrome(window) {
-            Some(chrome) if matches!(self.windows.get(&window), Some(k) if *k != WindowKind::Main) => {
+            Some(chrome) if matches!(self.window_kind(window), Some(k) if k != WindowKind::Main) => {
                 iced::widget::column![
                     ui::window_bar::bar(
                         &self.ui(),
@@ -2892,7 +2924,7 @@ impl Franko {
         if let Some(c) = self.composers.get(&window) {
             return self.compose_view(window, c);
         }
-        match self.windows.get(&window) {
+        match self.window_kind(window) {
             Some(WindowKind::Settings) => ui::settings_window::view(
                 self.ui(),
                 &self.settings,
@@ -2909,10 +2941,11 @@ impl Franko {
             },
             Some(WindowKind::Mail) => self.mail_window_view(window),
             Some(WindowKind::About) => ui::about_window::view(self.ui(), &self.about),
-            // Verfassen-Fenster nach dem Senden (schließt gleich).
-            Some(WindowKind::Compose) => iced::widget::space().into(),
-            // Fenster, deren Öffnen noch nicht gemeldet ist, sind das Hauptfenster.
-            Some(WindowKind::Main) | None => self.main_view(),
+            Some(WindowKind::Main) => self.main_view(),
+            // Verfassen-Fenster nach dem Senden (schließt gleich) und Fenster, die Franko nicht
+            // kennt: nichts. Nie die Hauptansicht – ihre HTML-Vorschau würde Breite und sichtbare
+            // Kacheln der echten Vorschau überschreiben.
+            Some(WindowKind::Compose) | None => iced::widget::space().into(),
         }
     }
 
@@ -3113,7 +3146,7 @@ impl Franko {
                 format!("{subject} – Franko")
             };
         }
-        match self.windows.get(&window) {
+        match self.window_kind(window) {
             Some(WindowKind::Settings) => tr("Einstellungen – Franko").to_owned(),
             Some(WindowKind::AccountWizard) => tr("Konto hinzufügen – Franko").to_owned(),
             Some(WindowKind::Passwords) => tr("Passwort – Franko").to_owned(),

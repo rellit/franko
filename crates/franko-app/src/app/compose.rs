@@ -264,7 +264,7 @@ impl Franko {
         files: Vec<DraftFile>,
         forwarded: Option<Forwarded>,
     ) -> Task<Message> {
-        let (window, open) = window::open(self.decorate(window_settings()));
+        let (window, open) = self.open_window(window_settings(), WindowKind::Compose);
         let focus = if draft.recipients[0].is_empty() {
             ids::TO
         } else {
@@ -287,7 +287,7 @@ impl Franko {
             (c.spell.lang, c.spell.lang_manual) = lang;
         }
         let mut tasks = vec![
-            open.map(|w| Message::WindowOpened(w, WindowKind::Compose)),
+            open,
             operation::focus(focus),
             save,
             self.load_known(),

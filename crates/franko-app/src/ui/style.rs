@@ -64,6 +64,23 @@ pub fn card(background: Color, border: Color, radius: f32) -> impl Fn(&Theme) ->
     }
 }
 
+/// Breite des Rands um ein Drop-Ziel.
+pub const DROP_BORDER: f32 = 2.0;
+
+/// Ziel beim Drag & Drop (Ordner, Rolle, zugeklappter Kontoname): Auswahlfläche mit kräftigem
+/// Rand in Akzentfarbe. Der Rand liegt innerhalb der Zeile, sie springt nicht.
+pub fn drop_target(p: Palette, radius: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(p.selection)),
+        border: Border {
+            color: p.accent,
+            width: DROP_BORDER,
+            radius: radius.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
 /// Primärknopf (Petrol).
 pub fn primary_button(p: Palette, radius: f32) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
