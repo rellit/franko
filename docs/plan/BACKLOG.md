@@ -2,7 +2,7 @@
 
 Sammelliste für die nächste kleine Version. Tim sagt an, Claude trägt ein: der Wunsch in Tims Worten, was der Code heute tut (mit Fundstelle) und wie die Umsetzung aussehen könnte. **Umgesetzt wird erst, wenn Tim „jetzt umsetzen“ sagt**; bis dahin nur ergänzen. Beim Umsetzen gelten die Regeln aus `CLAUDE.md` (Tests zuerst für Logik, Hilfe de/en, Changelog, englischer Katalog), erledigte Punkte werden abgehakt.
 
-Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), B7 offen.
+Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), B7 und F5 offen.
 
 ## Übersicht
 
@@ -24,6 +24,7 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 | B10 | Wunsch | Linux: „Kein Wörterbuch installiert“ ohne Hinweis, was zu installieren ist; Sprache im Verfassen-Fenster nicht umstellbar | erledigt (0.10.0) |
 | B11 | Bug | In der Mail-Ansicht lässt sich kein Text markieren und kopieren – auch nicht in der Textfassung, die die Hilfe dafür empfiehlt | erledigt (0.10.0) |
 | B12 | Bug | Formatiert schreiben: fett, kursiv, unterstrichen wirken nicht, wenn nur ein Teil eines Worts markiert ist | erledigt (0.10.0) |
+| F5 | Wunsch | Gemeinsame Ansicht unter **Allgemein** ein- und ausschalten und ihre Ordner wählen; je Konto nur noch, ob es dazugehört | eingetragen |
 
 ## B1 – Drop-Ziel mit Akzentfarbe umranden
 
@@ -244,3 +245,28 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 - **Ursache:** Modell und Leiste stimmen – nach **B** hat der Block die Läufe `s` / **`fsd`** / `fds`. Falsch ist nur die Darstellung: cosmic-text 0.15.0 (über Iced 0.14) setzt reine ASCII-Wörter in einem Lauf mit der Schrift ihres ersten Zeichens. Mitten im Wort fett bleibt so unsichtbar, fetter Wortanfang macht das ganze Wort fett; Wörter mit Umlaut waren nicht betroffen. Upstream ab cosmic-text 0.16 behoben, für 0.15 gibt es keinen Fix, Iced 0.14 ist aktuell.
 - **Umgesetzt:** cosmic-text 0.15.0 als Kopie mit dem Upstream-Fix unter `vendor/cosmic-text`, per `[patch.crates-io]` (ADR 0022, Optionen dort). Wirkt auf alle Iced-Texte, nicht nur den Editor.
 - **Test (zuerst, rot ohne Fix):** `bold_inside_a_word_is_drawn_bold_only_there` in `crates/franko-app/src/ui/rich_editor/tests.rs` – Breite von „sfsdfds“ normal < fett an Anfang, Mitte, Ende < ganz fett; dazu „Größe“ mit fettem Anfang.
+
+## F5 – Gemeinsame Ansicht unter „Allgemein“, je Konto nur „gehört dazu“
+
+- [ ] **Tim:** „Unter Allgemein gibt es eine Einstellung, um die gemeinsamen Ansichten überhaupt zu steuern. In den Sonderordnern steuern wir, welches Konto was beisteuert. Wenn die Ansicht gar nicht an ist, weisen wir dort mit einem Link in die richtige Einstellungsseite darauf hin. Da es keinen Sinn macht, dass ein Konto im gemeinsamen Posteingang drin ist, in Gesendet aber nicht, nehmen wir die Auswahl, was es überhaupt gibt, mit in Allgemein. Im Konto dann nur noch ‚Teil der gemeinsamen Ansicht‘, mit besserem Wording.“ (21.12.2026; Anlass: Tim hat den Schalter für den gemeinsamen Posteingang nicht gefunden.)
+- **Heute:**
+  - Die Auswahl steht auf der Seite **Sonderordner** jedes Kontos im Abschnitt **GEMEINSAME ANSICHT** (`roles_page.rs`, `view`, Konstante `SHARED`): Haken für Posteingang und die sechs Sonderrollen. Sie gilt aber für alle Konten (`Settings::shared`, `[shared] inbox` und `[shared] roles` in `franko-core/src/settings.rs`). Man sucht sie also bei einem einzelnen Konto, obwohl sie global ist; unter **Allgemein** (`system_pages::general`) gibt es nur Infobereich und Updates.
+  - Ein Konto lässt sich nicht herausnehmen: Gemeinsame Ansichten fassen immer alle Konten zusammen (`role_folders(None, …)` in `app/roles.rs`, Zähler `role_unseen` in `main_window.rs`). „Gemeinsam“ erscheint ab zwei Konten (`Shared::MIN_ACCOUNTS`, `Franko::shared_view` in `app.rs`).
+  - Beim Abschalten wechselt die Liste zur Startansicht (`ensure_source`, `home_source`: gemeinsamer Posteingang, sonst Posteingang des ersten Kontos).
+- **Umsetzung (Vorschlag):**
+  1. **Allgemein**, neuer Abschnitt **GEMEINSAME ANSICHT** vor **INFOBEREICH**:
+     - Haken **Ordner aller Konten oben unter „Gemeinsam“ zusammenfassen** (an).
+     - Darunter, eingerückt und bei „aus“ ausgegraut, die Ordner von heute: **Posteingang**, **Entwürfe**, **Gesendet**, **Archiv**, **Spam**, **Papierkorb** (Vorgabe Posteingang, Gesendet, Entwürfe).
+     - Hinweis: „Erscheint ab zwei Konten. Ob ein Konto dazugehört, legst du bei seinen Sonderordnern fest.“
+  2. **Sonderordner** eines Kontos, Abschnitt **GEMEINSAME ANSICHT** nur noch mit einem Haken: **Mails dieses Kontos auch unter „Gemeinsam“ zeigen** (an). Darunter „Welche Ordner unter „Gemeinsam“ stehen, legst du unter **Allgemein** fest.“ mit **Allgemein** als Link.
+     - Ist die Ansicht aus (Haken unter **Allgemein** aus oder kein Ordner gewählt), bleibt der Haken sichtbar, aber ausgegraut, und darunter steht „Die gemeinsame Ansicht ist ausgeschaltet.“ mit dem Link **Unter Allgemein einschalten**. Beide Links öffnen die Seite **Allgemein** (`Message::SettingsPage(Page::General)`).
+  3. **Daten:** `[shared] enabled` (Vorgabe an) neben `inbox` und `roles`, die bleiben, wo sie sind. Je Konto `in-shared` (Vorgabe an). Ältere Dateien verhalten sich wie heute.
+  4. **Logik:** „Gemeinsam“ erscheint, wenn die Ansicht an ist, mindestens ein Ordner gewählt ist und mindestens zwei Konten dazugehören (`MIN_ACCOUNTS` zählt nur noch diese). Gemeinsame Ansichten, ihre Zähler und eigene Antworten im Verlauf nehmen nur die Ordner dieser Konten (eigener Helfer statt `role_folders(None, …)`). Ändert sich etwas, greift wie heute `ensure_source`.
+  5. **Unverändert:** Die Zahl im Symbol des Infobereichs zählt weiter die Posteingänge **aller** Konten, auch wenn die Ansicht aus ist oder ein Konto nicht dazugehört. In Hilfe und Konzept heißt es dann „ungelesene Mails in den Posteingängen aller Konten“ statt „im gemeinsamen Posteingang“. Die Suche **Alle Konten** und der Postausgang bleiben wie sie sind.
+- **Offen (beim Umsetzen klären):**
+  - **Eigener Hauptschalter** wie oben, oder nur die Ordner-Haken (nichts angehakt = aus)? Vorschlag: Hauptschalter. Dann bleibt die Auswahl beim Aus- und wieder Einschalten erhalten, und „aus“ ist ein klarer Zustand für den Hinweis auf der Kontoseite.
+  - **Wortlaut** der beiden Haken. Alternativen für das Konto: „Teil der gemeinsamen Ansicht“, „Unter „Gemeinsam“ mitzeigen“.
+  - **Branch:** eigener Branch von `main` (z. B. `backlog-f5`).
+- **Konzept:** Abschnitt Ordnerleiste („Gemeinsam … ist wählbar“) und Infobereich nachziehen. Kein ADR nötig, es ist eine kleine Ergänzung wie F1.
+- **Test (zuerst):** `franko-core` `settings`: ältere Datei → `enabled` und `in-shared` an, Hin und zurück. Headless (`tests/roles.rs`): drei Konten, eins nimmt nicht teil → seine Mails fehlen im gemeinsamen Posteingang und im Zähler; nimmt nur noch ein Konto teil, verschwindet „Gemeinsam“ und die Liste springt zum Posteingang des ersten Kontos; Hauptschalter aus → Abschnitt weg, Auswahl bleibt. Seiten: **Allgemein** zeigt den Abschnitt; **Sonderordner** zeigt den Haken, bei ausgeschalteter Ansicht den Hinweis, und der Link sendet `SettingsPage(Page::General)`. `tests/english.rs`: neue Texte.
+- **Hilfe (de/en):** `ordnen/sonderordner.md` (Abschnitt „Der gemeinsame Posteingang“), `referenz/einstellungen.md` (**Allgemein**, **Sonderordner**, Infobereich-Satz), `referenz/glossar.md`, `erste-schritte/oberflaeche.md` prüfen; `HILFE-ANNAHMEN.md` (Zeile Sonderordner-Seite, `settings.toml`-Schlüssel); Bilder `einstellungen-sonderordner` und der Seite **Allgemein** neu. Neue Texte in den englischen Katalog, Changelog.
