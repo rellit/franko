@@ -50,6 +50,11 @@ pub enum SystemMsg {
     RemoveAccount(AccountId, bool),
     CancelRemove,
     AccountRemoved(AccountId, Result<(), String>),
+    /// Kontoname ändern (F6): Feld öffnen, tippen, übernehmen (Enter, ✓), verwerfen (Esc, ✕).
+    RenameStart(AccountId),
+    RenameInput(String),
+    RenameSave,
+    RenameCancel,
     Desktop(DesktopEvent),
     /// Ergebnis der Suche nach neuen Mails in einem Posteingang: höchste UID, neue ungelesene.
     NewMail(FolderId, Result<(Option<u32>, Vec<MessageSummary>), String>),
@@ -185,6 +190,48 @@ impl Franko {
                 ])
             }
             SystemMsg::EditServers(account) => self.edit_servers(&account),
+            SystemMsg::RenameStart(account) => {
+                let Some(name) = self
+                    .settings
+                    .account(&account)
+                    .map(|a| a.display_name.clone())
+                else {
+                    return Task::none();
+                };
+                self.rename = Some((account, name));
+                Task::batch([
+                    iced::widget::operation::focus(crate::ui::system_pages::RENAME_INPUT),
+                    iced::widget::operation::select_all(crate::ui::system_pages::RENAME_INPUT),
+                ])
+            }
+            SystemMsg::RenameInput(text) => {
+                if let Some((_, draft)) = &mut self.rename {
+                    *draft = text;
+                }
+                Task::none()
+            }
+            SystemMsg::RenameSave => {
+                let Some((account, draft)) = self.rename.take() else {
+                    return Task::none();
+                };
+                let name = draft.trim();
+                if name.is_empty() {
+                    // Ohne Namen bleibt das Feld offen.
+                    self.rename = Some((account, draft));
+                    return Task::none();
+                }
+                if let Some(a) = self.settings.account_mut(&account)
+                    && a.display_name != name
+                {
+                    a.display_name = name.to_owned();
+                    self.save_settings();
+                }
+                Task::none()
+            }
+            SystemMsg::RenameCancel => {
+                self.rename = None;
+                Task::none()
+            }
             SystemMsg::RemoveAccount(account, false) => {
                 self.removing = Some(account);
                 Task::none()
@@ -474,7 +521,8 @@ impl Franko {
         }
     }
 
-    /// Ungelesene im gemeinsamen Posteingang (alle Konten).
+    /// Ungelesene in den Posteingängen aller Konten (Infobereich) – auch der Konten, die nicht
+    /// zur gemeinsamen Ansicht gehören.
     pub fn inbox_unread(&self) -> u32 {
         self.role_folders(None, Role::Inbox)
             .into_iter()

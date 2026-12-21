@@ -9,7 +9,8 @@ Die Einstellungen öffnest du mit **Strg+,** (macOS: **Cmd+,**). Änderungen gel
 
 ## Allgemein
 
-- **Beim Schließen in den Infobereich minimieren** – Franko läuft weiter, meldet neue Mails und zeigt die Zahl der ungelesenen Mails im gemeinsamen Posteingang auf seinem Symbol. Ein Klick auf das Symbol holt das Fenster zurück, das Menü des Symbols hat **Franko öffnen** und **Beenden**. Gibt es auf deinem System keinen Infobereich (manche Linux-Desktops), steht das unter der Einstellung, und Schließen beendet Franko wie gewohnt.
+- **Gemeinsame Ansicht:** **Konten oben unter „Gemeinsam“ zusammenfassen** (an) und darunter die Ordner, die dort erscheinen: **Posteingang**, **Entwürfe**, **Gesendet**, **Archiv**, **Spam**, **Papierkorb** (anfangs Posteingang, Gesendet und Entwürfe). Ausgeschaltet bleibt die Auswahl erhalten, ist aber gesperrt. **Gemeinsam** erscheint ab zwei Konten; ob ein Konto dazugehört, steht bei seinen Sonderordnern. Siehe [Der gemeinsame Posteingang](../../ordnen/sonderordner/#der-gemeinsame-posteingang).
+- **Beim Schließen in den Infobereich minimieren** – Franko läuft weiter, meldet neue Mails und zeigt die Zahl der ungelesenen Mails in den Posteingängen aller Konten auf seinem Symbol. Ein Klick auf das Symbol holt das Fenster zurück, das Menü des Symbols hat **Franko öffnen** und **Beenden**. Gibt es auf deinem System keinen Infobereich (manche Linux-Desktops), steht das unter der Einstellung, und Schließen beendet Franko wie gewohnt.
 - **Nach Updates suchen** (Abschnitt **UPDATES**) – beim Start fragt Franko bei GitHub nach der neuesten Version. Ist eine neuere erschienen, steht rechts in der Statusleiste „Franko … ist erschienen“; ein Klick öffnet die Release-Seite im Browser, das ✕ blendet den Hinweis aus. Franko lädt nichts herunter und installiert nichts selbst.
 
 ## Darstellung
@@ -36,7 +37,7 @@ Siehe [Kontakte](../../schreiben/kontakte/).
 
 Pro Konto:
 
-- **Anzeigename** und **Kontofarbe**.
+- **Name** und **Kontofarbe**. Den Namen änderst du mit dem Stift daneben: **Enter** oder ✓ übernimmt, **Esc** oder ✕ verwirft. Leer lässt er sich nicht übernehmen.
 - **SERVER:** IMAP und SMTP mit Adresse, Port und Anmeldeverfahren. **Server ändern …** öffnet den Assistenten mit Verschlüsselung, Benutzername, Anmeldung, Client-Zertifikat, OAuth2 und vertrauenswürdigen Zertifikaten; mit **Verbindung testen** prüfst du die Angaben. Siehe [Konto einrichten](../../erste-schritte/konto-einrichten/#server-ändern) und [Anmeldung und Zertifikate](../../sicherheit/anmeldung-und-zertifikate/).
 - **Identitäten:** siehe [Identitäten und Signaturen](../../schreiben/identitaeten-und-signaturen/).
 - **Synchronisation:**
@@ -50,7 +51,7 @@ Pro Konto:
 
 ## Sonderordner
 
-Pro Konto unter **KONTEN**: Zuordnung der Ordner zu den Rollen, Standardziele, Anzeige zugeordneter Ordner im Baum, Standardziele auch am Server markieren (aus); dazu die Rollen der gemeinsamen Ansicht (für alle Konten). Siehe [Sonderordner](../../ordnen/sonderordner/).
+Pro Konto unter **KONTEN**: Zuordnung der Ordner zu den Rollen, Standardziele, Anzeige zugeordneter Ordner im Baum, Standardziele auch am Server markieren (aus); dazu **Mails dieses Kontos auch unter „Gemeinsam“ zeigen** (an). Welche Ordner unter **Gemeinsam** stehen, gilt für alle Konten und steht unter **Allgemein**. Siehe [Sonderordner](../../ordnen/sonderordner/).
 
 ## Aktionsleiste
 

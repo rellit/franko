@@ -493,6 +493,8 @@ pub struct Franko {
     clearing: Vec<AccountId>,
     /// Konto, dessen Entfernen in der Kontoseite bestätigt werden soll (M13).
     removing: Option<AccountId>,
+    /// Konto, dessen Name gerade geändert wird, und der Entwurf (F6).
+    rename: Option<(AccountId, String)>,
     /// Was nach dem Anhalten einer Engine geschieht.
     after_stop: HashMap<AccountId, AfterStop>,
     /// Speicherorte (Einstellungen → Erweitert).
@@ -629,6 +631,7 @@ impl Franko {
             capture: None,
             clearing: Vec::new(),
             removing: None,
+            rename: None,
             after_stop: HashMap::new(),
             locations,
             about: AboutState::default(),
@@ -1281,6 +1284,7 @@ impl Franko {
             }
             Message::SettingsPage(page) => {
                 self.settings_page = page;
+                self.rename = None;
                 Task::none()
             }
             Message::Key(window, key, modifiers) => {
@@ -1520,7 +1524,7 @@ impl Franko {
         match source {
             Source::Folder(id) => vec![id],
             Source::Role(account, role) => self.role_folders(Some(account), role),
-            Source::Shared(role) => self.role_folders(None, role),
+            Source::Shared(role) => self.shared_folders(role),
         }
     }
 
@@ -1738,12 +1742,12 @@ impl Franko {
     }
 
     /// Einträge unter „Gemeinsam“ in der Ordnerleiste: der Posteingang (wenn an) und die
-    /// gewählten Rollen – leer, solange es nur ein Konto gibt.
+    /// gewählten Rollen – leer, wenn die Ansicht aus ist oder weniger als zwei Konten dazugehören.
     pub fn shared_view(&self) -> Vec<Role> {
-        let shared = &self.settings.shared;
-        if !shared.shown(self.settings.accounts.len()) {
+        if !self.settings.shared_shown() {
             return Vec::new();
         }
+        let shared = &self.settings.shared;
         shared
             .inbox
             .then_some(Role::Inbox)
@@ -1763,7 +1767,8 @@ impl Franko {
     }
 
     /// Wechselt zur [`Franko::home_source`], wenn die gewählte gemeinsame Ansicht nicht mehr in
-    /// der Ordnerleiste steht (Einstellung geändert, zweites Konto hinzugekommen oder weg).
+    /// der Ordnerleiste steht (Einstellung geändert, Konto hinzugekommen, weg oder nicht mehr
+    /// dabei).
     pub(crate) fn ensure_source(&mut self) -> Task<Message> {
         match self.list.source {
             Source::Shared(role) if !self.shared_view().contains(&role) => {
@@ -1829,7 +1834,8 @@ impl Franko {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
-        let sent = self.source_folders(Source::Shared(Role::Sent));
+        // Eigene Antworten im Verlauf: aus Gesendet aller Konten, auch außerhalb von „Gemeinsam“.
+        let sent = self.role_folders(None, Role::Sent);
         let opener = self.opener();
         Task::perform(
             engines::blocking(move || reader::fetch(&store, id, &sent, opener.as_ref())),
@@ -2253,6 +2259,13 @@ impl Franko {
             && self.windows.get(&window) == Some(&WindowKind::Settings)
         {
             self.capture_key(command, &key, modifiers);
+            return Task::none();
+        }
+        if self.rename.is_some()
+            && key.as_ref() == Key::Named(Named::Escape)
+            && self.windows.get(&window) == Some(&WindowKind::Settings)
+        {
+            self.rename = None;
             return Task::none();
         }
         if key.as_ref() == Key::Named(Named::F1) {
@@ -3091,6 +3104,7 @@ impl Franko {
                 locations: &self.locations,
                 clearing: &self.clearing,
                 removing: self.removing.as_ref(),
+                rename: self.rename.as_ref(),
             },
             contacts: Some(&self.contacts),
             signatures: Some(&self.signature_editor),

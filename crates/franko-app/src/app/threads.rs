@@ -139,7 +139,7 @@ impl Franko {
         match source {
             Source::Shared(Role::Sent | Role::Drafts)
             | Source::Role(_, Role::Sent | Role::Drafts) => Vec::new(),
-            Source::Shared(_) => self.role_folders(None, Role::Sent),
+            Source::Shared(_) => self.shared_folders(Role::Sent),
             Source::Role(i, _) => self.role_folders(Some(i), Role::Sent),
             Source::Folder(id) => {
                 if matches!(self.folder_role(id), Role::Sent | Role::Drafts) {

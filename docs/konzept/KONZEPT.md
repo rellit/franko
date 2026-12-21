@@ -137,7 +137,7 @@ Gelesen wird aus allen angehakten Ordnern, geschrieben (akzentfarbige Pfeile) nu
 
 ### Darstellung im Baum
 
-- **Gemeinsam** (oben, einklappbar): Posteingang aller Konten; welche weiteren Rollen hier auftauchen (z. B. Gesendet, Entwürfe), ist wählbar.
+- **Gemeinsam** (oben, einklappbar): Posteingang aller Konten; welche weiteren Rollen hier auftauchen (z. B. Gesendet, Entwürfe), ist wählbar. Schalter und Auswahl stehen unter **Allgemein**; je Konto lässt sich festlegen, ob es dazugehört (Backlog F5). Der Bereich erscheint, sobald zwei Konten dazugehören.
 - **Pro Konto:** Kopfzeile mit Kontofarbe und Name, darunter die Rollen in fester Reihenfolge, danach die übrigen Ordner als Baum.
 - Ordner, die einer Rolle zugeordnet sind, erscheinen nicht noch einmal im Baum (abschaltbar), damit nichts doppelt steht.
 - Ungelesen-Zähler pro Eintrag; Rollen-Einträge summieren über alle Quellen.
@@ -257,7 +257,7 @@ Auf macOS ersetzt Cmd die Strg-Taste.
 
 ### Benachrichtigungen
 
-Neue Mails im Posteingang lösen eine System-Benachrichtigung aus (Absender, Betreff), pro Konto abschaltbar. Ein Tray-/Dock-Symbol zeigt die Zahl ungelesener Mails im gemeinsamen Posteingang; Schließen des Fensters minimiert optional in den Tray.
+Neue Mails im Posteingang lösen eine System-Benachrichtigung aus (Absender, Betreff), pro Konto abschaltbar. Ein Tray-/Dock-Symbol zeigt die Zahl ungelesener Mails in den Posteingängen aller Konten (auch wenn ein Konto nicht zur gemeinsamen Ansicht gehört); Schließen des Fensters minimiert optional in den Tray.
 
 ## Verfassen, Identitäten und Signaturen
 

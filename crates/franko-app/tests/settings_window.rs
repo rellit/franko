@@ -1,18 +1,22 @@
 //! Einstellungsfenster (0.9.1): Hilfe und „Über Franko“ unten in der Navigation, jede Seite in
-//! voller Breite.
+//! voller Breite; Kontoname mit dem Stift ändern (F6).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
 use std::time::Instant;
 
-use franko_app::app::{AboutMsg, BootConfig, Franko, Message, SETTINGS_WINDOW_SIZE};
+use franko_app::app::{
+    AboutMsg, BootConfig, Franko, Message, SETTINGS_WINDOW_SIZE, SystemMsg, WindowKind,
+};
 use franko_app::help::Topic;
 use franko_app::theme::Tokens;
 use franko_app::ui::settings_window::{self, Page};
+use franko_app::ui::system_pages;
 use franko_core::settings::Settings;
-use iced::widget;
-use iced_test::Simulator;
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::{widget, window};
+use iced_test::{Simulator, selector};
 
 fn franko() -> Franko {
     let mut settings = Settings::default();
@@ -133,4 +137,85 @@ fn about_info_tab_shows_version_build_and_commit() {
             "{label:?} / {value:?}: Wert in derselben Zeile"
         );
     }
+}
+
+/// Ein Fenster der App, wie es dasteht (mit dem Zustand der App, nicht nur den Einstellungen).
+fn window_ui(app: &Franko, window: window::Id) -> Simulator<'_, Message> {
+    let tokens = Tokens::bundled().unwrap();
+    Simulator::with_size(
+        franko_app::iced_settings(&tokens),
+        SETTINGS_WINDOW_SIZE,
+        app.view(window),
+    )
+}
+
+/// F6: Der Stift neben dem Namen auf der Seite „Konto“ öffnet ein Feld; Enter übernimmt, leer
+/// geht nicht, Esc verwirft. Die Navigation zeigt den neuen Namen sofort.
+#[test]
+fn account_name_is_renamed_with_the_pencil() {
+    let mut app = franko();
+    let settings = window::Id::unique();
+    let _ = app.update(Message::WindowOpened(settings, WindowKind::Settings));
+    let _ = app.update(Message::SettingsPage(Page::Account(0)));
+    let id = app.settings.accounts[0].id.clone();
+    let name = |app: &Franko| app.settings.accounts[0].display_name.clone();
+    let field_open = |app: &Franko| {
+        window_ui(app, settings)
+            .find(selector::id(system_pages::RENAME_INPUT))
+            .is_ok()
+    };
+    assert!(!field_open(&app));
+
+    // Stift → Feld mit dem Namen.
+    {
+        let mut ui = window_ui(&app, settings);
+        ui.click(selector::id(system_pages::RENAME_BUTTON)).unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(&messages[..], [Message::System(SystemMsg::RenameStart(a))] if *a == id),
+            "{messages:?}"
+        );
+    }
+    let _ = app.update(Message::System(SystemMsg::RenameStart(id.clone())));
+    assert!(field_open(&app));
+
+    // Leer bzw. nur Leerzeichen: bleibt offen, nichts geändert.
+    let _ = app.update(Message::System(SystemMsg::RenameInput("   ".into())));
+    let _ = app.update(Message::System(SystemMsg::RenameSave));
+    assert_eq!(name(&app), "Privat");
+    assert!(field_open(&app));
+
+    // Neuer Name, Enter im Feld: übernommen (ohne Leerzeichen außen).
+    let _ = app.update(Message::System(SystemMsg::RenameInput("  Familie ".into())));
+    {
+        let mut ui = window_ui(&app, settings);
+        ui.click(selector::id(system_pages::RENAME_INPUT)).unwrap();
+        ui.tap_key(Named::Enter);
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            messages
+                .iter()
+                .any(|m| matches!(m, Message::System(SystemMsg::RenameSave))),
+            "{messages:?}"
+        );
+    }
+    let _ = app.update(Message::System(SystemMsg::RenameSave));
+    assert_eq!(name(&app), "Familie");
+    assert!(!field_open(&app));
+    {
+        let mut ui = window_ui(&app, settings);
+        assert!(ui.find("Familie").is_ok(), "Überschrift und Navigation");
+        assert!(ui.find("Privat").is_err());
+    }
+
+    // Esc verwirft.
+    let _ = app.update(Message::System(SystemMsg::RenameStart(id)));
+    let _ = app.update(Message::System(SystemMsg::RenameInput("Anders".into())));
+    let _ = app.update(Message::Key(
+        settings,
+        Key::Named(Named::Escape),
+        Modifiers::default(),
+    ));
+    assert_eq!(name(&app), "Familie");
+    assert!(!field_open(&app));
 }

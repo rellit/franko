@@ -382,7 +382,7 @@ pub fn view<'a>(
                 ]
                 .spacing(ui.gap(2));
                 column![
-                    ui.text(account.display_name.as_str(), scale.preview_subject, p.text),
+                    super::system_pages::account_name(ui, account, system),
                     colors,
                     super::system_pages::account(ui, account, system),
                     sent,

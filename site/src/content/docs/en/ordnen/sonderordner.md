@@ -60,9 +60,11 @@ Your server has to be able to set special folders after the fact (the METADATA e
 
 ## The unified inbox
 
-As soon as you have two or more accounts, the very top of the folder tree shows **Unified** with the **Inbox** of all accounts. With just one account the section is not there; Franko then starts in that account's inbox. Each row has its account's color stripe on the left. Actions always take effect in the right account: a click on **Spam** moves each email to the Spam folder of **its own** account.
+As soon as two or more accounts take part, the very top of the folder tree shows **Unified** with the **Inbox** of these accounts. With just one account the section is not there; Franko then starts in that account's inbox. Each row has its account's color stripe on the left. Actions always take effect in the right account: a click on **Spam** moves each email to the Spam folder of **its own** account.
 
-You choose which folders appear under **Unified** on the **Special folders** page (of any account) in the **Unified view** section. Initially these are **Inbox**, **Sent** and **Drafts**. You can switch off the unified inbox there too; Franko then starts in the inbox of your first account. If you select nothing, the **Unified** section disappears. A unified role shows all folders of that role from all accounts together, sorted by date.
+Whether **Unified** is there at all and which folders appear in it, you set in **Settings** on the **General** page in the **Unified view** section. **Combine accounts under “Unified” at the top** turns the section on and off; below it you tick the folders. Initially these are **Inbox**, **Sent** and **Drafts**. If you turn the view off, **Unified** disappears; your choice of folders is kept for later. If no folder is ticked, the section is gone as well. Without the unified inbox, Franko starts in the inbox of your first account. A unified role shows all folders of that role from the accounts taking part together, sorted by date.
+
+Which accounts take part, you decide for each account on its **Special folders** page with **Also show this account's mail under “Unified”** (on at first). An account that does not take part stays in the folder tree with all its folders; only its emails are missing under **Unified**. Next to it, **Choose folders in General** takes you to the **General** page. If the unified view is turned off, the checkbox is locked and the page says “The unified view is turned off.” with the link **Turn on in General**.
 
 ## Managing folders
 

@@ -26,10 +26,14 @@ pub enum RoleMsg {
     HideAssigned(usize, bool),
     /// Standardziele am Server markieren (Opt-in).
     MarkOnServer(usize, bool),
+    /// Hauptschalter der gemeinsamen Ansicht (Seite „Allgemein“, F5).
+    SharedOn(bool),
     /// Rolle im Bereich „Gemeinsam“ zeigen.
     Shared(SpecialRole, bool),
     /// Gemeinsamen Posteingang zeigen.
     SharedInbox(bool),
+    /// Konto (Index) gehört zur gemeinsamen Ansicht.
+    InShared(usize, bool),
     /// Kontextmenü eines Kontos öffnen/schließen.
     Menu(Option<usize>),
     /// Kontextmenü: Alle Ordner anzeigen.
@@ -81,19 +85,28 @@ impl Franko {
             }
             RoleMsg::HideAssigned(i, on) => self.change_roles(i, |s, _| s.hide_assigned = on),
             RoleMsg::MarkOnServer(i, on) => self.change_roles(i, |s, _| s.mark_on_server = on),
+            RoleMsg::SharedOn(on) => {
+                self.settings.shared.enabled = on;
+                self.shared_changed()
+            }
             RoleMsg::Shared(role, on) => {
                 let roles = &mut self.settings.shared.roles;
                 roles.retain(|r| *r != role);
                 if on {
                     roles.push(role);
                 }
-                self.save_settings();
-                self.ensure_source()
+                self.shared_changed()
             }
             RoleMsg::SharedInbox(on) => {
                 self.settings.shared.inbox = on;
-                self.save_settings();
-                self.ensure_source()
+                self.shared_changed()
+            }
+            RoleMsg::InShared(i, on) => {
+                let Some(account) = self.settings.accounts.get_mut(i) else {
+                    return Task::none();
+                };
+                account.in_shared = on;
+                self.shared_changed()
             }
             RoleMsg::Menu(account) => {
                 self.account_menu = account;
@@ -127,6 +140,19 @@ impl Franko {
                 Task::none()
             }
         }
+    }
+
+    /// Nach einer Änderung der gemeinsamen Ansicht: speichern, zur Startansicht wechseln, wenn
+    /// die gewählte verschwunden ist, sonst die Liste neu laden, wenn sich ihre Ordner ändern
+    /// (ein Konto ist dazugekommen oder nicht mehr dabei).
+    fn shared_changed(&mut self) -> Task<Message> {
+        self.save_settings();
+        let before = self.list.source;
+        let task = self.ensure_source();
+        if self.list.source == before && self.source_folders(before) != self.list.folders {
+            return Task::batch([task, self.reload_list(true)]);
+        }
+        task
     }
 
     /// Ändert die Ordner-Einstellungen eines Kontos, speichert, rechnet die Rollen neu und lädt
@@ -209,7 +235,18 @@ impl Franko {
         )
     }
 
-    /// Ordner einer Rolle über alle Konten (gemeinsame Ansicht) bzw. eines Kontos.
+    /// Ordner einer Rolle der Konten, die zur gemeinsamen Ansicht gehören.
+    pub(super) fn shared_folders(&self, role: Role) -> Vec<FolderId> {
+        self.settings
+            .accounts
+            .iter()
+            .filter(|a| a.in_shared)
+            .filter_map(|a| self.roles.get(&a.id))
+            .flat_map(|r| r.sources(role))
+            .collect()
+    }
+
+    /// Ordner einer Rolle über alle Konten bzw. eines Kontos.
     pub(super) fn role_folders(&self, account: Option<usize>, role: Role) -> Vec<FolderId> {
         self.settings
             .accounts

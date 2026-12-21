@@ -621,10 +621,11 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
 
     // Im Postausgang ist keine Ansicht gewählt.
     let current = (!data.show_outbox).then_some(data.list.source);
-    // Rollen summieren über alle Quellordner aller Konten.
+    // Rollen summieren über alle Quellordner der Konten in „Gemeinsam“.
     let role_unseen = |role: Role| -> u32 {
         data.accounts
             .iter()
+            .filter(|a| a.in_shared)
             .filter_map(|a| Some((data.roles.get(&a.id)?, data.folders.get(&a.id)?)))
             .flat_map(|(r, list)| {
                 r.sources(role)

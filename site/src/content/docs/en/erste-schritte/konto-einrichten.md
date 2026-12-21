@@ -84,7 +84,7 @@ If the authorization expires or you revoke it with your provider, the folder pan
 
 ## After setup
 
-- **Account color and name:** In **Settings**, under **ACCOUNTS** on the left, click **Account** below the account: under **Account color** you pick one of eight colors, along with the display name. The color appears as a stripe in the message list and as a dot in the folder tree.
+- **Account color and name:** In **Settings**, under **ACCOUNTS** on the left, click **Account** below the account: under **Account color** you pick one of eight colors. You change the account's name with the pencil next to the heading; **Enter** applies it, **Esc** discards it. The color appears as a stripe in the message list and as a dot in the folder tree.
 - **Check the special folders:** Franko automatically assigns the inbox, sent, drafts, archive, spam and trash folders. If your server has several folders for the same purpose, take a look at [Special folders](../../ordnen/sonderordner/).
 - **Sender and signature:** see [Identities and signatures](../../schreiben/identitaeten-und-signaturen/).
 - **Synchronization:** You set how much Franko downloads in advance under [**Settings → Accounts → Synchronization**](../../referenz/einstellungen/#accounts) (*Settings → Accounts → Synchronization*).

@@ -1,17 +1,20 @@
-//! Einstellungsseiten aus M14: „Allgemein“, „Tastenkürzel“, „Erweitert“ sowie die Ergänzungen der
-//! Konto- und Schreiben-Seite (Benachrichtigungen, Synchronisation, externe Inhalte, Prüfungen).
+//! Einstellungsseiten aus M14: „Allgemein“ (mit der gemeinsamen Ansicht, F5), „Tastenkürzel“,
+//! „Erweitert“ sowie die Ergänzungen der Konto- und Schreiben-Seite (Benachrichtigungen,
+//! Synchronisation, externe Inhalte, Prüfungen).
 
 use std::path::PathBuf;
 
 use franko_core::account::{Account, ImageRule};
 use franko_core::i18n::{tr, trf};
 use franko_core::keys::{Command, Keymap};
+use franko_core::roles::SpecialRole;
 use franko_core::settings::{LogLevel, Settings};
 use iced::widget::{Column, button, column, container, row};
 use iced::{Alignment, Element, Length};
 
 use super::{Ui, style};
-use crate::app::{Message, SystemMsg};
+use crate::app::{Message, RoleMsg, SystemMsg};
+use crate::folders::{Role, role_title};
 use crate::icons::Icon;
 
 /// Was die Seiten zusätzlich zu den Einstellungen brauchen.
@@ -27,11 +30,16 @@ pub struct Context<'a> {
     pub clearing: &'a [franko_core::account::AccountId],
     /// Konto, dessen Entfernen gerade bestätigt werden soll (M13).
     pub removing: Option<&'a franko_core::account::AccountId>,
+    /// Konto, dessen Name gerade geändert wird, mit Entwurf (F6).
+    pub rename: Option<&'a (franko_core::account::AccountId, String)>,
 }
 
 /// Beschriftungen (auch für Tests).
 pub const CLOSE_TO_TRAY: &str = "Beim Schließen in den Infobereich minimieren";
 pub const CHECK_UPDATES: &str = "Nach Updates suchen";
+pub const SHARED_ON: &str = "Konten oben unter „Gemeinsam“ zusammenfassen";
+pub const SHARED_HINT: &str =
+    "Erscheint ab zwei Konten. Ob ein Konto dazugehört, legst du bei seinen Sonderordnern fest.";
 pub const NOTIFY: &str = "Bei neuen Mails im Posteingang benachrichtigen";
 pub const CHECK_SUBJECT: &str = "Auf leeren Betreff hinweisen";
 pub const CHECK_ATTACHMENT: &str = "Auf vergessenen Anhang hinweisen";
@@ -46,6 +54,13 @@ pub const PRESS_KEYS: &str = "Tasten drücken … (Esc bricht ab)";
 pub const NO_SHORTCUT: &str = "Kein Kürzel";
 pub const RESET: &str = "Zurücksetzen";
 pub const RESET_ALL: &str = "Alle zurücksetzen";
+pub const RENAME: &str = "Umbenennen";
+pub const RENAME_SAVE: &str = "Übernehmen";
+pub const RENAME_CANCEL: &str = "Abbrechen";
+pub const ACCOUNT_NAME: &str = "Name des Kontos";
+/// Kennungen von Feld und Stift (Fokus, Tests).
+pub const RENAME_INPUT: &str = "konto-name";
+pub const RENAME_BUTTON: &str = "konto-umbenennen";
 
 /// Optionszeile (runder Punkt), die ganze Zeile klickbar.
 pub fn option<'a>(
@@ -88,25 +103,56 @@ pub fn check<'a>(
     on: bool,
     message: Message,
 ) -> Element<'a, Message> {
+    check_maybe(ui, label, on, Some(message))
+}
+
+/// Ankreuzfeld als ganze klickbare Zeile; ohne `message` ausgegraut.
+pub fn check_maybe<'a>(
+    ui: Ui<'a>,
+    label: impl iced::widget::text::IntoFragment<'a>,
+    on: bool,
+    message: Option<Message>,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
+    let enabled = message.is_some();
     let mark: Element<'a, Message> = if on {
-        ui.icon(Icon::Check, 12.0, p.on_accent).into()
+        ui.icon(
+            Icon::Check,
+            12.0,
+            if enabled {
+                p.on_accent
+            } else {
+                p.text_tertiary
+            },
+        )
+        .into()
     } else {
         iced::widget::space().into()
     };
-    let boxed = container(mark).center(16).style(style::card(
-        if on { p.accent } else { p.background },
-        if on { p.accent } else { p.border },
-        4.0,
-    ));
+    let (fill, border) = match (on, enabled) {
+        (true, true) => (p.accent, p.accent),
+        (true, false) => (p.border_soft, p.border),
+        (false, true) => (p.background, p.border),
+        (false, false) => (p.background, p.border_soft),
+    };
+    let boxed = container(mark)
+        .center(16)
+        .style(style::card(fill, border, 4.0));
     button(
-        row![boxed, ui.text(label, t.typography.scale.mail_body, p.text)]
-            .spacing(ui.gap(2))
-            .align_y(Alignment::Center),
+        row![
+            boxed,
+            ui.text(
+                label,
+                t.typography.scale.mail_body,
+                if enabled { p.text } else { p.text_tertiary }
+            )
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
     )
     .padding([ui.gap(0), ui.gap(1)])
-    .on_press(message)
+    .on_press_maybe(message)
     .style(style::flat_button(p, t.radius.small))
     .into()
 }
@@ -143,6 +189,7 @@ fn sys(m: SystemMsg) -> Message {
 /// Seite „Allgemein“.
 pub fn general<'a>(ui: Ui<'a>, settings: &'a Settings, ctx: Context<'a>) -> Column<'a, Message> {
     let scale = &ui.t.typography.scale;
+    let shared = shared_view(ui, settings);
     let on = settings.general.close_to_tray;
     let mut tray = column![
         heading(ui, "INFOBEREICH"),
@@ -186,10 +233,118 @@ pub fn general<'a>(ui: Ui<'a>, settings: &'a Settings, ctx: Context<'a>) -> Colu
     .spacing(ui.gap(2));
     column![
         ui.text(tr("Allgemein"), scale.preview_subject, ui.p.text),
+        shared,
         tray,
         updates
     ]
     .spacing(ui.gap(5))
+}
+
+/// Abschnitt „Gemeinsame Ansicht“ (F5): Hauptschalter, darunter die Ordner. Ist er aus, bleibt
+/// die Auswahl stehen, aber gesperrt. Welche Konten dazugehören, steht bei ihren Sonderordnern.
+fn shared_view<'a>(ui: Ui<'a>, settings: &'a Settings) -> Column<'a, Message> {
+    let shared = &settings.shared;
+    let on = shared.enabled;
+    let roles = |m: RoleMsg| Message::Roles(m);
+    let mut folders = column![check_maybe(
+        ui,
+        role_title(Role::Inbox),
+        shared.inbox,
+        on.then(|| roles(RoleMsg::SharedInbox(!shared.inbox))),
+    )]
+    .spacing(ui.gap(1));
+    for role in SpecialRole::ALL {
+        let picked = shared.roles.contains(&role);
+        folders = folders.push(check_maybe(
+            ui,
+            role_title(role.into()),
+            picked,
+            on.then(|| roles(RoleMsg::Shared(role, !picked))),
+        ));
+    }
+    // Eingerückt, sodass die Kästchen unter der Beschriftung des Hauptschalters stehen.
+    let indent = 16.0 + ui.gap(2);
+    column![
+        heading(ui, super::roles_page::SHARED),
+        check(ui, tr(SHARED_ON), on, roles(RoleMsg::SharedOn(!on))),
+        container(folders).padding(iced::Padding {
+            left: indent,
+            ..iced::Padding::ZERO
+        }),
+        hint(ui, tr(SHARED_HINT)),
+    ]
+    .spacing(ui.gap(2))
+}
+
+/// Überschrift der Kontoseite: der Name mit Stift; nach einem Klick darauf ein Feld mit ✓ und ✕
+/// (F6). Leer lässt sich der Name nicht übernehmen.
+pub fn account_name<'a>(
+    ui: Ui<'a>,
+    account: &'a Account,
+    ctx: Context<'a>,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let icon_button = move |icon: Icon, color, message: Option<Message>, tip: &'static str| {
+        ui.tip(
+            button(ui.icon(icon, t.size.icon_regular, color))
+                .padding(ui.gap(1))
+                .on_press_maybe(message)
+                .style(style::flat_button(p, t.radius.small)),
+            tr(tip),
+        )
+    };
+    match ctx.rename {
+        Some((id, draft)) if *id == account.id => {
+            let save = (!draft.trim().is_empty()).then_some(sys(SystemMsg::RenameSave));
+            row![
+                iced::widget::text_input(tr(ACCOUNT_NAME), draft)
+                    .id(RENAME_INPUT)
+                    .on_input(|s| sys(SystemMsg::RenameInput(s)))
+                    .on_submit_maybe(save.clone())
+                    .padding([ui.gap(1), ui.gap(2)])
+                    .size(scale.preview_subject.size)
+                    .width(Length::Fixed(360.0))
+                    .style(style::input(p, t.radius.medium)),
+                icon_button(
+                    Icon::Check,
+                    if save.is_some() {
+                        p.accent_text
+                    } else {
+                        p.text_tertiary
+                    },
+                    save,
+                    RENAME_SAVE
+                ),
+                icon_button(
+                    Icon::X,
+                    p.text_secondary,
+                    Some(sys(SystemMsg::RenameCancel)),
+                    RENAME_CANCEL
+                ),
+            ]
+            .spacing(ui.gap(1))
+            .align_y(Alignment::Center)
+            .into()
+        }
+        _ => row![
+            ui.text(account.display_name.as_str(), scale.preview_subject, p.text),
+            ui.tip(
+                button(
+                    container(ui.icon(Icon::SquarePen, t.size.icon_regular, p.text_secondary))
+                        .id(RENAME_BUTTON)
+                )
+                .padding(ui.gap(1))
+                .on_press(sys(SystemMsg::RenameStart(account.id.clone())))
+                .style(style::flat_button(p, t.radius.small)),
+                tr(RENAME),
+            ),
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center)
+        .into(),
+    }
 }
 
 /// Ergänzungen der Kontoseite: Benachrichtigungen, Synchronisation, externe Inhalte.
