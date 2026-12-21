@@ -5,8 +5,10 @@ use franko_core::signature::Signatures;
 use iced::widget::{Space, button, column, container, row, text_editor, text_input};
 use iced::{Alignment, Background, Border, Element, Length};
 
-use super::{Ui, controls, style};
+use super::rich_editor::{self, RichEditor};
+use super::{Ui, compose_window, controls, style};
 use crate::app::Message;
+use crate::app::compose_rich::RichMsg;
 use crate::app::signatures::{SignatureEditor, SignatureMsg};
 use crate::icons::Icon;
 
@@ -25,6 +27,10 @@ pub const UNDO: &str = "Rückgängig";
 pub mod ids {
     pub const NAME: &str = "signatur-name";
     pub const BODY: &str = "signatur-text";
+    /// Adresse in der Linkleiste (formatierte Signatur).
+    pub const LINK: &str = "signatur-link";
+    /// Knopf „Bild einfügen“ (für Tests).
+    pub const IMAGE: &str = "signatur-bild";
 }
 
 fn msg(m: SignatureMsg) -> Message {
@@ -112,23 +118,28 @@ pub fn view<'a>(
                 ),
             ]
             .spacing(ui.gap(3));
-            let body = text_editor(&editor.content)
-                .id(ids::BODY)
-                .on_action(|a| msg(SignatureMsg::Body(a)))
-                .height(140)
-                .size(scale.mail_body.size)
-                .padding(ui.gap(2))
-                .style(move |_, _| text_editor::Style {
-                    background: Background::Color(p.background),
-                    border: Border {
-                        color: p.border,
-                        width: 1.0,
-                        radius: t.radius.medium.into(),
-                    },
-                    placeholder: p.text_tertiary,
-                    value: p.text,
-                    selection: p.selection,
-                });
+            let body: Element<'a, Message> = if s.formatted {
+                rich_body(ui, editor)
+            } else {
+                text_editor(&editor.content)
+                    .id(ids::BODY)
+                    .on_action(|a| msg(SignatureMsg::Body(a)))
+                    .height(140)
+                    .size(scale.mail_body.size)
+                    .padding(ui.gap(2))
+                    .style(move |_, _| text_editor::Style {
+                        background: Background::Color(p.background),
+                        border: Border {
+                            color: p.border,
+                            width: 1.0,
+                            radius: t.radius.medium.into(),
+                        },
+                        placeholder: p.text_tertiary,
+                        value: p.text,
+                        selection: p.selection,
+                    })
+                    .into()
+            };
             let card = column![
                 column![
                     ui.text(tr(NAME), scale.meta, p.text_secondary),
@@ -181,4 +192,48 @@ pub fn view<'a>(
         }
     }
     page.into()
+}
+
+/// Formatierte Signatur: Formatleiste (ohne Überschrift, Listen und Zitat), Linkleiste und der
+/// Editor des Verfassen-Fensters.
+fn rich_body<'a>(ui: Ui<'a>, editor: &'a SignatureEditor) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let rich = |m: RichMsg| msg(SignatureMsg::Rich(m));
+    let mut tools = row![compose_window::format_buttons(
+        ui,
+        &editor.rich,
+        editor.link.is_some(),
+        false,
+        Some(ids::IMAGE),
+        |f| msg(SignatureMsg::Format(f)),
+    )]
+    .spacing(ui.gap(2))
+    .align_y(Alignment::Center);
+    if let Some(sizes) = compose_window::image_size_buttons(ui, &editor.rich, move |size| {
+        rich(RichMsg::ImageSize(size))
+    }) {
+        tools = tools.push(sizes);
+    }
+    let mut body = column![tools].spacing(ui.gap(2));
+    if let Some(link) = &editor.link {
+        body = body.push(compose_window::link_bar(ui, link, ids::LINK, rich));
+    }
+    let field = RichEditor::new(
+        &editor.rich,
+        rich_editor::Colors::from_palette(&p),
+        move |a| rich(RichMsg::Edit(a)),
+    )
+    .id(ids::BODY)
+    .images(&editor.images)
+    .size(scale.mail_body.size)
+    .padding(ui.gap(2));
+    body.push(
+        container(field)
+            .width(Length::Fill)
+            .height(180)
+            .style(style::card(p.background, p.border, t.radius.medium)),
+    )
+    .into()
 }

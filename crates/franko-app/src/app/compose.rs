@@ -125,7 +125,10 @@ pub enum ComposeMsg {
     /// Weitergeleitete Mail als Anhang (statt im Text) und zurück.
     ForwardAttached(bool),
     Attach,
+    /// Gezogene Dateien: im Modus *Formatiert* kommen Bilder in den Text.
     Files(Vec<PathBuf>),
+    /// Über **Anhängen** gewählte Dateien: immer Anhänge.
+    Attachments(Vec<PathBuf>),
     FilesRead(Result<Vec<DraftFile>, String>),
     RemoveFile(i64),
     Send,
@@ -367,9 +370,9 @@ impl Franko {
             None => (None, EditorMode::default()),
         };
         let mut draft = Draft::new(compose::unique(), id, 0, mode);
-        self.sign(&mut draft, signature::Use::New);
+        let files = self.sign(&mut draft, signature::Use::New);
         self.crypto_defaults(&mut draft, false);
-        self.open_composer(draft, Vec::new(), None)
+        self.open_composer(draft, files, None)
     }
 
     /// Antworten, Allen antworten, Weiterleiten auf die angezeigte Mail (Vorschau oder Fenster);
@@ -477,7 +480,8 @@ impl Franko {
             Kind::Reply | Kind::ReplyAll => (draft, originals, None),
         };
         let mut draft = draft;
-        self.sign(&mut draft, signature::Use::Reply);
+        let mut files = files;
+        files.extend(self.sign(&mut draft, signature::Use::Reply));
         self.crypto_defaults(&mut draft, loaded.was_encrypted());
         self.open_composer(draft, files, forwarded)
     }
@@ -649,9 +653,10 @@ impl Franko {
                     c.draft.identity = i;
                 }
                 // Signatur und Sprache folgen der Identität, solange nicht von Hand gewählt.
+                let mut signed = Task::none();
                 if !c.draft.signature_manual {
                     let wanted = self.identity_signature(&self.composers[&window].draft);
-                    self.put_signature(window, wanted);
+                    signed = self.put_signature(window, wanted);
                 }
                 let manual = self
                     .composers
@@ -664,12 +669,11 @@ impl Franko {
                     }
                 }
                 self.crypto_identity_changed(window);
-                Task::none()
+                signed
             }
             ComposeMsg::Signature(id) => {
                 c.draft.signature_manual = true;
-                self.put_signature(window, id);
-                Task::none()
+                self.put_signature(window, id)
             }
             ComposeMsg::Input(field, value) => {
                 let old_empty = c.inputs[field.index()].is_empty();
@@ -755,7 +759,7 @@ impl Franko {
                             .map(|files| files.iter().map(|f| f.path().to_path_buf()).collect())
                             .unwrap_or_default()
                     },
-                    move |paths| Message::Compose(window, ComposeMsg::Files(paths)),
+                    move |paths| Message::Compose(window, ComposeMsg::Attachments(paths)),
                 )
             }
             ComposeMsg::Files(paths) => {
@@ -778,8 +782,14 @@ impl Franko {
                     c.draft.next_file = first + others.len() as i64;
                     return Task::batch([images, self.read_files(window, others, first)]);
                 }
-                let first = c.draft.next_file;
-                c.draft.next_file += paths.len() as i64;
+                return self.compose_update(window, ComposeMsg::Attachments(paths));
+            }
+            ComposeMsg::Attachments(paths) => {
+                if paths.is_empty() {
+                    return Task::none();
+                }
+                let first = c.draft.next_file.max(1);
+                c.draft.next_file = first + paths.len() as i64;
                 return self.read_files(window, paths, first);
             }
             ComposeMsg::FilesRead(Ok(files)) => {
@@ -962,67 +972,94 @@ impl Franko {
         }
     }
 
-    /// Setzt beim Öffnen die Signatur der Identität in den Text.
-    fn sign(&self, draft: &mut Draft, use_: signature::Use) {
+    /// Setzt beim Öffnen die Signatur der Identität in den Text; gibt die Bilder der Signatur
+    /// als neue Dateien des Entwurfs zurück.
+    fn sign(&self, draft: &mut Draft, use_: signature::Use) -> Vec<DraftFile> {
         let Some(identity) = self.draft_identity(draft) else {
-            return;
+            return Vec::new();
         };
         let id = match use_ {
             signature::Use::New => identity.signature_new.clone(),
             signature::Use::Reply => identity.signature_reply.clone(),
         };
         let below = use_ == signature::Use::Reply && identity.reply_below;
+        let mut files = Vec::new();
         if let Some(block) = self.settings.signatures.block(id.as_deref()) {
             draft.text = signature::insert(&draft.text, &block, below);
             if draft.mode == EditorMode::Formatted {
-                let doc =
-                    compose::sign_rich(draft.rich.take(), self.signature_blocks(id.as_deref()));
+                let blocks = self.signature_blocks(id.as_deref(), Some((draft, &mut files)));
+                let doc = compose::sign_rich(draft.rich.take(), blocks);
                 draft.text = doc.to_plain();
                 draft.rich = Some(doc);
             }
             draft.signature = id;
             draft.signature_block = Some(block);
         }
+        files
     }
 
-    /// Blöcke der Signatur `id` für den formatierten Text (mit Trennzeile, wenn gewünscht).
-    fn signature_blocks(&self, id: Option<&str>) -> Vec<richtext::Block> {
+    /// Blöcke der Signatur `id` für den formatierten Text (mit Trennzeile, wenn gewünscht). Mit
+    /// `into` werden ihre Bilder Dateien des Entwurfs (in `files`), sonst Platzhalter (zum
+    /// Vergleichen).
+    fn signature_blocks(
+        &self,
+        id: Option<&str>,
+        mut into: Option<(&mut Draft, &mut Vec<DraftFile>)>,
+    ) -> Vec<richtext::Block> {
         let list = &self.settings.signatures;
         let Some(sig) = signature::find(&list.list, id) else {
             return Vec::new();
         };
-        let Some(block) = signature::block(sig, false) else {
+        if signature::block(sig, false).is_none() && sig.html.trim().is_empty() {
             return Vec::new();
-        };
+        }
         let mut blocks = Vec::new();
         if list.separator {
             blocks.push(richtext::Block::paragraph(signature::SEPARATOR));
         }
-        blocks.extend(compose::signature_blocks(&block, sig.formatted));
+        blocks.extend(compose::signature_rich(sig, &mut |src| {
+            let name = src.strip_prefix("cid:")?;
+            let data = self.signature_images.get(name)?;
+            let (mime, natural) = franko_mime::pictures::probe(data)?;
+            let image = match into.as_mut() {
+                Some((draft, files)) => {
+                    let file =
+                        draft.add_file(name.to_owned(), mime.clone(), data.len() as u64, true);
+                    files.push(DraftFile {
+                        file,
+                        name: name.to_owned(),
+                        mime,
+                        data: data.to_vec(),
+                    });
+                    file
+                }
+                None => 0,
+            };
+            Some(franko_mime::rich::ImageRef { image, natural })
+        }));
         blocks
     }
 
     /// Tauscht die Signatur im offenen Fenster. Steht der alte Block nicht mehr unverändert im
     /// Text, bleibt der Text, wie er ist.
-    fn put_signature(&mut self, window: window::Id, id: Option<String>) {
+    fn put_signature(&mut self, window: window::Id, id: Option<String>) -> Task<Message> {
         let new_block = self.settings.signatures.block(id.as_deref());
         let reply_above = self.composers.get(&window).is_some_and(|c| {
             Self::draft_use(&c.draft) == signature::Use::Reply
                 && !self.draft_identity(&c.draft).is_some_and(|i| i.reply_below)
         });
-        let Some(c) = self.composers.get_mut(&window) else {
-            return;
+        let Some(c) = self.composers.get(&window) else {
+            return Task::none();
         };
         if c.draft.signature == id && c.draft.signature_block == new_block {
-            return;
+            return Task::none();
         }
         if c.draft.mode == EditorMode::Formatted {
             // Steht die alte Signatur nicht mehr unverändert im Text, bleibt der Text.
             let current = c.rich.doc().signature_text();
-            let old_id = c.draft.signature.clone();
             let had = c.draft.signature_block.is_some();
             let old = Document::new(
-                self.signature_blocks(old_id.as_deref())
+                self.signature_blocks(c.draft.signature.as_deref(), None)
                     .into_iter()
                     .map(richtext::Block::signed)
                     .collect(),
@@ -1033,19 +1070,34 @@ impl Franko {
             } else {
                 current.is_none()
             };
-            let blocks = self.signature_blocks(id.as_deref());
-            let Some(c) = self.composers.get_mut(&window) else {
-                return;
-            };
             if !unchanged {
-                return;
+                return Task::none();
+            }
+            // Bilder der neuen Signatur werden Dateien des Entwurfs.
+            let mut files = Vec::new();
+            let mut scratch = c.draft.clone();
+            let blocks = self.signature_blocks(id.as_deref(), Some((&mut scratch, &mut files)));
+            let Some(c) = self.composers.get_mut(&window) else {
+                return Task::none();
+            };
+            c.draft.files = scratch.files;
+            c.draft.next_file = scratch.next_file;
+            for f in &files {
+                c.inline.insert(f.file, Arc::new(f.data.clone()));
             }
             c.rich.replace_signature(blocks);
             c.sync_rich();
             c.draft.signature = id;
             c.draft.signature_block = new_block;
-            return;
+            let Some(c) = self.composers.get(&window) else {
+                return Task::none();
+            };
+            let save = self.save_draft(c, files);
+            return Task::batch([save, self.rich_previews(window)]);
         }
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
         let text = c.editor.text();
         let replaced = match &c.draft.signature_block {
             Some(old) => signature::swap(&text, old, new_block.as_deref()),
@@ -1060,6 +1112,7 @@ impl Franko {
             c.draft.signature = id;
             c.draft.signature_block = new_block;
         }
+        Task::none()
     }
 
     fn schedule_server_save(&mut self, window: window::Id) -> Task<Message> {

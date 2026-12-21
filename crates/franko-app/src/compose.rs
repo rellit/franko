@@ -735,6 +735,23 @@ pub fn signature_blocks(block: &str, formatted: bool) -> Vec<Block> {
     doc.blocks.into_iter().map(Block::signed).collect()
 }
 
+/// Blöcke einer Signatur aus den Einstellungen: formatiert aus ihrem HTML (Bilder löst `images`
+/// auf, `cid:<Datei>`), aus Markdown (0.9) oder aus reinem Text.
+pub fn signature_rich(
+    sig: &franko_core::signature::Signature,
+    images: &mut dyn FnMut(&str) -> Option<franko_mime::rich::ImageRef>,
+) -> Vec<Block> {
+    if sig.formatted && !sig.html.trim().is_empty() {
+        franko_mime::rich::from_html(&sig.html, images)
+            .blocks
+            .into_iter()
+            .map(Block::signed)
+            .collect()
+    } else {
+        signature_blocks(&sig.text, sig.formatted)
+    }
+}
+
 /// Formatierter Text aus Text: aus Markdown (Entwurf aus 0.9) oder aus reinem Text (Wechsel von
 /// *Nur Text*). Ein eingefügter Signaturblock bekommt die Rolle Signatur.
 pub fn rich_from_text(text: &str, signature: Option<&str>, markdown: bool) -> Document {

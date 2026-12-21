@@ -55,7 +55,7 @@ pub enum RichMsg {
 }
 
 /// Woher ein neues Bild kommt.
-enum ImageSource {
+pub(crate) enum ImageSource {
     Path(PathBuf),
     /// Aus der Zwischenablage (Name, PNG).
     Data(String, Vec<u8>),
@@ -68,16 +68,15 @@ fn has_text(doc: &Document) -> bool {
         .any(|b| !matches!(b.content, Content::Text { .. }) || !b.plain().trim().is_empty())
 }
 
-/// Kopiert die Auswahl: ein einzelnes Bild als Bild, sonst als HTML mit Textfassung.
-fn copy(c: &Composer) -> Task<Message> {
-    let image = selected_image(&c.rich).and_then(|b| match c.rich.doc().blocks[b].content {
-        Content::Image { image, natural, .. } => {
-            Some((Arc::clone(c.inline.get(&image)?), natural.0))
-        }
+/// Kopiert die Auswahl: ein einzelnes Bild als Bild (`data` liefert seine Datei), sonst als
+/// HTML mit Textfassung.
+pub(crate) fn copy(e: &Editor, data: impl Fn(i64) -> Option<Arc<Vec<u8>>>) -> Task<Message> {
+    let image = selected_image(e).and_then(|b| match e.doc().blocks[b].content {
+        Content::Image { image, natural, .. } => Some((data(image)?, natural.0)),
         _ => None,
     });
-    let html = franko_mime::rich::to_html(&c.rich.selected_document(), &|_| None);
-    let text = c.rich.selected_text();
+    let html = franko_mime::rich::to_html(&e.selected_document(), &|_| None);
+    let text = e.selected_text();
     Task::perform(
         engines::blocking(move || {
             let copied = match image.and_then(|(data, width)| pictures::preview(&data, width)) {
@@ -96,6 +95,218 @@ fn copy(c: &Composer) -> Task<Message> {
             }
             Message::Noop
         },
+    )
+}
+
+/// Liest die Zwischenablage (blockierend, im Hintergrund).
+pub(crate) fn read_clipboard(to: impl Fn(Pasted) -> Message + Send + 'static) -> Task<Message> {
+    Task::perform(
+        engines::blocking(|| Ok::<_, String>(clipboard::read())),
+        move |r| to(r.unwrap_or_default()),
+    )
+}
+
+/// Dateiauswahl für Bilder.
+pub(crate) fn pick_images(to: impl Fn(Vec<PathBuf>) -> Message + Send + 'static) -> Task<Message> {
+    Task::perform(
+        async {
+            rfd::AsyncFileDialog::new()
+                .set_title(tr("Bild einfügen"))
+                .add_filter(tr("Bilder"), IMAGE_EXTENSIONS)
+                .pick_files()
+                .await
+                .map(|files| files.iter().map(|f| f.path().to_path_buf()).collect())
+                .unwrap_or_default()
+        },
+        to,
+    )
+}
+
+/// Was ein Knopf der Formatleiste am Editor bewirkt hat.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// Text geändert.
+    Changed,
+    /// Dateiauswahl für ein Bild öffnen.
+    PickImage,
+    /// Linkleiste ist offen.
+    Link,
+}
+
+/// Formatleiste und Kürzel am Editor.
+pub(crate) fn format_editor(e: &mut Editor, link: &mut Option<LinkEdit>, format: Format) -> Step {
+    let kind = match format {
+        Format::Bold => {
+            e.toggle(Mark::Bold);
+            return Step::Changed;
+        }
+        Format::Italic => {
+            e.toggle(Mark::Italic);
+            return Step::Changed;
+        }
+        Format::Underline => {
+            e.toggle(Mark::Underline);
+            return Step::Changed;
+        }
+        Format::Heading => Kind::Heading,
+        Format::Bullets => Kind::Bullet,
+        Format::Numbers => Kind::Number,
+        Format::Quote => Kind::Quote,
+        Format::Image => return Step::PickImage,
+        Format::Link => {
+            // Im Link ohne Auswahl: den ganzen Link bearbeiten.
+            if !e.has_selection()
+                && let Some((from, to)) = e.link_range(e.head())
+            {
+                e.select(from, to);
+            }
+            let existing = e.link_at(e.selection().0).or_else(|| {
+                e.has_selection()
+                    .then(|| e.link_at(e.left(e.selection().1)))
+                    .flatten()
+            });
+            *link = Some(LinkEdit {
+                existing: existing.is_some(),
+                url: existing.unwrap_or_default(),
+            });
+            return Step::Link;
+        }
+    };
+    e.toggle_kind(kind);
+    Step::Changed
+}
+
+/// Linkleiste „Übernehmen“: setzt den Link auf die Auswahl oder fügt ihn ein; eine leere Adresse
+/// entfernt einen bestehenden Link. `true`, wenn sich der Text geändert hat.
+pub(crate) fn apply_link(e: &mut Editor, link: LinkEdit) -> bool {
+    let Some(url) = link_target(&link.url) else {
+        return link.existing && remove_link(e);
+    };
+    if e.has_selection() {
+        e.set_link(Some(url));
+    } else {
+        let text = url.strip_prefix("mailto:").unwrap_or(&url).to_owned();
+        e.insert_link(&text, &url);
+    }
+    true
+}
+
+/// Entfernt den Link der Auswahl oder den, in dem der Cursor steht.
+pub(crate) fn remove_link(e: &mut Editor) -> bool {
+    if !e.has_selection()
+        && let Some((from, to)) = e.link_range(e.head())
+    {
+        e.select(from, to);
+    }
+    if !e.has_selection() {
+        return false;
+    }
+    e.set_link(None);
+    true
+}
+
+/// Größe des gewählten Bilds.
+pub(crate) fn size_image(e: &mut Editor, size: ImageSize) -> bool {
+    let Some(b) = selected_image(e) else {
+        return false;
+    };
+    let Content::Image { natural, .. } = e.doc().blocks[b].content else {
+        return false;
+    };
+    e.resize_image(b, size.width(natural), true);
+    true
+}
+
+/// Setzt ein neues Bild an den Cursor; ein gewähltes Bild (etwa das eben eingefügte) bleibt, das
+/// neue kommt dahinter.
+pub(crate) fn place_image(e: &mut Editor, id: i64, natural: (u32, u32)) {
+    if selected_image(e).is_some() {
+        let end = e.selection().1;
+        e.move_to(end, false);
+    }
+    e.insert_image(id, natural, richtext::default_width(natural));
+}
+
+/// Was beim Einfügen aus der Zwischenablage zu tun bleibt.
+pub(crate) enum Pasting {
+    Nothing,
+    Changed,
+    /// Ein Bild (Name, PNG) muss erst eingelesen werden.
+    Image(String, Vec<u8>),
+}
+
+/// Fügt ein: HTML (bereinigt, ins Modell), sonst Text, sonst ein Bild.
+pub(crate) fn paste(e: &mut Editor, pasted: Pasted) -> Pasting {
+    let doc = pasted
+        .html
+        .as_deref()
+        .map(|html| franko_mime::rich::from_html(html, &mut |_| None))
+        .filter(has_text);
+    if let Some(doc) = doc {
+        e.insert_document(doc);
+        Pasting::Changed
+    } else if let Some(text) = pasted.text {
+        e.insert(&text);
+        Pasting::Changed
+    } else if let Some(png) = pasted.image {
+        Pasting::Image(format!("{}.png", tr("Bild")), png)
+    } else {
+        Pasting::Nothing
+    }
+}
+
+/// Ein eingelesenes Bild vor der Ablage.
+pub(crate) struct Loaded {
+    pub name: String,
+    pub data: Vec<u8>,
+    pub mime: String,
+    pub natural: (u32, u32),
+    pub preview: Option<Preview>,
+}
+
+/// Liest ein Bild ein und prüft es (blockierend).
+pub(crate) fn load_image(source: ImageSource) -> Result<Loaded, String> {
+    let (name, data) = match source {
+        ImageSource::Path(path) => (
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| tr("Bild").to_owned()),
+            std::fs::read(&path).map_err(|e| e.to_string())?,
+        ),
+        ImageSource::Data(name, data) => (name, data),
+    };
+    let Some((mime, natural)) = pictures::probe(&data) else {
+        return Err(trf(
+            "{name} ist kein Bild, das Franko einbetten kann",
+            &[("name", &name)],
+        ));
+    };
+    let preview = pictures::preview(&data, PREVIEW_WIDTH);
+    Ok(Loaded {
+        name,
+        data,
+        mime,
+        natural,
+        preview,
+    })
+}
+
+/// Vorschauen dekodieren (blockierend, im Hintergrund).
+pub(crate) fn decode_previews(
+    wanted: Vec<(i64, Arc<Vec<u8>>)>,
+    to: impl Fn(Vec<(i64, Option<Preview>)>) -> Message + Send + 'static,
+) -> Task<Message> {
+    if wanted.is_empty() {
+        return Task::none();
+    }
+    Task::perform(
+        engines::blocking(move || {
+            Ok(wanted
+                .into_iter()
+                .map(|(id, data)| (id, pictures::preview(&data, PREVIEW_WIDTH)))
+                .collect())
+        }),
+        move |r: Result<Vec<_>, String>| to(r.unwrap_or_default()),
     )
 }
 
@@ -202,18 +413,9 @@ impl Franko {
             RichMsg::Edit(action) => self.rich_edit(window, action),
             RichMsg::PickImage => {
                 c.rich_menu = None;
-                Task::perform(
-                    async {
-                        rfd::AsyncFileDialog::new()
-                            .set_title(tr("Bild einfügen"))
-                            .add_filter(tr("Bilder"), IMAGE_EXTENSIONS)
-                            .pick_files()
-                            .await
-                            .map(|files| files.iter().map(|f| f.path().to_path_buf()).collect())
-                            .unwrap_or_default()
-                    },
-                    move |paths| Message::Compose(window, ComposeMsg::Rich(RichMsg::Images(paths))),
-                )
+                pick_images(move |paths| {
+                    Message::Compose(window, ComposeMsg::Rich(RichMsg::Images(paths)))
+                })
             }
             RichMsg::Images(paths) => {
                 self.read_images(window, paths.into_iter().map(ImageSource::Path).collect())
@@ -233,13 +435,7 @@ impl Franko {
                         c.images
                             .insert(id, Handle::from_rgba(p.width, p.height, p.rgba));
                     }
-                    // Ein gewähltes Bild (etwa das eben eingefügte) bleibt; das neue kommt dahinter.
-                    if selected_image(&c.rich).is_some() {
-                        let end = c.rich.selection().1;
-                        c.rich.move_to(end, false);
-                    }
-                    let width = richtext::default_width(image.natural);
-                    c.rich.insert_image(id, image.natural, width);
+                    place_image(&mut c.rich, id, image.natural);
                 }
                 c.sync_rich();
                 c.warnings.clear();
@@ -260,13 +456,9 @@ impl Franko {
             }
             RichMsg::ImageSize(size) => {
                 c.rich_menu = None;
-                let Some(b) = selected_image(&c.rich) else {
+                if !size_image(&mut c.rich, size) {
                     return Task::none();
-                };
-                let Content::Image { natural, .. } = c.rich.doc().blocks[b].content else {
-                    return Task::none();
-                };
-                c.rich.resize_image(b, size.width(natural), true);
+                }
                 c.sync_rich();
                 Task::batch([self.after_change(window), operation::focus(ids::EDITOR)])
             }
@@ -280,18 +472,8 @@ impl Franko {
                 let Some(link) = c.link.take() else {
                     return Task::none();
                 };
-                let Some(url) = link_target(&link.url) else {
-                    return if link.existing {
-                        self.rich_update(window, RichMsg::LinkRemove)
-                    } else {
-                        operation::focus(ids::EDITOR)
-                    };
-                };
-                if c.rich.has_selection() {
-                    c.rich.set_link(Some(url));
-                } else {
-                    let text = url.strip_prefix("mailto:").unwrap_or(&url).to_owned();
-                    c.rich.insert_link(&text, &url);
+                if !apply_link(&mut c.rich, link) {
+                    return operation::focus(ids::EDITOR);
                 }
                 c.sync_rich();
                 Task::batch([self.after_change(window), operation::focus(ids::EDITOR)])
@@ -299,15 +481,9 @@ impl Franko {
             RichMsg::LinkRemove => {
                 c.link = None;
                 c.rich_menu = None;
-                if !c.rich.has_selection()
-                    && let Some((from, to)) = c.rich.link_range(c.rich.head())
-                {
-                    c.rich.select(from, to);
-                }
-                if !c.rich.has_selection() {
+                if !remove_link(&mut c.rich) {
                     return operation::focus(ids::EDITOR);
                 }
-                c.rich.set_link(None);
                 c.sync_rich();
                 Task::batch([self.after_change(window), operation::focus(ids::EDITOR)])
             }
@@ -344,26 +520,16 @@ impl Franko {
                 }
                 Task::none()
             }
-            RichMsg::Pasted(pasted) => {
-                // HTML (bereinigt, ins Modell), sonst Text, sonst ein Bild.
-                let doc = pasted
-                    .html
-                    .as_deref()
-                    .map(|html| franko_mime::rich::from_html(html, &mut |_| None))
-                    .filter(has_text);
-                if let Some(doc) = doc {
-                    c.rich.insert_document(doc);
-                } else if let Some(text) = pasted.text {
-                    c.rich.insert(&text);
-                } else if let Some(png) = pasted.image {
-                    let name = format!("{}.png", tr("Bild"));
-                    return self.read_images(window, vec![ImageSource::Data(name, png)]);
-                } else {
-                    return Task::none();
+            RichMsg::Pasted(pasted) => match paste(&mut c.rich, pasted) {
+                Pasting::Nothing => Task::none(),
+                Pasting::Changed => {
+                    c.sync_rich();
+                    self.after_change(window)
                 }
-                c.sync_rich();
-                self.after_change(window)
-            }
+                Pasting::Image(name, png) => {
+                    self.read_images(window, vec![ImageSource::Data(name, png)])
+                }
+            },
             RichMsg::CloseMenu => {
                 c.rich_menu = None;
                 c.spell.menu = None;
@@ -403,7 +569,7 @@ impl Franko {
                     if !c.rich.has_selection() {
                         return Task::none();
                     }
-                    let write = copy(c);
+                    let write = copy(&c.rich, |id| c.inline.get(&id).cloned());
                     if action == Action::Cut {
                         c.rich.delete();
                         c.sync_rich();
@@ -411,15 +577,9 @@ impl Franko {
                     }
                     write
                 }
-                Action::Paste => Task::perform(
-                    engines::blocking(|| Ok::<_, String>(clipboard::read())),
-                    move |r| {
-                        Message::Compose(
-                            window,
-                            ComposeMsg::Rich(RichMsg::Pasted(r.unwrap_or_default())),
-                        )
-                    },
-                ),
+                Action::Paste => read_clipboard(move |p| {
+                    Message::Compose(window, ComposeMsg::Rich(RichMsg::Pasted(p)))
+                }),
                 _ => Task::none(),
             },
         }
@@ -431,44 +591,10 @@ impl Franko {
             return Task::none();
         };
         c.rich_menu = None;
-        let mark = |m| Some(m);
-        let change = match format {
-            Format::Bold => mark(Mark::Bold),
-            Format::Italic => mark(Mark::Italic),
-            Format::Underline => mark(Mark::Underline),
-            _ => None,
-        };
-        if let Some(m) = change {
-            c.rich.toggle(m);
-        } else {
-            let kind = match format {
-                Format::Heading => Kind::Heading,
-                Format::Bullets => Kind::Bullet,
-                Format::Numbers => Kind::Number,
-                Format::Quote => Kind::Quote,
-                Format::Image => return self.rich_update(window, RichMsg::PickImage),
-                Format::Link => {
-                    // Im Link ohne Auswahl: den ganzen Link bearbeiten.
-                    if !c.rich.has_selection()
-                        && let Some((from, to)) = c.rich.link_range(c.rich.head())
-                    {
-                        c.rich.select(from, to);
-                    }
-                    let existing = c.rich.link_at(c.rich.selection().0).or_else(|| {
-                        c.rich
-                            .has_selection()
-                            .then(|| c.rich.link_at(c.rich.left(c.rich.selection().1)))
-                            .flatten()
-                    });
-                    c.link = Some(LinkEdit {
-                        existing: existing.is_some(),
-                        url: existing.unwrap_or_default(),
-                    });
-                    return operation::focus(ids::LINK);
-                }
-                Format::Bold | Format::Italic | Format::Underline => return Task::none(),
-            };
-            c.rich.toggle_kind(kind);
+        match format_editor(&mut c.rich, &mut c.link, format) {
+            Step::PickImage => return self.rich_update(window, RichMsg::PickImage),
+            Step::Link => return operation::focus(ids::LINK),
+            Step::Changed => {}
         }
         c.sync_rich();
         Task::batch([self.after_change(window), operation::focus(ids::EDITOR)])
@@ -536,22 +662,13 @@ impl Franko {
             engines::blocking(move || {
                 let mut out = Vec::new();
                 for (n, source) in sources.into_iter().enumerate() {
-                    let (name, data) = match source {
-                        ImageSource::Path(path) => (
-                            path.file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| tr("Bild").to_owned()),
-                            std::fs::read(&path).map_err(|e| e.to_string())?,
-                        ),
-                        ImageSource::Data(name, data) => (name, data),
-                    };
-                    let Some((mime, natural)) = pictures::probe(&data) else {
-                        return Err(trf(
-                            "{name} ist kein Bild, das Franko einbetten kann",
-                            &[("name", &name)],
-                        ));
-                    };
-                    let preview = pictures::preview(&data, PREVIEW_WIDTH);
+                    let Loaded {
+                        name,
+                        data,
+                        mime,
+                        natural,
+                        preview,
+                    } = load_image(source)?;
                     let file = DraftFile {
                         file: first + n as i64,
                         name,
@@ -597,23 +714,9 @@ impl Franko {
             .filter(|id| !c.images.contains_key(id))
             .filter_map(|id| Some((id, c.inline.get(&id)?.clone())))
             .collect();
-        if wanted.is_empty() {
-            return Task::none();
-        }
-        Task::perform(
-            engines::blocking(move || {
-                Ok(wanted
-                    .into_iter()
-                    .map(|(id, data)| (id, pictures::preview(&data, PREVIEW_WIDTH)))
-                    .collect())
-            }),
-            move |r: Result<Vec<_>, String>| {
-                Message::Compose(
-                    window,
-                    ComposeMsg::Rich(RichMsg::Previews(r.unwrap_or_default())),
-                )
-            },
-        )
+        decode_previews(wanted, move |list| {
+            Message::Compose(window, ComposeMsg::Rich(RichMsg::Previews(list)))
+        })
     }
 
     /// Legt die Originale im Text für die gemeldete Breite aus (Blitz, wie die Leseansicht).

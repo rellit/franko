@@ -557,9 +557,14 @@ fn every_window_speaks_english() {
         match page {
             Page::Signatures => {
                 check.screen("Signaturen leer", &h.app, settings, (900.0, 900.0));
-                h.send(Message::Signatures(
-                    franko_app::app::signatures::SignatureMsg::Add,
-                ));
+                use franko_app::app::signatures::SignatureMsg;
+                h.send(Message::Signatures(SignatureMsg::Add));
+                check.screen("Signatur Text", &h.app, settings, (900.0, 900.0));
+                // Formatiert: Formatleiste und Linkleiste.
+                h.send(Message::Signatures(SignatureMsg::Formatted(true)));
+                h.send(Message::Signatures(SignatureMsg::Format(
+                    franko_app::compose::Format::Link,
+                )));
             }
             Page::Contacts => {
                 check.screen("Kontakte leer", &h.app, settings, (900.0, 900.0));

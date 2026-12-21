@@ -82,6 +82,7 @@ fn signature(id: &str, name: &str, text: &str) -> Signature {
         name: name.into(),
         text: text.into(),
         formatted: false,
+        html: String::new(),
     }
 }
 

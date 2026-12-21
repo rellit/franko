@@ -560,3 +560,52 @@ impl App {
         self.named(n, Modifiers::CTRL)
     }
 }
+
+#[test]
+fn input_method_composes_in_place_and_commits_once() {
+    let ime = |e: input_method::Event| Event::InputMethod(e);
+    let mut app = App::new(Document::from_plain("Hallo Welt"));
+    app.editor.select(Pos::new(0, 6), Pos::new(0, 10));
+
+    // Japanisch: Die Komposition ersetzt die Auswahl und steht vorläufig im Text.
+    let actions = app.step(|ui| {
+        ui.simulate([
+            ime(input_method::Event::Opened),
+            ime(input_method::Event::Preedit("にほ".into(), None)),
+        ]);
+    });
+    assert_eq!(actions, vec![Action::Preedit(Some("にほ".into()))]);
+    assert_eq!(app.editor.doc().text(0), "Hallo ");
+    assert_eq!(app.editor.preedit(), Some("にほ"));
+    let actions = app.step(|ui| {
+        ui.simulate([
+            ime(input_method::Event::Preedit("日本".into(), None)),
+            ime(input_method::Event::Commit("日本".into())),
+            ime(input_method::Event::Closed),
+        ]);
+    });
+    assert_eq!(
+        actions,
+        vec![
+            Action::Preedit(Some("日本".into())),
+            Action::Preedit(None),
+            Action::Type("日本".into()),
+        ]
+    );
+    assert_eq!(app.editor.doc().text(0), "Hallo 日本");
+    assert!(app.editor.preedit().is_none());
+
+    // Tote Taste (´ dann e): leere Komposition zwischendurch, am Ende ein Zeichen.
+    app.step(|ui| {
+        ui.simulate([
+            ime(input_method::Event::Preedit("´".into(), None)),
+            ime(input_method::Event::Preedit(String::new(), None)),
+            ime(input_method::Event::Commit("é".into())),
+        ]);
+    });
+    assert_eq!(app.editor.doc().text(0), "Hallo 日本é");
+
+    // Rückgängig holt die ersetzte Auswahl zurück.
+    while app.editor.undo() {}
+    assert_eq!(app.editor.doc().text(0), "Hallo Welt");
+}

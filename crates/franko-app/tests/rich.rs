@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use common::{Harness, PASSWORD, account, image_rgba, now, save_snapshot, secrets_with, write_png};
 use franko_app::app::compose_rich::RichMsg;
+use franko_app::app::signatures::SignatureMsg;
 use franko_app::app::spell::{Shared, SpellMsg};
 use franko_app::app::{ComposeMsg, Franko, Message, Pane, WindowKind, compose_ids as ids};
 use franko_app::clipboard::Pasted;
@@ -19,6 +20,8 @@ use franko_app::folders::Role;
 use franko_app::sync::{CacheLocation, SyncStatus};
 use franko_app::theme::Tokens;
 use franko_app::ui::rich_editor::Action;
+use franko_app::ui::settings_window::Page;
+use franko_app::ui::signatures_page;
 use franko_core::account::{AccountId, Protocol, Security, ServerConfig};
 use franko_core::richtext::{Content, ImageSize, Kind as RichKind, Pos};
 use franko_core::secret::Secret;
@@ -664,4 +667,110 @@ fn pasting_html_keeps_the_formatting_and_pictures_become_images() {
         Some(300),
         "kleiner als Mittel: natürliche Breite"
     );
+}
+
+#[test]
+fn a_signature_with_a_picture_from_the_settings_goes_into_new_mails() {
+    let Setup { mut h, smtp, .. } = setup();
+    let settings = window::Id::unique();
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    h.send(Message::SettingsPage(Page::Signatures));
+    let sig = |m: SignatureMsg| Message::Signatures(m);
+    h.send(sig(SignatureMsg::Add));
+    h.send(sig(SignatureMsg::Formatted(true)));
+    let id = h.app.signature_editor.editing.clone().unwrap();
+    let edit = |a: Action| sig(SignatureMsg::Rich(RichMsg::Edit(a)));
+    h.send(edit(Action::Move(Pos::new(0, 0), false)));
+    h.send(edit(Action::Toggle(franko_core::richtext::Mark::Bold)));
+    h.send(edit(Action::Type("Tim Haller".into())));
+    h.send(edit(Action::Toggle(franko_core::richtext::Mark::Bold)));
+    h.send(edit(Action::Enter));
+
+    // Knopf „Bild einfügen“ auf der Seite; die Auswahl kommt als `Images`.
+    let messages: Vec<Message> = {
+        let tokens = Tokens::bundled().unwrap();
+        let mut ui = Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (900.0, 900.0),
+            h.app.view(settings),
+        );
+        ui.click(selector::id(signatures_page::ids::IMAGE)).unwrap();
+        ui.into_messages().collect()
+    };
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Signatures(SignatureMsg::Format(Format::Image)))),
+        "Knopf meldet „Bild einfügen“"
+    );
+    let files = dir("signatur");
+    let logo = png_file(&files, "Logo.png", 300, 100);
+    h.send(sig(SignatureMsg::Rich(RichMsg::Images(vec![logo]))));
+    h.until("Bild in der Signatur", |app| {
+        app.settings.signatures.list[0].html.contains("cid:")
+    });
+    {
+        let s = &h.app.settings.signatures.list[0];
+        assert!(s.formatted);
+        assert!(s.html.contains("<b>Tim Haller</b>"), "{}", s.html);
+        assert!(s.text.starts_with("Tim Haller"), "{:?}", s.text);
+        assert_eq!(h.app.signature_images.len(), 1);
+        assert_eq!(h.app.signature_editor.images.len(), 1, "Vorschau");
+        let tokens = Tokens::bundled().unwrap();
+        let mut ui = Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (900.0, 900.0),
+            h.app.view(settings),
+        );
+        save_snapshot(&h.app, &mut ui, "m16-signatur");
+    }
+    h.send(sig(SignatureMsg::Edit(None)));
+
+    // Die Identität nutzt sie für neue Mails.
+    for i in &mut h.app.settings.accounts[0].identities {
+        i.signature_new = Some(id.clone());
+        i.editor = franko_core::account::EditorMode::Formatted;
+    }
+    h.send(Message::NewMail);
+    h.until("Fenster offen", |app| app.composers.len() == 1);
+    let w = composer(&h.app);
+    h.until("Vorschau der Signatur", |app| {
+        !app.composers[&w].images.is_empty()
+    });
+    {
+        let c = &h.app.composers[&w];
+        let doc = c.rich.doc();
+        let image = doc.images()[0];
+        let b = image_block(&h.app, w, image);
+        assert_eq!(doc.blocks[b].role, franko_core::richtext::Role::Signature);
+        assert_eq!(doc.image_width(b), Some(300));
+        assert!(c.inline.contains_key(&image));
+        assert!(c.draft.files.iter().any(|f| f.file == image && f.inline));
+        assert_eq!(c.draft.attachments().count(), 0);
+        let mut ui = ui(&h.app, w);
+        save_snapshot(&h.app, &mut ui, "m16-signatur-mail");
+    }
+
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Input(franko_app::compose::Field::To, "anna@example.org,".into()),
+    ));
+    h.send(Message::Compose(w, ComposeMsg::Subject("Gruß".into())));
+    rich(&mut h, w, Action::Move(Pos::new(0, 0), false));
+    rich(&mut h, w, Action::Type("Hallo Anna".into()));
+    h.send(Message::Compose(w, ComposeMsg::Send));
+    h.until("Fenster zu", |app| app.composers.is_empty());
+    h.eventually("beim Server", |_| smtp.messages().len() == 1);
+    let parsed = franko_mime::parse(&smtp.messages()[0].data);
+    let html = parsed.html.as_deref().unwrap();
+    assert!(html.contains("<b>Tim Haller</b>"), "{html}");
+    let images: Vec<_> = parsed.attachments.iter().filter(|a| a.inline).collect();
+    assert_eq!(images.len(), 1, "Logo eingebettet");
+    let cid = images[0].content_id.as_deref().unwrap();
+    assert!(html.contains(&format!("cid:{cid}")), "{html}");
+    assert!(
+        parsed.text.iter().any(|l| l.text == "Tim Haller"),
+        "Textfassung mit Signatur"
+    );
+    let _ = std::fs::remove_dir_all(files);
 }

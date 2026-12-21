@@ -596,6 +596,56 @@ fn a_signature_in_old_text_becomes_signature_blocks() {
 }
 
 #[test]
+fn formatted_signatures_with_images_become_signature_blocks() {
+    let sig = franko_core::signature::Signature {
+        id: "sig-1".into(),
+        name: "Büro".into(),
+        text: "Tim\nBeispiel GmbH".into(),
+        formatted: true,
+        html: "<p><b>Tim</b></p><p><img src=\"cid:sig-1-1.png\" width=\"120\" height=\"60\">\
+               </p><p>Beispiel GmbH</p>"
+            .into(),
+    };
+    let mut asked = Vec::new();
+    let blocks = signature_rich(&sig, &mut |src| {
+        asked.push(src.to_owned());
+        Some(franko_mime::rich::ImageRef {
+            image: 7,
+            natural: (240, 120),
+        })
+    });
+    assert_eq!(asked, ["cid:sig-1-1.png"]);
+    assert!(blocks.iter().all(|b| b.role == Role::Signature));
+    assert!(blocks[0].runs().unwrap()[0].style.bold);
+    assert!(
+        blocks.iter().any(|b| matches!(
+            b.content,
+            richtext::Content::Image {
+                image: 7,
+                width: 120,
+                ..
+            }
+        )),
+        "{blocks:?}"
+    );
+    assert_eq!(blocks.last().unwrap().plain(), "Beispiel GmbH");
+
+    // Formatiert aus 0.9 (Markdown) und reiner Text.
+    let old = franko_core::signature::Signature {
+        text: "**Tim**".into(),
+        html: String::new(),
+        ..sig.clone()
+    };
+    let blocks = signature_rich(&old, &mut |_| None);
+    assert!(blocks[0].runs().unwrap()[0].style.bold);
+    let plain = franko_core::signature::Signature {
+        formatted: false,
+        ..old
+    };
+    assert_eq!(signature_rich(&plain, &mut |_| None)[0].plain(), "**Tim**");
+}
+
+#[test]
 fn signatures_go_into_new_formatted_mails_and_above_a_quote() {
     let sig = signature_blocks("-- \nTim", false);
     let new = sign_rich(None, sig.clone());

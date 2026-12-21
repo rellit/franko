@@ -408,121 +408,20 @@ pub fn view<'a>(
     .spacing(ui.gap(1))
     .align_y(Alignment::Center);
     if formatted {
-        let marks = c.rich.marks();
-        let kind = c.rich.kind_at();
-        let fmt = |face: Element<'a, Message>, tip: &'static str, format: Format, active: bool| {
-            ui.tip(
-                button(container(face).center_x(20).center_y(20))
-                    .padding([ui.gap(1) - 1.0, ui.gap(1)])
-                    .on_press(msg(ComposeMsg::Format(format)))
-                    .style(style::toggle_button(p, active, t.radius.small)),
-                tr(tip),
-            )
-        };
-        let glyph = |g: &'a str, font: iced::Font| -> Element<'a, Message> {
-            iced::widget::text(g)
-                .size(scale.list_unread.size)
-                .font(font)
-                .color(p.text_secondary)
-                .into()
-        };
-        let semi = style::font_for_weight(scale.list_unread.weight);
-        let italic = iced::Font {
-            style: iced::font::Style::Italic,
-            ..style::INTER
-        };
-        let icon = |i: Icon| -> Element<'a, Message> {
-            ui.icon(i, t.size.icon_small, p.text_secondary).into()
-        };
-        let underline: Element<'a, Message> = column![
-            glyph("U", style::INTER),
-            container(Space::new().width(9).height(1)).style(move |_: &iced::Theme| {
-                container::Style::default().background(p.text_secondary)
-            })
-        ]
-        .align_x(Alignment::Center)
-        .into();
         tools = tools
             .push(Space::new().width(ui.gap(2)))
-            .push(fmt(glyph("B", semi), BOLD, Format::Bold, marks.bold))
-            .push(fmt(
-                glyph("I", italic),
-                ITALIC,
-                Format::Italic,
-                marks.italic,
-            ))
-            .push(fmt(
-                underline,
-                UNDERLINE,
-                Format::Underline,
-                marks.underline,
-            ))
-            .push(fmt(
-                icon(Icon::Link),
-                LINK,
-                Format::Link,
-                marks.link.is_some() || c.link.is_some(),
-            ))
-            .push(Space::new().width(ui.gap(1)))
-            .push(fmt(
-                glyph("H", semi),
-                HEADING,
-                Format::Heading,
-                kind == Some(Kind::Heading),
-            ))
-            .push(fmt(
-                glyph("•", style::INTER),
-                BULLETS,
-                Format::Bullets,
-                kind == Some(Kind::Bullet),
-            ))
-            .push(fmt(
-                glyph("1.", style::INTER),
-                NUMBERS,
-                Format::Numbers,
-                kind == Some(Kind::Number),
-            ))
-            .push(fmt(
-                glyph("“", style::INTER),
-                QUOTE,
-                Format::Quote,
-                kind == Some(Kind::Quote),
-            ))
-            .push(Space::new().width(ui.gap(1)))
-            .push(fmt(
-                container(icon(Icon::Image)).id(ids::IMAGE).into(),
-                IMAGE,
-                Format::Image,
-                false,
+            .push(format_buttons(
+                ui,
+                &c.rich,
+                c.link.is_some(),
+                true,
+                Some(ids::IMAGE),
+                move |f| msg(ComposeMsg::Format(f)),
             ));
-        // Gewähltes Bild: Größen.
-        if let Some(b) = compose_rich::selected_image(&c.rich) {
-            let current = c.rich.doc().image_width(b);
-            let natural = match &c.rich.doc().blocks[b].content {
-                franko_core::richtext::Content::Image { natural, .. } => *natural,
-                _ => (0, 0),
-            };
-            let mut sizes = row![].spacing(2);
-            for (label, size) in image_sizes() {
-                let active = current == Some(size.width(natural));
-                sizes = sizes.push(
-                    button(ui.text(
-                        tr(label),
-                        scale.meta,
-                        if active { p.text } else { p.text_secondary },
-                    ))
-                    .padding([ui.gap(1) - 2.0, ui.gap(2) - 2.0])
-                    .on_press(msg(ComposeMsg::Rich(RichMsg::ImageSize(size))))
-                    .style(style::toggle_button(p, active, t.radius.small)),
-                );
-            }
-            tools = tools.push(Space::new().width(ui.gap(2))).push(
-                container(sizes).padding(2).style(style::card(
-                    p.field,
-                    p.border_soft,
-                    t.radius.medium,
-                )),
-            );
+        if let Some(sizes) = image_size_buttons(ui, &c.rich, move |size| {
+            msg(ComposeMsg::Rich(RichMsg::ImageSize(size)))
+        }) {
+            tools = tools.push(Space::new().width(ui.gap(2))).push(sizes);
         }
     }
     let hint = if formatted && compose_rich::selected_image(&c.rich).is_none() {
@@ -538,7 +437,9 @@ pub fn view<'a>(
     }
     let mut head = column![head, tools].spacing(ui.gap(2));
     if formatted && let Some(link) = &c.link {
-        head = head.push(link_bar(ui, window, link));
+        head = head.push(link_bar(ui, link, ids::LINK, move |m| {
+            Message::Compose(window, ComposeMsg::Rich(m))
+        }));
     }
 
     // Editor: im Modus Formatiert WYSIWYG, sonst Text mit hervorgehobenen Rechtschreibfehlern;
@@ -613,6 +514,151 @@ pub fn view<'a>(
     } else {
         page
     }
+}
+
+/// Knöpfe der Formatleiste (auch auf der Seite „Signaturen“): `full` mit Überschrift, Listen
+/// und Zitat; `image_id` gibt dem Bildknopf eine Kennung (für Tests).
+pub fn format_buttons<'a>(
+    ui: Ui<'a>,
+    editor: &franko_core::richtext::Editor,
+    link_open: bool,
+    full: bool,
+    image_id: Option<&'static str>,
+    on: impl Fn(Format) -> Message + 'a,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let marks = editor.marks();
+    let kind = editor.kind_at();
+    let fmt = |face: Element<'a, Message>, tip: &'static str, format: Format, active: bool| {
+        ui.tip(
+            button(container(face).center_x(20).center_y(20))
+                .padding([ui.gap(1) - 1.0, ui.gap(1)])
+                .on_press(on(format))
+                .style(style::toggle_button(p, active, t.radius.small)),
+            tr(tip),
+        )
+    };
+    let glyph = |g: &'a str, font: iced::Font| -> Element<'a, Message> {
+        iced::widget::text(g)
+            .size(scale.list_unread.size)
+            .font(font)
+            .color(p.text_secondary)
+            .into()
+    };
+    let semi = style::font_for_weight(scale.list_unread.weight);
+    let italic = iced::Font {
+        style: iced::font::Style::Italic,
+        ..style::INTER
+    };
+    let icon = |i: Icon| -> Element<'a, Message> {
+        ui.icon(i, t.size.icon_small, p.text_secondary).into()
+    };
+    let underline: Element<'a, Message> = column![
+        glyph("U", style::INTER),
+        container(Space::new().width(9).height(1)).style(move |_: &iced::Theme| {
+            container::Style::default().background(p.text_secondary)
+        })
+    ]
+    .align_x(Alignment::Center)
+    .into();
+    let mut tools = row![
+        fmt(glyph("B", semi), BOLD, Format::Bold, marks.bold),
+        fmt(glyph("I", italic), ITALIC, Format::Italic, marks.italic),
+        fmt(underline, UNDERLINE, Format::Underline, marks.underline),
+        fmt(
+            icon(Icon::Link),
+            LINK,
+            Format::Link,
+            marks.link.is_some() || link_open,
+        ),
+    ]
+    .spacing(ui.gap(1))
+    .align_y(Alignment::Center);
+    if full {
+        tools = tools
+            .push(Space::new().width(ui.gap(1)))
+            .push(fmt(
+                glyph("H", semi),
+                HEADING,
+                Format::Heading,
+                kind == Some(Kind::Heading),
+            ))
+            .push(fmt(
+                glyph("•", style::INTER),
+                BULLETS,
+                Format::Bullets,
+                kind == Some(Kind::Bullet),
+            ))
+            .push(fmt(
+                glyph("1.", style::INTER),
+                NUMBERS,
+                Format::Numbers,
+                kind == Some(Kind::Number),
+            ))
+            .push(fmt(
+                glyph("“", style::INTER),
+                QUOTE,
+                Format::Quote,
+                kind == Some(Kind::Quote),
+            ));
+    }
+    let image: Element<'a, Message> = match image_id {
+        Some(id) => container(icon(Icon::Image)).id(id).into(),
+        None => icon(Icon::Image),
+    };
+    tools
+        .push(Space::new().width(ui.gap(1)))
+        .push(fmt(image, IMAGE, Format::Image, false))
+        .into()
+}
+
+/// Größen für das gewählte Bild (Klein, Mittel, Groß, Original); `None` ohne gewähltes Bild.
+pub fn image_size_buttons<'a>(
+    ui: Ui<'a>,
+    editor: &franko_core::richtext::Editor,
+    on: impl Fn(ImageSize) -> Message,
+) -> Option<Element<'a, Message>> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let b = compose_rich::selected_image(editor)?;
+    let current = editor.doc().image_width(b);
+    let natural = match &editor.doc().blocks[b].content {
+        franko_core::richtext::Content::Image { natural, .. } => *natural,
+        _ => (0, 0),
+    };
+    let active_size = active_size(current, natural);
+    let mut sizes = row![].spacing(2);
+    for (label, size) in image_sizes() {
+        let active = active_size == Some(size);
+        sizes = sizes.push(
+            button(ui.text(
+                tr(label),
+                scale.meta,
+                if active { p.text } else { p.text_secondary },
+            ))
+            .padding([ui.gap(1) - 2.0, ui.gap(2) - 2.0])
+            .on_press(on(size))
+            .style(style::toggle_button(p, active, t.radius.small)),
+        );
+    }
+    Some(
+        container(sizes)
+            .padding(2)
+            .style(style::card(p.field, p.border_soft, t.radius.medium))
+            .into(),
+    )
+}
+
+/// Größe, die zur Breite eines Bilds passt. Bei kleinen Bildern ergeben mehrere Größen dieselbe
+/// Breite: Es zählt die erste.
+fn active_size(current: Option<u32>, natural: (u32, u32)) -> Option<ImageSize> {
+    image_sizes()
+        .into_iter()
+        .map(|(_, size)| size)
+        .find(|size| current == Some(size.width(natural)))
 }
 
 /// Größen im Bildmenü.
@@ -769,10 +815,10 @@ fn rich_menu<'a>(
             franko_core::richtext::Content::Image { natural, .. } => *natural,
             _ => (0, 0),
         };
-        let current = c.rich.doc().image_width(b);
+        let active = active_size(c.rich.doc().image_width(b), natural);
         col = col.push(ui.text(tr(IMAGE_SIZE), scale.meta, p.text_tertiary));
         for (label, size) in image_sizes() {
-            let active = current == Some(size.width(natural));
+            let active = active == Some(size);
             col = col.push(
                 button(ui.text(tr(label), scale.list, p.text))
                     .width(Length::Fill)
@@ -817,19 +863,19 @@ fn rich_menu<'a>(
 }
 
 /// Linkleiste: Adresse, Übernehmen, Entfernen, Abbrechen.
-fn link_bar<'a>(
+pub fn link_bar<'a>(
     ui: Ui<'a>,
-    window: window::Id,
     link: &'a crate::app::compose_rich::LinkEdit,
+    input_id: &'static str,
+    rich: impl Fn(RichMsg) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
-    let rich = move |m: RichMsg| Message::Compose(window, ComposeMsg::Rich(m));
     let mut bar = row![
         ui.icon(Icon::Link, t.size.icon_small, p.text_secondary),
         text_input(tr(LINK_PLACEHOLDER), &link.url)
-            .id(ids::LINK)
+            .id(input_id)
             .on_input(move |s| rich(RichMsg::LinkInput(s)))
             .on_submit(rich(RichMsg::LinkApply))
             .size(scale.list.size)

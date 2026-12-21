@@ -18,10 +18,16 @@ pub struct Signature {
     pub id: String,
     /// Name in der Auswahl („Privat“, „Büro kurz“).
     pub name: String,
-    /// Inhalt; bei `formatted` als Markdown.
+    /// Inhalt als Text: bei formatierten Signaturen mit `html` die Textfassung, bei älteren
+    /// formatierten (0.9) Markdown.
     pub text: String,
-    /// Formatiert (Markdown) statt nur Text.
+    /// Formatiert statt nur Text.
     pub formatted: bool,
+    /// Formatierte Signatur als HTML von Franko (M16, ADR 0021). Bilder verweisen mit
+    /// `cid:<Datei>` auf Dateien im Ordner `signatures` neben den Einstellungen. Leer bei reinen
+    /// Text-Signaturen und bei Markdown aus 0.9.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub html: String,
 }
 
 /// Einstellungsseite „Signaturen“: die Liste und die Trennzeile.
@@ -197,6 +203,7 @@ mod tests {
             name: "A".into(),
             text: text.into(),
             formatted: false,
+            html: String::new(),
         }
     }
 
