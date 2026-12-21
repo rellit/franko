@@ -57,7 +57,7 @@ Nach dem Release ruft `release.yml` den Workflow `.github/workflows/publish.yml`
 | Ziel | Variable | Secrets | Was passiert |
 | --- | --- | --- | --- |
 | AUR `franko-bin` | `AUR_PUBLISH` = `true` | `AUR_SSH_PRIVATE_KEY`, `AUR_USERNAME`, `AUR_EMAIL` | `packaging/aur/publish.sh` in einem Arch-Linux-Container: setzt `pkgver`, `pkgrel` und die Prüfsummen (lädt dazu die Linux-Pakete des Releases), baut zur Probe, prüft mit namcap, schreibt `.SRCINFO` und pusht ins AUR. Ein neues Paket legt der erste Push an |
-| winget `rellit.Franko` | `WINGET_PUBLISH` = `true` | `WINGET_TOKEN` | `packaging/fill-manifests.sh` füllt die Vorlagen aus `SHA256SUMS` des Releases, `packaging/winget/submit.sh` legt bei Bedarf den Fork von `microsoft/winget-pkgs` an, schreibt die Manifeste als einen Commit auf einen eigenen Branch und öffnet den Pull Request – für das erste Release („New package“) genauso wie für spätere („Update“) |
+| winget `rellit.Franko` | `WINGET_PUBLISH` = `true` | `WINGET_TOKEN` | `packaging/fill-manifests.sh` füllt die Vorlagen aus `SHA256SUMS` des Releases, `packaging/winget/submit.sh` legt bei Bedarf den Fork von `microsoft/winget-pkgs` an, schreibt die Manifeste als einen Commit auf einen eigenen Branch und öffnet den Pull Request – für das erste Release („New package“) genauso wie für spätere („Update“). Einen offenen Pull Request für dieselbe Version aktualisiert es; offene für ältere Versionen schließt es mit Verweis auf den neuen, damit die Moderatoren nur einen prüfen |
 
 Vorabversionen gehen weder ins AUR noch zu winget. Ist ein Ziel beim Release noch nicht eingerichtet, wird der Job übersprungen; nach dem Einrichten *Actions → Publish → Run workflow* mit dem Tag (z. B. `v0.9.0`) starten. Genauso nach einer Änderung an `packaging/aur/` oder `packaging/winget/`: der Lauf nimmt die Paketdateien des gewählten Branches. Änderungen am Paket gehören hierher, nicht ins AUR-Repository.
 
@@ -75,7 +75,8 @@ Lokal ohne Push prüfen (Arch Linux, nach dem Release): `packaging/aur/publish.s
 
 1. Klassisches Personal Access Token des Kontos, von dem die Pull Requests kommen sollen (`rellit`), mit den Scopes `public_repo` und `workflow` (feingranulare Tokens können keine Pull Requests in fremde Repositories öffnen) → Secret `WINGET_TOKEN`.
 2. Variable `WINGET_PUBLISH` = `true`.
-3. Beim ersten Pull Request fragt der CLA-Bot von Microsoft nach der Zustimmung zum Contributor License Agreement: im Pull Request mit `@microsoft-github-policy-service agree` antworten. Danach prüft Microsoft (Validierung, Installation in einer VM); Rückfragen kommen im Pull Request.
+3. Beim ersten Pull Request fragt der CLA-Bot von Microsoft nach der Zustimmung zum Contributor License Agreement: im Pull Request mit `@microsoft-github-policy-service agree` antworten (erledigt am 17.12.2026 in microsoft/winget-pkgs#509573; die Zustimmung gilt für das Konto, nicht je Pull Request). Der Bot setzt das Label `Needs-CLA` trotzdem manchmal neu, ein Moderator nimmt es wieder ab. Danach prüft Microsoft (Validierung, Installation in einer VM); Rückfragen kommen im Pull Request. `Validation-Executable-Error` heißt nur, dass ein Moderator das Ergebnis nach der Installation ansehen muss.
+4. Solange winget das Paket nicht hat, ist jedes Release wieder ein „New package“; `submit.sh` schließt dabei den Pull Request der Vorversion. Hat ein Moderator eine Version übernommen, heißen die nächsten „Update“.
 
 Von Hand prüfen (auf Windows): `winget validate --manifest <Ordner>` und `winget install --manifest <Ordner>` mit dem Ordner `winget/manifests/r/rellit/Franko/<v>/` aus dem Artefakt `manifests` des Release-Laufs. Die Manifeste folgen Schema 1.28.
 

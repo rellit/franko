@@ -2,8 +2,11 @@
 # Reicht die winget-Manifeste einer Version als Pull Request bei microsoft/winget-pkgs ein: legt
 # bei Bedarf den Fork unter dem Konto des Tokens an, schreibt die Manifeste als einen Commit auf
 # einen eigenen Branch des Forks und öffnet den Pull Request – für ein neues Paket genauso wie
-# für eine neue Version. .github/workflows/publish.yml ruft es nach jedem Release auf; die
-# Einrichtung steht in docs/plan/RELEASE.md, Abschnitt „winget“.
+# für eine neue Version. Ein offener Pull Request für dieselbe Version wird aktualisiert statt
+# neu geöffnet; offene Pull Requests für ältere Versionen schließt es danach mit Verweis auf den
+# neuen (sonst stapeln sich je Release weitere, solange winget keinen übernommen hat). Gibt es
+# schon einen für eine neuere Version, reicht es nichts ein. .github/workflows/publish.yml ruft
+# es nach jedem Release auf; die Einrichtung steht in docs/plan/RELEASE.md, Abschnitt „winget“.
 #
 # Aufruf: packaging/winget/submit.sh VERSION ORDNER [--dry-run]
 #
@@ -52,12 +55,26 @@ if exists "repos/$upstream/contents/$target"; then
     echo "winget hat $id $version schon."
     exit 0
 fi
-open=$(gh pr list --repo "$upstream" --state open --search "$id $version in:title" \
-    --json url --jq '.[].url')
-if [ -n "$open" ]; then
-    echo "Es gibt schon einen offenen Pull Request: $open"
-    exit 0
-fi
+owner=$(gh api user --jq .login)
+fork="$owner/winget-pkgs"
+
+# Eigene offene Pull Requests für das Paket, je Zeile „Nummer Version“ (aus dem Branch-Namen).
+prs=$(gh pr list --repo "$upstream" --state open --author "$owner" --search "$id in:title" \
+    --limit 100 --json number,headRefName \
+    --jq ".[] | select(.headRefName | startswith(\"$id-\")) | \"\(.number) \(.headRefName | ltrimstr(\"$id-\"))\"")
+current=""
+older=()
+while read -r number v; do
+    [ -n "$number" ] || continue
+    if [ "$v" = "$version" ]; then
+        current=$number
+    elif [ "$(printf '%s\n%s\n' "$v" "$version" | sort -V | tail -n1)" = "$v" ]; then
+        echo "Es gibt schon einen offenen Pull Request für die neuere Version $v: #$number"
+        exit 0
+    else
+        older+=("$number $v")
+    fi
+done <<< "$prs"
 # Titel wie in der Vorlage von winget-pkgs.
 if exists "repos/$upstream/contents/manifests/r/rellit/Franko"; then
     title="Update: $id to $version"
@@ -80,7 +97,7 @@ Submitted by the release workflow of [rellit/franko](https://github.com/rellit/f
 
 ## ✅ Checklist
 
-- [ ] Signed the [Contributor License Agreement](https://cla.opensource.microsoft.com)
+- [x] Signed the [Contributor License Agreement](https://cla.opensource.microsoft.com)
 - [ ] Linked to an issue (if applicable)
 
 ## 📦 Manifest Checklist
@@ -93,14 +110,17 @@ Submitted by the release workflow of [rellit/franko](https://github.com/rellit/f
 EOF
 
 if $dry_run; then
-    echo "Probelauf – würde einreichen: $title"
+    if [ -n "$current" ]; then
+        echo "Probelauf – würde Pull Request #$current aktualisieren: $title"
+    else
+        echo "Probelauf – würde einreichen: $title"
+    fi
     for f in "${files[@]}"; do echo "  $target/${f##*/}"; done
+    for entry in "${older[@]}"; do echo "würde #${entry% *} (Version ${entry#* }) schließen"; done
     cat "$body"
     exit 0
 fi
 
-owner=$(gh api user --jq .login)
-fork="$owner/winget-pkgs"
 if ! exists "repos/$fork"; then
     echo "Lege den Fork $fork an …"
     gh api --method POST "repos/$upstream/forks" -F default_branch_only=true --silent
@@ -133,5 +153,24 @@ else
     gh api --method POST "repos/$fork/git/refs" -f ref="refs/heads/$branch" -f sha="$commit" --silent
 fi
 
-gh pr create --repo "$upstream" --base master --head "$owner:$branch" \
-    --title "$title" --body-file "$body"
+if [ -n "$current" ]; then
+    # Der neue Commit steht schon im Pull Request; der Titel folgt, falls winget das Paket
+    # inzwischen hat („Update“ statt „New package“).
+    gh pr edit "$current" --repo "$upstream" --title "$title" > /dev/null
+    number=$current
+    echo "Pull Request #$number aktualisiert: https://github.com/$upstream/pull/$number"
+else
+    url=$(gh pr create --repo "$upstream" --base master --head "$owner:$branch" \
+        --title "$title" --body-file "$body")
+    echo "$url"
+    number=${url##*/}
+fi
+
+for entry in "${older[@]}"; do
+    n=${entry% *}
+    v=${entry#* }
+    echo "Schließe #$n (Version $v) …"
+    gh pr close "$n" --repo "$upstream" --comment "Superseded by #$number (version $version)."
+    gh api --method DELETE "repos/$fork/git/refs/heads/$id-$v" --silent \
+        || echo "Branch $id-$v im Fork nicht gelöscht" >&2
+done
