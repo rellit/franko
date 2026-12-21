@@ -26,8 +26,6 @@ Viele Mails enthalten zwei Fassungen: eine formatierte (HTML) und eine reine Tex
 
 HTML-Mails zeigt Franko immer **ohne Skripte, Formulare und eingebettete Seiten**, auf weißem Grund – so, wie die meisten Absender sie gestaltet haben. Bilder und andere Inhalte aus dem Internet lädt es erst nach deiner Freigabe – siehe [Bilder und Datenschutz](../bilder-und-datenschutz/). Bilder, die in der Mail selbst stecken (etwa ein Logo), erscheinen an ihrer Stelle im Text und nicht noch einmal in der Anhangleiste; in der Textfassung stehen sie dort als normale Anhänge.
 
-Text aus der HTML-Fassung lässt sich noch nicht markieren. Zum Kopieren **Als Text anzeigen** wählen.
-
 Lässt sich eine HTML-Mail ausnahmsweise nicht darstellen, zeigt Franko mit einem kurzen Hinweis die Textfassung.
 
 Reine Textmails zeigt Franko in einer Proportionalschrift oder, wenn du das unter **Einstellungen → Lesen** einstellst, in einer Schrift mit fester Zeichenbreite. Zitierte Passagen (Zeilen mit `>`) sind je nach Ebene farbig abgesetzt, Links sind anklickbar.
@@ -35,6 +33,19 @@ Reine Textmails zeigt Franko in einer Proportionalschrift oder, wenn du das unte
 ## Links
 
 Fährst du mit der Maus über einen Link, steht das tatsächliche Ziel unten in der Statuszeile. So erkennst du, ob ein Link wirklich dorthin führt, wo der Text es verspricht. Ein Klick öffnet den Link in deinem Standardbrowser.
+
+## Text markieren und kopieren
+
+Text in einer Mail markierst du wie gewohnt mit der Maus – im Mailtext (HTML und Text), im Mailkopf (Betreff, Absender, Datum), in den Details (**Details anzeigen**), im Quelltext (**Quelltext anzeigen**) und in den Mails einer Konversation.
+
+- **Ziehen** markiert, auch über mehrere Absätze und Zitatebenen hinweg. **Doppelklick** markiert ein Wort, **Dreifachklick** einen Absatz, **Shift+Klick** erweitert die Markierung bis zur angeklickten Stelle.
+- **Strg+C** (macOS: **Cmd+C**) kopiert die Markierung. Ein **Rechtsklick** auf die Markierung öffnet ein Menü mit **Kopieren**.
+- **Strg+A** markiert den ganzen Mailtext, wenn du vorher in den Text geklickt hast. Sonst wählt Strg+A wie gewohnt alle Mails der Liste aus.
+- Ein Klick daneben hebt die Markierung auf. Ein einfacher Klick auf einen Link öffnet ihn weiterhin; beginnst du auf einem Link zu ziehen, markierst du stattdessen.
+- Zitate kopiert Franko als schlichten Text, ohne die Zeichen `>` davor.
+- Unter Linux landet die Markierung außerdem in der Auswahl, die du mit der mittleren Maustaste einfügst.
+
+In der HTML-Fassung erscheint die Markierung immer hellblau, weil die Mail auf weißem Grund steht.
 
 ## Anhänge
 

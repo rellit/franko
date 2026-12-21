@@ -298,6 +298,12 @@ pub enum Message {
     Spell(spell::SpellMsg),
     /// Einstellungen → Konten → Identitäten (M11).
     Identity(identities::IdentityMsg),
+    /// Markierten Text in die Zwischenablage (Strg+C, „Kopieren“; B11).
+    Copy(String),
+    /// Fertige Auswahl: unter Linux in die Primärauswahl (Einfügen mit der mittleren Maustaste).
+    CopyPrimary(String),
+    /// Menü „Kopieren“ über einer Auswahl öffnen bzw. schließen.
+    TextMenu(Option<ui::mail_view::TextMenu>),
     Noop,
 }
 
@@ -425,6 +431,8 @@ pub struct Franko {
     modifiers: Modifiers,
     /// Offenes Kontextmenü einer Zeile der Liste.
     pub row_menu: Option<i64>,
+    /// Offenes Menü „Kopieren“ über markiertem Text (B11).
+    pub text_menu: Option<ui::mail_view::TextMenu>,
     /// Breite des Hauptfensters (Überlauf der Aktionsleiste).
     pub main_width: f32,
     /// Höhe des Hauptfensters (Höhe der Liste „untereinander“).
@@ -583,6 +591,7 @@ impl Franko {
             keymap: Keymap::new(&settings_keys),
             modifiers: Modifiers::empty(),
             row_menu: None,
+            text_menu: None,
             main_width: main_window_settings().size.width,
             main_height: main_window_settings().size.height,
             column_drag: None,
@@ -1268,7 +1277,10 @@ impl Franko {
                 self.settings_page = page;
                 Task::none()
             }
-            Message::Key(window, key, modifiers) => self.key(window, key, modifiers),
+            Message::Key(window, key, modifiers) => {
+                self.text_menu = None;
+                self.key(window, key, modifiers)
+            }
             Message::Modifiers(m) => {
                 self.modifiers = m;
                 Task::none()
@@ -1400,6 +1412,15 @@ impl Franko {
                     a.save_sent_copy = on;
                     self.save_settings();
                 }
+                Task::none()
+            }
+            Message::Copy(text) => {
+                self.text_menu = None;
+                iced::clipboard::write(text)
+            }
+            Message::CopyPrimary(text) => copy_primary(text),
+            Message::TextMenu(menu) => {
+                self.text_menu = menu;
                 Task::none()
             }
             Message::Noop => Task::none(),
@@ -3004,6 +3025,7 @@ impl Franko {
                 update: self.update.as_ref(),
                 confirm: self.confirm.as_ref(),
                 row_menu: self.row_menu,
+                text_menu: self.text_menu.as_ref(),
                 folder_form: self.folder_form.as_ref(),
                 overflow: self.overflow,
                 drag: &self.drag,
@@ -3162,6 +3184,7 @@ impl Franko {
                     monospace: self.settings.reading.monospace,
                     needles: &[],
                     contacts: Some(&self.contacts.book),
+                    menu: self.text_menu.as_ref(),
                 },
                 Pane::Window(window),
             )
@@ -3241,6 +3264,15 @@ impl Franko {
 }
 
 /// Tasten, die kein Widget verbraucht hat, mit dem Fenster, in dem sie gedrückt wurden.
+/// Unter Linux die Primärauswahl setzen (Einfügen mit der mittleren Maustaste); anderswo nichts.
+pub(crate) fn copy_primary(text: String) -> Task<Message> {
+    if cfg!(target_os = "linux") {
+        iced::clipboard::write_primary(text)
+    } else {
+        Task::none()
+    }
+}
+
 fn key_event(
     event: iced::Event,
     status: iced::event::Status,

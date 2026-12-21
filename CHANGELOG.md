@@ -13,6 +13,7 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ### Behoben
 
+- Mail-Ansicht: Text lässt sich markieren und kopieren – im Mailtext (HTML und Text), im Kopf, in Details und Quelltext. Ziehen, Doppel- und Dreifachklick, **Strg+C**, Rechtsklick → **Kopieren**; **Strg+A** markiert nach einem Klick in den Text die ganze Mail. Zitate kommen ohne `>`, unter Linux auch in die Primärauswahl.
 - Drag & Drop: Der Rahmen in Akzentfarbe um das Ziel war beim Ziehen nicht zu sehen, weil die Hover-Farbe ihn übermalte.
 - Ordnerleiste: Die Einträge liefen unter der Bildlaufleiste durch und ragten rechts darüber hinaus; jetzt enden sie davor, zu lange Namen werden abgeschnitten.
 

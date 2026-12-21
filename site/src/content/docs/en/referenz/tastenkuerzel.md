@@ -53,6 +53,15 @@ The arrow keys work in the area you last clicked or selected with **Tab**: in th
 | Add or remove a single email | Ctrl+click |
 | Select a range | Shift+click |
 
+## Text in an email
+
+| Action | Shortcut |
+| --- | --- |
+| Copy selected text | Ctrl+C |
+| Select the whole message text (after clicking into it) | Ctrl+A |
+| Select a word / paragraph | Double-click / triple-click |
+| Extend the selection | Shift+click |
+
 ## Compose
 
 | Action | Shortcut |

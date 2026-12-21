@@ -26,8 +26,6 @@ Many emails contain two versions: a formatted one (HTML) and a plain-text one. F
 
 Franko always shows HTML emails **without scripts, forms or embedded pages**, on a white background—the way most senders designed them. Images and other content from the internet are only loaded once you allow them—see [Images and privacy](../bilder-und-datenschutz/). Images that are part of the email itself (such as a logo) appear in place in the text and not a second time in the attachment bar; in the text version they appear there as normal attachments.
 
-Text in the HTML version can't be selected yet. To copy text, choose **Show as text**.
-
 If an HTML email can't be displayed for some reason, Franko shows the text version along with a short note.
 
 Franko shows plain-text emails in a proportional font or, if you choose so under **Settings → Reading**, in a monospaced font. Quoted passages (lines starting with `>`) are colored by quote level, and links are clickable.
@@ -35,6 +33,19 @@ Franko shows plain-text emails in a proportional font or, if you choose so under
 ## Links
 
 When you hover the mouse over a link, its actual target appears at the bottom in the status bar. That way you can tell whether a link really goes where its text claims. Clicking opens the link in your default browser.
+
+## Selecting and copying text
+
+You select text in an email with the mouse as usual—in the message text (HTML and plain text), in the message header (subject, sender, date), in the details (**Show details**), in the source (**Show source**) and in the emails of a conversation.
+
+- **Drag** to select, even across several paragraphs and quote levels. **Double-click** selects a word, **triple-click** a paragraph, **Shift+click** extends the selection to the spot you click.
+- **Ctrl+C** (macOS: **Cmd+C**) copies the selection. **Right-clicking** the selection opens a menu with **Copy**.
+- **Ctrl+A** selects the whole message text once you've clicked into it. Otherwise Ctrl+A selects all emails in the list as usual.
+- Clicking elsewhere clears the selection. A plain click on a link still opens it; if you start dragging on a link, you select text instead.
+- Franko copies quotes as plain text, without the `>` characters in front.
+- On Linux, the selection also goes to the primary selection, which you paste with the middle mouse button.
+
+In the HTML version the selection is always light blue, because the email sits on a white background.
 
 ## Attachments
 

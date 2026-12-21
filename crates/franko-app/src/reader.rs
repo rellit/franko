@@ -940,6 +940,15 @@ pub struct HtmlState {
     /// Abrufrunden (Stylesheets können weitere Inhalte nachziehen).
     pub rounds: u8,
     pub error: Option<String>,
+    /// Markierter Text (B11).
+    pub selected: Option<String>,
+    /// Maustaste beim Markieren gedrückt.
+    pub selecting: bool,
+    /// Ein Auswahl-Auftrag ist beim Render-Thread; weitere warten, Ziehen wird zusammengefasst.
+    pub select_busy: bool,
+    pub select_queue: std::collections::VecDeque<franko_html::Select>,
+    /// Kacheln, deren Bild sich durch die Auswahl geändert hat.
+    pub dirty: BTreeSet<u32>,
 }
 
 /// Hält ein Dokument im Render-Thread; beim Fallenlassen wird es freigegeben.

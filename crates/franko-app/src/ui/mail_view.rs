@@ -1,14 +1,18 @@
 //! Eine Mail anzeigen – in der Vorschau und im eigenen Fenster: Kopf, Anhänge, Text mit farbigen
 //! Zitatebenen und Links, eingebettete Mails, „Details“ und „Quelltext“, Statuszeile.
+//!
+//! Text lässt sich überall markieren und kopieren (B11): Betreff, Kopf, Mailtext, Details und
+//! Quelltext über [`MailText`], die HTML-Fassung über den Render-Thread. Ein Rechtsklick auf eine
+//! Auswahl öffnet das Menü „Kopieren“.
 
 use franko_core::i18n::{tr, trf};
-use iced::widget::{Space, button, column, container, mouse_area, row, scrollable, text};
-use iced::{Alignment, Color, Element, Font, Length};
+use iced::widget::{Space, button, column, container, mouse_area, row, scrollable};
+use iced::{Alignment, Color, Element, Font, Length, Point};
 use jiff::ZonedDateTime;
 
 use super::html_view::{self, HtmlView};
-use super::link_text::LinkText;
-use super::menu_button::MenuButton;
+use super::mail_text::{Bar, MailText, Span};
+use super::menu_button::{ContextMenu, MenuButton};
 use super::{Ui, style};
 use crate::app::{HtmlMsg, Message, Pane, ReaderMsg, Release};
 use crate::dates;
@@ -39,6 +43,111 @@ pub const LOADING_EXTERNAL: &str = "Externe Inhalte werden geladen …";
 pub const HTML_FAILED: &str = "Die HTML-Fassung lässt sich nicht darstellen; hier die Textfassung.";
 pub const NO_SUBJECT: &str = "(kein Betreff)";
 pub const LOADING: &str = "Wird geladen …";
+pub const COPY: &str = "Kopieren";
+
+/// Breite des Menüs „Kopieren“.
+const COPY_MENU_WIDTH: f32 = 180.0;
+
+/// Markierbarer Teil der Mail-Ansicht (wo das Menü „Kopieren“ erscheint).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Subject,
+    From,
+    Meta,
+    Body,
+    /// Kopf bzw. Text einer eingebetteten Mail.
+    EmbeddedHead(usize),
+    Embedded(usize),
+    /// Wert einer Kopfzeile in „Details“.
+    Header(usize),
+    Source,
+    Html,
+}
+
+/// Offenes Menü „Kopieren“ über einer Auswahl: wo, an welcher Stelle (im Teil) und was.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextMenu {
+    pub pane: Pane,
+    /// Mail (im Verlauf: die Mail bzw. für den Betreff die Konversation).
+    pub mail: i64,
+    pub part: Part,
+    pub at: Point,
+    pub text: String,
+}
+
+/// Ort eines markierbaren Teils.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    pane: Pane,
+    mail: i64,
+    part: Part,
+}
+
+/// Markierbarer Text in einer Stufe der Schriftskala.
+fn mail_text<'a>(
+    ui: Ui<'a>,
+    scale: crate::theme::TextStyle,
+    color: Color,
+) -> MailText<'a, Message> {
+    MailText::new(
+        scale.size,
+        style::font_for_weight(scale.weight),
+        color,
+        ui.p.selection,
+        Message::Copy,
+    )
+}
+
+/// Markierbarer Text mit Primärauswahl (Linux) und Menü „Kopieren“.
+fn copyable<'a>(
+    ui: Ui<'a>,
+    text: MailText<'a, Message>,
+    place: Place,
+    menu: Option<&'a TextMenu>,
+) -> Element<'a, Message> {
+    let Place { pane, mail, part } = place;
+    let text = text
+        .on_select(Message::CopyPrimary)
+        .on_menu(move |at, text| {
+            Message::TextMenu(Some(TextMenu {
+                pane,
+                mail,
+                part,
+                at,
+                text,
+            }))
+        });
+    with_copy_menu(ui, text, place, menu)
+}
+
+/// Menü „Kopieren“ um ein Element, offen, wenn es zu diesem Ort gehört.
+fn with_copy_menu<'a>(
+    ui: Ui<'a>,
+    content: impl Into<Element<'a, Message>>,
+    place: Place,
+    menu: Option<&'a TextMenu>,
+) -> Element<'a, Message> {
+    let open =
+        menu.filter(|m| m.pane == place.pane && m.mail == place.mail && m.part == place.part);
+    let (card, at) = match open {
+        Some(m) => (
+            super::main_window::menu_card(
+                ui,
+                vec![(
+                    Icon::Copy,
+                    tr(COPY).to_owned(),
+                    Some(Message::Copy(m.text.clone())),
+                )],
+            ),
+            m.at,
+        ),
+        None => (Space::new().into(), Point::ORIGIN),
+    };
+    ContextMenu::new(content, card, open.is_some(), Message::TextMenu(None))
+        .width(COPY_MENU_WIDTH)
+        .at(at)
+        .into()
+}
 
 /// Was die Ansicht außer der Mail braucht.
 pub struct MailCtx<'a> {
@@ -53,6 +162,8 @@ pub struct MailCtx<'a> {
     pub needles: &'a [String],
     /// Eigene Kontakte (für „Absender zu Kontakten hinzufügen“).
     pub contacts: Option<&'a franko_core::contacts::AddressBook>,
+    /// Offenes Menü „Kopieren“ (irgendwo; gezeigt wird es nur am passenden Ort).
+    pub menu: Option<&'a TextMenu>,
 }
 
 /// Scroll-ID des Inhalts.
@@ -93,12 +204,18 @@ pub fn view<'a>(
         .or_else(|| reader.summary.as_ref().map(|s| s.subject_text.clone()))
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| tr(NO_SUBJECT).to_owned());
-    let mut title = row![
-        ui.marked(&subject, ctx.needles, scale.preview_subject, p.text)
-            .width(Length::Fill)
-    ]
-    .spacing(ui.gap(2))
-    .align_y(Alignment::Center);
+    let place = |part: Part| Place {
+        pane,
+        mail: reader.id,
+        part,
+    };
+    let marks = franko_store::search::highlight(&subject, ctx.needles);
+    let subject = mail_text(ui, scale.preview_subject, p.text)
+        .text(subject)
+        .mark(&marks, p.warning_background);
+    let mut title = row![copyable(ui, subject, place(Part::Subject), ctx.menu)]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center);
     if let Some((name, color)) = ctx.account {
         let dot = container(Space::new())
             .width(8)
@@ -134,7 +251,7 @@ pub fn view<'a>(
                 content = content.push(attachments(ui, l, pane, html));
             }
             content = match reader.view {
-                ReadView::Text if html => content.push(html_body(ui, reader, pane)),
+                ReadView::Text if html => content.push(html_body(ui, reader, pane, ctx.menu)),
                 ReadView::Text => {
                     if reader.format == Format::Html && reader.html.error.is_some() {
                         content =
@@ -142,8 +259,8 @@ pub fn view<'a>(
                     }
                     content.push(body(ui, l, reader, pane, &ctx))
                 }
-                ReadView::Details => content.push(details(ui, l)),
-                ReadView::Source => content.push(source(ui, l, pane)),
+                ReadView::Details => content.push(details(ui, l, pane, reader.id, ctx.menu)),
+                ReadView::Source => content.push(source(ui, l, pane, reader.id, ctx.menu)),
             };
         }
         MailState::Loading => {
@@ -284,18 +401,28 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
             None,
         ),
     };
-    let mut from = row![
-        ui.text(from_name, scale.list_unread, p.text)
-            .wrapping(text::Wrapping::None)
-    ]
-    .spacing(ui.gap(1))
-    .align_y(Alignment::Center);
+    let place = |part: Part| Place {
+        pane,
+        mail: reader.id,
+        part,
+    };
+    let mut spans = vec![
+        Span::new(from_name)
+            .size(scale.list_unread.size)
+            .font(style::font_for_weight(scale.list_unread.weight))
+            .color(p.text),
+    ];
     if let Some(addr) = from_addr {
-        from = from.push(
-            ui.text(format!("<{addr}>"), scale.list, p.text_tertiary)
-                .wrapping(text::Wrapping::None),
+        spans.push(
+            Span::new(format!(" <{addr}>"))
+                .size(scale.list.size)
+                .font(style::font_for_weight(scale.list.weight))
+                .color(p.text_tertiary),
         );
     }
+    let from = mail_text(ui, scale.list_unread, p.text)
+        .spans(spans)
+        .wrapping(iced::widget::text::Wrapping::None);
 
     let mut meta = Vec::new();
     if let Some(l) = loaded {
@@ -346,10 +473,11 @@ fn head<'a>(ui: Ui<'a>, reader: &'a Reader, ctx: &MailCtx<'a>, pane: Pane) -> El
     .hover(p.field, t.radius.small)
     .id(menu_id(pane));
 
+    let meta = mail_text(ui, scale.meta, p.text_secondary).text(meta.join(" · "));
     let who = column![
         // Lange Namen und Adressen werden abgeschnitten, statt in das „…“ zu laufen.
-        super::main_window::clipped(from),
-        ui.text(meta.join(" · "), scale.meta, p.text_secondary),
+        super::main_window::clipped(copyable(ui, from, place(Part::From), ctx.menu)),
+        copyable(ui, meta, place(Part::Meta), ctx.menu),
     ]
     .spacing(ui.gap(0))
     .width(Length::Fill);
@@ -372,7 +500,12 @@ pub fn showing_html(reader: &Reader, l: &Loaded) -> bool {
 }
 
 /// HTML-Fassung: Hinweisleiste für blockierte Inhalte, dann die Kacheln.
-fn html_body<'a>(ui: Ui<'a>, reader: &'a Reader, pane: Pane) -> Element<'a, Message> {
+fn html_body<'a>(
+    ui: Ui<'a>,
+    reader: &'a Reader,
+    pane: Pane,
+    menu: Option<&'a TextMenu>,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -415,7 +548,7 @@ fn html_body<'a>(ui: Ui<'a>, reader: &'a Reader, pane: Pane) -> Element<'a, Mess
         .layout
         .as_ref()
         .map_or((240.0, 0.0), |l| (l.height, l.width));
-    col = col.push(HtmlView::new(
+    let view = HtmlView::new(
         height,
         width,
         html_view::Known {
@@ -424,6 +557,7 @@ fn html_body<'a>(ui: Ui<'a>, reader: &'a Reader, pane: Pane) -> Element<'a, Mess
         },
         &html.tiles,
         reader.hover.is_some(),
+        html.selected.is_some(),
         // Das „Papier“ der Mail: HTML-Mails sind für hellen Grund gestaltet.
         Color::WHITE,
         p.border_soft,
@@ -431,8 +565,14 @@ fn html_body<'a>(ui: Ui<'a>, reader: &'a Reader, pane: Pane) -> Element<'a, Mess
         move |first, last| Message::Html(pane, HtmlMsg::Visible(first, last)),
         move |at| Message::Html(pane, HtmlMsg::Pointer(at)),
         move |at| Message::Html(pane, HtmlMsg::Click(at)),
-    ));
-    col.into()
+        move |pick| Message::Html(pane, HtmlMsg::Pick(pick)),
+    );
+    let place = Place {
+        pane,
+        mail: reader.id,
+        part: Part::Html,
+    };
+    col.push(with_copy_menu(ui, view, place, menu)).into()
 }
 
 fn attachments<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane, html: bool) -> Element<'a, Message> {
@@ -485,73 +625,62 @@ fn attachments<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane, html: bool) -> Element
     bar.wrap().vertical_spacing(ui.gap(1)).into()
 }
 
-/// Textblöcke: Ebene 0 normal, Zitate mit farbigem Balken und Text in der Ebenenfarbe.
+/// Textblöcke einer angezeigten Mail (Statuszeile der Ansicht für Linkziele).
 fn blocks<'a>(
     ui: Ui<'a>,
     blocks: &'a [Block],
     pane: Pane,
     monospace: bool,
     needles: &[String],
-) -> Element<'a, Message> {
+) -> MailText<'a, Message> {
     text_blocks(ui, blocks, monospace, needles, move |target| {
         Message::Reader(pane, ReaderMsg::Hover(target))
     })
 }
 
+/// Textblöcke als ein markierbarer Text: Ebene 0 normal, Zitate mit farbigem Balken und Text in
+/// der Ebenenfarbe, Links, Suchtreffer (M09).
 fn text_blocks<'a>(
     ui: Ui<'a>,
     blocks: &'a [Block],
     monospace: bool,
     needles: &[String],
-    hover: impl Fn(Option<String>) -> Message + Copy + 'a,
-) -> Element<'a, Message> {
+    hover: impl Fn(Option<String>) -> Message + 'a,
+) -> MailText<'a, Message> {
     let p = ui.p;
-    let scale = &ui.t.typography.scale;
-    let mut col = column![].spacing(ui.gap(2));
+    let scale = ui.t.typography.scale.mail_body;
+    let font = if monospace {
+        Font::MONOSPACE
+    } else {
+        style::font_for_weight(scale.weight)
+    };
+    let mut text = MailText::new(scale.size, font, p.text, p.selection, Message::Copy)
+        .link_color(p.accent_text)
+        .spacing(ui.gap(2))
+        .links(Message::OpenLink, hover);
     for block in blocks {
         let color = quote_color(ui, block.depth);
-        let text = LinkText::new(
-            &block.spans,
-            scale.mail_body.size,
-            if monospace {
-                Font::MONOSPACE
-            } else {
-                style::font_for_weight(scale.mail_body.weight)
-            },
-            color,
-            p.accent_text,
-            Message::OpenLink,
-            hover,
-        );
-        // Suchtreffer hervorheben (M09).
-        let text = if needles.is_empty() {
-            text
-        } else {
-            let plain: String = block.spans.iter().map(|(t, _)| t.as_str()).collect();
-            text.mark(
-                &franko_store::search::highlight(&plain, needles),
-                p.warning_background,
-            )
-        };
-        if block.depth == 0 {
-            col = col.push(text);
+        text = text.linked(&block.spans);
+        text = if block.depth == 0 {
+            text.quote(color, 0.0, 0.0, None)
         } else {
             let indent = ui.gap(2) * f32::from(block.depth - 1);
-            let bar = container(Space::new())
-                .width(3)
-                .height(Length::Fill)
-                .style(style::fill(color));
-            col = col.push(
-                row![
-                    Space::new().width(indent),
-                    bar,
-                    container(text).padding([0.0, ui.gap(2)]),
-                ]
-                .height(Length::Shrink),
+            let bar = Bar {
+                x: indent,
+                width: 3.0,
+                color,
+            };
+            text.quote(color, indent + 3.0 + ui.gap(2), ui.gap(2), Some(bar))
+        };
+        if !needles.is_empty() {
+            let plain: String = block.spans.iter().map(|(t, _)| t.as_str()).collect();
+            text = text.mark(
+                &franko_store::search::highlight(&plain, needles),
+                p.warning_background,
             );
         }
     }
-    col.into()
+    text
 }
 
 fn body<'a>(
@@ -564,7 +693,13 @@ fn body<'a>(
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
-    let mut col = column![blocks(ui, &l.body, pane, ctx.monospace, ctx.needles)].spacing(ui.gap(4));
+    let place = |part: Part| Place {
+        pane,
+        mail: reader.id,
+        part,
+    };
+    let text = blocks(ui, &l.body, pane, ctx.monospace, ctx.needles);
+    let mut col = column![copyable(ui, text, place(Part::Body), ctx.menu)].spacing(ui.gap(4));
     for (i, embedded) in l.mail.embedded.iter().enumerate() {
         let open = reader.expanded.contains(&i);
         let mail = &embedded.mail;
@@ -620,13 +755,23 @@ fn body<'a>(
             card = card.push(
                 container(
                     column![
-                        ui.text(head.join("\n"), scale.meta, p.text_secondary),
-                        blocks(
+                        copyable(
                             ui,
-                            l.embedded.get(i).map_or(&[][..], Vec::as_slice),
-                            pane,
-                            ctx.monospace,
-                            ctx.needles,
+                            mail_text(ui, scale.meta, p.text_secondary).text(head.join("\n")),
+                            place(Part::EmbeddedHead(i)),
+                            ctx.menu,
+                        ),
+                        copyable(
+                            ui,
+                            blocks(
+                                ui,
+                                l.embedded.get(i).map_or(&[][..], Vec::as_slice),
+                                pane,
+                                ctx.monospace,
+                                ctx.needles,
+                            ),
+                            place(Part::Embedded(i)),
+                            ctx.menu,
                         ),
                     ]
                     .spacing(ui.gap(2)),
@@ -644,18 +789,29 @@ fn body<'a>(
     col.into()
 }
 
-fn details<'a>(ui: Ui<'a>, l: &'a Loaded) -> Element<'a, Message> {
+fn details<'a>(
+    ui: Ui<'a>,
+    l: &'a Loaded,
+    pane: Pane,
+    mail: i64,
+    menu: Option<&'a TextMenu>,
+) -> Element<'a, Message> {
     let p = ui.p;
     let scale = &ui.t.typography.scale;
     let mut col = column![].spacing(ui.gap(1));
-    for (name, value) in &l.mail.headers {
+    for (i, (name, value)) in l.mail.headers.iter().enumerate() {
+        let place = Place {
+            pane,
+            mail,
+            part: Part::Header(i),
+        };
+        let value = mail_text(ui, scale.meta, p.text).text(value.as_str());
         col = col.push(
             row![
                 ui.text(name.as_str(), scale.meta, p.text_tertiary)
                     .width(180)
                     .font(style::INTER_SEMIBOLD),
-                ui.text(value.as_str(), scale.meta, p.text)
-                    .width(Length::Fill),
+                copyable(ui, value, place, menu),
             ]
             .spacing(ui.gap(2)),
         );
@@ -663,7 +819,13 @@ fn details<'a>(ui: Ui<'a>, l: &'a Loaded) -> Element<'a, Message> {
     col.into()
 }
 
-fn source<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane) -> Element<'a, Message> {
+fn source<'a>(
+    ui: Ui<'a>,
+    l: &'a Loaded,
+    pane: Pane,
+    mail: i64,
+    menu: Option<&'a TextMenu>,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -692,13 +854,20 @@ fn source<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane) -> Element<'a, Message> {
             p.warning_text,
         ));
     }
-    col.push(
-        text(l.source.as_str())
-            .font(Font::MONOSPACE)
-            .size(scale.meta.size)
-            .color(p.text),
+    let raw = MailText::new(
+        scale.meta.size,
+        Font::MONOSPACE,
+        p.text,
+        p.selection,
+        Message::Copy,
     )
-    .into()
+    .text(l.source.as_str());
+    let place = Place {
+        pane,
+        mail,
+        part: Part::Source,
+    };
+    col.push(copyable(ui, raw, place, menu)).into()
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -777,6 +946,7 @@ pub fn conversation<'a>(
     c: &'a crate::reader::Conversation,
     account: Option<(&'a str, Color)>,
     now: ZonedDateTime,
+    menu: Option<&'a TextMenu>,
 ) -> Element<'a, Message> {
     use crate::app::ThreadMsg;
     let p = ui.p;
@@ -806,9 +976,14 @@ pub fn conversation<'a>(
     )
     .padding([ui.gap(0), ui.gap(2)])
     .style(style::card(p.background, p.border, 999.0));
+    let place = |mail: i64, part: Part| Place {
+        pane: Pane::Preview,
+        mail,
+        part,
+    };
+    let subject = mail_text(ui, scale.preview_subject, p.text).text(subject);
     let title = row![
-        ui.text(subject, scale.preview_subject, p.text)
-            .width(Length::Fill),
+        copyable(ui, subject, place(c.key(), Part::Subject), menu),
         chip
     ]
     .spacing(ui.gap(2))
@@ -905,9 +1080,12 @@ pub fn conversation<'a>(
                         p.text_tertiary,
                     )
                     .into(),
-                MailState::Ready(l) => text_blocks(ui, &l.body, false, &[], |target| {
-                    Message::Thread(ThreadMsg::Hover(target))
-                }),
+                MailState::Ready(l) => {
+                    let text = text_blocks(ui, &l.body, false, &[], |target| {
+                        Message::Thread(ThreadMsg::Hover(target))
+                    });
+                    copyable(ui, text, place(*id, Part::Body), menu)
+                }
                 MailState::Loading => ui.text(tr(LOADING), scale.meta, p.text_tertiary).into(),
                 MailState::Fetching => ui.text(tr(FETCHING), scale.meta, p.text_tertiary).into(),
                 MailState::Missing => ui.text(tr(MISSING), scale.meta, p.warning_text).into(),
