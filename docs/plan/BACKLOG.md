@@ -2,7 +2,7 @@
 
 Sammelliste für die nächste kleine Version. Tim sagt an, Claude trägt ein: der Wunsch in Tims Worten, was der Code heute tut (mit Fundstelle) und wie die Umsetzung aussehen könnte. **Umgesetzt wird erst, wenn Tim „jetzt umsetzen“ sagt**; bis dahin nur ergänzen. Beim Umsetzen gelten die Regeln aus `CLAUDE.md` (Tests zuerst für Logik, Hilfe de/en, Changelog, englischer Katalog), erledigte Punkte werden abgehakt.
 
-Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), B7 offen, F5 und F6 umgesetzt (`backlog-f5`).
+Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), F5 und F6 umgesetzt (0.10.1), B7 offen.
 
 ## Übersicht
 
@@ -24,8 +24,8 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 | B10 | Wunsch | Linux: „Kein Wörterbuch installiert“ ohne Hinweis, was zu installieren ist; Sprache im Verfassen-Fenster nicht umstellbar | erledigt (0.10.0) |
 | B11 | Bug | In der Mail-Ansicht lässt sich kein Text markieren und kopieren – auch nicht in der Textfassung, die die Hilfe dafür empfiehlt | erledigt (0.10.0) |
 | B12 | Bug | Formatiert schreiben: fett, kursiv, unterstrichen wirken nicht, wenn nur ein Teil eines Worts markiert ist | erledigt (0.10.0) |
-| F5 | Wunsch | Gemeinsame Ansicht unter **Allgemein** ein- und ausschalten und ihre Ordner wählen; je Konto nur noch, ob es dazugehört | erledigt (`backlog-f5`) |
-| F6 | Wunsch | Kontoname in den Einstellungen nachträglich ändern (Stift neben dem Namen) | erledigt (`backlog-f5`) |
+| F5 | Wunsch | Gemeinsame Ansicht unter **Allgemein** ein- und ausschalten und ihre Ordner wählen; je Konto nur noch, ob es dazugehört | erledigt (0.10.1) |
+| F6 | Wunsch | Kontoname in den Einstellungen nachträglich ändern (Stift neben dem Namen) | erledigt (0.10.1) |
 
 ## B1 – Drop-Ziel mit Akzentfarbe umranden
 
