@@ -440,8 +440,7 @@ const VOID: &[&str] = &[
 
 fn parse_tree(html: &str) -> Vec<Node> {
     // Stapel offener Elemente; ganz unten die Wurzel.
-    let mut stack: Vec<(String, Vec<(String, String)>, Vec<Node>)> =
-        vec![(String::new(), Vec::new(), Vec::new())];
+    let mut stack: Vec<Open> = vec![(String::new(), Vec::new(), Vec::new())];
     let mut rest = html;
     while !rest.is_empty() {
         let Some(lt) = rest.find('<') else {
