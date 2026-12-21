@@ -6,6 +6,14 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### In Arbeit
+
+- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
+
+## [0.10.1] - 2026-12-21
+
+Gemeinsame Ansicht unter **Allgemein** ein- und ausschalten und je Konto wählen; Kontoname nachträglich ändern.
+
 ### Hinzugefügt
 
 - Kontoname nachträglich ändern: in **Einstellungen → Konto** mit dem Stift neben dem Namen (F6).
@@ -14,10 +22,6 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 ### Geändert
 
 - Die gemeinsame Ansicht steht jetzt unter **Einstellungen → Allgemein**: ein Schalter für **Gemeinsam** und darunter die Ordner, die dort erscheinen; bisher lag die Auswahl versteckt bei den Sonderordnern jedes Kontos (F5).
-
-### In Arbeit
-
-- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
 
 ## [0.10.0] - 2026-12-21
 
