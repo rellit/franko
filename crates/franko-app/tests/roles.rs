@@ -1,6 +1,7 @@
 //! M07 in der Oberfläche: Rollen mit mehreren Quellordnern, Standardziel, Zähler, Ordnerbaum,
-//! gemeinsamer Posteingang über zwei Konten, Einstellungsseite, Kontextmenü eines Kontos und das
-//! Opt-in „Standardziele auch am Server markieren“. Gegen den Mock-IMAP-Server.
+//! gemeinsamer Posteingang über mehrere Konten (mit Hauptschalter und je Konto „gehört dazu“,
+//! F5), Einstellungsseiten, Kontextmenü eines Kontos und das Opt-in „Standardziele auch am Server
+//! markieren“. Gegen den Mock-IMAP-Server.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -15,7 +16,7 @@ use franko_app::reader::Source;
 use franko_app::sync::CacheLocation;
 use franko_app::theme::Tokens;
 use franko_app::ui::settings_window::{self, Page};
-use franko_app::ui::{main_window, roles_page};
+use franko_app::ui::{main_window, roles_page, system_pages};
 use franko_core::account::{AccountId, Protocol};
 use franko_core::roles::SpecialRole;
 use franko_core::secret::Secret;
@@ -286,6 +287,10 @@ fn mark_on_server_only_with_consent() {
 }
 
 fn settings_ui(app: &Franko) -> iced_test::Simulator<'_, Message> {
+    settings_page_ui(app, Page::Folders(0))
+}
+
+fn settings_page_ui(app: &Franko, page: Page) -> iced_test::Simulator<'_, Message> {
     let tokens = Tokens::bundled().unwrap();
     let ctx = roles_page::Context {
         roles: app.roles.values().next(),
@@ -297,12 +302,12 @@ fn settings_ui(app: &Franko) -> iced_test::Simulator<'_, Message> {
     iced_test::Simulator::with_size(
         franko_app::iced_settings(&tokens),
         (1100.0, 1400.0),
-        settings_window::view(app.ui(), &app.settings, Page::Folders(0), ctx),
+        settings_window::view(app.ui(), &app.settings, page, ctx),
     )
 }
 
 /// Einstellungsseite headless: Rollen, Herkunft, Haken, Ziel, „Weiteren Ordner zuordnen“,
-/// gemeinsame Ansicht.
+/// gemeinsame Ansicht (Auswahl unter „Allgemein“, je Konto nur „gehört dazu“, F5).
 #[test]
 fn settings_page_shows_and_changes_roles() {
     let (mut h, _server) = setup(MockConfig::default());
@@ -316,12 +321,16 @@ fn settings_page_shows_and_changes_roles() {
             roles_page::HIDE_ASSIGNED,
             roles_page::MARK_ON_SERVER,
             roles_page::SHARED,
+            roles_page::IN_SHARED,
+            roles_page::CHOSEN_IN,
             "Spam",
         ] {
             ui.find(text).unwrap_or_else(|_| panic!("{text} fehlt"));
         }
         // „Spam“ hat am Mock-Server keinen Ordner.
         ui.find(roles_page::NONE_FOUND).expect("Rolle ohne Ordner");
+        // Die Ordner der gemeinsamen Ansicht stehen nur noch unter „Allgemein“.
+        assert!(ui.find(roles_page::SHARED_OFF).is_err());
         common::save_snapshot(&h.app, &mut ui, "einstellungen-sonderordner");
         ui.click("Sent").unwrap();
         let messages: Vec<Message> = ui.into_messages().collect();
@@ -330,6 +339,76 @@ fn settings_page_shows_and_changes_roles() {
             "{messages:?}"
         );
     }
+    {
+        let mut ui = settings_ui(&h.app);
+        ui.click(roles_page::IN_SHARED).unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(messages[..], [Message::Roles(RoleMsg::InShared(0, false))]),
+            "{messages:?}"
+        );
+    }
+    {
+        // Der Link führt zur Seite „Allgemein“.
+        let mut ui = settings_ui(&h.app);
+        ui.click(roles_page::GENERAL_LINK).unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(messages[..], [Message::SettingsPage(Page::General)]),
+            "{messages:?}"
+        );
+    }
+
+    // „Allgemein“: Hauptschalter und die Ordner der gemeinsamen Ansicht.
+    {
+        let mut ui = settings_page_ui(&h.app, Page::General);
+        for text in [
+            system_pages::SHARED_ON,
+            system_pages::SHARED_HINT,
+            "Posteingang",
+            "Gesendet",
+            "Papierkorb",
+        ] {
+            ui.find(text).unwrap_or_else(|_| panic!("{text} fehlt"));
+        }
+        ui.click(system_pages::SHARED_ON).unwrap();
+        ui.click("Archiv").unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(
+                messages[..],
+                [
+                    Message::Roles(RoleMsg::SharedOn(false)),
+                    Message::Roles(RoleMsg::Shared(SpecialRole::Archive, true))
+                ]
+            ),
+            "{messages:?}"
+        );
+    }
+
+    // Ausgeschaltet: Die Ordner sind gesperrt, die Kontoseite weist auf „Allgemein“ hin.
+    h.send(Message::Roles(RoleMsg::SharedOn(false)));
+    assert!(!h.app.settings.shared.enabled);
+    {
+        let mut ui = settings_page_ui(&h.app, Page::General);
+        ui.click("Archiv").unwrap();
+        assert!(ui.into_messages().next().is_none(), "gesperrt");
+    }
+    {
+        let mut ui = settings_ui(&h.app);
+        ui.find(roles_page::SHARED_OFF).expect("Hinweis");
+        assert!(ui.find(roles_page::CHOSEN_IN).is_err());
+        ui.click(roles_page::IN_SHARED).unwrap();
+        assert!(ui.into_messages().next().is_none(), "gesperrt");
+        let mut ui = settings_ui(&h.app);
+        ui.click(roles_page::TURN_ON).unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(messages[..], [Message::SettingsPage(Page::General)]),
+            "{messages:?}"
+        );
+    }
+    h.send(Message::Roles(RoleMsg::SharedOn(true)));
 
     // Beliebigen Ordner zuordnen.
     h.send(Message::Roles(RoleMsg::PickRole(SpecialRole::Junk)));
@@ -499,4 +578,106 @@ fn shared_inbox_spans_accounts_sorted_by_date() {
     h.send(Message::Roles(RoleMsg::SharedInbox(true)));
     assert_eq!(h.app.shared_view(), [Role::Inbox]);
     assert_eq!(h.app.list.source, Source::Role(0, Role::Inbox));
+}
+
+/// F5: Hauptschalter unter „Allgemein“, je Konto „gehört dazu“. Drei Konten mit je einer
+/// ungelesenen Mail im Posteingang.
+#[test]
+fn shared_view_switch_and_members() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let t = now();
+    let names = ["Privat", "Projekte", "Verein"];
+    let mut servers = Vec::new();
+    let mut settings = Settings::default();
+    let mut accounts = Vec::new();
+    for (n, name) in names.into_iter().enumerate() {
+        let server = rt.block_on(MockServer::start(MockConfig::default()));
+        server.append(
+            "INBOX",
+            &sample_mail(&format!("Mail {name}"), "x@example.org", "x"),
+            &[],
+            t - 100 * (n as i64 + 1),
+        );
+        let mut acc = account(server.port);
+        if n > 0 {
+            acc.id = AccountId::from_random([n as u8 + 20; 8]);
+        }
+        acc.display_name = name.into();
+        acc.color = n;
+        accounts.push(acc);
+        servers.push(server);
+    }
+    let secrets = secrets_with(&accounts[0], PASSWORD);
+    for acc in &accounts[1..] {
+        secrets
+            .set(
+                &SecretKey::new(acc.id.clone(), Protocol::Imap),
+                &acc.display_name,
+                &Secret::new(PASSWORD),
+            )
+            .unwrap();
+    }
+    for acc in accounts {
+        settings.upsert_account(acc);
+    }
+    let franko = Franko::new(BootConfig {
+        tokens: Tokens::bundled().unwrap(),
+        settings,
+        settings_path: None,
+        started: Instant::now(),
+        startup_probe: false,
+        locale: Some("de-DE".into()),
+        secrets: Some(Arc::<franko_secrets::MemoryStore>::clone(&secrets)),
+        cache: CacheLocation::Memory,
+    })
+    .unwrap();
+    let mut h = Harness::boot(franko, rt);
+    h.until("drei Mails aus drei Konten", |app| {
+        app.list.source == Source::Shared(Role::Inbox) && subjects(app).len() == 3
+    });
+    h.until("Zähler aller Konten", |app| app.inbox_unread() == 3);
+    {
+        let mut ui = h.main_ui();
+        ui.find("3").expect("Zähler des gemeinsamen Posteingangs");
+    }
+
+    // Verein gehört nicht mehr dazu: Seine Mail fehlt, „Gemeinsam“ bleibt mit zwei Konten.
+    h.send(Message::Roles(RoleMsg::InShared(2, false)));
+    assert!(!h.app.settings.accounts[2].in_shared);
+    assert_eq!(h.app.list.source, Source::Shared(Role::Inbox));
+    h.until("nur noch zwei Konten", |app| {
+        app.list.loaded && subjects(app) == ["Mail Privat", "Mail Projekte"]
+    });
+    {
+        let mut ui = h.main_ui();
+        ui.find("GEMEINSAM").expect("zwei Konten gehören dazu");
+        ui.find("2").expect("Zähler ohne Verein");
+        assert!(ui.find("3").is_err());
+        ui.find("Verein").expect("das Konto bleibt im Baum");
+    }
+    // Der Infobereich zählt weiter alle Konten.
+    assert_eq!(h.app.inbox_unread(), 3);
+
+    // Nur noch ein Konto dabei: „Gemeinsam“ verschwindet, die Liste geht zum ersten Konto.
+    h.send(Message::Roles(RoleMsg::InShared(1, false)));
+    assert!(h.app.shared_view().is_empty());
+    assert_eq!(h.app.list.source, Source::Role(0, Role::Inbox));
+    assert!(h.main_ui().find("GEMEINSAM").is_err());
+
+    // Wieder dabei, dann Hauptschalter aus: Der Bereich ist weg, die Auswahl bleibt.
+    h.send(Message::Roles(RoleMsg::InShared(1, true)));
+    assert_eq!(h.app.shared_view(), [Role::Inbox, Role::Sent, Role::Drafts]);
+    h.send(Message::SelectSource(Source::Shared(Role::Inbox)));
+    h.send(Message::Roles(RoleMsg::SharedOn(false)));
+    assert!(!h.app.settings.shared.enabled);
+    assert!(h.app.shared_view().is_empty());
+    assert_eq!(h.app.list.source, Source::Role(0, Role::Inbox));
+    assert!(h.app.settings.shared.inbox);
+    assert_eq!(
+        h.app.settings.shared.roles,
+        [SpecialRole::Sent, SpecialRole::Drafts]
+    );
+    h.send(Message::Roles(RoleMsg::SharedOn(true)));
+    assert_eq!(h.app.shared_view(), [Role::Inbox, Role::Sent, Role::Drafts]);
+    drop(servers);
 }

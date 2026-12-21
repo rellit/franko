@@ -590,9 +590,14 @@ fn every_window_speaks_english() {
                 ));
             }
             Page::Account(0) => {
-                // „Konto entfernen“ fragt in der Seite nach.
+                // Name ändern: Feld mit Platzhalter (F6).
                 use franko_app::app::SystemMsg;
                 let id = h.app.settings.accounts[0].id.clone();
+                h.send(Message::System(SystemMsg::RenameStart(id.clone())));
+                h.send(Message::System(SystemMsg::RenameInput(String::new())));
+                check.screen("Konto umbenennen", &h.app, settings, (900.0, 900.0));
+                h.send(Message::System(SystemMsg::RenameCancel));
+                // „Konto entfernen“ fragt in der Seite nach.
                 h.send(Message::System(SystemMsg::RemoveAccount(id, false)));
                 check.screen("Konto entfernen", &h.app, settings, (900.0, 900.0));
                 h.send(Message::System(SystemMsg::CancelRemove));
@@ -656,6 +661,13 @@ fn every_window_speaks_english() {
                     (900.0, 1400.0),
                 );
                 h.send(ready(before, None));
+            }
+            Page::Folders(0) => {
+                // Gemeinsame Ansicht ausgeschaltet: Hinweis und Link zu „Allgemein“ (F5).
+                use franko_app::app::RoleMsg;
+                h.send(Message::Roles(RoleMsg::SharedOn(false)));
+                check.screen("Gemeinsam aus", &h.app, settings, (900.0, 900.0));
+                h.send(Message::Roles(RoleMsg::SharedOn(true)));
             }
             Page::Shortcuts => {
                 // Aufnahme läuft, und ein doppelt belegtes Kürzel zeigt die Warnung.

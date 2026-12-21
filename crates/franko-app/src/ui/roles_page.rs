@@ -1,6 +1,7 @@
 //! Einstellungsseite „Sonderordner“ eines Kontos (M07, Mockup `franko-sonderordner.png`): je
 //! Rolle die infrage kommenden Ordner mit Haken (gehört dazu), Herkunft und Standardziel; dazu
-//! „Weiteren Ordner zuordnen“, Optionen fürs Ordnerbaum und Server und die gemeinsame Ansicht.
+//! „Weiteren Ordner zuordnen“, Optionen fürs Ordnerbaum und Server und ob das Konto zur
+//! gemeinsamen Ansicht gehört (deren Ordner stehen unter „Allgemein“, F5).
 
 use std::fmt;
 
@@ -32,6 +33,11 @@ pub const MARK_SUPPORTED: &str = "Dein Server unterstützt das (METADATA). Das �
 pub const MARK_UNSUPPORTED: &str = "Dein Server unterstützt das nicht.";
 pub const MARK_UNKNOWN: &str = "Verfügbar, sobald Franko mit dem Server verbunden ist.";
 pub const SHARED: &str = "GEMEINSAME ANSICHT";
+pub const IN_SHARED: &str = "Mails dieses Kontos auch unter „Gemeinsam“ zeigen";
+pub const CHOSEN_IN: &str = "Die Ordner dort sind für alle Konten dieselben.";
+pub const GENERAL_LINK: &str = "Ordner unter Allgemein wählen";
+pub const SHARED_OFF: &str = "Die gemeinsame Ansicht ist ausgeschaltet.";
+pub const TURN_ON: &str = "Unter Allgemein einschalten";
 
 /// Was die Seite außer den Einstellungen braucht.
 #[derive(Debug, Clone, Copy, Default)]
@@ -112,23 +118,31 @@ pub fn view<'a>(
             .map_or_else(|| name.to_owned(), folder_label)
     };
 
+    // Gesperrt und angehakt: grau statt in Akzentfarbe, sonst wirkt es bedienbar.
     let checkbox = move |on: bool, enabled: bool| {
         let mark: Element<'a, Message> = if on {
-            ui.icon(Icon::Check, 12.0, p.on_accent).into()
+            ui.icon(
+                Icon::Check,
+                12.0,
+                if enabled {
+                    p.on_accent
+                } else {
+                    p.text_tertiary
+                },
+            )
+            .into()
         } else {
             Space::new().into()
         };
-        container(mark).center(18).style(style::card(
-            if on { p.accent } else { p.background },
-            if on {
-                p.accent
-            } else if enabled {
-                p.border
-            } else {
-                p.border_soft
-            },
-            4.0,
-        ))
+        let (fill, border) = match (on, enabled) {
+            (true, true) => (p.accent, p.accent),
+            (true, false) => (p.border_soft, p.border),
+            (false, true) => (p.background, p.border),
+            (false, false) => (p.background, p.border_soft),
+        };
+        container(mark)
+            .center(18)
+            .style(style::card(fill, border, 4.0))
     };
     let radio = move |on: bool, enabled: bool| {
         container(if on {
@@ -394,28 +408,38 @@ pub fn view<'a>(
     ]
     .spacing(ui.gap(2));
 
-    let mut shared = column![
+    // Gemeinsame Ansicht: nur, ob das Konto dazugehört. Ist sie aus, führt der Link zu
+    // „Allgemein“, wo sie eingeschaltet wird.
+    let active = settings.shared.active();
+    let (note, link) = if active {
+        (tr(CHOSEN_IN), tr(GENERAL_LINK))
+    } else {
+        (tr(SHARED_OFF), tr(TURN_ON))
+    };
+    let shared = column![
         ui.text(tr(SHARED), scale.label, p.text_tertiary),
-        ui.text(
-            tr("Ab zwei Konten stehen unter „Gemeinsam“ in der Ordnerleiste diese Ordner aller Konten zusammen:"),
-            scale.meta,
-            p.text_secondary,
-        ),
+        column![
+            check(
+                tr(IN_SHARED),
+                account.in_shared,
+                active.then_some(Message::Roles(RoleMsg::InShared(index, !account.in_shared))),
+            ),
+            container(
+                row![
+                    ui.text(note, scale.meta, p.text_secondary),
+                    button(ui.text(link, scale.meta, p.accent_text))
+                        .padding([0.0, ui.gap(1)])
+                        .on_press(Message::SettingsPage(super::settings_window::Page::General))
+                        .style(style::flat_button(p, t.radius.small)),
+                ]
+                .spacing(ui.gap(1))
+                .align_y(Alignment::Center),
+            )
+            .padding([0.0, ui.gap(1) + 18.0 + ui.gap(2)]),
+        ]
+        .spacing(ui.gap(0)),
     ]
     .spacing(ui.gap(2));
-    shared = shared.push(check(
-        role_title(Role::Inbox),
-        settings.shared.inbox,
-        Some(Message::Roles(RoleMsg::SharedInbox(!settings.shared.inbox))),
-    ));
-    for role in SpecialRole::ALL {
-        let on = settings.shared.roles.contains(&role);
-        shared = shared.push(check(
-            role_title(role.into()),
-            on,
-            Some(Message::Roles(RoleMsg::Shared(role, !on))),
-        ));
-    }
 
     column![
         ui.text(

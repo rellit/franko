@@ -398,6 +398,8 @@ pub struct Account {
     pub folders: crate::roles::FolderSettings,
     /// Benachrichtigung bei neuen Mails im Posteingang (M14).
     pub notify: bool,
+    /// Gehört zur gemeinsamen Ansicht („Gemeinsam“, F5).
+    pub in_shared: bool,
     /// OAuth2-Anbieter, wenn ein Server mit [`AuthMethod::OAuth2`] anmeldet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oauth2: Option<OAuth2Settings>,
@@ -417,6 +419,7 @@ impl Default for Account {
             save_sent_copy: true,
             folders: crate::roles::FolderSettings::default(),
             notify: true,
+            in_shared: true,
             oauth2: None,
         }
     }

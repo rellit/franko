@@ -208,8 +208,31 @@ Verfügbar, sobald Franko mit dem Server verbunden ist.
 GEMEINSAME ANSICHT
 = UNIFIED VIEW
 
-Ab zwei Konten stehen unter „Gemeinsam“ in der Ordnerleiste diese Ordner aller Konten zusammen:
-= With two or more accounts, “Unified” in the folder pane shows these folders of all accounts together:
+# Gemeinsame Ansicht (F5): je Konto auf der Seite Sonderordner, Auswahl unter Allgemein
+Mails dieses Kontos auch unter „Gemeinsam“ zeigen
+= Also show this account's mail under “Unified”
+
+Die Ordner dort sind für alle Konten dieselben.
+= The folders there are the same for all accounts.
+
+Ordner unter Allgemein wählen
+= Choose folders in General
+
+Die gemeinsame Ansicht ist ausgeschaltet.
+= The unified view is turned off.
+
+Unter Allgemein einschalten
+= Turn on in General
+
+# Kontoname ändern (F6): Platzhalter des Felds auf der Seite Konto
+Name des Kontos
+= Account name
+
+Konten oben unter „Gemeinsam“ zusammenfassen
+= Combine accounts under “Unified” at the top
+
+Erscheint ab zwei Konten. Ob ein Konto dazugehört, legst du bei seinen Sonderordnern fest.
+= Appears with two or more accounts. Whether each account takes part is set in its special folders.
 
 # Aktionsleiste (toolbar_page.rs)
 Aktionsleiste

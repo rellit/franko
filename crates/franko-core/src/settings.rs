@@ -157,11 +157,14 @@ impl Default for Settings {
     }
 }
 
-/// Bereich „Gemeinsam“ im Ordnerbaum: Posteingang aller Konten (abschaltbar) und diese Rollen.
-/// Er erscheint erst ab [`Shared::MIN_ACCOUNTS`] Konten.
+/// Bereich „Gemeinsam“ im Ordnerbaum (Seite „Allgemein“): Hauptschalter, Posteingang und diese
+/// Rollen, zusammengefasst über die Konten mit [`Account::in_shared`]. Er erscheint erst, wenn
+/// [`Shared::MIN_ACCOUNTS`] Konten dazugehören.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Shared {
+    /// Hauptschalter; aus behält die Auswahl darunter.
+    pub enabled: bool,
     /// Gemeinsamen Posteingang zeigen.
     pub inbox: bool,
     pub roles: Vec<crate::roles::SpecialRole>,
@@ -171,6 +174,7 @@ impl Default for Shared {
     fn default() -> Self {
         use crate::roles::SpecialRole;
         Self {
+            enabled: true,
             inbox: true,
             roles: vec![SpecialRole::Sent, SpecialRole::Drafts],
         }
@@ -181,13 +185,23 @@ impl Shared {
     /// Mit nur einem Konto wiederholt „Gemeinsam“ dessen Ordner – dann bleibt der Bereich weg.
     pub const MIN_ACCOUNTS: usize = 2;
 
-    /// Steht „Gemeinsam“ bei so vielen Konten in der Ordnerleiste?
-    pub fn shown(&self, accounts: usize) -> bool {
-        accounts >= Self::MIN_ACCOUNTS
+    /// Eingeschaltet und mindestens ein Ordner gewählt?
+    pub fn active(&self) -> bool {
+        self.enabled && (self.inbox || !self.roles.is_empty())
     }
 }
 
 impl Settings {
+    /// Zahl der Konten, die zur gemeinsamen Ansicht gehören.
+    pub fn shared_members(&self) -> usize {
+        self.accounts.iter().filter(|a| a.in_shared).count()
+    }
+
+    /// Steht „Gemeinsam“ in der Ordnerleiste?
+    pub fn shared_shown(&self) -> bool {
+        self.shared.active() && self.shared_members() >= Shared::MIN_ACCOUNTS
+    }
+
     pub fn account(&self, id: &AccountId) -> Option<&Account> {
         self.accounts.iter().find(|a| &a.id == id)
     }
@@ -579,17 +593,51 @@ mod tests {
     }
 
     #[test]
-    fn shared_inbox_is_optional_and_needs_two_accounts() {
-        // Ältere Dateien kennen `inbox` nicht: Der gemeinsame Posteingang bleibt an.
-        let old = Settings::from_toml("[shared]\nroles = [\"sent\"]").unwrap();
-        assert!(old.shared.inbox);
+    fn shared_view_has_a_switch_and_members() {
+        // Ältere Dateien kennen `enabled`, `inbox` und `in-shared` nicht: Alles bleibt an.
+        let old = Settings::from_toml(
+            "[shared]\nroles = [\"sent\"]\n\n[[account]]\ndisplay-name = \"Alt\"\n",
+        )
+        .unwrap();
+        assert!(old.shared.enabled && old.shared.inbox);
+        assert!(old.accounts[0].in_shared);
+
         let mut settings = Settings::default();
-        settings.shared.inbox = false;
+        assert!(!settings.shared_shown(), "ohne Konten");
+        for name in ["A", "B", "C"] {
+            settings.accounts.push(Account {
+                display_name: name.into(),
+                ..Account::default()
+            });
+        }
+        assert_eq!(settings.shared_members(), 3);
+        assert!(settings.shared_shown());
+        // Nur noch ein Konto dabei: Der Bereich wiederholte nur dessen Ordner.
+        settings.accounts[1].in_shared = false;
+        settings.accounts[2].in_shared = false;
+        assert_eq!(settings.shared_members(), 1);
+        assert!(!settings.shared_shown());
+        settings.accounts[2].in_shared = true;
+        assert!(settings.shared_shown());
+
+        // Hauptschalter aus: Bereich weg, die Auswahl der Ordner bleibt.
+        settings.shared.enabled = false;
+        assert!(!settings.shared.active());
+        assert!(!settings.shared_shown());
         let back = Settings::from_toml(&settings.to_toml().unwrap()).unwrap();
-        assert!(!back.shared.inbox);
-        assert!(!settings.shared.shown(0));
-        assert!(!settings.shared.shown(1));
-        assert!(settings.shared.shown(2));
+        assert!(!back.shared.enabled);
+        assert_eq!(back.shared.inbox, Shared::default().inbox);
+        assert_eq!(back.shared.roles, Shared::default().roles);
+        assert!(!back.accounts[1].in_shared && back.accounts[2].in_shared);
+
+        // An, aber kein Ordner gewählt: ebenfalls aus.
+        settings.shared = Shared {
+            enabled: true,
+            inbox: false,
+            roles: Vec::new(),
+        };
+        assert!(!settings.shared.active());
+        assert!(!settings.shared_shown());
     }
 
     #[test]
