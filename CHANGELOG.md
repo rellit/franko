@@ -10,6 +10,10 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
 
+### Behoben
+
+- Windows: Franko startete auf Systemen ohne „Visual C++ Redistributable“ nicht („VCRUNTIME140.dll nicht gefunden“); `franko.exe` bringt die Laufzeit jetzt selbst mit.
+
 ## [0.10.1] - 2026-12-21
 
 Gemeinsame Ansicht unter **Allgemein** ein- und ausschalten und je Konto wählen; Kontoname nachträglich ändern.

@@ -204,10 +204,9 @@ jobs:
         with:
           name: common
           path: common
-      - name: clang für ring (ARM64)
-        # ring übersetzt seinen Assembler für aarch64-pc-windows-msvc mit clang; LLVM liegt auf
-        # dem Runner, aber nicht sicher im PATH.
-        if: matrix.arch == 'aarch64'
+      - name: LLVM in den PATH
+        # LLVM liegt auf dem Runner, aber nicht sicher im PATH. ring übersetzt seinen Assembler
+        # für aarch64-pc-windows-msvc mit clang; package.sh prüft mit llvm-readobj die Importe.
         run: echo "C:\\Program Files\\LLVM\\bin" >> "$GITHUB_PATH"
       - name: Bauen
         env:

@@ -25,7 +25,7 @@ Der Text des Releases ist der Abschnitt `## [<Version>]` aus `CHANGELOG.md`, dar
 | --- | --- | --- |
 | `prepare` | ubuntu-24.04 | Tag gegen Version in `Cargo.toml` prüfen; `cargo xtask licenses --check` (cargo deny + eingebettete Liste aktuell); `THIRD-PARTY-LICENSES.html`; Starter und Metainfo prüfen (`desktop-file-validate`, `appstreamcli`); Release-Text |
 | `linux` | ubuntu-22.04, ubuntu-22.04-arm | Release-Build, `packaging/linux/package.sh` → tar.gz und AppImage |
-| `windows` | windows-latest (x64 nativ, aarch64 quer) | Release-Build mit `--target`, WiX 5.0.2, `packaging/windows/package.sh` → ZIP und MSI (mit ICE-Prüfung) |
+| `windows` | windows-latest (x64 nativ, aarch64 quer) | Release-Build mit `--target` (C-Laufzeit statisch, `.cargo/config.toml`), WiX 5.0.2, `packaging/windows/package.sh` → Importe prüfen (`llvm-readobj`: keine `VCRUNTIME*`/`MSVCP*`), ZIP und MSI (mit ICE-Prüfung) |
 | `macos` | macos-latest | Build für `aarch64-apple-darwin` und `x86_64-apple-darwin`, `packaging/macos/package.sh` → `lipo`, `Franko.app`, `.dmg` |
 | `release` | ubuntu-latest | `SHA256SUMS`, `packaging/fill-manifests.sh` → Artefakt `manifests` (PKGBUILD, winget-Manifeste, `SHA256SUMS`), GitHub-Release |
 

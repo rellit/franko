@@ -11,7 +11,11 @@
 #   OUT       Zielordner
 #
 # Ergebnis: OUT/franko-VERSION-windows-ARCH.zip und OUT/franko-VERSION-windows-ARCH.msi.
-# Braucht 7-Zip und das WiX Toolset 5 (`wix`, ohne Erweiterungen) im PATH.
+# Braucht 7-Zip, das WiX Toolset 5 (`wix`, ohne Erweiterungen) und `llvm-readobj` (LLVM) im PATH.
+#
+# Vorher prüft es die Importe von BINARY: Die Visual-C++-Laufzeit (VCRUNTIME140.dll,
+# MSVCP140.dll) muss statisch eingebunden sein (.cargo/config.toml), sonst startet Franko auf
+# Systemen ohne „Visual C++ Redistributable“ nicht.
 #
 # Beide enthalten denselben Ordner:
 #
@@ -32,6 +36,15 @@ case $arch in
         exit 2
         ;;
 esac
+
+# Importierte DLLs; keine darf zur Visual-C++-Laufzeit gehören.
+imports=$(llvm-readobj --coff-imports "$binary" | sed -n 's/^ *Name: //p' | sort -fu)
+echo "Importierte DLLs von $binary:"
+sed 's/^/  /' <<< "$imports"
+if grep -Eiq '^(vcruntime|msvcp)[0-9]' <<< "$imports"; then
+    echo "$binary braucht die Visual-C++-Laufzeit; sie muss statisch eingebunden sein (+crt-static, .cargo/config.toml)." >&2
+    exit 1
+fi
 
 name="franko-$VERSION-windows-$arch"
 work=$(mktemp -d)
