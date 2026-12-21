@@ -14,7 +14,8 @@
 #   OUT/aur/franko-bin/PKGBUILD                       aus packaging/aur/franko-bin/PKGBUILD
 #   OUT/winget/manifests/r/rellit/Franko/VERSION/*.yaml  aus packaging/winget/
 #
-# Der winget-Ordner hat schon den Pfad, den er in microsoft/winget-pkgs braucht. Vorabversionen
+# Der winget-Ordner hat schon den Pfad, den er in microsoft/winget-pkgs braucht; die Kommentare
+# der Vorlagen fallen weg, nur die Schemazeile bleibt. Vorabversionen
 # (mit Bindestrich) gehen weder ins AUR noch zu winget: Dann schreibt das Skript nichts.
 # Fehlt eine Prüfsumme, bricht es ab, statt eine Vorlage halb gefüllt zu lassen.
 
@@ -56,8 +57,10 @@ sed -e "s/^pkgver=.*/pkgver=$version/" \
 
 winget="$out/winget/manifests/r/rellit/Franko/$version"
 mkdir -p "$winget"
+# Die Kommentare der Vorlagen sind für dieses Repo; in winget-pkgs bleibt nur die Schemazeile.
 for template in packaging/winget/*.yaml; do
-    sed -e "s/@VERSION@/$version/g" \
+    sed -e '/^# yaml-language-server:/!{/^#/d}' \
+        -e "s/@VERSION@/$version/g" \
         -e "s/@DATE@/$date/g" \
         -e "s/@SHA256_WINDOWS_X86_64_MSI@/${msi_x86_64^^}/" \
         -e "s/@SHA256_WINDOWS_AARCH64_MSI@/${msi_aarch64^^}/" \
