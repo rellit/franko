@@ -1,7 +1,8 @@
 # Vorlage: Installer-Manifest für winget. packaging/fill-manifests.sh ersetzt @VERSION@, @DATE@
 # und die Prüfsummen der MSI-Dateien aus SHA256SUMS des Releases.
 # Das MSI (packaging/windows/franko.wxs) installiert für alle Benutzer und ersetzt ältere
-# Versionen über den festen UpgradeCode; still mit msiexec /qn.
+# Versionen über den festen UpgradeCode; still mit msiexec /qn. Kein „interactive“ unter
+# InstallModes: Das MSI hat keine eigenen Dialoge, nur den Fortschritt von Windows Installer.
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 
 PackageIdentifier: rellit.Franko
@@ -9,7 +10,6 @@ PackageVersion: "@VERSION@"
 InstallerType: wix
 Scope: machine
 InstallModes:
-  - interactive
   - silent
   - silentWithProgress
 UpgradeBehavior: install
