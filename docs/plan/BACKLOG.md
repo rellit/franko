@@ -2,7 +2,7 @@
 
 Sammelliste für die nächste kleine Version. Tim sagt an, Claude trägt ein: der Wunsch in Tims Worten, was der Code heute tut (mit Fundstelle) und wie die Umsetzung aussehen könnte. **Umgesetzt wird erst, wenn Tim „jetzt umsetzen“ sagt**; bis dahin nur ergänzen. Beim Umsetzen gelten die Regeln aus `CLAUDE.md` (Tests zuerst für Logik, Hilfe de/en, Changelog, englischer Katalog), erledigte Punkte werden abgehakt.
 
-Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8 und B9 umgesetzt (Branch `backlog-0.9.3`), B7 und F4 offen.
+Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B10 umgesetzt (Branch `backlog-0.9.3`), B7 und F4 offen.
 
 ## Übersicht
 
@@ -21,6 +21,7 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8 und B9 umgesetzt
 | B7 | Bug | HTML-Mails verlieren Inhalt: Blitz verwirft Tabellenzellen mit `display:block` (37 % der Mails bei 480 px, 16 % bei 800 px) | eingetragen |
 | B8 | Bug | Zielordner beim Verschieben per Drag & Drop hat keinen sichtbaren Akzentrahmen (B1 wird vom Hover übermalt); Ordnerzeilen laufen unter der Bildlaufleiste durch | erledigt |
 | B9 | Bug | Mail-Fenster ohne eigene Verschiebe-Knöpfe („Sonderaktionsleiste“), Alt+1…9 wirkungslos | erledigt |
+| B10 | Wunsch | Linux: „Kein Wörterbuch installiert“ ohne Hinweis, was zu installieren ist; Sprache im Verfassen-Fenster nicht umstellbar | erledigt |
 
 ## B1 – Drop-Ziel mit Akzentfarbe umranden
 
@@ -194,3 +195,9 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8 und B9 umgesetzt
   4. `window_command`: `move_button()`-Befehle wie im Hauptfenster auf die sichtbaren Knöpfe abbilden (`settings.toolbar.visible().nth(n)`).
 - **Test (zuerst):** in `crates/franko-app/tests/actions.rs`: Mail-Fenster öffnen, eigener Knopf (Rolle Archiv) steht in der Fensterleiste; Klick verschiebt die Mail des Fensters, nicht die Listenauswahl, und das Fenster rückt weiter; Alt+1 im Fenster ebenso; Knopf mit Ordner eines anderen Kontos ist im Fenster ausgegraut. `tests/english.rs`: Mail-Fenster mit eigenem Knopf zeichnen. Hilfe de/en: `ordnen/aktionen.md` (Leiste des Mail-Fensters), `ordnen/verschiebe-knoepfe.md` (Knöpfe auch im Mail-Fenster), ggf. `lesen/mails-lesen.md`; Screenshot des Mail-Fensters, falls die Hilfe eines zeigt.
 - **Umgesetzt** mit der vollen Leiste des Hauptfensters, Antworten-Gruppe inklusive (Annahme, von Tim noch nicht ausdrücklich bestätigt). `tools()` nimmt ein Ziel (`Target::List`/`Target::Window`), `window_bar` nutzt dieselbe Knopfliste und Überlauf-Logik (`place_tools`), „…“ mit „Endgültig löschen“, Zustand `MailWindow::{width, overflow}`, `ActionMsg::{ButtonOn, WindowOverflow}`, `button_state_for` mit dem Konto der Mail im Fenster, Alt+1…9 in `window_command`, Esc schließt zuerst das „…“. Test `mail_window_has_the_move_buttons`.
+
+## B10 – Rechtschreibung unter Linux: sagen, was zu installieren ist
+
+- [x] **Tim:** „Auf meinem Arch meldet das Mail-Schreiben: kein Wörterbuch installiert. Wir verwenden ja System wörterbücher. Wenn das auf Linux überhaupt geht, dann wäre es gut, wenn es für gängige Systeme: Ubuntu, debian, arch, fedora hinweise gäbe, was zu installieren ist... Sprache müsste man im Entwurfsfenster dann auch umstellen können...“ (21.12.2026)
+- **Ursache:** Die Meldung stimmt – auf Tims System ist `libhunspell` da, aber weder `hunspell-de` noch `hunspell-en_us` (`/usr/share/hunspell` fehlt). Die Hilfe nannte die Pakete, die App verwies nur auf die Hilfe. Die Sprachauswahl im Verfassen-Fenster (mit **Nicht prüfen**) gibt es seit M11, sie erscheint aber nur, wenn mindestens ein Wörterbuch gefunden wurde, und gesucht wurde nur beim Start (nach dem Installieren war ein Neustart nötig).
+- [x] **Umgesetzt:** `franko_spell::setup` erkennt die Paketfamilie aus `/etc/os-release` (`ID`, `ID_LIKE`: Arch, Debian/Ubuntu, Fedora/RHEL samt Ablegern) und baut den Befehl für Deutsch und Englisch; `franko_spell::missing()` unterscheidet fehlende `libhunspell` von fehlenden Wörterbüchern. **Einstellungen → Schreiben → Rechtschreibprüfung** zeigt gefundene Wörterbücher oder den Befehl mit **Befehl kopieren** und **Erneut suchen** (lädt die Prüfung ohne Neustart neu, offene Verfassen-Fenster bekommen ihre Sprache); unbekannte Systeme bekommen den Verweis auf die Hilfe. Im Verfassen-Fenster steht neben „Kein Wörterbuch installiert – Prüfung aus“ der Link **Einrichten**. Hilfe de/en (`schreiben/rechtschreibung.md` mit Befehlstabelle inkl. openSUSE, `hilfe/fehlerbehebung.md`, `referenz/einstellungen.md`). Tests: `setup::tests` (Erkennung, Befehle), `missing_dictionaries_show_the_install_command_and_rescan`, `tests/english.rs` (drei Zustände der Seite).

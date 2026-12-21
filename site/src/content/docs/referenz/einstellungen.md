@@ -67,6 +67,7 @@ Eigene Verschiebe-Knöpfe anlegen, sortieren, ausblenden. Siehe [Verschiebe-Knö
 ## Schreiben
 
 - **Senden verzögern:** aus, 5, 10, 20 oder 30 Sekunden.
+- **Rechtschreibprüfung:** gefundene Wörterbücher; fehlen sie unter Linux, der Befehl zum Installieren mit **Befehl kopieren** und **Erneut suchen**.
 - **Benutzerwörterbuch** der Rechtschreibprüfung.
 - **Prüfungen vor dem Senden:** **Auf leeren Betreff hinweisen** und **Auf vergessenen Anhang hinweisen** ein- oder ausschalten. Auf zu große Mails weist Franko immer hin, wenn der Server eine Grenze nennt.
 

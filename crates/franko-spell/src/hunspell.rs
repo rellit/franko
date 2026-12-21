@@ -113,6 +113,19 @@ pub struct Hunspell {
 // benutzt, also nie von zwei Threads zugleich; Hunspell hat keinen Thread-gebundenen Zustand.
 unsafe impl Send for Hunspell {}
 
+/// Lässt sich `libhunspell` laden?
+pub fn library_loads() -> bool {
+    load_library().is_some()
+}
+
+fn load_library() -> Option<Library> {
+    LIBRARIES.iter().find_map(|name| {
+        // SAFETY: libhunspell hat keine Initialisierer mit Nebenwirkungen; wir laden eine
+        // Systembibliothek unter ihrem bekannten Namen.
+        unsafe { Library::new(name) }.ok()
+    })
+}
+
 impl Hunspell {
     /// Lädt `libhunspell` und sucht die Wörterbücher; `None`, wenn eins von beiden fehlt.
     pub fn open() -> Option<Self> {
@@ -125,11 +138,7 @@ impl Hunspell {
         if dictionaries.is_empty() {
             return None;
         }
-        let lib = LIBRARIES.iter().find_map(|name| {
-            // SAFETY: libhunspell hat keine Initialisierer mit Nebenwirkungen; wir laden eine
-            // Systembibliothek unter ihrem bekannten Namen.
-            unsafe { Library::new(name) }.ok()
-        })?;
+        let lib = load_library()?;
         // Alle Symbole vorab prüfen, damit später nichts fehlt.
         for name in [
             &b"Hunspell_create\0"[..],

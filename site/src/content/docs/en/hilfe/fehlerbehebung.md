@@ -84,7 +84,7 @@ That's intentional: see [Images and privacy](../../lesen/bilder-und-datenschutz/
 
 ### Spell check doesn't mark anything
 
-No dictionary is installed for the selected language. See [Installing dictionaries](../../schreiben/rechtschreibung/#installing-dictionaries).
+No dictionary is installed for the selected language. On Linux, **Settings → Writing → Spell checking** shows what is missing, with the command to install it; then click **Search again**. See also [Installing dictionaries](../../schreiben/rechtschreibung/#installing-dictionaries).
 
 ## Reporting a bug
 

@@ -278,6 +278,7 @@ fn without_a_dictionary_nothing_is_marked_and_a_hint_says_why() {
     h.send(Message::Spell(SpellMsg::Ready(
         Shared(Arc::new(Mutex::new(none))),
         Vec::new(),
+        None,
     )));
     h.send(Message::NewMail);
     h.until("Fenster offen", |app| app.composers.len() == 1);
@@ -310,6 +311,116 @@ fn without_a_dictionary_nothing_is_marked_and_a_hint_says_why() {
         h.app.view(settings),
     );
     ui.find(identities::NO_DICTIONARY).unwrap();
+}
+
+/// Fehlen Wörterbücher (oder `libhunspell`), führt der Hinweis im Verfassen-Fenster zu
+/// „Einstellungen → Schreiben“. Dort steht der Befehl für dieses System zum Kopieren, und
+/// „Erneut suchen“ lädt die Prüfung ohne Neustart neu.
+#[test]
+fn missing_dictionaries_show_the_install_command_and_rescan() {
+    let Setup { mut h, .. } = setup();
+    h.until("Prüfung geladen", |app| app.spell.ready);
+    let arch = franko_spell::setup::system("NAME=\"Arch Linux\"\nID=arch\n").unwrap();
+    let hint = franko_spell::setup::hint(
+        &arch,
+        franko_spell::setup::Missing {
+            library: false,
+            dictionaries: true,
+        },
+    );
+    let none: Box<dyn franko_spell::SpellChecker> = Box::new(franko_spell::NoChecker);
+    h.send(Message::Spell(SpellMsg::Ready(
+        Shared(Arc::new(Mutex::new(none))),
+        Vec::new(),
+        hint,
+    )));
+    let tokens = Tokens::bundled().unwrap();
+
+    // Verfassen-Fenster: „Einrichten“ öffnet die Einstellungen auf der Seite „Schreiben“.
+    h.send(Message::NewMail);
+    h.until("Fenster offen", |app| app.composers.len() == 1);
+    let w = composer(&h.app);
+    let setup_msg = {
+        let mut ui = Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (1000.0, 800.0),
+            h.app.view(w),
+        );
+        ui.find(spell::NO_DICTIONARY).unwrap();
+        common::save_snapshot(&h.app, &mut ui, "rechtschreibung-verfassen");
+        ui.click(dictionary_page::SET_UP).unwrap();
+        ui.into_messages()
+            .find(|m| matches!(m, Message::Spell(SpellMsg::SetUp)))
+            .expect("Link zu den Einstellungen")
+    };
+    h.send(setup_msg);
+    assert_eq!(h.app.settings_page, Page::Writing);
+    assert!(
+        h.app.opening_window(WindowKind::Settings).is_some(),
+        "Einstellungen offen"
+    );
+
+    // Seite „Schreiben“: System, Befehl, Kopieren und Erneut suchen.
+    let settings = window::Id::unique();
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    h.send(Message::SettingsPage(Page::Writing));
+    let command = "sudo pacman -S --needed hunspell-de hunspell-en_us";
+    let messages: Vec<Message> = {
+        let mut ui = Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (900.0, 1400.0),
+            h.app.view(settings),
+        );
+        ui.find(dictionary_page::MISSING).unwrap();
+        ui.find(dictionary_page::install_text("Arch Linux").as_str())
+            .unwrap();
+        ui.find(command).unwrap();
+        common::save_snapshot(&h.app, &mut ui, "rechtschreibung-einrichten");
+        ui.click(dictionary_page::COPY).unwrap();
+        ui.click(dictionary_page::RESCAN).unwrap();
+        ui.into_messages().collect()
+    };
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Spell(SpellMsg::CopyCommand)))
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Spell(SpellMsg::Rescan)))
+    );
+    h.send(Message::Spell(SpellMsg::CopyCommand));
+    {
+        let mut ui = Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (900.0, 1400.0),
+            h.app.view(settings),
+        );
+        ui.find(dictionary_page::COPIED).unwrap();
+    }
+    h.send(Message::Spell(SpellMsg::Rescan));
+    assert!(h.app.spell.searching);
+    h.until("neu geladen", |app| !app.spell.searching);
+    assert!(
+        !h.app.spell.copied,
+        "nach dem Suchen wieder „Befehl kopieren“"
+    );
+
+    // Unbekanntes System: Verweis auf die Hilfe statt Befehl.
+    let none: Box<dyn franko_spell::SpellChecker> = Box::new(franko_spell::NoChecker);
+    h.send(Message::Spell(SpellMsg::Ready(
+        Shared(Arc::new(Mutex::new(none))),
+        Vec::new(),
+        None,
+    )));
+    let mut ui = Simulator::with_size(
+        franko_app::iced_settings(&tokens),
+        (900.0, 1400.0),
+        h.app.view(settings),
+    );
+    ui.find(dictionary_page::SEE_HELP).unwrap();
+    assert!(ui.find(command).is_err());
 }
 
 #[test]

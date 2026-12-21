@@ -51,6 +51,13 @@ pub struct Spell {
     pub word_input: String,
     /// Zuletzt entferntes Wort (Rückgängig).
     pub word_removed: Option<String>,
+    /// Ohne Sprachen unter Linux: was zu installieren ist (`None`: unbekanntes System oder nichts
+    /// fehlt).
+    pub setup: Option<franko_spell::setup::Hint>,
+    /// Der Befehl aus `setup` ist kopiert („Kopiert“ statt „Befehl kopieren“).
+    pub copied: bool,
+    /// „Erneut suchen“ läuft.
+    pub searching: bool,
 }
 
 impl Spell {
@@ -122,7 +129,16 @@ pub struct SpellMenu {
 
 #[derive(Debug, Clone)]
 pub enum SpellMsg {
-    Ready(Shared, Vec<String>),
+    /// Prüfung geladen: Sprachen und, falls es keine gibt, der Einrichtungs-Hinweis.
+    Ready(Shared, Vec<String>, Option<franko_spell::setup::Hint>),
+    /// „Erneut suchen“: Wörterbücher und Bibliothek neu suchen (nach dem Installieren).
+    Rescan,
+    /// „Befehl kopieren“ (Einrichtungs-Hinweis).
+    CopyCommand,
+    /// „Einrichten“ im Verfassen-Fenster: Einstellungen → Schreiben.
+    SetUp,
+    /// Laden der Prüfung ist abgebrochen (Hintergrund-Aufgabe).
+    Failed,
     Due(window::Id, u64),
     Checked(window::Id, u64, Arc<BTreeSet<String>>),
     Language(window::Id, Option<String>),
@@ -165,13 +181,24 @@ impl Franko {
                 tokio::task::spawn_blocking(|| {
                     let checker = franko_spell::system();
                     let languages = checker.languages();
-                    (Shared(Arc::new(Mutex::new(checker))), languages)
+                    // Ohne Sprachen: Was fehlt, und wie installiert man es hier?
+                    let hint = languages
+                        .is_empty()
+                        .then(|| {
+                            let missing = franko_spell::missing();
+                            franko_spell::setup::os_release()
+                                .as_deref()
+                                .and_then(franko_spell::setup::system)
+                                .and_then(|system| franko_spell::setup::hint(&system, missing))
+                        })
+                        .flatten();
+                    (Shared(Arc::new(Mutex::new(checker))), languages, hint)
                 })
                 .await
             },
             |r| match r {
-                Ok((shared, languages)) => msg(SpellMsg::Ready(shared, languages)),
-                Err(_) => Message::Noop,
+                Ok((shared, languages, hint)) => msg(SpellMsg::Ready(shared, languages, hint)),
+                Err(_) => msg(SpellMsg::Failed),
             },
         )
     }
@@ -245,10 +272,13 @@ impl Franko {
 
     pub fn spell_update(&mut self, m: SpellMsg) -> Task<Message> {
         match m {
-            SpellMsg::Ready(shared, languages) => {
+            SpellMsg::Ready(shared, languages, setup) => {
                 self.spell.checker = Some(shared);
                 self.spell.languages = languages;
+                self.spell.setup = setup;
                 self.spell.ready = true;
+                self.spell.searching = false;
+                self.spell.copied = false;
                 // Offene Fenster bekommen ihre Sprache und werden geprüft.
                 let ids: Vec<window::Id> = self.composers.keys().copied().collect();
                 let mut tasks = Vec::new();
@@ -366,6 +396,28 @@ impl Franko {
                 self.spell.forget(&word);
                 self.spell.word_removed = Some(word);
                 self.recheck_all()
+            }
+            SpellMsg::Rescan => {
+                if self.spell.searching {
+                    return Task::none();
+                }
+                self.spell.searching = true;
+                self.spell_boot()
+            }
+            SpellMsg::Failed => {
+                self.spell.searching = false;
+                Task::none()
+            }
+            SpellMsg::CopyCommand => match &self.spell.setup {
+                Some(setup) => {
+                    self.spell.copied = true;
+                    iced::clipboard::write(setup.command.clone())
+                }
+                None => Task::none(),
+            },
+            SpellMsg::SetUp => {
+                self.settings_page = crate::ui::settings_window::Page::Writing;
+                self.update(Message::OpenSettings)
             }
             SpellMsg::WordRestore => {
                 let Some(word) = self.spell.word_removed.take() else {

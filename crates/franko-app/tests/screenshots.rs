@@ -524,6 +524,7 @@ fn website_screenshots() {
         h.send(Message::Spell(SpellMsg::Ready(
             Shared(Arc::new(std::sync::Mutex::new(checker))),
             languages,
+            None,
         )));
         h.send(Message::Respond(Kind::Reply, Pane::Preview));
         let compose = *h.app.composers.keys().next().expect("Verfassen-Fenster");
