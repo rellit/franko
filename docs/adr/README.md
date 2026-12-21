@@ -24,3 +24,4 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0018](0018-infobereich-und-benachrichtigungen.md) | Infobereich und Benachrichtigungen: eigenes D-Bus unter Linux, `tray-icon`/`notify-rust` unter Windows und macOS | angenommen |
 | [0019](0019-pakete-und-release.md) | Pakete und Release: WiX 5 ohne WixUI, appimagetool, hdiutil; Dateinamen und Kennungen | angenommen – AppImage-Laufzeit (libfuse, LGPL) freigegeben, AUR/winget automatisch; offen: mailto-Handler |
 | [0020](0020-krypto-passphrasen-und-versiegelte-entwuerfe.md) | Krypto in der App: Schlüssel passphrasegeschützt im Datenordner, Passphrase im Schlüsselbund; versiegelte Entwürfe vertraulicher Mails | angenommen |
+| [0021](0021-wysiwyg-editor.md) | WYSIWYG-Editor zum Verfassen: eigenes Iced-Widget auf cosmic-text, Modell in `franko-core`, Bilder als `multipart/related` | vorgeschlagen (Richtung von Tim entschieden; Umfangsfragen offen) |

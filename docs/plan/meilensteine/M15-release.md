@@ -2,7 +2,7 @@
 
 **Ziel:** Franko 1.0 ist für Windows, Linux und macOS installierbar, erreicht die Zielwerte und ist vollständig dokumentiert.
 
-**Voraussetzungen:** alle vorherigen Meilensteine · **Konzept:** Phasen, Lizenzen
+**Voraussetzungen:** alle anderen Meilensteine, auch M16 (WYSIWYG-Editor, nach 0.9 dazugekommen) · **Konzept:** Phasen, Lizenzen
 
 ## Umfang
 

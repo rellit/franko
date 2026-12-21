@@ -1,6 +1,6 @@
 # Roadmap Franko V1
 
-V1 entsteht in 16 Meilensteinen. Jeder endet mit etwas, das man starten, ausprobieren und automatisiert testen kann. Reihenfolge: erst Fundament und Risiken klären, dann Lesen, Ordnen, Schreiben, Sicherheit, Komfort, Release.
+V1 entsteht in 17 Meilensteinen (M16 kam nach 0.9 dazu, Backlog F4). Jeder endet mit etwas, das man starten, ausprobieren und automatisiert testen kann. Reihenfolge: erst Fundament und Risiken klären, dann Lesen, Ordnen, Schreiben, Sicherheit, Komfort, Release.
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,9 @@ flowchart LR
   M02 --> M13[M13 Einrichten-Komfort]
   M08 --> M14[M14 Desktop & Einstellungen]
   M11 --> M14
+  M10 --> M16[M16 WYSIWYG-Editor]
+  M11 --> M16
+  M16 --> M15
   M12 --> M15[M15 Release 1.0]
   M13 --> M15
   M14 --> M15
@@ -45,6 +48,7 @@ flowchart LR
 | [M12](meilensteine/M12-smime-openpgp.md) | S/MIME & OpenPGP | Signaturen prüfen, entschlüsseln, signieren, verschlüsseln, Schlüssel verwalten | fertig (offen: Fixtures aus Thunderbird/Outlook, `rsa` 0.10) |
 | [M13](meilensteine/M13-einrichten-komfort.md) | Einrichten-Komfort | Autodiscovery, OAuth2, Client-Zertifikate | fertig (offen: Dovecot-Zertifikatstest, Prüfung mit echten Anbietern, Client-IDs) |
 | [M14](meilensteine/M14-desktop-einstellungen.md) | Desktop & Einstellungen | Layout-Varianten, Benachrichtigungen, Tray, vollständige Einstellungen, About mit Lizenzen, Hilfe-Menü | fertig (offen: Tastatur in Menüs, Prüfung Windows/macOS) |
+| [M16](meilensteine/M16-wysiwyg-editor.md) | WYSIWYG-Editor | Im Modus *Formatiert* direkt formatiert schreiben, Bilder einfügen und am Bild vergrößern; Versand als HTML mit eingebetteten Bildern | offen (Spike `spikes/wysiwyg` fertig, ADR 0021 vorgeschlagen) |
 | [M15](meilensteine/M15-release.md) | Release 1.0 | Pakete für winget, AUR, AppImage, macOS; Zielwerte erreicht; Hilfe vollständig | 0.9.0 veröffentlicht (17.12.2026), AUR `franko-bin`, winget-PR offen; offen bis 1.0: Installation auf frischen Systemen, Markenrecherche, mailto-Handler, Tag `v1.0.0` |
 
 Status-Werte: offen · in Arbeit · fertig. Die Status-Spalte pflegt Claude Code beim Start und bei der Abnahme eines Meilensteins.
