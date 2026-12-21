@@ -557,9 +557,14 @@ fn every_window_speaks_english() {
         match page {
             Page::Signatures => {
                 check.screen("Signaturen leer", &h.app, settings, (900.0, 900.0));
-                h.send(Message::Signatures(
-                    franko_app::app::signatures::SignatureMsg::Add,
-                ));
+                use franko_app::app::signatures::SignatureMsg;
+                h.send(Message::Signatures(SignatureMsg::Add));
+                check.screen("Signatur Text", &h.app, settings, (900.0, 900.0));
+                // Formatiert: Formatleiste und Linkleiste.
+                h.send(Message::Signatures(SignatureMsg::Formatted(true)));
+                h.send(Message::Signatures(SignatureMsg::Format(
+                    franko_app::compose::Format::Link,
+                )));
             }
             Page::Contacts => {
                 check.screen("Kontakte leer", &h.app, settings, (900.0, 900.0));
@@ -754,6 +759,48 @@ fn every_window_speaks_english() {
     let compose = *h.app.composers.keys().next().expect("Verfassen-Fenster");
     h.send(Message::WindowOpened(compose, WindowKind::Compose));
     check.screen("Verfassen", &h.app, compose, (900.0, 800.0));
+
+    // Formatiert (M16): Bild gewählt (Größen in der Leiste), Bildmenü, Linkleiste.
+    {
+        use franko_app::app::ComposeMsg;
+        use franko_app::app::compose_rich::{NewImage, RichMsg};
+        use franko_app::compose::Format;
+        use franko_app::ui::rich_editor::Action;
+        use franko_core::richtext::Pos;
+        let rich = |m: RichMsg| Message::Compose(compose, ComposeMsg::Rich(m));
+        h.send(rich(RichMsg::ImagesRead(Ok(vec![NewImage {
+            file: franko_store::DraftFile {
+                file: 90,
+                name: "photo.png".into(),
+                mime: "image/png".into(),
+                data: Vec::new(),
+            },
+            natural: (800, 600),
+            preview: Some(franko_mime::pictures::Preview {
+                width: 8,
+                height: 6,
+                rgba: vec![128; 8 * 6 * 4],
+            }),
+        }]))));
+        let image = h.app.composers[&compose]
+            .rich
+            .doc()
+            .blocks
+            .iter()
+            .position(|b| b.runs().is_none())
+            .expect("Bild im Text");
+        check.screen("Bild gewählt", &h.app, compose, (1100.0, 800.0));
+        h.send(rich(RichMsg::Edit(Action::Context(
+            Pos::new(image, 0),
+            iced::Point::new(120.0, 80.0),
+        ))));
+        check.screen("Bildmenü", &h.app, compose, (1100.0, 800.0));
+        h.send(rich(RichMsg::CloseMenu));
+        h.send(rich(RichMsg::Edit(Action::Move(Pos::new(0, 0), false))));
+        h.send(Message::Compose(compose, ComposeMsg::Format(Format::Link)));
+        check.screen("Link", &h.app, compose, (1100.0, 800.0));
+        h.send(rich(RichMsg::LinkCancel));
+    }
 
     // Verschlüsseln (M12): Vorschlag bei vorhandenen Schlüsseln, fehlender Schlüssel, Entsperren.
     {

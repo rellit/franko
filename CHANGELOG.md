@@ -8,8 +8,18 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ### Hinzugefügt
 
+- Verfassen im Modus **Formatiert** (M16): Du schreibst direkt in der formatierten Ansicht statt in Markdown – fett, kursiv, unterstrichen, Links (Linkleiste mit **Strg+K**), Überschrift, Listen, Zitat; Markdown-Zeichen wie `**fett**` oder `- ` wandeln sich beim Tippen um.
+- Bilder im Text: **Bild einfügen**, Ziehen aus dem Dateimanager oder Einfügen aus der Zwischenablage; Größe am Griff oder mit **Klein**, **Mittel**, **Groß**, **Original**. Beim Senden werden sie verkleinert, gedreht und ohne Metadaten eingebettet.
+- Antworten auf HTML-Mails im Modus **Formatiert** zitieren das Original unverändert, mit Tabellen und Bildern; Text-Mails werden wie bisher bearbeitbar zitiert.
+- Zwischenablage mit Formatierung: Kopieren als HTML und Text, Einfügen aus Browser und Textverarbeitung behält fett, kursiv, Links und Listen; ein Bild allein wird als Bild eingefügt.
+- Formatierte Signaturen im selben Editor, auch mit Bild (etwa einem Logo), unter **Einstellungen → Signaturen**.
 - Mail-Fenster: dieselbe Aktionsleiste wie im Hauptfenster, mit **Antworten**, **Allen antworten**, **Weiterleiten** und den eigenen Verschiebe-Knöpfen (auch **Alt+1** … **Alt+9**); sie wirkt auf die Mail im Fenster, was nicht passt, steht im Menü **…**.
 - Rechtschreibung unter Linux: Fehlen Wörterbücher oder `libhunspell`, zeigt **Einstellungen → Schreiben → Rechtschreibprüfung** den Installationsbefehl für Arch, Debian/Ubuntu und Fedora mit **Befehl kopieren**; **Erneut suchen** lädt die Prüfung ohne Neustart. Im Verfassen-Fenster führt **Einrichten** dorthin.
+
+### Geändert
+
+- **Anhängen** im Verfassen-Fenster hängt Bilder immer an; ins Fenster gezogene Bilder kommen im Modus **Formatiert** in den Text.
+- Entwürfe aus 0.9 in Markdown öffnen sich formatiert und gehen unverändert hinaus.
 
 ### Behoben
 

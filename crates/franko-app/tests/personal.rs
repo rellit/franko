@@ -7,6 +7,7 @@
 mod common;
 
 use common::{Harness, PASSWORD, account, now, secrets_with};
+use franko_app::app::compose_rich::RichMsg;
 use franko_app::app::contacts::ContactsMsg;
 use franko_app::app::identities::IdentityMsg;
 use franko_app::app::spell::{self, Shared, SpellMsg};
@@ -15,9 +16,11 @@ use franko_app::compose::{Field, Kind};
 use franko_app::folders::Role;
 use franko_app::sync::CacheLocation;
 use franko_app::theme::Tokens;
+use franko_app::ui::rich_editor::Action as RichAction;
 use franko_app::ui::settings_window::{self, Page};
 use franko_app::ui::{dictionary_page, identities};
-use franko_core::account::{AccountId, Identity};
+use franko_core::account::{AccountId, EditorMode, Identity};
+use franko_core::richtext::{Pos, Role as BlockRole};
 use franko_core::signature::Signature;
 use franko_imap::testing::{MockConfig, MockServer};
 use iced::widget::text_editor::{Action, Edit, Motion};
@@ -44,10 +47,14 @@ fn setup() -> Setup {
     let mut account = account(imap.port);
     account.identities[0].signature_new = Some("privat".into());
     account.identities[0].signature_reply = Some("kurz".into());
+    // Die Signaturen im Text (M11) prüfen die Tests im Modus „Nur Text“, die im formatierten
+    // Text (M16) schalten ihn um.
+    account.identities[0].editor = EditorMode::Plain;
     account.identities.push(Identity {
         name: "Tim Haller".into(),
         address: "tim@work.example".into(),
         signature_new: Some("buero".into()),
+        editor: EditorMode::Plain,
         ..Identity::default()
     });
     let secrets = secrets_with(&account, PASSWORD);
@@ -75,6 +82,7 @@ fn signature(id: &str, name: &str, text: &str) -> Signature {
         name: name.into(),
         text: text.into(),
         formatted: false,
+        html: String::new(),
     }
 }
 
@@ -171,6 +179,72 @@ fn reply_gets_the_reply_signature_above_the_quote_and_a_later_pick_too() {
     // Von Hand gewählt: Ein Identitätswechsel tauscht sie nicht mehr.
     h.send(Message::Compose(w, ComposeMsg::From(1)));
     assert!(text(&h.app, w).contains("-- \nTim\nPrivat"));
+}
+
+/// Zeilen und Rollen des formatierten Texts.
+fn rich_lines(app: &Franko, w: window::Id) -> Vec<(String, BlockRole)> {
+    let c = &app.composers[&w];
+    assert_eq!(
+        c.rich.doc().to_plain(),
+        c.draft.text,
+        "Editor und Entwurf gleich"
+    );
+    c.rich
+        .doc()
+        .blocks
+        .iter()
+        .map(|b| (b.plain(), b.role))
+        .collect()
+}
+
+#[test]
+fn formatted_mails_get_signature_blocks_that_follow_the_identity() {
+    let Setup { mut h, .. } = setup();
+    for i in &mut h.app.settings.accounts[0].identities {
+        i.editor = EditorMode::Formatted;
+    }
+    h.send(Message::NewMail);
+    h.until("Fenster offen", |app| app.composers.len() == 1);
+    let w = composer(&h.app);
+    let own = BlockRole::Own;
+    let sig = BlockRole::Signature;
+    assert_eq!(
+        rich_lines(&h.app, w),
+        [
+            ("".into(), own),
+            ("-- ".into(), sig),
+            ("Tim".into(), sig),
+            ("Privat".into(), sig)
+        ]
+    );
+    let rich = |h: &mut Harness, a: RichAction| {
+        h.send(Message::Compose(w, ComposeMsg::Rich(RichMsg::Edit(a))));
+    };
+    rich(&mut h, RichAction::Move(Pos::new(0, 0), false));
+    rich(&mut h, RichAction::Type("Hallo Bernd,".into()));
+    h.send(Message::Compose(w, ComposeMsg::From(1)));
+    assert_eq!(
+        rich_lines(&h.app, w),
+        [
+            ("Hallo Bernd,".into(), own),
+            ("-- ".into(), sig),
+            ("Tim Haller".into(), sig),
+            ("Beispiel GmbH".into(), sig)
+        ]
+    );
+
+    // Von Hand geändert: Ein Wechsel lässt sie stehen.
+    rich(&mut h, RichAction::Move(Pos::new(3, 13), false));
+    rich(&mut h, RichAction::Type(" · Raum 4".into()));
+    h.send(Message::Compose(w, ComposeMsg::From(0)));
+    assert_eq!(
+        rich_lines(&h.app, w).last().unwrap().0,
+        "Beispiel GmbH · Raum 4"
+    );
+
+    // Gesendet wird die Signatur mit: Textfassung und HTML mit Klasse.
+    let d = &h.app.composers[&w].draft;
+    assert!(d.text.ends_with("-- \nTim Haller\nBeispiel GmbH · Raum 4"));
 }
 
 #[test]

@@ -59,7 +59,7 @@ V1 umfasst Empfangen per IMAP, Versenden per SMTP-Submission und alles zum Lesen
 | Ordner | Ordnerbaum, virtuelle Sonderordner mit Mehrfachzuordnung, gemeinsamer Posteingang, Ordner anlegen/umbenennen/löschen/abonnieren | Serverseitige Filter (Sieve), ACL-Verwaltung geteilter Ordner |
 | Lesen | Text, HTML, Anhänge, eingebettete Mails, alle gängigen Zeichensätze, Quelltext-Ansicht, Bilder-Freigabe | Kalendereinladungen auswerten (nur als .ics-Anhang) |
 | Ordnen | Threads, Spam-Knopf, Verschiebe-Knöpfe, Drag & Drop, Mehrfachauswahl, Rückgängig, Suche | Lokale Filterregeln, Labels/Tags-Verwaltung |
-| Schreiben | Text und Markdown-formatiert, Rechtschreibprüfung, Antworten, Weiterleiten, Entwürfe, Identitäten, Signaturen, Postausgang | Vorlagen, Serienbriefe, zeitversetztes Senden |
+| Schreiben | Text und formatiert (WYSIWYG mit Bildern, ADR 0021), Rechtschreibprüfung, Antworten, Weiterleiten, Entwürfe, Identitäten, Signaturen, Postausgang | Vorlagen, Serienbriefe, zeitversetztes Senden |
 | Kontakte | Autovervollständigung aus gesehenen Adressen; kleines Adressbuch (Name, Adressen, Notiz) als vCard mit Import/Export; Adressbücher des Systems lesend, wo per API erreichbar (ADR 0015) | Kontaktverwaltung mit Gruppen, Fotos, Telefon; CardDAV |
 | Kryptografie | S/MIME und OpenPGP: prüfen, entschlüsseln, signieren, verschlüsseln | Smartcards und Hardware-Token, GnuPG-Anbindung |
 | Sonstiges | Hell/Dunkel, Benachrichtigungen, Tray-Zähler, About-Dialog | Kalender, Aufgaben, Notizen, Feeds, Plugins |
@@ -267,7 +267,7 @@ Verfasst wird in einem eigenen Fenster mit Absender-Auswahl, Empfängerfeldern, 
 
 - **Von:** Auswahl aller Identitäten mit Kontofarbe. Beim Antworten wird die Identität gewählt, an die die Mail ging (An, Cc, Delivered-To); sonst das Konto des aktuellen Ordners.
 - **An, Cc, Bcc:** Adressen als Chips, Autovervollständigung aus einem lokalen Verzeichnis gesehener Adressen (kein Adressbuch). Cc und Bcc sind eingeklappt, bis man sie braucht.
-- **Editor, zwei Modi:** *Nur Text* oder *Formatiert*. Formatiert heißt: einfache Auszeichnung (fett, kursiv, Listen, Links, Zitat) über eine kleine Leiste, intern als Markdown gehalten und als `multipart/alternative` mit Text- und HTML-Teil versendet. Ein voller WYSIWYG-HTML-Editor ist nicht Teil von V1 (siehe Risiken).
+- **Editor, zwei Modi:** *Nur Text* oder *Formatiert*. Formatiert heißt (ab M16, ADR 0021): Man schreibt direkt in der formatierten Ansicht – fett, kursiv, unterstrichen, Links, Überschrift, Listen, Zitat und Bilder, deren Größe man am Bild einstellt; Markdown-Kürzel wirken als Schnellformat. Versand als `multipart/alternative` mit Text- und HTML-Teil, Bilder als `multipart/related` mit `Content-ID`. Bis M16 ist *Formatiert* Markdown mit kleiner Leiste. (Ursprünglich war WYSIWYG für V1 ausgeschlossen; Tim hat es nach 0.9 vorgezogen, Backlog F4.)
 - **Antworten und Weiterleiten:** Zitat unter oder über der eigenen Antwort (pro Identität). Weiterleiten inline oder als Anhang; *als Anhang* erhält das Original-HTML unverändert.
 - **Anhänge:** Knopf oder Dateien ins Fenster ziehen. Warnung, wenn die Größe das vom SMTP-Server gemeldete Limit (`SIZE`) übersteigt.
 - **Prüfungen vor dem Senden:** leerer Betreff; Wörter wie „Anhang“ oder „attached“ im Text, aber kein Anhang.
@@ -299,7 +299,7 @@ Franko prüft beim Schreiben mit der Rechtschreibprüfung bzw. den Wörterbüche
 - Jede Identität hat eine Default-Signatur für neue Mails und eine für Antworten und Weiterleitungen; beide dürfen „keine“ sein.
 - Im Verfassen-Fenster lässt sich die Signatur per Auswahl wechseln. Wechselt man die Absender-Identität, tauscht der Client die Signatur automatisch, solange sie nicht von Hand geändert wurde.
 - Position über oder unter dem Zitat einstellbar; Trennzeile ` --  ` nach RFC 3676 optional.
-- Bilder in Signaturen (z. B. Logo) folgen nach V1.
+- Formatierte Signaturen können Bilder enthalten (z. B. ein Logo; M16, ADR 0021). Gespeichert wird die Signatur als HTML in den Einstellungen, die Bilder als Dateien im Ordner `signatures` neben `settings.toml`; beim Einsetzen werden sie Dateien des Entwurfs und gehen eingebettet mit. In Mails im Modus *Nur Text* steht die Textfassung ohne Bilder.
 
 ## S/MIME und OpenPGP
 
@@ -504,8 +504,8 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 | --- | --- | --- |
 | HTML-Engine: litehtml kann kein CSS-Grid und beachtet alte Tabellen-Attribute nur teilweise, braucht C++-Tooling; Blitz ist Beta und bringt 14 Crates unter MPL-2.0 mit (Spike, ADR 0002) | Newsletter und Firmen-Mails sehen falsch aus | Spike mit synthetischem Korpus erledigt; Test mit ca. 200 echten Mails beim Maintainer; Engine hinter eigenem Trait kapseln |
 | Kryptografie ist sicherheitskritisch; rPGP und die RustCrypto-CMS-Crates sind jünger als GnuPG oder OpenSSL; `rsa` 0.9 hat ein offenes Seitenkanal-Advisory (RUSTSEC-2023-0071) | Falsch angezeigte Signaturen oder Klartext-Lecks | Interop mit GnuPG und OpenSSL im Spike grün (ADR 0009); Tests mit Mails aus Thunderbird und Outlook; Klartext nie cachen; Wechsel auf `rsa` 0.10 vor der Krypto-Phase; externer Review vor dem Release |
-| Kein formatierter Rich-Text-Editor in Iced | Kein WYSIWYG beim Schreiben | Markdown-basierter Modus *Formatiert* |
-| Rechtschreib-Markierung: Der Iced-Editor kann keine Wellenlinien zeichnen (ADR 0007) | Weniger gewohnte Darstellung | Farbige Hervorhebung; Upstream-Beitrag nach V1 erwägen |
+| Kein formatierter Rich-Text-Editor in Iced | WYSIWYG muss selbst gebaut werden; Pflege bei Iced-Upgrades | Eigenes Widget auf cosmic-text, Spike `spikes/wysiwyg` grün (ADR 0021); Iced-Interna in einem Modul gekapselt; eigener Meilenstein M16 |
+| Rechtschreib-Markierung: Der Iced-Editor kann keine Wellenlinien zeichnen (ADR 0007) | Weniger gewohnte Darstellung | Farbige Hervorhebung in *Nur Text*; im eigenen Editor (*Formatiert*, M16) Wellenlinien |
 | Drag-out aus der App ins Betriebssystem fehlt in Iced/winit | Anhänge nicht auf den Desktop ziehbar | *Speichern unter*, *Alle speichern* |
 | Datei-Drop von außen fehlt im Wayland-Backend von winit 0.30 (ADR 0006) | Unter Wayland keine Dateien ins Verfassen-Fenster ziehbar | Knopf *Anhängen*; XWayland als Ausweg; bei winit-Upgrade prüfen |
 | OAuth2 bei Google und Microsoft verlangt registrierte Client-IDs; Google prüft Apps mit vollem Mail-Zugriff zusätzlich | Login bei großen Providern kostet Registrierung und ggf. Audit | Generisches OAuth2 mit konfigurierbaren Endpunkten und Client-ID; App-Passwörter als Weg ohne OAuth; Entscheidung vor Phase 6 |
@@ -520,7 +520,7 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 | --- | --- |
 | Name | Franko (Arbeitstitel war Kea) |
 | Threads | In V1 |
-| Formatiert schreiben | Markdown-basiert |
+| Formatiert schreiben | WYSIWYG mit Bildern, eigenes Widget (ADR 0021, M16); bis dahin Markdown-basiert |
 | Rechtschreibprüfung | In V1, mit den Wörterbüchern des Systems |
 | S/MIME und OpenPGP | In V1: prüfen, entschlüsseln, signieren, verschlüsseln |
 | GSSAPI/Kerberos | Nicht in V1 |

@@ -12,14 +12,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{Harness, PASSWORD, account, now, save_snapshot, secrets_with};
+use franko_app::app::compose_rich::RichMsg;
 use franko_app::app::{ComposeMsg, Franko, Message, OutboxMsg, Pane, WindowKind};
-use franko_app::compose::{Field, Format, Kind, Warning};
+use franko_app::compose::{Field, Kind, Warning};
 use franko_app::folders::Role;
 use franko_app::reader::Source;
 use franko_app::sync::{CacheLocation, SyncStatus, SyncUpdate};
 use franko_app::theme::Tokens;
+use franko_app::ui::rich_editor::Action as RichAction;
 use franko_app::ui::{compose_window, main_window};
 use franko_core::account::{AccountId, EditorMode, Protocol, Security, ServerConfig};
+use franko_core::richtext::{Mark, Pos};
 use franko_core::secret::Secret;
 use franko_imap::sync::{Event, PushMode};
 use franko_imap::testing::{MockConfig as ImapConfig, MockServer as Imap};
@@ -130,7 +133,18 @@ fn composer(app: &Franko) -> window::Id {
         .expect("Verfassen-Fenster offen")
 }
 
+/// Aktion im Editor des Modus *Formatiert*.
+fn rich(h: &mut Harness, w: window::Id, action: RichAction) {
+    h.send(Message::Compose(w, ComposeMsg::Rich(RichMsg::Edit(action))));
+}
+
+/// Text an den Anfang (beide Modi).
 fn paste(h: &mut Harness, w: window::Id, text: &str) {
+    if h.app.composers[&w].draft.mode == EditorMode::Formatted {
+        rich(h, w, RichAction::Move(Pos::new(0, 0), false));
+        rich(h, w, RichAction::Type(text.to_owned()));
+        return;
+    }
     h.send(Message::Compose(
         w,
         ComposeMsg::Edit(Action::Move(Motion::DocumentStart)),
@@ -198,7 +212,13 @@ fn reply_goes_out_once_with_headers_sent_copy_and_answered_flag() {
             d.text
         );
     }
-    paste(&mut h, w, "Danke, **passt** so.");
+    // Fett per Strg+B (im Widget: Toggle) mitten im Satz.
+    rich(&mut h, w, RichAction::Move(Pos::new(0, 0), false));
+    rich(&mut h, w, RichAction::Type("Danke, ".into()));
+    rich(&mut h, w, RichAction::Toggle(Mark::Bold));
+    rich(&mut h, w, RichAction::Type("passt".into()));
+    rich(&mut h, w, RichAction::Toggle(Mark::Bold));
+    rich(&mut h, w, RichAction::Type(" so.".into()));
     h.send(Message::Compose(w, ComposeMsg::Send));
     h.until("Fenster zu", |app| app.composers.is_empty());
     h.eventually("beim Server", |_| smtp.messages().len() == 1);
@@ -222,7 +242,8 @@ fn reply_goes_out_once_with_headers_sent_copy_and_answered_flag() {
     );
     assert!(raw.contains("multipart/alternative"));
     let html = parsed.html.as_deref().expect("HTML-Teil");
-    assert!(html.contains("<strong>passt</strong>"), "{html}");
+    assert!(html.contains("<b>passt</b>"), "{html}");
+    assert!(parsed.text.iter().any(|l| l.text == "Danke, passt so."));
 
     // Kopie in Gesendet, `\Answered` am Original, Postausgang leer.
     let uid = imap.uids("INBOX")[0];
@@ -365,16 +386,17 @@ fn draft_is_kept_on_the_server_and_continued_by_double_click() {
         assert_eq!(d.recipients[0], ["anna@example.org"]);
         assert_eq!(d.text, "Erster Teil");
     }
-    h.send(Message::Compose(
+    assert_eq!(
+        h.app.composers[&w].draft.mode,
+        EditorMode::Formatted,
+        "formatiert zurück"
+    );
+    rich(
+        &mut h,
         w,
-        ComposeMsg::Edit(Action::Move(Motion::DocumentEnd)),
-    ));
-    h.send(Message::Compose(
-        w,
-        ComposeMsg::Edit(Action::Edit(Edit::Paste(Arc::new(
-            " und zweiter Teil".into(),
-        )))),
-    ));
+        RichAction::Move(Pos::new(0, "Erster Teil".len()), false),
+    );
+    rich(&mut h, w, RichAction::Type(" und zweiter Teil".into()));
     h.send(Message::Compose(w, ComposeMsg::Send));
     h.eventually("gesendet", |_| smtp.messages().len() == 1);
     assert!(
@@ -489,7 +511,7 @@ fn address_chips_suggestions_checks_and_keys() {
     settle(&mut h, 200);
     assert!(smtp.messages().is_empty());
 
-    // Tastatur im Editor: Strg+B formatiert, Strg+Enter sendet.
+    // Tastatur im Editor: Strg+B formatiert, Strg+Enter sendet (beides meldet das Widget).
     let key = |c: Key| {
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key: c.clone(),
@@ -512,16 +534,18 @@ fn address_chips_suggestions_checks_and_keys() {
         ui.simulate([key(Key::Named(Named::Enter))]);
         ui.into_messages().collect()
     };
+    let action = |m: &Message| match m {
+        Message::Compose(_, ComposeMsg::Rich(RichMsg::Edit(a))) => Some(a.clone()),
+        _ => None,
+    };
     assert!(
         messages
             .iter()
-            .any(|m| matches!(m, Message::Compose(_, ComposeMsg::Format(Format::Bold)))),
+            .any(|m| action(m) == Some(RichAction::Toggle(Mark::Bold))),
         "Strg+B"
     );
     assert!(
-        messages
-            .iter()
-            .any(|m| matches!(m, Message::Compose(_, ComposeMsg::Send))),
+        messages.iter().any(|m| action(m) == Some(RichAction::Send)),
         "Strg+Enter"
     );
     for m in messages {
@@ -530,9 +554,8 @@ fn address_chips_suggestions_checks_and_keys() {
     // Strg+B war eine Änderung: die Hinweise kommen erneut; „Trotzdem senden“ sendet.
     let c = &h.app.composers[&w];
     assert!(
-        c.draft.text.contains("****"),
-        "fett ohne Auswahl: {}",
-        c.draft.text
+        c.rich.marks().bold,
+        "fett ohne Auswahl gilt fürs Weitertippen"
     );
     assert_eq!(c.warnings.len(), 2);
     assert!(smtp.messages().is_empty());

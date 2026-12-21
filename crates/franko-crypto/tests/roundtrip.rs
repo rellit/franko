@@ -33,6 +33,8 @@ Leerzeichen am Zeilenende erzeugt – die Signatur muss das überstehen.\n\nFrom
 eine Zeile, die mit From beginnt.\n\n**Grüße**\nAnna"
             .into(),
         kind: BodyKind::Markdown,
+        html: String::new(),
+        related: Vec::new(),
         attachments: vec![OutAttachment {
             name: "notiz.txt".into(),
             mime: "text/plain".into(),

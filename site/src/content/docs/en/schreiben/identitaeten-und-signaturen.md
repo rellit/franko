@@ -29,7 +29,9 @@ Many servers only accept sender addresses that belong to your account. If you en
 
 ## Signatures
 
-You manage signatures in one place under **Settings → Signatures**, as a list with names such as “Work long”, “Work short”, “Personal”. Each signature can be **Plain text** or **Formatted**; the editor is the same one you use for writing emails.
+You manage signatures in one place under **Settings → Signatures**, as a list with names such as “Work long”, “Work short”, “Personal”. Each signature can be **Plain text** or **Formatted**.
+
+You edit a **formatted** signature in the same editor as an email: with bold, italic, underline, links and images, such as a company logo. A small formatting toolbar with **Insert image** sits above the signature; you set an image's size as in an email, with the handle or with **Small**, **Medium**, **Large** and **Original**. Images from the clipboard work too. Franko keeps the images in the `signatures` folder next to the settings file.
 
 ![The Signatures settings page with the signature “Personal” open and the separator line option](../../../../assets/screens/en/franko-signaturen-light.png)
 
@@ -37,8 +39,10 @@ In your identities you decide which signature is inserted into new emails and wh
 
 In the compose window you can switch the signature at any time with the selector at the bottom. If you change the sender identity, Franko swaps the signature along with it – unless you have changed it by hand or picked another one at the bottom yourself. In replies the signature sits above the quote when you reply above the quote, otherwise below it.
 
+In emails in **Formatted** mode, the signature appears with its formatting and images; the images are embedded, not attached. In emails in **Plain text** mode, its plain text version appears – without images.
+
 **Separator line**: If you like, Franko puts the usual separator line `-- ` in front of the signature. Many mail programs use it to recognize the signature and hide it when replying. You can set this under **Settings → Signatures**.
 
 :::note
-Images in signatures (a logo, for example) are planned for a later version.
+If you switch a formatted signature to **Plain text**, only its text remains; formatting and images are dropped.
 :::

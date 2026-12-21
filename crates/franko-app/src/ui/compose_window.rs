@@ -4,11 +4,15 @@
 //!
 //! Unten: Signatur und Sprache der Rechtschreibprüfung (M11); Fehler sind im Text markiert,
 //! Rechtsklick zeigt Vorschläge. Signieren und Verschlüsseln kommen mit M12.
+//!
+//! Im Modus *Formatiert* (M16) schreibt man im WYSIWYG-Editor ([`super::rich_editor`]); die
+//! Formatleiste zeigt, was an der Cursorposition gilt, bei einem gewählten Bild dessen Größen.
 
 use std::fmt;
 
 use franko_core::account::{Account, EditorMode};
 use franko_core::i18n::tr;
+use franko_core::richtext::{ImageSize, Kind};
 use iced::widget::text_editor::{self, Binding, KeyPress};
 use iced::widget::{
     Space, button, center, column, container, mouse_area, opaque, pick_list, row, stack,
@@ -18,7 +22,9 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Point, keyboar
 
 use super::identities::Choice;
 use super::menu_button::ContextMenu;
+use super::rich_editor::{self, RichEditor};
 use super::{Ui, compose_highlight, style};
+use crate::app::compose_rich::{self, RichMsg};
 use crate::app::spell::SpellMsg;
 use crate::app::{CloseChoice, ComposeMsg, Composer, Message, compose_ids as ids};
 use crate::compose::{self, Field, Format};
@@ -31,7 +37,30 @@ pub const SUBJECT: &str = "Betreff";
 pub const CC_BCC: &str = "Cc / Bcc";
 pub const PLAIN: &str = "Nur Text";
 pub const FORMATTED: &str = "Formatiert";
-pub const MARKDOWN_HINT: &str = "Markdown · wird als Text und HTML versendet";
+pub const FORMATTED_HINT: &str = "Wird als HTML mit Textfassung versendet";
+pub const BOLD: &str = "Fett (Strg+B)";
+pub const ITALIC: &str = "Kursiv (Strg+I)";
+pub const UNDERLINE: &str = "Unterstrichen (Strg+U)";
+pub const LINK: &str = "Link (Strg+K)";
+pub const HEADING: &str = "Überschrift";
+pub const BULLETS: &str = "Aufzählung";
+pub const NUMBERS: &str = "Nummerierte Liste";
+pub const QUOTE: &str = "Zitat";
+pub const IMAGE: &str = "Bild einfügen";
+pub const SMALL: &str = "Klein";
+pub const MEDIUM: &str = "Mittel";
+pub const LARGE: &str = "Groß";
+pub const ORIGINAL: &str = "Original";
+pub const IMAGE_SIZE: &str = "Bildgröße";
+pub const LINK_PLACEHOLDER: &str = "Adresse, z. B. https://example.org";
+pub const LINK_APPLY: &str = "Übernehmen";
+pub const LINK_REMOVE: &str = "Link entfernen";
+pub const LINK_EDIT: &str = "Link bearbeiten …";
+pub const LINK_ADD: &str = "Link einfügen …";
+pub const CANCEL: &str = "Abbrechen";
+pub const CUT: &str = "Ausschneiden";
+pub const COPY: &str = "Kopieren";
+pub const PASTE: &str = "Einfügen";
 pub const PLAIN_HINT: &str = "Wird als reiner Text versendet";
 pub const SEND_ANYWAY: &str = "Trotzdem senden";
 pub const FORWARD_INLINE: &str = "Im Text";
@@ -379,97 +408,52 @@ pub fn view<'a>(
     .spacing(ui.gap(1))
     .align_y(Alignment::Center);
     if formatted {
-        let fmt_button = |glyph: &'a str, tip: &'static str, format: Format| {
-            ui.tip(
-                button(container(ui.text(glyph, scale.list_unread, p.text_secondary)).center_x(20))
-                    .padding([ui.gap(1), ui.gap(1)])
-                    .on_press(msg(ComposeMsg::Format(format)))
-                    .style(style::flat_button(p, t.radius.small)),
-                tr(tip),
-            )
-        };
         tools = tools
             .push(Space::new().width(ui.gap(2)))
-            .push(fmt_button("B", "Fett (Strg+B)", Format::Bold))
-            .push(fmt_button("I", "Kursiv (Strg+I)", Format::Italic))
-            .push(fmt_button("•", "Aufzählung", Format::Bullets))
-            .push(fmt_button("1.", "Nummerierte Liste", Format::Numbers))
-            .push(fmt_button("“", "Zitat", Format::Quote))
-            .push(
-                ui.tip(
-                    button(ui.icon(Icon::ExternalLink, t.size.icon_small, p.text_secondary))
-                        .padding([ui.gap(1) + 2.0, ui.gap(1) + 2.0])
-                        .on_press(msg(ComposeMsg::Format(Format::Link)))
-                        .style(style::flat_button(p, t.radius.small)),
-                    tr("Link (Strg+K)"),
-                ),
-            );
+            .push(format_buttons(
+                ui,
+                &c.rich,
+                c.link.is_some(),
+                true,
+                Some(ids::IMAGE),
+                move |f| msg(ComposeMsg::Format(f)),
+            ));
+        if let Some(sizes) = image_size_buttons(ui, &c.rich, move |size| {
+            msg(ComposeMsg::Rich(RichMsg::ImageSize(size)))
+        }) {
+            tools = tools.push(Space::new().width(ui.gap(2))).push(sizes);
+        }
     }
-    tools = tools.push(Space::new().width(Length::Fill)).push(ui.text(
-        tr(if formatted { MARKDOWN_HINT } else { PLAIN_HINT }),
-        scale.meta,
-        p.text_tertiary,
-    ));
-    let head = column![head, tools].spacing(ui.gap(2));
-
-    // Editor: Markdown und Rechtschreibfehler hervorgehoben, Rechtsklick für Vorschläge.
-    let top = ui.gap(3);
-    let editor = editor(&c.editor)
-        .id(ids::EDITOR)
-        .placeholder("Text")
-        .on_action(move |a| msg(ComposeMsg::Edit(a)))
-        .highlight_with::<compose_highlight::ComposeHighlighter>(
-            compose_highlight::Settings {
-                formatted,
-                misspelled: c.spell.misspelled.clone(),
-                generation: c.spell.generation,
-            },
-            compose_highlight::format,
-        )
-        .key_binding(move |kp| key_binding(window, formatted, kp))
-        .size(scale.mail_body.size)
-        .height(Length::Fill)
-        .padding([top, pad])
-        .style(move |_, _| text_editor::Style {
-            background: Background::Color(p.background),
-            border: Border::default(),
-            placeholder: p.text_tertiary,
-            value: p.text,
-            selection: p.selection,
-        });
-    // Position im Text (ohne Innenabstand), wie der Editor sie für Klicks rechnet.
-    let editor = mouse_area(editor)
-        .on_move(move |at| {
-            Message::Spell(SpellMsg::Pointer(
-                window,
-                Point::new(at.x - pad, at.y - top),
-            ))
-        })
-        .on_right_press(Message::Spell(SpellMsg::Context(window)));
-    // Vorschläge unter dem Wort, in einer Ebene darüber; ein Klick daneben schließt sie nur.
-    let (menu, at): (Element<'a, Message>, Point) = match &c.spell.menu {
-        Some(menu) => (
-            spell_menu(ui, window, menu),
-            Point::new(
-                menu.at.x + pad,
-                menu.at.y + top + scale.mail_body.size * 1.5,
-            ),
-        ),
-        None => (Space::new().into(), Point::ORIGIN),
+    let hint = if formatted && compose_rich::selected_image(&c.rich).is_none() {
+        Some(FORMATTED_HINT)
+    } else if !formatted {
+        Some(PLAIN_HINT)
+    } else {
+        None
     };
-    let editor: Element<'a, Message> = ContextMenu::new(
-        editor,
-        menu,
-        c.spell.menu.is_some(),
-        Message::Spell(SpellMsg::CloseMenu(window)),
-    )
-    .width(SPELL_MENU_WIDTH)
-    .at(at)
-    .into();
+    tools = tools.push(Space::new().width(Length::Fill));
+    if let Some(hint) = hint {
+        tools = tools.push(ui.text(tr(hint), scale.meta, p.text_tertiary));
+    }
+    let mut head = column![head, tools].spacing(ui.gap(2));
+    if formatted && let Some(link) = &c.link {
+        head = head.push(link_bar(ui, link, ids::LINK, move |m| {
+            Message::Compose(window, ComposeMsg::Rich(m))
+        }));
+    }
+
+    // Editor: im Modus Formatiert WYSIWYG, sonst Text mit hervorgehobenen Rechtschreibfehlern;
+    // Rechtsklick für Vorschläge.
+    let top = ui.gap(3);
+    let editor: Element<'a, Message> = if formatted {
+        rich_area(ui, window, c, pad, top)
+    } else {
+        plain_area(ui, window, c, pad, top)
+    };
 
     // Anhänge und Sicherungsstand.
     let mut files = row![].spacing(ui.gap(2)).align_y(Alignment::Center);
-    for f in &c.draft.files {
+    for f in c.draft.attachments() {
         let file = f.file;
         files = files.push(
             container(
@@ -512,7 +496,7 @@ pub fn view<'a>(
         ui.hline(),
         editor,
     ];
-    if !c.draft.files.is_empty() || has_saved {
+    if c.draft.attachments().next().is_some() || has_saved {
         page = page
             .push(ui.hline())
             .push(container(foot).padding([ui.gap(2), pad]));
@@ -530,6 +514,395 @@ pub fn view<'a>(
     } else {
         page
     }
+}
+
+/// Knöpfe der Formatleiste (auch auf der Seite „Signaturen“): `full` mit Überschrift, Listen
+/// und Zitat; `image_id` gibt dem Bildknopf eine Kennung (für Tests).
+pub fn format_buttons<'a>(
+    ui: Ui<'a>,
+    editor: &franko_core::richtext::Editor,
+    link_open: bool,
+    full: bool,
+    image_id: Option<&'static str>,
+    on: impl Fn(Format) -> Message + 'a,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let marks = editor.marks();
+    let kind = editor.kind_at();
+    let fmt = |face: Element<'a, Message>, tip: &'static str, format: Format, active: bool| {
+        ui.tip(
+            button(container(face).center_x(20).center_y(20))
+                .padding([ui.gap(1) - 1.0, ui.gap(1)])
+                .on_press(on(format))
+                .style(style::toggle_button(p, active, t.radius.small)),
+            tr(tip),
+        )
+    };
+    let glyph = |g: &'a str, font: iced::Font| -> Element<'a, Message> {
+        iced::widget::text(g)
+            .size(scale.list_unread.size)
+            .font(font)
+            .color(p.text_secondary)
+            .into()
+    };
+    let semi = style::font_for_weight(scale.list_unread.weight);
+    let italic = iced::Font {
+        style: iced::font::Style::Italic,
+        ..style::INTER
+    };
+    let icon = |i: Icon| -> Element<'a, Message> {
+        ui.icon(i, t.size.icon_small, p.text_secondary).into()
+    };
+    let underline: Element<'a, Message> = column![
+        glyph("U", style::INTER),
+        container(Space::new().width(9).height(1)).style(move |_: &iced::Theme| {
+            container::Style::default().background(p.text_secondary)
+        })
+    ]
+    .align_x(Alignment::Center)
+    .into();
+    let mut tools = row![
+        fmt(glyph("B", semi), BOLD, Format::Bold, marks.bold),
+        fmt(glyph("I", italic), ITALIC, Format::Italic, marks.italic),
+        fmt(underline, UNDERLINE, Format::Underline, marks.underline),
+        fmt(
+            icon(Icon::Link),
+            LINK,
+            Format::Link,
+            marks.link.is_some() || link_open,
+        ),
+    ]
+    .spacing(ui.gap(1))
+    .align_y(Alignment::Center);
+    if full {
+        tools = tools
+            .push(Space::new().width(ui.gap(1)))
+            .push(fmt(
+                glyph("H", semi),
+                HEADING,
+                Format::Heading,
+                kind == Some(Kind::Heading),
+            ))
+            .push(fmt(
+                glyph("•", style::INTER),
+                BULLETS,
+                Format::Bullets,
+                kind == Some(Kind::Bullet),
+            ))
+            .push(fmt(
+                glyph("1.", style::INTER),
+                NUMBERS,
+                Format::Numbers,
+                kind == Some(Kind::Number),
+            ))
+            .push(fmt(
+                glyph("“", style::INTER),
+                QUOTE,
+                Format::Quote,
+                kind == Some(Kind::Quote),
+            ));
+    }
+    let image: Element<'a, Message> = match image_id {
+        Some(id) => container(icon(Icon::Image)).id(id).into(),
+        None => icon(Icon::Image),
+    };
+    tools
+        .push(Space::new().width(ui.gap(1)))
+        .push(fmt(image, IMAGE, Format::Image, false))
+        .into()
+}
+
+/// Größen für das gewählte Bild (Klein, Mittel, Groß, Original); `None` ohne gewähltes Bild.
+pub fn image_size_buttons<'a>(
+    ui: Ui<'a>,
+    editor: &franko_core::richtext::Editor,
+    on: impl Fn(ImageSize) -> Message,
+) -> Option<Element<'a, Message>> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let b = compose_rich::selected_image(editor)?;
+    let current = editor.doc().image_width(b);
+    let natural = match &editor.doc().blocks[b].content {
+        franko_core::richtext::Content::Image { natural, .. } => *natural,
+        _ => (0, 0),
+    };
+    let active_size = active_size(current, natural);
+    let mut sizes = row![].spacing(2);
+    for (label, size) in image_sizes() {
+        let active = active_size == Some(size);
+        sizes = sizes.push(
+            button(ui.text(
+                tr(label),
+                scale.meta,
+                if active { p.text } else { p.text_secondary },
+            ))
+            .padding([ui.gap(1) - 2.0, ui.gap(2) - 2.0])
+            .on_press(on(size))
+            .style(style::toggle_button(p, active, t.radius.small)),
+        );
+    }
+    Some(
+        container(sizes)
+            .padding(2)
+            .style(style::card(p.field, p.border_soft, t.radius.medium))
+            .into(),
+    )
+}
+
+/// Größe, die zur Breite eines Bilds passt. Bei kleinen Bildern ergeben mehrere Größen dieselbe
+/// Breite: Es zählt die erste.
+fn active_size(current: Option<u32>, natural: (u32, u32)) -> Option<ImageSize> {
+    image_sizes()
+        .into_iter()
+        .map(|(_, size)| size)
+        .find(|size| current == Some(size.width(natural)))
+}
+
+/// Größen im Bildmenü.
+fn image_sizes() -> [(&'static str, ImageSize); 4] {
+    [
+        (SMALL, ImageSize::Small),
+        (MEDIUM, ImageSize::Medium),
+        (LARGE, ImageSize::Large),
+        (ORIGINAL, ImageSize::Original),
+    ]
+}
+
+/// Modus *Nur Text*: Texteditor mit Fehlern, Rechtsklick für Vorschläge.
+fn plain_area<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    c: &'a Composer,
+    pad: f32,
+    top: f32,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let scale = &ui.t.typography.scale;
+    let msg = move |m: ComposeMsg| Message::Compose(window, m);
+    let editor = editor(&c.editor)
+        .id(ids::EDITOR)
+        .placeholder("Text")
+        .on_action(move |a| msg(ComposeMsg::Edit(a)))
+        .highlight_with::<compose_highlight::ComposeHighlighter>(
+            compose_highlight::Settings {
+                formatted: false,
+                misspelled: c.spell.misspelled.clone(),
+                generation: c.spell.generation,
+            },
+            compose_highlight::format,
+        )
+        .key_binding(move |kp| key_binding(window, kp))
+        .size(scale.mail_body.size)
+        .height(Length::Fill)
+        .padding([top, pad])
+        .style(move |_, _| text_editor::Style {
+            background: Background::Color(p.background),
+            border: Border::default(),
+            placeholder: p.text_tertiary,
+            value: p.text,
+            selection: p.selection,
+        });
+    // Position im Text (ohne Innenabstand), wie der Editor sie für Klicks rechnet.
+    let editor = mouse_area(editor)
+        .on_move(move |at| {
+            Message::Spell(SpellMsg::Pointer(
+                window,
+                Point::new(at.x - pad, at.y - top),
+            ))
+        })
+        .on_right_press(Message::Spell(SpellMsg::Context(window)));
+    // Vorschläge unter dem Wort, in einer Ebene darüber; ein Klick daneben schließt sie nur.
+    let (menu, at): (Element<'a, Message>, Point) = match &c.spell.menu {
+        Some(menu) => (
+            spell_menu(ui, window, menu),
+            Point::new(
+                menu.at.x + pad,
+                menu.at.y + top + scale.mail_body.size * 1.5,
+            ),
+        ),
+        None => (Space::new().into(), Point::ORIGIN),
+    };
+    ContextMenu::new(
+        editor,
+        menu,
+        c.spell.menu.is_some(),
+        Message::Spell(SpellMsg::CloseMenu(window)),
+    )
+    .width(SPELL_MENU_WIDTH)
+    .at(at)
+    .into()
+}
+
+/// Modus *Formatiert*: WYSIWYG-Editor mit Kontextmenü (Rechtschreibung, Zwischenablage, Link,
+/// Bildgröße).
+fn rich_area<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    c: &'a Composer,
+    pad: f32,
+    top: f32,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let scale = &ui.t.typography.scale;
+    let editor = RichEditor::new(&c.rich, rich_editor::Colors::from_palette(&p), move |a| {
+        Message::Compose(window, ComposeMsg::Rich(RichMsg::Edit(a)))
+    })
+    .id(ids::EDITOR)
+    .images(&c.images)
+    .originals(&c.originals)
+    .misspelled(&c.spell.misspelled)
+    .size(scale.mail_body.size)
+    .padding([top, pad])
+    .placeholder("Text")
+    .known_width(c.rich_width);
+    let editor = container(editor)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(style::surface(p.background, p.text));
+    let open = c.rich_menu.is_some();
+    let (menu, at): (Element<'a, Message>, Point) = match &c.rich_menu {
+        Some(menu) => (
+            rich_menu(ui, window, c, menu),
+            Point::new(menu.at.x, menu.at.y + scale.mail_body.size * 0.8),
+        ),
+        None => (Space::new().into(), Point::ORIGIN),
+    };
+    ContextMenu::new(
+        editor,
+        menu,
+        open,
+        Message::Compose(window, ComposeMsg::Rich(RichMsg::CloseMenu)),
+    )
+    .width(SPELL_MENU_WIDTH)
+    .at(at)
+    .into()
+}
+
+/// Kontextmenü im Modus *Formatiert*: Vorschläge (bei einem Fehler), Zwischenablage, Link und
+/// Größen eines gewählten Bilds.
+fn rich_menu<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    c: &'a Composer,
+    menu: &'a crate::app::compose_rich::RichMenu,
+) -> Element<'a, Message> {
+    use crate::ui::rich_editor::Action;
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let rich = move |m: RichMsg| Some(Message::Compose(window, ComposeMsg::Rich(m)));
+    let entry = move |label: &'static str, message: Option<Message>| {
+        let color = if message.is_some() {
+            p.text
+        } else {
+            p.text_tertiary
+        };
+        button(ui.text(tr(label), scale.list, color))
+            .width(Length::Fill)
+            .padding([ui.gap(1), ui.gap(2)])
+            .on_press_maybe(message)
+            .style(style::flat_button(p, t.radius.small))
+    };
+    let mut col = column![].spacing(2);
+    if let Some(spell) = &c.spell.menu {
+        col = col.push(spell_entries(ui, window, spell)).push(ui.hline());
+    }
+    if let Some(b) = menu.image {
+        let natural = match &c.rich.doc().blocks[b].content {
+            franko_core::richtext::Content::Image { natural, .. } => *natural,
+            _ => (0, 0),
+        };
+        let active = active_size(c.rich.doc().image_width(b), natural);
+        col = col.push(ui.text(tr(IMAGE_SIZE), scale.meta, p.text_tertiary));
+        for (label, size) in image_sizes() {
+            let active = active == Some(size);
+            col = col.push(
+                button(ui.text(tr(label), scale.list, p.text))
+                    .width(Length::Fill)
+                    .padding([ui.gap(1), ui.gap(2)])
+                    .on_press(Message::Compose(
+                        window,
+                        ComposeMsg::Rich(RichMsg::ImageSize(size)),
+                    ))
+                    .style(style::toggle_button(p, active, t.radius.small)),
+            );
+        }
+        col = col.push(ui.hline());
+    }
+    col = col
+        .push(entry(
+            CUT,
+            menu.selection
+                .then(|| rich(RichMsg::Edit(Action::Cut)))
+                .flatten(),
+        ))
+        .push(entry(
+            COPY,
+            menu.selection
+                .then(|| rich(RichMsg::Edit(Action::Copy)))
+                .flatten(),
+        ))
+        .push(entry(PASTE, rich(RichMsg::Edit(Action::Paste))));
+    if menu.image.is_none() {
+        col = col.push(ui.hline()).push(entry(
+            if menu.link { LINK_EDIT } else { LINK_ADD },
+            Some(Message::Compose(window, ComposeMsg::Format(Format::Link))),
+        ));
+        if menu.link {
+            col = col.push(entry(LINK_REMOVE, rich(RichMsg::LinkRemove)));
+        }
+    }
+    container(col)
+        .padding(ui.gap(1))
+        .width(Length::Fill)
+        .style(style::card(p.background, p.border, t.radius.medium))
+        .into()
+}
+
+/// Linkleiste: Adresse, Übernehmen, Entfernen, Abbrechen.
+pub fn link_bar<'a>(
+    ui: Ui<'a>,
+    link: &'a crate::app::compose_rich::LinkEdit,
+    input_id: &'static str,
+    rich: impl Fn(RichMsg) -> Message + Copy + 'a,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let mut bar = row![
+        ui.icon(Icon::Link, t.size.icon_small, p.text_secondary),
+        text_input(tr(LINK_PLACEHOLDER), &link.url)
+            .id(input_id)
+            .on_input(move |s| rich(RichMsg::LinkInput(s)))
+            .on_submit(rich(RichMsg::LinkApply))
+            .size(scale.list.size)
+            .padding([ui.gap(1), ui.gap(2)])
+            .style(style::input(p, t.radius.small)),
+        button(ui.text(tr(LINK_APPLY), scale.list, p.on_accent))
+            .padding([ui.gap(1), ui.gap(2)])
+            .on_press(rich(RichMsg::LinkApply))
+            .style(style::primary_button(p, t.radius.small)),
+    ]
+    .spacing(ui.gap(2))
+    .align_y(Alignment::Center);
+    if link.existing {
+        bar = bar.push(
+            button(ui.text(tr(LINK_REMOVE), scale.list, p.text))
+                .padding([ui.gap(1), ui.gap(2)])
+                .on_press(rich(RichMsg::LinkRemove))
+                .style(style::flat_button(p, t.radius.small)),
+        );
+    }
+    bar.push(
+        button(ui.text(tr(CANCEL), scale.list, p.text_secondary))
+            .padding([ui.gap(1), ui.gap(2)])
+            .on_press(rich(RichMsg::LinkCancel))
+            .style(style::flat_button(p, t.radius.small)),
+    )
+    .into()
 }
 
 /// Untere Leiste: Signatur und Sprache der Rechtschreibprüfung.
@@ -631,6 +1004,21 @@ fn spell_menu<'a>(
 ) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
+    container(spell_entries(ui, window, menu))
+        .padding(ui.gap(1))
+        .width(Length::Fill)
+        .style(style::card(p.background, p.border, t.radius.medium))
+        .into()
+}
+
+/// Einträge zu einem Fehler: Vorschläge, Ignorieren, ins Wörterbuch.
+fn spell_entries<'a>(
+    ui: Ui<'a>,
+    window: window::Id,
+    menu: &'a crate::app::spell::SpellMenu,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
     let scale = &t.typography.scale;
     let entry = move |label: String, color: Color, message: Option<Message>| {
         button(ui.text(label, scale.list, color))
@@ -673,35 +1061,19 @@ fn spell_menu<'a>(
             p.text,
             Some(Message::Spell(SpellMsg::AddWord(window))),
         ));
-    container(col)
-        .padding(ui.gap(1))
-        .width(Length::Fill)
-        .style(style::card(p.background, p.border, t.radius.medium))
-        .into()
+    col.into()
 }
 
 /// Breite des Menüs mit Vorschlägen.
 const SPELL_MENU_WIDTH: f32 = 240.0;
 
-/// Tasten im Editor: Strg+Enter sendet, Strg+B/I/K formatieren (nur *Formatiert*).
-fn key_binding(window: window::Id, formatted: bool, kp: KeyPress) -> Option<Binding<Message>> {
-    let msg = move |m: ComposeMsg| Some(Binding::Custom(Message::Compose(window, m)));
-    if kp.modifiers.command() && !kp.modifiers.alt() {
-        match kp.key.as_ref() {
-            keyboard::Key::Named(keyboard::key::Named::Enter) => return msg(ComposeMsg::Send),
-            keyboard::Key::Character(c) if formatted && !kp.modifiers.shift() => {
-                let format = match c {
-                    "b" | "B" => Some(Format::Bold),
-                    "i" | "I" => Some(Format::Italic),
-                    "k" | "K" => Some(Format::Link),
-                    _ => None,
-                };
-                if let Some(format) = format {
-                    return msg(ComposeMsg::Format(format));
-                }
-            }
-            _ => {}
-        }
+/// Tasten im Texteditor (*Nur Text*): Strg+Enter sendet.
+fn key_binding(window: window::Id, kp: KeyPress) -> Option<Binding<Message>> {
+    if kp.modifiers.command()
+        && !kp.modifiers.alt()
+        && kp.key.as_ref() == keyboard::Key::Named(keyboard::key::Named::Enter)
+    {
+        return Some(Binding::Custom(Message::Compose(window, ComposeMsg::Send)));
     }
     Binding::from_key_press(kp)
 }

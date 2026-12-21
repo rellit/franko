@@ -173,9 +173,6 @@ Zitat
 Link (Strg+K)
 = Link (Ctrl+K)
 
-Markdown · wird als Text und HTML versendet
-= Markdown · sent as text and HTML
-
 Wird als reiner Text versendet
 = Sent as plain text
 

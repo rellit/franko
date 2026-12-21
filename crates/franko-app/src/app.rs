@@ -37,6 +37,7 @@ mod about;
 mod actions;
 mod compose;
 pub mod compose_crypto;
+pub mod compose_rich;
 pub mod contacts;
 mod html;
 pub mod identities;
@@ -344,6 +345,8 @@ pub struct Franko {
     maximized: BTreeSet<window::Id>,
     pub contacts: contacts::Contacts,
     pub signature_editor: signatures::SignatureEditor,
+    /// Bilder formatierter Signaturen (Datei → Daten), siehe [`signatures::load_images`].
+    pub signature_images: HashMap<String, Arc<Vec<u8>>>,
     pub spell: spell::Spell,
     identity_removed: Option<(AccountId, usize, franko_core::account::Identity)>,
     started: Instant,
@@ -508,6 +511,8 @@ impl Franko {
         // Cache auf der Platte dürfen kein Symbol anlegen (unter macOS nur im Haupt-Thread).
         let desktop = false;
         let locations = system::locations(config.settings_path.as_deref(), &config.cache);
+        let signature_images =
+            signatures::load_images(config.settings_path.as_deref(), &config.settings.signatures);
         franko_core::i18n::set(
             config
                 .settings
@@ -530,6 +535,7 @@ impl Franko {
             maximized: BTreeSet::new(),
             contacts: contacts::Contacts::load(&config.cache),
             signature_editor: signatures::SignatureEditor::default(),
+            signature_images,
             spell: spell::Spell::load(&config.cache),
             identity_removed: None,
             started: config.started,

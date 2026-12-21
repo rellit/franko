@@ -5,6 +5,7 @@
 
 use franko_core::account::{Account, AccountId, EditorMode, Identity};
 use franko_core::i18n::{Lang, current, tr, trf};
+use franko_core::richtext::{self, Block, Document, Role};
 use franko_mime::compose::{self as mime, BodyKind, OutAttachment, Outgoing};
 use franko_mime::{Mailbox, ParsedMail, fold};
 use franko_store::{DraftFile, KnownAddress};
@@ -64,12 +65,15 @@ pub struct ServerCopy {
 }
 
 /// Eine Datei des Entwurfs; der Inhalt liegt im Cache (`draft_files`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct FileRef {
     pub file: i64,
     pub name: String,
     pub mime: String,
     pub size: u64,
+    /// Bild im formatierten Text (M16): kein Anhang, geht als Teil des HTML hinaus.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inline: bool,
 }
 
 /// Der gesicherte Zustand eines Verfassen-Fensters.
@@ -84,8 +88,14 @@ pub struct Draft {
     pub recipients: [Vec<String>; 3],
     pub show_cc: bool,
     pub subject: String,
+    /// Der Text; im Modus *Formatiert* die Textfassung von `rich` (für Prüfungen und den Wechsel
+    /// zu *Nur Text*).
     pub text: String,
     pub mode: EditorMode,
+    /// Formatierter Text (M16). Fehlt er im Modus *Formatiert* (Entwurf aus 0.9), ist `text`
+    /// Markdown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rich: Option<Document>,
     pub files: Vec<FileRef>,
     pub next_file: i64,
     pub in_reply_to: Option<String>,
@@ -138,6 +148,25 @@ impl Draft {
 
     pub fn total_size(&self) -> u64 {
         self.files.iter().map(|f| f.size).sum()
+    }
+
+    /// Anhänge (ohne die Bilder im formatierten Text).
+    pub fn attachments(&self) -> impl Iterator<Item = &FileRef> {
+        self.files.iter().filter(|f| !f.inline)
+    }
+
+    /// Nimmt eine neue Datei auf und gibt ihre Nummer zurück.
+    pub fn add_file(&mut self, name: String, mime: String, size: u64, inline: bool) -> i64 {
+        let file = self.next_file.max(1);
+        self.next_file = file + 1;
+        self.files.push(FileRef {
+            file,
+            name,
+            mime,
+            size,
+            inline,
+        });
+        file
     }
 }
 
@@ -335,7 +364,7 @@ pub fn warnings(draft: &Draft, limit: Option<u64>) -> Vec<Warning> {
     if draft.subject.trim().is_empty() {
         out.push(Warning::EmptySubject);
     }
-    if draft.files.is_empty() && mime::mentions_attachment(&draft.text) {
+    if draft.attachments().next().is_none() && mime::mentions_attachment(&draft.text) {
         out.push(Warning::MissingAttachment);
     }
     // Anhänge wachsen beim Versand um gut ein Drittel (Base64).
@@ -374,6 +403,8 @@ pub enum Problem {
     NoRecipient,
     Invalid(String),
     NoIdentity,
+    /// Ein Bild ließ sich nicht einbetten (M16).
+    Image(String),
 }
 
 impl Problem {
@@ -384,6 +415,10 @@ impl Problem {
             Problem::NoIdentity => {
                 tr("Es gibt keine Absenderadresse – lege erst ein Konto an.").to_owned()
             }
+            Problem::Image(e) => trf(
+                "Ein Bild ließ sich nicht einbetten: {error}",
+                &[("error", e)],
+            ),
         }
     }
 }
@@ -423,6 +458,32 @@ pub fn outgoing(
     if !draft && to.is_empty() && cc.is_empty() && bcc.is_empty() {
         return Err(Problem::NoRecipient);
     }
+    // Formatiert: HTML mit eingebetteten Bildern und Textfassung aus dem Dokument (M16).
+    let rich = match (d.mode, &d.rich) {
+        (EditorMode::Formatted, Some(doc)) => {
+            let data = |id: i64| files.iter().find(|f| f.file == id).map(|f| f.data.clone());
+            Some(mime::rich_body(doc, &data, unique).map_err(|e| Problem::Image(e.to_string()))?)
+        }
+        _ => None,
+    };
+    let inline: Vec<i64> = d
+        .files
+        .iter()
+        .filter(|f| f.inline)
+        .map(|f| f.file)
+        .collect();
+    let (text, kind, html, related) = match rich {
+        Some(body) => (body.text, BodyKind::Html, body.html, body.related),
+        None => (
+            d.text.clone(),
+            match d.mode {
+                EditorMode::Plain => BodyKind::Plain,
+                EditorMode::Formatted => BodyKind::Markdown,
+            },
+            String::new(),
+            Vec::new(),
+        ),
+    };
     Ok(Outgoing {
         from: Mailbox::new(Some(&identity.name), Some(&identity.address)),
         reply_to: identity.reply_to.clone(),
@@ -430,13 +491,13 @@ pub fn outgoing(
         cc,
         bcc,
         subject: d.subject.trim().to_owned(),
-        text: d.text.clone(),
-        kind: match d.mode {
-            EditorMode::Plain => BodyKind::Plain,
-            EditorMode::Formatted => BodyKind::Markdown,
-        },
+        text,
+        kind,
+        html,
+        related,
         attachments: files
             .into_iter()
+            .filter(|f| !inline.contains(&f.file))
             .map(|f| OutAttachment {
                 name: f.name,
                 mime: f.mime,
@@ -564,6 +625,14 @@ pub fn forward_block(parent: &ParsedMail, tz: &TimeZone) -> String {
 
 /// Wie [`forward_block`], in einer bestimmten Sprache.
 pub fn forward_block_in(lang: Lang, parent: &ParsedMail, tz: &TimeZone) -> String {
+    let mut out = forward_header_in(lang, parent, tz);
+    out.push('\n');
+    out.push_str(&mime::plain_lines(&parent.text));
+    out
+}
+
+/// Kopf einer im Text weitergeleiteten Mail: Markierung, Betreff, Datum, Von, An, Cc.
+fn forward_header_in(lang: Lang, parent: &ParsedMail, tz: &TimeZone) -> String {
     let [subject, date, from, to] = match lang {
         Lang::De => ["Betreff", "Datum", "Von", "An"],
         Lang::En => ["Subject", "Date", "From", "To"],
@@ -586,9 +655,189 @@ pub fn forward_block_in(lang: Lang, parent: &ParsedMail, tz: &TimeZone) -> Strin
     if !parent.cc.is_empty() {
         out.push_str(&format!("Cc: {}\n", franko_mime::join_full(&parent.cc)));
     }
-    out.push('\n');
-    out.push_str(&mime::plain_lines(&parent.text));
     out
+}
+
+// ------------------------------------------------------------------------------------------------
+// Formatierter Text (M16)
+
+/// Zitierter Inhalt einer Mail im formatierten Text: das Original einer HTML-Mail (bereinigt,
+/// unveränderbar) oder – bei Text-Mails – die Zeilen als bearbeitbares Zitat.
+pub fn cited_body(parent: &ParsedMail, quote: bool) -> Vec<Block> {
+    match &parent.html {
+        Some(html) => vec![franko_mime::rich::original_block(
+            franko_html::sanitize::clean_fragment(html),
+        )],
+        None => {
+            let text = mime::plain_lines(&parent.text);
+            let kind = if quote {
+                richtext::Kind::Quote
+            } else {
+                richtext::Kind::Paragraph
+            };
+            text.trim_end_matches('\n')
+                .split('\n')
+                .map(|l| {
+                    Block::text(
+                        kind,
+                        vec![richtext::Run::new(l, richtext::Style::default())],
+                    )
+                    .cited()
+                })
+                .collect()
+        }
+    }
+}
+
+/// Blöcke einer im Text weitergeleiteten Mail.
+pub fn forward_blocks(parent: &ParsedMail, tz: &TimeZone) -> Vec<Block> {
+    forward_blocks_in(current(), parent, tz)
+}
+
+/// Wie [`forward_blocks`], in einer bestimmten Sprache.
+pub fn forward_blocks_in(lang: Lang, parent: &ParsedMail, tz: &TimeZone) -> Vec<Block> {
+    let mut out: Vec<Block> = forward_header_in(lang, parent, tz)
+        .lines()
+        .map(|l| Block::paragraph(l).cited())
+        .collect();
+    out.push(Block::paragraph("").cited());
+    out.extend(cited_body(parent, false));
+    out
+}
+
+/// Der eigene Text vor einer im Text weitergeleiteten Mail, ohne Leerzeilen am Ende.
+pub fn before_forward_rich(doc: &Document) -> Vec<Block> {
+    let end = doc
+        .blocks
+        .iter()
+        .position(|b| {
+            let t = b.plain();
+            t == FORWARD_MARK || t == FORWARD_MARK_EN
+        })
+        .unwrap_or(doc.blocks.len());
+    let mut own: Vec<Block> = doc.blocks[..end].to_vec();
+    while own
+        .last()
+        .is_some_and(|b| b.runs().is_some() && b.plain().trim().is_empty())
+    {
+        own.pop();
+    }
+    own
+}
+
+/// Signatur als Blöcke (Rolle Signatur); formatierte Signaturen sind Markdown.
+pub fn signature_blocks(block: &str, formatted: bool) -> Vec<Block> {
+    let doc = if formatted {
+        franko_mime::rich::from_markdown(block)
+    } else {
+        Document::from_plain(block)
+    };
+    doc.blocks.into_iter().map(Block::signed).collect()
+}
+
+/// Blöcke einer Signatur aus den Einstellungen: formatiert aus ihrem HTML (Bilder löst `images`
+/// auf, `cid:<Datei>`), aus Markdown (0.9) oder aus reinem Text.
+pub fn signature_rich(
+    sig: &franko_core::signature::Signature,
+    images: &mut dyn FnMut(&str) -> Option<franko_mime::rich::ImageRef>,
+) -> Vec<Block> {
+    if sig.formatted && !sig.html.trim().is_empty() {
+        franko_mime::rich::from_html(&sig.html, images)
+            .blocks
+            .into_iter()
+            .map(Block::signed)
+            .collect()
+    } else {
+        signature_blocks(&sig.text, sig.formatted)
+    }
+}
+
+/// Formatierter Text aus Text: aus Markdown (Entwurf aus 0.9) oder aus reinem Text (Wechsel von
+/// *Nur Text*). Ein eingefügter Signaturblock bekommt die Rolle Signatur.
+pub fn rich_from_text(text: &str, signature: Option<&str>, markdown: bool) -> Document {
+    let read = |t: &str| {
+        if markdown {
+            franko_mime::rich::from_markdown(t)
+        } else {
+            Document::from_plain(t)
+        }
+    };
+    if let Some(block) = signature.filter(|b| !b.is_empty())
+        && let Some(at) = text.find(block)
+    {
+        let before = text[..at].trim_end_matches('\n');
+        let after = text[at + block.len()..].trim_start_matches('\n');
+        let mut blocks = Vec::new();
+        if !before.is_empty() || at > 0 {
+            blocks.extend(read(before).blocks);
+            blocks.push(Block::paragraph(""));
+        }
+        blocks.extend(signature_blocks(block, false));
+        if !after.is_empty() {
+            blocks.push(Block::paragraph(""));
+            blocks.extend(read(after).blocks);
+        }
+        return Document::new(blocks);
+    }
+    read(text)
+}
+
+/// Setzt die Signatur in den formatierten Text eines neuen Entwurfs (wie [`signature::insert`]
+/// im Text).
+///
+/// [`signature::insert`]: franko_core::signature::insert
+pub fn sign_rich(doc: Option<Document>, blocks: Vec<Block>) -> Document {
+    let mut e = richtext::Editor::new(doc.unwrap_or_default());
+    e.replace_signature(blocks);
+    e.doc().clone()
+}
+
+/// Bilder, auf die die Originale im formatierten Text verweisen (`cid:`), werden Dateien des
+/// Entwurfs; die Originale verweisen danach mit Platzhaltern auf sie.
+pub fn adopt_images(d: &mut Draft, attachments: &[franko_mime::Attachment]) -> Vec<DraftFile> {
+    let Some(mut doc) = d.rich.take() else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    let mut taken: Vec<(String, i64)> = Vec::new();
+    franko_mime::rich::adopt_original_images(&mut doc, &mut |cid| {
+        if let Some((_, id)) = taken.iter().find(|(c, _)| c == cid) {
+            return Some(*id);
+        }
+        let a = attachments
+            .iter()
+            .find(|a| a.content_id.as_deref().map(|c| c.trim_matches(['<', '>'])) == Some(cid))?;
+        let name = if a.name.trim().is_empty() {
+            tr("Bild").to_owned()
+        } else {
+            a.name.clone()
+        };
+        let id = d.add_file(name.clone(), a.mime.clone(), a.data.len() as u64, true);
+        files.push(DraftFile {
+            file: id,
+            name,
+            mime: a.mime.clone(),
+            data: a.data.clone(),
+        });
+        taken.push((cid.to_owned(), id));
+        Some(id)
+    });
+    d.rich = Some(doc);
+    files
+}
+
+/// Bringt `text` auf den Stand von `rich` (vor dem Sichern und Senden).
+pub fn sync_text(d: &mut Draft) {
+    if d.mode == EditorMode::Formatted
+        && let Some(doc) = &d.rich
+    {
+        d.text = doc.to_plain();
+    }
+}
+
+/// Rollen, die ein Block im formatierten Text hat (für Tests und Prüfungen).
+pub fn roles(doc: &Document) -> Vec<Role> {
+    doc.blocks.iter().map(|b| b.role).collect()
 }
 
 fn chip_of(m: &Mailbox) -> Option<String> {
@@ -630,6 +879,8 @@ pub fn start(s: &Start<'_>, id: String) -> Draft {
         s.identity.editor,
     );
     let p = s.parent;
+    let formatted = s.identity.editor == EditorMode::Formatted;
+    let own = || Block::paragraph("");
     match s.kind {
         Kind::Reply | Kind::ReplyAll => {
             let (to, cc) = mime::reply_recipients(p, s.own, s.kind == Kind::ReplyAll);
@@ -646,6 +897,17 @@ pub fn start(s: &Start<'_>, id: String) -> Draft {
             } else {
                 format!("\n\n{quoted}")
             };
+            if formatted {
+                let mut quote = vec![Block::paragraph(&quote_header(p, s.tz)).cited()];
+                quote.extend(cited_body(p, true));
+                let blocks = if s.identity.reply_below {
+                    quote.push(own());
+                    quote
+                } else {
+                    [own(), own()].into_iter().chain(quote).collect()
+                };
+                d.rich = Some(Document::new(blocks));
+            }
             d.origin = s.origin.clone().map(|o| Origin {
                 flag: "\\Answered".to_owned(),
                 ..o
@@ -656,6 +918,14 @@ pub fn start(s: &Start<'_>, id: String) -> Draft {
             if s.kind == Kind::Forward {
                 d.text = format!("\n\n{}", forward_block(p, s.tz));
             }
+            if formatted {
+                let mut blocks = vec![own()];
+                if s.kind == Kind::Forward {
+                    blocks.push(own());
+                    blocks.extend(forward_blocks(p, s.tz));
+                }
+                d.rich = Some(Document::new(blocks));
+            }
             d.origin = s.origin.clone().map(|o| Origin {
                 flag: "$Forwarded".to_owned(),
                 ..o
@@ -665,14 +935,16 @@ pub fn start(s: &Start<'_>, id: String) -> Draft {
     d
 }
 
-/// Entwurf aus einer Mail der Rolle Entwürfe (wieder öffnen). Bcc steht dort in den Kopfzeilen.
+/// Entwurf aus einer Mail der Rolle Entwürfe (wieder öffnen), mit seinen Dateien. Bcc steht
+/// dort in den Kopfzeilen. Eigene HTML-Entwürfe (ab M16) kommen verlustfrei zurück, solche aus
+/// 0.9 aus ihrem Markdown.
 pub fn reopen(
     mail: &ParsedMail,
     account: AccountId,
     identity: usize,
     folder: String,
     id: String,
-) -> Draft {
+) -> (Draft, Vec<DraftFile>) {
     let mut d = Draft::new(id, Some(account.clone()), identity, EditorMode::Plain);
     d.recipients[0] = mail.to.iter().filter_map(chip_of).collect();
     d.recipients[1] = mail.cc.iter().filter_map(chip_of).collect();
@@ -684,11 +956,45 @@ pub fn reopen(
         .collect();
     d.show_cc = !d.recipients[1].is_empty() || !d.recipients[2].is_empty();
     d.subject = mail.subject.clone().unwrap_or_default();
-    // Formatierte Entwürfe tragen den Markdown-Text als Textteil.
-    if mail.html.is_some() {
-        d.mode = EditorMode::Formatted;
-    }
     d.text = mime::plain_lines(&mail.text).trim_end().to_owned();
+    let mut files = Vec::new();
+    if let Some(html) = &mail.html {
+        d.mode = EditorMode::Formatted;
+        let doc = if franko_mime::rich::is_own_html(html) {
+            franko_mime::rich::from_html(html, &mut |src| {
+                let cid = src.strip_prefix("cid:")?.trim_matches(['<', '>']);
+                let a = mail.attachments.iter().find(|a| {
+                    a.content_id.as_deref().map(|c| c.trim_matches(['<', '>'])) == Some(cid)
+                })?;
+                let (_, natural) = franko_mime::pictures::probe(&a.data)?;
+                let file = d.add_file(a.name.clone(), a.mime.clone(), a.data.len() as u64, true);
+                files.push(DraftFile {
+                    file,
+                    name: a.name.clone(),
+                    mime: a.mime.clone(),
+                    data: a.data.clone(),
+                });
+                Some(franko_mime::rich::ImageRef {
+                    image: file,
+                    natural,
+                })
+            })
+        } else {
+            // 0.9: Der Textteil ist das Markdown.
+            franko_mime::rich::from_markdown(&d.text)
+        };
+        d.rich = Some(doc);
+        files.extend(adopt_images(&mut d, &mail.attachments));
+    }
+    for a in mail.attachments.iter().filter(|a| !a.inline) {
+        let file = d.add_file(a.name.clone(), a.mime.clone(), a.data.len() as u64, false);
+        files.push(DraftFile {
+            file,
+            name: a.name.clone(),
+            mime: a.mime.clone(),
+            data: a.data.clone(),
+        });
+    }
     d.in_reply_to = mail.in_reply_to.first().cloned();
     d.references = mail.references.clone();
     d.server = mail.message_id.clone().map(|message_id| ServerCopy {
@@ -696,50 +1002,24 @@ pub fn reopen(
         folder,
         message_id,
     });
-    d
+    (d, files)
 }
 
 // ------------------------------------------------------------------------------------------------
-// Formatieren (Markdown)
+// Formatleiste (M16)
 
-/// Formatierung über die Leiste oder per Kürzel.
+/// Knopf der Formatleiste bzw. Kürzel im Modus *Formatiert*.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Bold,
     Italic,
+    Underline,
     Link,
+    Heading,
     Bullets,
     Numbers,
     Quote,
-}
-
-/// Text, der die Auswahl ersetzt, und wie viele Zeichen der Cursor danach nach links rückt.
-pub fn apply(format: Format, selection: Option<&str>) -> (String, usize) {
-    let sel = selection.filter(|s| !s.is_empty());
-    match (format, sel) {
-        (Format::Bold, Some(s)) => (format!("**{s}**"), 0),
-        (Format::Bold, None) => ("****".to_owned(), 2),
-        (Format::Italic, Some(s)) => (format!("*{s}*"), 0),
-        (Format::Italic, None) => ("**".to_owned(), 1),
-        (Format::Link, Some(s)) if s.starts_with("http://") || s.starts_with("https://") => {
-            (format!("[]({s})"), s.chars().count() + 3)
-        }
-        (Format::Link, Some(s)) => (format!("[{s}](https://)"), 1),
-        (Format::Link, None) => ("[](https://)".to_owned(), 11),
-        (Format::Bullets | Format::Numbers | Format::Quote, s) => {
-            let lines: Vec<&str> = s.unwrap_or("").split('\n').collect();
-            let out: Vec<String> = lines
-                .iter()
-                .enumerate()
-                .map(|(i, l)| match format {
-                    Format::Bullets => format!("- {l}"),
-                    Format::Numbers => format!("{}. {l}", i + 1),
-                    _ => format!("> {l}"),
-                })
-                .collect();
-            (out.join("\n"), 0)
-        }
-    }
+    Image,
 }
 
 #[cfg(test)]

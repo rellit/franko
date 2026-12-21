@@ -74,11 +74,13 @@ pub enum Icon {
     ShieldX,
     LockOpen,
     Key,
+    Image,
+    Link,
 }
 
 impl Icon {
     /// Alle Icons, z. B. für Tests und die spätere Icon-Auswahl der Verschiebe-Knöpfe.
-    pub const ALL: [Icon; 65] = [
+    pub const ALL: [Icon; 67] = [
         Icon::Archive,
         Icon::ArrowUpDown,
         Icon::Check,
@@ -144,6 +146,8 @@ impl Icon {
         Icon::ShieldX,
         Icon::LockOpen,
         Icon::Key,
+        Icon::Image,
+        Icon::Link,
     ];
 
     /// SVG-Quelltext.
@@ -214,6 +218,8 @@ impl Icon {
             Icon::ShieldX => include_bytes!("../assets/icons/shield-x.svg"),
             Icon::LockOpen => include_bytes!("../assets/icons/lock-open.svg"),
             Icon::Key => include_bytes!("../assets/icons/key.svg"),
+            Icon::Image => include_bytes!("../assets/icons/image.svg"),
+            Icon::Link => include_bytes!("../assets/icons/link.svg"),
         }
     }
 
@@ -286,6 +292,8 @@ impl Icon {
             Icon::ShieldX => "shield-x",
             Icon::LockOpen => "lock-open",
             Icon::Key => "key",
+            Icon::Image => "image",
+            Icon::Link => "link",
         }
     }
 

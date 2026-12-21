@@ -205,10 +205,11 @@ fn new_mail(h: &mut Harness, to: &str, subject: &str, text: &str) -> window::Id 
         ComposeMsg::Input(Field::To, format!("{to},")),
     ));
     h.send(Message::Compose(w, ComposeMsg::Subject(subject.into())));
+    // Modus Formatiert (Vorgabe): getippt im WYSIWYG-Editor.
     h.send(Message::Compose(
         w,
-        ComposeMsg::Edit(iced::widget::text_editor::Action::Edit(
-            iced::widget::text_editor::Edit::Paste(Arc::new(text.to_owned())),
+        ComposeMsg::Rich(franko_app::app::compose_rich::RichMsg::Edit(
+            franko_app::ui::rich_editor::Action::Type(text.to_owned()),
         )),
     ));
     w

@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use franko_core::i18n::{tr, trf};
 use lettre::message::header::{ContentDisposition, ContentTransferEncoding, ContentType};
-use lettre::message::{Body, Mailbox as LMailbox, Message, MultiPart, SinglePart};
+use lettre::message::{Attachment, Body, Mailbox as LMailbox, Message, MultiPart, SinglePart};
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
 
 use crate::header::{Mailbox, base_subject, fold};
@@ -22,6 +22,19 @@ pub enum BodyKind {
     /// Markdown: `multipart/alternative` aus Text (der Markdown-Quelltext) und HTML.
     #[default]
     Markdown,
+    /// Formatiert (M16): `multipart/alternative` aus Text und [`Outgoing::html`]; mit Bildern
+    /// steht das HTML mit ihnen in `multipart/related`.
+    Html,
+}
+
+/// Ein eingebettetes Bild (`Content-ID`, auf die das HTML mit `cid:` verweist).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Related {
+    /// Ohne spitze Klammern.
+    pub content_id: String,
+    pub name: String,
+    pub mime: String,
+    pub data: Vec<u8>,
 }
 
 /// Ein Anhang einer ausgehenden Mail.
@@ -44,6 +57,10 @@ pub struct Outgoing {
     pub subject: String,
     pub text: String,
     pub kind: BodyKind,
+    /// HTML-Teil bei [`BodyKind::Html`].
+    pub html: String,
+    /// Eingebettete Bilder bei [`BodyKind::Html`].
+    pub related: Vec<Related>,
     pub attachments: Vec<OutAttachment>,
     /// Mit spitzen Klammern, siehe [`message_id`].
     pub message_id: String,
@@ -73,6 +90,8 @@ pub enum ComposeError {
     NoRecipient,
     #[error("{}", trf("Die Mail ließ sich nicht bauen: {error}", &[("error", .0)]))]
     Build(String),
+    #[error("{}", trf("Ein Bild ließ sich nicht einbetten: {error}", &[("error", .0)]))]
+    Image(String),
 }
 
 /// Umschlag für SMTP: Absender und alle Empfänger (An, Cc, Bcc), ohne Doppelte.
@@ -153,6 +172,24 @@ pub fn build(mail: &Outgoing, purpose: Purpose) -> Result<Vec<u8>, ComposeError>
                 .singlepart(text)
                 .singlepart(SinglePart::html(markdown_html(&mail.text))),
         ),
+        BodyKind::Html => {
+            let html = SinglePart::html(mail.html.clone());
+            let alternative = MultiPart::alternative().singlepart(text);
+            if mail.related.is_empty() {
+                Content::Multi(alternative.singlepart(html))
+            } else {
+                let mut related = MultiPart::related().singlepart(html);
+                for r in &mail.related {
+                    let ct = ContentType::parse(&r.mime)
+                        .map_err(|e| ComposeError::Build(e.to_string()))?;
+                    related = related.singlepart(
+                        Attachment::new_inline_with_name(r.content_id.clone(), r.name.clone())
+                            .body(r.data.clone(), ct),
+                    );
+                }
+                Content::Multi(alternative.multipart(related))
+            }
+        }
     };
     let message = if mail.attachments.is_empty() {
         match content {
@@ -250,6 +287,95 @@ pub fn message_id(from: &str, unique: &str) -> String {
         .filter(|d| !d.is_empty())
         .unwrap_or("franko.invalid");
     format!("<{unique}@{domain}>")
+}
+
+// ------------------------------------------------------------------------------------------------
+// Formatiert (M16)
+
+/// Teile einer formatierten Mail.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RichBody {
+    /// Textfassung (Links als „Text <Adresse>“).
+    pub text: String,
+    pub html: String,
+    pub related: Vec<Related>,
+}
+
+/// Text, HTML und eingebettete Bilder aus einem formatierten Text. `image` liefert die Daten
+/// einer Bilddatei des Entwurfs; Bilder werden verkleinert, gedreht und ohne Metadaten
+/// eingebettet ([`crate::pictures::prepare`]). Fehlende Bilder fallen weg.
+pub fn rich_body(
+    doc: &franko_core::richtext::Document,
+    image: &dyn Fn(i64) -> Option<Vec<u8>>,
+    unique: &str,
+) -> Result<RichBody, ComposeError> {
+    use franko_core::richtext::Content as Block;
+    // Breiteste Verwendung je Bild (ein Bild kann mehrfach im Text stehen).
+    let mut widths: Vec<(i64, u32)> = Vec::new();
+    for b in &doc.blocks {
+        if let Block::Image { image, width, .. } = &b.content {
+            match widths.iter_mut().find(|(i, _)| i == image) {
+                Some((_, w)) => *w = (*w).max(*width),
+                None => widths.push((*image, *width)),
+            }
+        }
+    }
+    let mut related = Vec::new();
+    for (id, width) in widths {
+        let Some(data) = image(id) else {
+            continue;
+        };
+        let p = crate::pictures::prepare(&data, width).map_err(ComposeError::Image)?;
+        let ext = if p.mime == "image/png" {
+            "png"
+        } else if p.mime == "image/gif" {
+            "gif"
+        } else {
+            "jpg"
+        };
+        related.push((
+            id,
+            Related {
+                content_id: format!("{id}.{unique}@franko"),
+                name: format!("{}-{id}.{ext}", tr("Bild")),
+                mime: p.mime,
+                data: p.data,
+            },
+        ));
+    }
+    let cid = |i: i64| {
+        related
+            .iter()
+            .find(|(id, _)| *id == i)
+            .map(|(_, r)| r.content_id.clone())
+    };
+    let mut html = crate::rich::to_html(doc, &cid);
+    let mut related: Vec<Related> = related.into_iter().map(|(_, r)| r).collect();
+    // Bilder der Originale (Antwort auf HTML-Mails) gehen unverändert mit.
+    for id in crate::rich::original_images(doc) {
+        let Some(data) = image(id) else {
+            continue;
+        };
+        let mime = crate::pictures::probe(&data)
+            .map(|(m, _)| m)
+            .unwrap_or_else(|| "application/octet-stream".to_owned());
+        let content_id = format!("o{id}.{unique}@franko");
+        html = html.replace(
+            &format!("\"cid:{}{id}\"", crate::rich::ORIGINAL_IMAGE),
+            &format!("\"cid:{content_id}\""),
+        );
+        related.push(Related {
+            content_id,
+            name: format!("{}-o{id}", tr("Bild")),
+            mime,
+            data,
+        });
+    }
+    Ok(RichBody {
+        text: doc.to_text(),
+        html,
+        related,
+    })
 }
 
 // ------------------------------------------------------------------------------------------------

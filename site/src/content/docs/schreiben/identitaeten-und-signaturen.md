@@ -29,7 +29,9 @@ Viele Server lassen nur Absenderadressen zu, die zu deinem Konto gehören. Träg
 
 ## Signaturen
 
-Signaturen pflegst du zentral unter **Einstellungen → Signaturen** als Liste mit Namen, etwa „Firma lang“, „Firma kurz“, „Privat“. Jede Signatur kann **Nur Text** oder **Formatiert** sein; der Editor ist derselbe wie beim Schreiben.
+Signaturen pflegst du zentral unter **Einstellungen → Signaturen** als Liste mit Namen, etwa „Firma lang“, „Firma kurz“, „Privat“. Jede Signatur kann **Nur Text** oder **Formatiert** sein.
+
+Eine **formatierte** Signatur bearbeitest du im selben Editor wie eine Mail: mit fett, kursiv, unterstrichen, Links und Bildern, etwa einem Firmenlogo. Über der Signatur steht dafür eine kleine Formatleiste mit **Bild einfügen**; die Größe eines Bilds stellst du wie in der Mail am Griff oder mit **Klein**, **Mittel**, **Groß** und **Original** ein. Bilder aus der Zwischenablage gehen auch. Franko legt die Bilder im Ordner `signatures` neben der Einstellungsdatei ab.
 
 ![Einstellungsseite Signaturen mit geöffneter Signatur „Privat“ und der Trennzeile](../../../assets/screens/franko-signaturen-hell.png)
 
@@ -37,8 +39,10 @@ In den Identitäten legst du fest, welche Signatur bei neuen Mails und welche be
 
 Im Verfassen-Fenster kannst du die Signatur jederzeit über die Auswahl unten wechseln. Wechselst du die Absender-Identität, tauscht Franko die Signatur automatisch mit aus – es sei denn, du hast sie von Hand geändert oder unten von Hand eine andere gewählt. Bei Antworten steht die Signatur über dem Zitat, wenn du über dem Zitat antwortest, sonst unter dem Zitat.
 
+In Mails im Modus **Formatiert** erscheint die Signatur mit Formatierung und Bildern; die Bilder gehen eingebettet mit, nicht als Anhang. In Mails im Modus **Nur Text** steht ihre Textfassung – ohne Bilder.
+
 **Trennzeile:** Auf Wunsch stellt Franko die übliche Trennzeile `-- ` vor die Signatur. Viele Mailprogramme erkennen daran die Signatur und blenden sie beim Antworten aus. Einstellbar unter **Einstellungen → Signaturen**.
 
 :::note
-Bilder in Signaturen (z. B. ein Logo) sind für eine spätere Version geplant.
+Wechselst du eine formatierte Signatur auf **Nur Text**, bleibt nur ihr Text; Formatierung und Bilder fallen weg.
 :::

@@ -1,0 +1,69 @@
+# WYSIWYG-Editor (M16, ADR 0021)
+
+# Mails bauen
+Ein Bild ließ sich nicht einbetten: {error}
+= An image could not be embedded: {error}
+
+Unbekanntes Bildformat
+= Unknown image format
+
+Bild
+= Image
+
+# Verfassen-Fenster: Formatleiste, Bilder, Links, Kontextmenü
+Wird als HTML mit Textfassung versendet
+= Sent as HTML with a plain text version
+
+Unterstrichen (Strg+U)
+= Underline (Ctrl+U)
+
+Überschrift
+= Heading
+
+Bild einfügen
+= Insert image
+
+Bilder
+= Images
+
+Bildgröße
+= Image size
+
+Klein
+= Small
+
+Mittel
+= Medium
+
+Groß
+= Large
+
+Original
+= Original
+
+Adresse, z. B. https://example.org
+= Address, e.g. https://example.org
+
+Link entfernen
+= Remove link
+
+Link bearbeiten …
+= Edit link …
+
+Link einfügen …
+= Insert link …
+
+Ausschneiden
+= Cut
+
+Kopieren
+= Copy
+
+Einfügen
+= Paste
+
+Bild nicht eingefügt: {error}
+= Image not inserted: {error}
+
+{name} ist kein Bild, das Franko einbetten kann
+= {name} is not an image Franko can embed
