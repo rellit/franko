@@ -49,6 +49,6 @@ sidebar:
 
 **TLS** – Encryption of the connection between Franko and the mail server.
 
-**Unified inbox** – The inbox of all your accounts in a single list (with two or more accounts; can be switched off).
+**Unified inbox** – The inbox of all your accounts in a single list (with two or more accounts; can be switched off under **General** and chosen per account).
 
 **WKD (Web Key Directory)** – A directory at your mail provider from which the OpenPGP keys for addresses can be retrieved.

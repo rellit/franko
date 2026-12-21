@@ -15,7 +15,7 @@ sidebar:
 
 **Fingerabdruck** – Eine kurze, eindeutige Zeichenfolge, die ein Zertifikat oder einen Schlüssel identifiziert. Zum Vergleichen über einen zweiten Weg.
 
-**Gemeinsamer Posteingang** – Der Posteingang aller Konten in einer Liste (ab zwei Konten, abschaltbar).
+**Gemeinsamer Posteingang** – Der Posteingang aller Konten in einer Liste (ab zwei Konten; unter **Allgemein** abschaltbar, je Konto wählbar).
 
 **HTML-Mail** – Eine Mail mit Formatierung, ähnlich einer Webseite.
 

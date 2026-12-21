@@ -6,6 +6,15 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Kontoname nachträglich ändern: in **Einstellungen → Konto** mit dem Stift neben dem Namen (F6).
+- Je Konto wählbar, ob es unter **Gemeinsam** mitzählt: **Einstellungen → Sonderordner → Mails dieses Kontos auch unter „Gemeinsam“ zeigen** (F5).
+
+### Geändert
+
+- Die gemeinsame Ansicht steht jetzt unter **Einstellungen → Allgemein**: ein Schalter für **Gemeinsam** und darunter die Ordner, die dort erscheinen; bisher lag die Auswahl versteckt bei den Sonderordnern jedes Kontos (F5).
+
 ### In Arbeit
 
 - **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.

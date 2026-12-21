@@ -60,9 +60,11 @@ Dafür muss dein Server Sonderordner nachträglich festlegen können (die Erweit
 
 ## Der gemeinsame Posteingang
 
-Sobald du zwei oder mehr Konten hast, steht ganz oben im Ordnerbaum **Gemeinsam** mit dem **Posteingang** aller Konten. Mit nur einem Konto fehlt der Abschnitt; Franko startet dann im Posteingang des Kontos. Jede Zeile trägt links den Farbstreifen ihres Kontos. Aktionen wirken immer im richtigen Konto: Ein Klick auf **Spam** verschiebt jede Mail in den Spam-Ordner **ihres eigenen** Kontos.
+Sobald zwei oder mehr Konten dazugehören, steht ganz oben im Ordnerbaum **Gemeinsam** mit dem **Posteingang** dieser Konten. Mit nur einem Konto fehlt der Abschnitt; Franko startet dann im Posteingang des Kontos. Jede Zeile trägt links den Farbstreifen ihres Kontos. Aktionen wirken immer im richtigen Konto: Ein Klick auf **Spam** verschiebt jede Mail in den Spam-Ordner **ihres eigenen** Kontos.
 
-Welche Ordner unter **Gemeinsam** erscheinen, wählst du auf der Seite **Sonderordner** (bei einem beliebigen Konto) im Abschnitt **Gemeinsame Ansicht**. Anfangs sind es **Posteingang**, **Gesendet** und **Entwürfe**. Auch den gemeinsamen Posteingang kannst du dort abschalten; Franko zeigt dann beim Start den Posteingang deines ersten Kontos. Wählst du gar nichts, verschwindet der Abschnitt **Gemeinsam**. Eine gemeinsame Rolle zeigt alle Ordner dieser Rolle aus allen Konten zusammen, nach Datum sortiert.
+Ob es **Gemeinsam** gibt und welche Ordner dort erscheinen, legst du in den **Einstellungen** auf der Seite **Allgemein** im Abschnitt **Gemeinsame Ansicht** fest. **Konten oben unter „Gemeinsam“ zusammenfassen** schaltet den Abschnitt ein und aus, darunter hakst du die Ordner an. Anfangs sind es **Posteingang**, **Gesendet** und **Entwürfe**. Schaltest du die Ansicht aus, verschwindet **Gemeinsam**; deine Auswahl der Ordner bleibt für später erhalten. Ist kein Ordner angehakt, fehlt der Abschnitt ebenso. Ohne gemeinsamen Posteingang startet Franko im Posteingang deines ersten Kontos. Eine gemeinsame Rolle zeigt alle Ordner dieser Rolle aus den beteiligten Konten zusammen, nach Datum sortiert.
+
+Welche Konten dazugehören, entscheidest du je Konto auf seiner Seite **Sonderordner** mit **Mails dieses Kontos auch unter „Gemeinsam“ zeigen** (anfangs an). Ein Konto, das nicht dazugehört, bleibt mit allen Ordnern im Ordnerbaum, nur unter **Gemeinsam** fehlen seine Mails. Daneben führt **Ordner unter Allgemein wählen** zur Seite **Allgemein**. Ist die gemeinsame Ansicht ausgeschaltet, ist der Haken gesperrt, und dort steht „Die gemeinsame Ansicht ist ausgeschaltet.“ mit dem Link **Unter Allgemein einschalten**.
 
 ## Ordner verwalten
 

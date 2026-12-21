@@ -11,7 +11,8 @@ You open **Settings** with **Ctrl+,** (macOS: **Cmd+,**). Changes take effect im
 
 Page **General**:
 
-- **Minimize to the notification area on close** – Franko keeps running, notifies you of new mail and shows the number of unread messages in the unified Inbox on its icon. Clicking the icon brings the window back; the icon's menu has **Open Franko** and **Quit**. If your system has no notification area (some Linux desktops), a note says so below the setting, and closing quits Franko as usual.
+- **Unified view:** **Combine accounts under “Unified” at the top** (on) and, below it, the folders that appear there: **Inbox**, **Drafts**, **Sent**, **Archive**, **Spam**, **Trash** (Inbox, Sent and Drafts at first). When turned off, the choice is kept but locked. **Unified** appears with two or more accounts; whether an account takes part is set in its special folders. See [The unified inbox](../../ordnen/sonderordner/#the-unified-inbox).
+- **Minimize to the notification area on close** – Franko keeps running, notifies you of new mail and shows the number of unread messages in the inboxes of all accounts on its icon. Clicking the icon brings the window back; the icon's menu has **Open Franko** and **Quit**. If your system has no notification area (some Linux desktops), a note says so below the setting, and closing quits Franko as usual.
 - **Check for updates** (section **UPDATES**) – at startup, Franko asks GitHub for the latest version. If a newer one has been released, the right end of the status bar shows "Franko … is available"; clicking it opens the release page in your browser, the ✕ hides the notice. Franko does not download or install anything by itself.
 
 ## Appearance
@@ -40,7 +41,7 @@ See [Contacts](../../schreiben/kontakte/).
 
 Page **Accounts**, for each account:
 
-- **Display name** and **Account color**.
+- **Name** and **Account color**. You change the name with the pencil next to it: **Enter** or ✓ applies it, **Esc** or ✕ discards it. An empty name can't be applied.
 - **SERVERS:** IMAP and SMTP with address, port and sign-in method. **Change servers …** opens the wizard with encryption, username, sign-in, client certificate, OAuth2 and trusted certificates; use **Test connection** to check the details. See [Setting up an account](../../erste-schritte/konto-einrichten/#changing-servers) and [Sign-in and certificates](../../sicherheit/anmeldung-und-zertifikate/).
 - **Identities**: see [Identities and signatures](../../schreiben/identitaeten-und-signaturen/).
 - **Synchronization**:
@@ -54,7 +55,7 @@ Page **Accounts**, for each account:
 
 ## Special folders
 
-Page **Special folders**, for each account under **ACCOUNTS**: assigning folders to roles, default destinations, showing assigned folders in the tree, also marking default destinations on the server (off); plus the roles of the unified view (for all accounts). See [Special folders](../../ordnen/sonderordner/).
+Page **Special folders**, for each account under **ACCOUNTS**: assigning folders to roles, default destinations, showing assigned folders in the tree, also marking default destinations on the server (off); plus **Also show this account's mail under “Unified”** (on). Which folders appear under **Unified** applies to all accounts and is set under **General**. See [Special folders](../../ordnen/sonderordner/).
 
 ## Action bar
 
