@@ -16,6 +16,12 @@ const W: f32 = 640.0;
 const H: f32 = 480.0;
 const PAD: f32 = 16.0;
 const SIZE: f32 = 15.0;
+/// Wortweise springen und löschen: Strg, unter macOS Wahltaste (wie `Modifiers::jump`).
+const JUMP: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers::ALT
+} else {
+    Modifiers::CTRL
+};
 
 fn colors() -> Colors {
     Colors {
@@ -111,8 +117,9 @@ impl App {
         self.key(Key::Named(n), modifiers)
     }
 
+    /// Kürzel mit Strg, unter macOS mit Befehlstaste.
     fn ctrl(&mut self, c: &str) -> Vec<Action> {
-        self.key(Key::Character(c.into()), Modifiers::CTRL)
+        self.key(Key::Character(c.into()), Modifiers::COMMAND)
     }
 
     fn state(&self) -> State {
@@ -255,9 +262,9 @@ fn arrows_follow_soft_breaks_and_cross_blocks() {
     assert_eq!(app.editor.head(), Pos::new(1, 0));
 
     // Strg+Pfeil springt wortweise.
-    app.ctrl_named(Named::ArrowRight);
+    app.named(Named::ArrowRight, JUMP);
     assert_eq!(app.editor.head(), Pos::new(1, 5));
-    app.ctrl_named(Named::ArrowLeft);
+    app.named(Named::ArrowLeft, JUMP);
     assert_eq!(app.editor.head(), Pos::new(1, 0));
 }
 
@@ -391,7 +398,7 @@ fn typing_enter_and_backspace_go_to_the_model() {
         "Schnellformat"
     );
     assert_eq!(app.text(1), "Liste");
-    app.named(Named::Backspace, Modifiers::CTRL);
+    app.named(Named::Backspace, JUMP);
     assert_eq!(app.text(1), "");
     // Tab rückt in Listen ein – nur mit einem Listenpunkt davor; hier bleibt es bei Ebene 0.
     let actions = app.named(Named::Tab, Modifiers::empty());
@@ -403,7 +410,7 @@ fn typing_enter_and_backspace_go_to_the_model() {
     assert_ne!(app.editor.doc(), &before);
     app.key(
         Key::Character("z".into()),
-        Modifiers::CTRL | Modifiers::SHIFT,
+        Modifiers::COMMAND | Modifiers::SHIFT,
     );
     assert_eq!(app.editor.doc(), &before);
 }
@@ -444,7 +451,10 @@ fn shortcuts_for_the_app_are_reported() {
     assert_eq!(app.ctrl("c"), vec![Action::Copy]);
     assert_eq!(app.ctrl("x"), vec![Action::Cut]);
     assert_eq!(app.ctrl("v"), vec![Action::Paste]);
-    assert_eq!(app.named(Named::Enter, Modifiers::CTRL), vec![Action::Send]);
+    assert_eq!(
+        app.named(Named::Enter, Modifiers::COMMAND),
+        vec![Action::Send]
+    );
     assert_eq!(app.text(0), "Hallo", "nichts davon ändert den Text");
 
     // Rechtsklick meldet Position und Punkt.
@@ -600,7 +610,7 @@ fn misspelled_words_are_found_by_the_spell_scanner() {
 
 impl App {
     fn ctrl_named(&mut self, n: Named) -> Vec<Action> {
-        self.named(n, Modifiers::CTRL)
+        self.named(n, Modifiers::COMMAND)
     }
 }
 

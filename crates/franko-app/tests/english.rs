@@ -129,6 +129,11 @@ fn german_looking(texts: &[String]) -> Vec<String> {
     texts
         .iter()
         .filter(|t| {
+            // Die Sprachcodes der installierten Wörterbücher sind Daten des Systems; unter macOS
+            // stehen dort Dutzende, darunter „fr“ wie die Abkürzung für Freitag.
+            let t = t
+                .split_once("Dictionaries: ")
+                .map_or(t.as_str(), |(head, _)| head);
             t.chars().any(|c| "äöüÄÖÜß".contains(c))
                 || t.split(|c: char| !c.is_alphanumeric())
                     .any(|w| GERMAN.contains(&w.to_lowercase().as_str()))
