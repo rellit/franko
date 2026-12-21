@@ -1,6 +1,6 @@
 # 0021 – WYSIWYG-Editor zum Verfassen
 
-- **Status:** vorgeschlagen (Richtung entschieden: Tim, 17.12.2026, Backlog F4 – „echtes WYSIWYG, auf jeden Fall vor V1“; Umsetzung und Umfangsfragen unten zur Bestätigung)
+- **Status:** angenommen (Richtung: Tim, 17.12.2026, Backlog F4 – „echtes WYSIWYG, auf jeden Fall vor V1“; Umsetzung und Umfang: Tim, 21.12.2026 – „Vorschläge passen“)
 - **Datum:** 2026-12-21
 - **Meilenstein:** M16
 
@@ -54,7 +54,7 @@ Stolperstein: Iced zeichnet je Ebene erst Flächen, dann Bilder, dann Text. Was 
 | E: Web-Engine | WYSIWYG wie im Browser | Widerspricht „kein JavaScript“; Blitz kann nicht bearbeiten | – |
 | F: Beitrag zu Iced (Rich-Text-Editor upstream) | Richtige Lösung für alle | Zeitplan nicht in unserer Hand | MIT |
 
-## Entscheidung (Vorschlag)
+## Entscheidung
 
 **Option A:** Franko bekommt einen eigenen Rich-Text-Editor. Das Dokumentmodell mit Operationen und Rückgängig
 liegt ohne I/O in `franko-core` (`richtext`), Ein- und Ausgabe (HTML, Text, Markdown-Entwürfe) in `franko-mime`,
@@ -62,7 +62,7 @@ das Widget in `franko-app`. Was das Widget von Iced-Interna braucht (`Paragraph:
 in einem Modul, damit ein Iced-Upgrade eine Stelle trifft. Ein Upstream-Beitrag (F) bleibt möglich, wenn das
 Widget stabil ist.
 
-### Umfang – Vorschläge, die Tim bestätigt oder ändert
+### Umfang (von Tim bestätigt)
 
 1. **Formatierung:** fett, kursiv, unterstrichen, durchgestrichen, Link, Überschrift (eine Ebene), Aufzählung,
    Nummerierung (je eine Ebene, Einrücken mit Tab als zweite Ebene), Zitat, Bild. **Nicht** in V1: Schriftart,

@@ -4,7 +4,7 @@
 
 **Voraussetzungen:** M10, M11, ADR 0021 (angenommen) · **Konzept:** Verfassen („Editor, zwei Modi“), Risiken · **Backlog:** F4
 
-> Die Punkte unter „Umfang“ folgen den Vorschlägen aus ADR 0021. Was Tim dort ändert, wird hier nachgezogen, bevor die Umsetzung beginnt.
+> Der Umfang folgt ADR 0021; Tim hat die Vorschläge am 21.12.2026 bestätigt.
 
 ## Umfang
 
@@ -46,5 +46,4 @@ Unit (Modell, Ein-/Ausgabe, Bilder verkleinern), Headless-UI mit `iced_test` (wi
 
 ## Offene Punkte
 
-- Umfangsfragen aus ADR 0021 (Formatierung, Antworten auf HTML-Mails, `arboard`, Signaturbilder) – Antwort von Tim steht aus.
 - Screenreader: Iced 0.14 hat keine Anbindung (gilt für die ganze App).

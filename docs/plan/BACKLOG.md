@@ -17,7 +17,7 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B10 umgesetzt 
 | F2 | Wunsch | Hilfe, Tastenkürzel und „Über Franko“ aus dem „…“-Menü nehmen | erledigt (0.9.2) |
 | F3 | Wunsch | Version und Build im Reiter „Info“ von „Über Franko“ | erledigt (0.9.2) |
 | B6 | Bug | HTML-Mails gehen kaputt, wenn die Einstellungen darüber liegen | erledigt (0.9.2) |
-| F4 | Wunsch | Echtes WYSIWYG-Schreiben mit Bildern und Bildgröße, vor 1.0 | Spike grün, ADR 0021 vorgeschlagen, M16 angelegt – Umfangsfragen bei Tim |
+| F4 | Wunsch | Echtes WYSIWYG-Schreiben mit Bildern und Bildgröße, vor 1.0 | ADR 0021 angenommen, M16 in Arbeit |
 | B7 | Bug | HTML-Mails verlieren Inhalt: Blitz verwirft Tabellenzellen mit `display:block` (37 % der Mails bei 480 px, 16 % bei 800 px) | eingetragen |
 | B8 | Bug | Zielordner beim Verschieben per Drag & Drop hat keinen sichtbaren Akzentrahmen (B1 wird vom Hover übermalt); Ordnerzeilen laufen unter der Bildlaufleiste durch | erledigt |
 | B9 | Bug | Mail-Fenster ohne eigene Verschiebe-Knöpfe („Sonderaktionsleiste“), Alt+1…9 wirkungslos | erledigt |
@@ -148,7 +148,7 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B10 umgesetzt 
 - **Offen für die ADR:** Umfang der Formatierung (Schriftgröße, Farben, Tabellen?), Umgang mit fremdem HTML beim Antworten, Barrierefreiheit (Iced hat kaum Screenreader-Anbindung), Grenze für Bildgröße pro Mail.
 - [x] **Spike** `spikes/wysiwyg` (21.12.2026): eigenes Widget auf Iced-`Paragraph`/cosmic-text, 13 Prüfungen grün (Darstellung inkl. Wellenlinie, Klick, Tastatur über Umbrüche und Blöcke, Listen, Auswahl über Blöcke, IME-Ereignisse, Bild mit Ziehgriff, Rückgängig, Kopieren, 2000 Absätze: 0,5 ms je Tastendruck). Ergebnis und bewertete Optionen (parley, cosmic-text-Editor, vorhandene Crates) in **ADR 0021**.
 - [x] **ADR 0021** (vorgeschlagen) und **Meilenstein M16** (`docs/plan/meilensteine/M16-wysiwyg-editor.md`), Roadmap, Konzept, README und Startseite der Hilfe nachgezogen.
-- [ ] **Tim:** Umfangsvorschläge in ADR 0021 bestätigen oder ändern – vor allem Formatierung ohne Schriftgröße/Farben/Tabellen, Antworten auf HTML-Mails mit dem Original als unveränderbarem Zitat, neue Abhängigkeit `arboard` für HTML/Bilder in der Zwischenablage, Signaturen mit Bild. Danach ADR auf „angenommen“ und M16 beginnen.
+- [x] **Tim:** „Vorschläge passen“ (21.12.2026) – Umfangsvorschläge in ADR 0021 bestätigen oder ändern – vor allem Formatierung ohne Schriftgröße/Farben/Tabellen, Antworten auf HTML-Mails mit dem Original als unveränderbarem Zitat, neue Abhängigkeit `arboard` für HTML/Bilder in der Zwischenablage, Signaturen mit Bild. Danach ADR auf „angenommen“ und M16 beginnen.
 
 ## B7 – HTML-Mails verlieren Inhalt (Tabellenzellen mit `display:block`)
 
