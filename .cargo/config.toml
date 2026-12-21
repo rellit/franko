@@ -1,2 +1,9 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# Windows: die C-Laufzeit (VCRUNTIME140.dll) statisch einbinden. Sonst startet franko.exe nur,
+# wenn das „Visual C++ Redistributable“ installiert ist, und das fehlt auf frischen Systemen.
+# Der cc-Crate übersetzt C-Code (SQLite, ring) dann ebenfalls mit /MT. packaging/windows/package.sh
+# prüft die Importe des Release-Builds (ADR 0019).
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
