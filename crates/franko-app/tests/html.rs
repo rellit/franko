@@ -1,6 +1,6 @@
 //! M05 in der Oberfläche: HTML-Fassung, externe Inhalte nach der Bilder-Regel (gezählt am
 //! Test-HTTP-Server), Freigaben aus der Hinweisleiste, Spam, `cid:`-Bilder, Umschalter HTML/Text
-//! und Linkziel in der Statuszeile. Gegen den Mock-IMAP-Server.
+//! und Linkziel in der Statuszeile, Text markieren und kopieren (B11). Gegen den Mock-IMAP-Server.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -701,4 +701,238 @@ fn preview_heals_after_a_foreign_report() {
 
     show_main(&mut h, main);
     assert_eq!(preview_state(&h.app), before, "Breite und Bereich zurück");
+}
+
+/// Wie viele Bildpunkte einer Kachel die Markierungsfarbe von Blitz haben.
+fn highlighted(app: &Franko) -> usize {
+    let Some(iced::widget::image::Handle::Rgba { pixels, .. }) =
+        app.reader(Pane::Preview).and_then(|r| r.html.tiles.get(&0))
+    else {
+        return 0;
+    };
+    pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[0].abs_diff(180) < 6 && px[1].abs_diff(213) < 6 && px[2].abs_diff(255) < 6)
+        .count()
+}
+
+fn tiles_settled(app: &Franko) -> bool {
+    app.reader(Pane::Preview).is_some_and(|r| {
+        r.html.tiles.contains_key(&0)
+            && r.html.pending.is_empty()
+            && r.html.dirty.is_empty()
+            && !r.html.select_busy
+            && r.html.select_queue.is_empty()
+    })
+}
+
+fn pick(h: &mut Harness, pick: franko_app::ui::html_view::Pick) {
+    h.send(Message::Html(Pane::Preview, HtmlMsg::Pick(pick)));
+}
+
+/// B11: Text der HTML-Fassung markieren – Auswahl im Render-Thread, betroffene Kachel neu
+/// gezeichnet, Menü „Kopieren“ mit dem markierten Text, Aufheben.
+#[test]
+fn html_text_selection() {
+    use franko_app::ui::html_view::Pick;
+    use franko_html::Select;
+
+    let Setup {
+        mut h,
+        http: _http,
+        _server,
+    } = setup(three_newsletters);
+    open(&mut h, "Newsletter 1");
+    h.until("Kachel", tiles_settled);
+    assert_eq!(highlighted(&h.app), 0, "noch nichts markiert");
+
+    // Doppelklick auf „Zum“ (der Link oben).
+    pick(&mut h, Pick::Select(Select::Word(12.0, 8.0)));
+    pick(&mut h, Pick::Done);
+    h.until("Auswahl", |app| {
+        app.reader(Pane::Preview)
+            .is_some_and(|r| r.html.selected.as_deref() == Some("Zum"))
+    });
+    h.until("Kachel neu gezeichnet", tiles_settled);
+    assert!(highlighted(&h.app) > 20, "Markierung in der Kachel");
+
+    // Ziehen: viele Erweiterungen, nur die letzte zählt; alles bis ans Ende.
+    pick(&mut h, Pick::Select(Select::Start(1.0, 8.0)));
+    for y in [20.0, 60.0, 90.0, 130.0, 400.0] {
+        pick(&mut h, Pick::Select(Select::Extend(300.0, y)));
+    }
+    pick(&mut h, Pick::Done);
+    h.until("Auswahl über beide Absätze", |app| {
+        app.reader(Pane::Preview)
+            .is_some_and(|r| !r.html.select_busy && r.html.select_queue.is_empty())
+    });
+    assert_eq!(
+        h.app
+            .reader(Pane::Preview)
+            .unwrap()
+            .html
+            .selected
+            .as_deref(),
+        Some("Zum Angebot\nAusgabe 1")
+    );
+
+    // Rechtsklick: Menü „Kopieren“ mit dem Text; ein Klick darauf kopiert.
+    pick(&mut h, Pick::Menu(iced::Point::new(40.0, 10.0)));
+    let menu = h.app.text_menu.clone().expect("Menü");
+    assert_eq!(menu.part, mail_view::Part::Html);
+    assert_eq!(menu.text, "Zum Angebot\nAusgabe 1");
+    let messages: Vec<Message> = {
+        let mut ui = h.main_ui();
+        ui.click(franko_core::i18n::tr(mail_view::COPY))
+            .expect("Menü „Kopieren“");
+        ui.into_messages()
+            .filter(|m| {
+                !matches!(
+                    m,
+                    Message::Html(Pane::Preview, HtmlMsg::Width(_) | HtmlMsg::Visible(_, _))
+                )
+            })
+            .collect()
+    };
+    assert!(
+        matches!(messages.as_slice(), [Message::Copy(t)] if t == "Zum Angebot\nAusgabe 1"),
+        "{messages:?}"
+    );
+    for m in messages {
+        h.send(m);
+    }
+    assert!(h.app.text_menu.is_none());
+
+    // Klick daneben hebt auf; die Kachel ist wieder ohne Markierung.
+    pick(&mut h, Pick::Select(Select::Clear));
+    h.until("aufgehoben", |app| {
+        tiles_settled(app)
+            && app
+                .reader(Pane::Preview)
+                .is_some_and(|r| r.html.selected.is_none())
+    });
+    assert_eq!(highlighted(&h.app), 0);
+}
+
+/// B11: Die HTML-Anzeige meldet Gesten der Textauswahl.
+#[test]
+fn html_view_reports_selection_gestures() {
+    use franko_app::ui::html_view::{HtmlView, Known, Pick};
+    use franko_html::Select;
+    use iced::widget::{Space, column};
+
+    let tiles = std::collections::BTreeMap::new();
+    let gestures = |selected: bool, events: &dyn Fn(&mut iced_test::Simulator<'_, Message>)| {
+        let view = HtmlView::new(
+            300.0,
+            400.0,
+            Known {
+                width: Some(400.0),
+                range: Some((0, 0)),
+            },
+            &tiles,
+            false,
+            selected,
+            iced::Color::WHITE,
+            iced::Color::BLACK,
+            |w| Message::Html(Pane::Preview, HtmlMsg::Width(w)),
+            |a, b| Message::Html(Pane::Preview, HtmlMsg::Visible(a, b)),
+            |at| Message::Html(Pane::Preview, HtmlMsg::Pointer(at)),
+            |at| Message::Html(Pane::Preview, HtmlMsg::Click(at)),
+            |pick| Message::Html(Pane::Preview, HtmlMsg::Pick(pick)),
+        );
+        let view: iced::Element<'_, Message> =
+            column![view, Space::new().width(iced::Length::Fill).height(100)].into();
+        let tokens = franko_app::theme::Tokens::bundled().unwrap();
+        let mut ui = iced_test::Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (400.0, 400.0),
+            view,
+        );
+        events(&mut ui);
+        ui.into_messages()
+            .filter_map(|m| match m {
+                Message::Html(_, HtmlMsg::Pick(p)) => Some(p),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let at = |ui: &mut iced_test::Simulator<'_, Message>, x: f32, y: f32| {
+        let p = iced::Point::new(x, y);
+        ui.point_at(p);
+        p
+    };
+    let mouse = |e| iced::Event::Mouse(e);
+    let left = iced::mouse::Button::Left;
+    let command = |c: &str| {
+        use iced::keyboard::{self, key};
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Character(c.into()),
+            modified_key: keyboard::Key::Character(c.into()),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::COMMAND,
+            text: None,
+            repeat: false,
+        })
+    };
+
+    // Ziehen, auch über den Rand hinaus (an den Rand des Dokuments geklemmt), Strg+C.
+    let picks = gestures(false, &|ui| {
+        at(ui, 10.0, 10.0);
+        ui.simulate([mouse(iced::mouse::Event::ButtonPressed(left))]);
+        let p = at(ui, 120.0, 40.0);
+        ui.simulate([mouse(iced::mouse::Event::CursorMoved { position: p })]);
+        let p = at(ui, 500.0, 380.0);
+        ui.simulate([mouse(iced::mouse::Event::CursorMoved { position: p })]);
+        ui.simulate([mouse(iced::mouse::Event::ButtonReleased(left))]);
+    });
+    assert_eq!(
+        picks,
+        [
+            Pick::Select(Select::Start(10.0, 10.0)),
+            Pick::Select(Select::Extend(120.0, 40.0)),
+            Pick::Select(Select::Extend(400.0, 300.0)),
+            Pick::Done,
+        ]
+    );
+
+    // Mit Auswahl: Strg+C, Rechtsklick, Klick daneben hebt auf; Doppelklick wählt ein Wort.
+    let picks = gestures(true, &|ui| {
+        at(ui, 50.0, 50.0);
+        ui.simulate([mouse(iced::mouse::Event::ButtonPressed(left))]);
+        ui.simulate([mouse(iced::mouse::Event::ButtonReleased(left))]);
+        ui.simulate([command("c"), command("a")]);
+        at(ui, 60.0, 70.0);
+        ui.simulate([mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Right,
+        ))]);
+        at(ui, 200.0, 350.0);
+        ui.simulate([mouse(iced::mouse::Event::ButtonPressed(left))]);
+        ui.simulate([mouse(iced::mouse::Event::ButtonReleased(left))]);
+        at(ui, 100.0, 100.0);
+        ui.simulate([
+            mouse(iced::mouse::Event::ButtonPressed(left)),
+            mouse(iced::mouse::Event::ButtonReleased(left)),
+            mouse(iced::mouse::Event::ButtonPressed(left)),
+            mouse(iced::mouse::Event::ButtonReleased(left)),
+        ]);
+    });
+    assert_eq!(
+        picks,
+        [
+            Pick::Select(Select::Start(50.0, 50.0)),
+            Pick::Done,
+            Pick::Copy,
+            Pick::Select(Select::All),
+            Pick::Menu(iced::Point::new(60.0, 70.0)),
+            Pick::Select(Select::Clear),
+            Pick::Select(Select::Start(100.0, 100.0)),
+            Pick::Done,
+            Pick::Select(Select::Word(100.0, 100.0)),
+            Pick::Done,
+        ]
+    );
 }

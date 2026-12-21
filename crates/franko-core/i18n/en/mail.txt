@@ -26,6 +26,9 @@ Als Text anzeigen
 Im eigenen Fenster öffnen
 = Open in its own window
 
+Kopieren
+= Copy
+
 Vorherige Mail
 = Previous email
 

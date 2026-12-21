@@ -1,6 +1,7 @@
 //! M04 in der Oberfläche: Liste aus dem Cache, Vorschau, Gelesen-Status zum Server, Anhänge und
 //! Rohmail byte-genau speichern, eingebettete Mails, Inhalte auf Anforderung, Mail im eigenen
 //! Fenster mit Vor/Zurück, Tastatur, Sortierung und Schnellfilter. Gegen den Mock-IMAP-Server.
+//! Dazu B11: Text markieren und kopieren.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -628,4 +629,221 @@ fn reading_settings_page() {
         clicks(Page::Reading, "Feste Zeichenbreite")[..],
         [Message::MonospaceSelected(true)]
     ));
+}
+
+/// Strg+<Taste> (macOS: Cmd).
+fn command(c: &str) -> iced::Event {
+    use iced::keyboard::{self, key};
+    iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        key: Key::Character(c.into()),
+        modified_key: Key::Character(c.into()),
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        location: keyboard::Location::Standard,
+        modifiers: Modifiers::COMMAND,
+        text: None,
+        repeat: false,
+    })
+}
+
+fn press(button: iced::mouse::Button) -> iced::Event {
+    iced::Event::Mouse(iced::mouse::Event::ButtonPressed(button))
+}
+
+fn release() -> iced::Event {
+    iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+        iced::mouse::Button::Left,
+    ))
+}
+
+fn moved(at: iced::Point) -> iced::Event {
+    iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: at })
+}
+
+/// Ziehen von `from` nach `to` mit der linken Maustaste.
+fn drag(ui: &mut iced_test::Simulator<'_, Message>, from: iced::Point, to: iced::Point) {
+    ui.point_at(from);
+    ui.simulate([press(iced::mouse::Button::Left)]);
+    let mid = iced::Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+    for at in [mid, to] {
+        ui.point_at(at);
+        ui.simulate([moved(at)]);
+    }
+    ui.simulate([release()]);
+}
+
+/// Bereich eines markierbaren Blocks (über seinen Text gefunden).
+fn bounds_of(ui: &mut iced_test::Simulator<'_, Message>, text: &str) -> iced::Rectangle {
+    ui.find(text)
+        .unwrap_or_else(|_| panic!("„{text}“ nicht gefunden"))
+        .bounds()
+}
+
+/// B11: Ziehen markiert über Blöcke hinweg, Strg+C kopiert, ein Klick ohne Ziehen öffnet weiter
+/// den Link, ein Klick daneben hebt die Auswahl auf, Strg+A wirkt nur nach einem Klick hinein,
+/// Doppelklick wählt ein Wort.
+#[test]
+fn mail_text_selects_and_copies() {
+    use franko_app::ui::mail_text::MailText;
+    use iced::widget::{Space, column};
+
+    const URL: &str = "https://example.org/ziel";
+    let a = vec![
+        ("Link".to_owned(), Some(URL.to_owned())),
+        (" am Anfang".to_owned(), None),
+    ];
+    let b = vec![("Zweiter Absatz".to_owned(), None)];
+    let c = vec![("Dritter Absatz".to_owned(), None)];
+    let text = MailText::new(
+        16.0,
+        iced::Font::DEFAULT,
+        iced::Color::BLACK,
+        iced::Color::from_rgb8(180, 213, 255),
+        Message::Copy,
+    )
+    .spacing(12.0)
+    .links(Message::OpenLink, |_| Message::Noop)
+    .on_select(Message::CopyPrimary)
+    .linked(&a)
+    .linked(&b)
+    .linked(&c);
+    let view: iced::Element<'_, Message> =
+        column![text, Space::new().width(iced::Length::Fill).height(200)].into();
+    let tokens = franko_app::theme::Tokens::bundled().unwrap();
+    let mut ui =
+        iced_test::Simulator::with_size(franko_app::iced_settings(&tokens), (600.0, 400.0), view);
+    let first = bounds_of(&mut ui, "Link am Anfang");
+    let second = bounds_of(&mut ui, "Zweiter Absatz");
+    let third = bounds_of(&mut ui, "Dritter Absatz");
+    let y = |r: iced::Rectangle| r.center_y();
+
+    // Klick auf den Link ohne Ziehen: öffnet ihn, markiert nichts.
+    let link = iced::Point::new(first.x + 6.0, y(first));
+    ui.point_at(link);
+    ui.simulate([press(iced::mouse::Button::Left), release()]);
+
+    // Vom Anfang des ersten bis ans Ende des zweiten Blocks ziehen (auch über den Link).
+    drag(
+        &mut ui,
+        iced::Point::new(first.x + 0.5, y(first)),
+        iced::Point::new(second.x + second.width - 2.0, y(second)),
+    );
+    let copied = ui.simulate([command("c")]);
+    assert_eq!(copied, [iced::event::Status::Captured]);
+
+    // Klick daneben: Auswahl weg, Strg+C und Strg+A gehen an die App (Liste).
+    ui.point_at(iced::Point::new(300.0, 380.0));
+    ui.simulate([press(iced::mouse::Button::Left), release()]);
+    let ignored = ui.simulate([command("c"), command("a")]);
+    assert_eq!(
+        ignored,
+        [iced::event::Status::Ignored, iced::event::Status::Ignored]
+    );
+
+    // Klick hinein, dann Strg+A: alles; Strg+C kopiert es.
+    ui.point_at(iced::Point::new(third.x + 60.0, y(third)));
+    ui.simulate([press(iced::mouse::Button::Left), release()]);
+    let all = ui.simulate([command("a"), command("c")]);
+    assert_eq!(
+        all,
+        [iced::event::Status::Captured, iced::event::Status::Captured]
+    );
+
+    // Doppelklick auf „Zweiter“.
+    ui.point_at(iced::Point::new(second.x + 20.0, y(second)));
+    ui.simulate([
+        press(iced::mouse::Button::Left),
+        release(),
+        press(iced::mouse::Button::Left),
+        release(),
+    ]);
+
+    let messages: Vec<Message> = ui
+        .into_messages()
+        .filter(|m| !matches!(m, Message::Noop))
+        .collect();
+    let both = "Link am Anfang\nZweiter Absatz";
+    let everything = "Link am Anfang\nZweiter Absatz\nDritter Absatz";
+    let expected = [
+        format!("OpenLink({URL:?})"),
+        format!("CopyPrimary({both:?})"),
+        format!("Copy({both:?})"),
+        format!("CopyPrimary({everything:?})"),
+        format!("Copy({everything:?})"),
+        format!("CopyPrimary({:?})", "Zweiter"),
+    ];
+    let got: Vec<String> = messages.iter().map(|m| format!("{m:?}")).collect();
+    assert_eq!(got, expected);
+}
+
+/// B11 in der Vorschau: Zitate werden als schlichter Text kopiert (ohne „> “), ein Rechtsklick
+/// auf die Auswahl öffnet „Kopieren“.
+#[test]
+fn quoted_text_copies_plain_and_context_menu() {
+    let (mut h, _server, uids) = setup();
+    let quotes = id_of(&h.app, uids.quotes);
+    h.send(Message::SelectMessage(quotes));
+    h.until("Vorschau", |app| ready(app, Pane::Preview));
+
+    let messages: Vec<Message> = {
+        let mut ui = h.main_ui();
+        let first = bounds_of(&mut ui, "Antwort.");
+        let last = bounds_of(&mut ui, "Dritte Ebene");
+        drag(
+            &mut ui,
+            iced::Point::new(first.x + 0.5, first.center_y()),
+            iced::Point::new(last.x + last.width - 2.0, last.center_y()),
+        );
+        common::save_snapshot(&h.app, &mut ui, "lesen-markiert");
+        ui.point_at(iced::Point::new(first.x + 20.0, first.center_y()));
+        ui.simulate([press(iced::mouse::Button::Right)]);
+        ui.into_messages().collect()
+    };
+    let text = "Antwort.\nErste Ebene\nZweite Ebene\nDritte Ebene";
+    let menu = messages
+        .iter()
+        .find_map(|m| match m {
+            Message::TextMenu(Some(menu)) => Some(menu.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("kein Menü: {messages:?}"));
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::CopyPrimary(t) if t == text)),
+        "{messages:?}"
+    );
+    assert_eq!(menu.text, text);
+    assert_eq!(menu.part, mail_view::Part::Body);
+    h.send(Message::TextMenu(Some(menu)));
+
+    let messages: Vec<Message> = {
+        let mut ui = h.main_ui();
+        common::save_snapshot(&h.app, &mut ui, "lesen-kopieren-menue");
+        ui.click(franko_core::i18n::tr(mail_view::COPY))
+            .expect("Menü „Kopieren“");
+        ui.into_messages().collect()
+    };
+    assert!(
+        matches!(messages.as_slice(), [Message::Copy(t)] if t == text),
+        "{messages:?}"
+    );
+    for m in messages {
+        h.send(m);
+    }
+    assert!(h.app.text_menu.is_none(), "Kopieren schließt das Menü");
+
+    // Eine Taste schließt es auch.
+    h.send(Message::TextMenu(Some(mail_view::TextMenu {
+        pane: Pane::Preview,
+        mail: quotes,
+        part: mail_view::Part::Subject,
+        at: iced::Point::ORIGIN,
+        text: "Re: Re: Zitate".into(),
+    })));
+    h.send(Message::Key(
+        window::Id::unique(),
+        Key::Named(Named::Escape),
+        Modifiers::empty(),
+    ));
+    assert!(h.app.text_menu.is_none());
 }

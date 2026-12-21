@@ -418,6 +418,18 @@ fn every_window_speaks_english() {
     h.send(Message::Reader(Pane::Preview, ReaderMsg::Menu(true)));
     check.screen("Mailkopf-Menü", &h.app, main, (1440.0, 900.0));
     h.send(Message::Reader(Pane::Preview, ReaderMsg::Menu(false)));
+    // Menü „Kopieren“ über markiertem Text (B11).
+    h.send(Message::TextMenu(Some(
+        franko_app::ui::mail_view::TextMenu {
+            pane: Pane::Preview,
+            mail: first,
+            part: franko_app::ui::mail_view::Part::Body,
+            at: iced::Point::new(40.0, 10.0),
+            text: "Text".into(),
+        },
+    )));
+    check.screen("Menü „Kopieren“", &h.app, main, (1440.0, 900.0));
+    h.send(Message::TextMenu(None));
     h.send(Message::Action(ActionMsg::RowMenu(Some(first))));
     check.screen("Zeilenmenü", &h.app, main, (1440.0, 900.0));
     h.send(Message::Action(ActionMsg::RowMenu(None)));

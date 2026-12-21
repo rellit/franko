@@ -12,7 +12,7 @@ pub mod focus;
 pub mod html_view;
 pub mod identities;
 pub mod keys_page;
-pub mod link_text;
+pub mod mail_text;
 pub mod mail_view;
 pub mod main_window;
 pub mod markdown;

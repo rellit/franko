@@ -18,6 +18,7 @@ pub mod richtext;
 pub mod roles;
 pub mod sasl;
 pub mod secret;
+pub mod selection;
 pub mod settings;
 pub mod signature;
 pub mod thread;

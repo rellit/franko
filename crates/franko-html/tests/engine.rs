@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use franko_html::{
-    BlitzEngine, HtmlRenderer, Measured, NoResources, Page, Renderer, Resources, TILE_HEIGHT,
+    BlitzEngine, HtmlRenderer, Measured, NoResources, Page, Renderer, Resources, Select,
+    TILE_HEIGHT,
 };
 
 const REGULAR: &[u8] = include_bytes!("../../franko-app/assets/fonts/Inter-Regular.ttf");
@@ -339,4 +340,159 @@ fn renderer_thread_serves_layout_tiles_and_links() {
     );
     renderer.release(layout.doc);
     assert_eq!(renderer.tile(layout.doc, 0), Err(franko_html::Error::Gone));
+}
+
+// ------------------------------------------------------------------------------------------------
+// Textauswahl (B11)
+
+const PARAGRAPHS: &str = "<body style=\"margin:0\">\
+    <p style=\"margin:0 0 20px;font-size:20px\">Erster Absatz mit Wörtern</p>\
+    <p style=\"margin:0;font-size:20px\">Zweiter Absatz</p>\
+    <div style=\"height:1200px\"></div>\
+    <p style=\"margin:0;font-size:20px\">Ganz unten</p></body>";
+
+fn paragraphs(engine: &mut BlitzEngine) -> (<BlitzEngine as HtmlRenderer>::Document, Measured) {
+    engine.load(&Page {
+        html: PARAGRAPHS.into(),
+        width: 400.0,
+        scale: 1.0,
+        resources: Arc::new(NoResources),
+    })
+}
+
+/// Pixel in Blitz' Auswahlfarbe (hellblau) in einer Kachel.
+fn highlighted(tile: &franko_html::Tile) -> usize {
+    tile.rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0].abs_diff(180) < 12 && p[1].abs_diff(213) < 12 && p[2].abs_diff(255) < 12)
+        .count()
+}
+
+#[test]
+fn dragging_selects_across_paragraphs_and_repaints_only_there() {
+    let mut engine = engine();
+    let (mut doc, measured) = paragraphs(&mut engine);
+    assert!(measured.height > TILE_HEIGHT * 2.0, "{measured:?}");
+    let start = engine.select(&mut doc, Select::Start(2.0, 10.0));
+    assert_eq!(start.text, None, "ein Klick allein wählt nichts");
+    // Über die Lücke zwischen den Absätzen in den zweiten ziehen, rechts hinter das Textende.
+    let gap = engine.select(&mut doc, Select::Extend(150.0, 30.0));
+    assert_eq!(
+        gap.text.as_deref(),
+        Some("Erster Absatz m"),
+        "in der Lücke zählt die Zeile darüber an derselben Stelle"
+    );
+    let drag = engine.select(&mut doc, Select::Extend(395.0, 52.0));
+    assert_eq!(
+        drag.text.as_deref(),
+        Some("Erster Absatz mit Wörtern\nZweiter Absatz"),
+        "Absätze mit Zeilenumbruch verbunden"
+    );
+    let (top, bottom) = drag.changed.expect("Bereich zum Neuzeichnen");
+    assert!(
+        top <= 0.5 && (60.0..TILE_HEIGHT).contains(&bottom),
+        "{top}..{bottom}"
+    );
+    let tile = engine.tile(&mut doc, 0).unwrap();
+    assert!(
+        highlighted(&tile) > 500,
+        "Auswahl ist in der Kachel zu sehen"
+    );
+}
+
+/// Weit weg von jedem Text (große Lücke, unter dem Dokument, über dem Anfang): Ende des
+/// Absatzes darüber bzw. Anfang des ersten.
+#[test]
+fn dragging_away_from_text_snaps_to_the_nearest_paragraph() {
+    let mut engine = engine();
+    let (mut doc, _) = paragraphs(&mut engine);
+    engine.select(&mut doc, Select::Start(1.0, 12.0));
+    let gap = engine.select(&mut doc, Select::Extend(200.0, 700.0));
+    assert_eq!(
+        gap.text.as_deref(),
+        Some("Erster Absatz mit Wörtern\nZweiter Absatz")
+    );
+    let below = engine.select(&mut doc, Select::Extend(200.0, 5000.0));
+    assert_eq!(
+        below.text.as_deref(),
+        Some("Erster Absatz mit Wörtern\nZweiter Absatz\nGanz unten")
+    );
+    engine.select(&mut doc, Select::Start(200.0, 5000.0));
+    let above = engine.select(&mut doc, Select::Extend(200.0, -50.0));
+    assert_eq!(
+        above.text.as_deref(),
+        Some("Erster Absatz mit Wörtern\nZweiter Absatz\nGanz unten")
+    );
+}
+
+#[test]
+fn word_paragraph_all_and_clear() {
+    let mut engine = engine();
+    let (mut doc, _) = paragraphs(&mut engine);
+    // „Absatz“ im ersten Absatz (nach „Erster “).
+    let word = engine.select(&mut doc, Select::Word(90.0, 12.0));
+    assert_eq!(word.text.as_deref(), Some("Absatz"));
+    let para = engine.select(&mut doc, Select::Paragraph(20.0, 52.0));
+    assert_eq!(para.text.as_deref(), Some("Zweiter Absatz"));
+    let all = engine.select(&mut doc, Select::All);
+    assert_eq!(
+        all.text.as_deref(),
+        Some("Erster Absatz mit Wörtern\nZweiter Absatz\nGanz unten")
+    );
+    let (_, bottom) = all.changed.unwrap();
+    assert!(
+        bottom > TILE_HEIGHT * 2.0,
+        "reicht bis „Ganz unten“: {bottom}"
+    );
+    let cleared = engine.select(&mut doc, Select::Clear);
+    assert_eq!(cleared.text, None);
+    assert!(cleared.changed.is_some(), "die alte Auswahl verschwindet");
+    assert_eq!(highlighted(&engine.tile(&mut doc, 0).unwrap()), 0);
+}
+
+#[test]
+fn renderer_thread_selects() {
+    let renderer = Renderer::spawn(engine);
+    let layout = renderer
+        .layout(Page {
+            html: PARAGRAPHS.into(),
+            width: 400.0,
+            scale: 1.0,
+            resources: Arc::new(NoResources),
+        })
+        .unwrap();
+    let word = renderer
+        .select(layout.doc, Select::Word(10.0, 12.0))
+        .unwrap();
+    assert_eq!(word.text.as_deref(), Some("Erster"));
+    renderer.release(layout.doc);
+    assert_eq!(
+        renderer.select(layout.doc, Select::All),
+        Err(franko_html::Error::Gone)
+    );
+}
+
+/// Unter dem letzten Absatz steht nur ein Bild (anonymer Block ohne Text): Ziehen dorthin
+/// markiert bis zum Ende des Textes.
+#[test]
+fn image_below_the_text_does_not_break_the_selection() {
+    let mut engine = engine();
+    let (mut doc, _) = engine.load(&Page {
+        html: "<body style=\"margin:0\"><a href=\"https://example.org/ziel\" \
+         style=\"display:block;height:100px\">Zum Angebot</a>\
+         <p>Ausgabe 1</p><img src=\"x.gif\" width=\"1\" height=\"1\"></body>"
+            .into(),
+        width: 600.0,
+        scale: 1.0,
+        resources: Arc::new(NoResources),
+    });
+    engine.select(&mut doc, Select::Start(1.0, 8.0));
+    for y in [160.0, 400.0] {
+        let r = engine.select(&mut doc, Select::Extend(300.0, y));
+        assert_eq!(r.text.as_deref(), Some("Zum Angebot\nAusgabe 1"), "y = {y}");
+    }
+    let all = engine.select(&mut doc, Select::All);
+    assert_eq!(all.text.as_deref(), Some("Zum Angebot\nAusgabe 1"));
 }

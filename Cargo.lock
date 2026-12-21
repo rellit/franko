@@ -2424,6 +2424,7 @@ dependencies = [
  "blitz-paint",
  "blitz-traits",
  "data-url",
+ "franko-core",
  "image",
  "parley",
  "png 0.18.1",

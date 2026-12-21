@@ -4,7 +4,8 @@
 //! - [`HtmlRenderer`] ist die austauschbare Engine-Schnittstelle; [`BlitzEngine`] der Adapter für
 //!   Blitz (Stylo, Taffy, Parley, gezeichnet auf der CPU mit vello).
 //! - [`Renderer`] betreibt eine Engine auf einem eigenen Thread. Die Oberfläche bekommt nur Maße,
-//!   Kacheln (RGBA) und Linkziele – Dokumente der Engine müssen nicht zwischen Threads wandern.
+//!   Kacheln (RGBA), Linkziele und ausgewählten Text – Dokumente der Engine müssen nicht zwischen
+//!   Threads wandern. Die Textauswahl lebt im Dokument; die Kacheln zeichnen sie mit.
 //!
 //! Netz gibt es hier nicht: Bilder aus der Mail (`cid:`) und bereits geladene externe Inhalte
 //! liefert der Aufrufer über [`Resources`]. Was die Engine extern anfordert, aber nicht bekommt,
@@ -96,6 +97,32 @@ impl std::fmt::Debug for Tile {
     }
 }
 
+/// Änderung der Textauswahl (B11); Punkte in logischen Pixeln im Dokument.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Select {
+    /// Neue Auswahl an dieser Stelle beginnen (Klick).
+    Start(f32, f32),
+    /// Auswahl bis hierhin ziehen (bzw. mit Umschalt+Klick erweitern).
+    Extend(f32, f32),
+    /// Wort an dieser Stelle (Doppelklick).
+    Word(f32, f32),
+    /// Absatz an dieser Stelle (Dreifachklick).
+    Paragraph(f32, f32),
+    /// Den ganzen Text.
+    All,
+    /// Auswahl aufheben.
+    Clear,
+}
+
+/// Stand der Auswahl nach einer Änderung.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Selected {
+    /// Ausgewählter Text, Absätze mit Zeilenumbruch verbunden; `None` ohne Auswahl.
+    pub text: Option<String>,
+    /// Senkrechter Bereich (oben, unten; logische Pixel), dessen Bild sich geändert hat.
+    pub changed: Option<(f32, f32)>,
+}
+
 /// Austauschbare HTML-Engine. Läuft auf genau einem Thread.
 pub trait HtmlRenderer {
     type Document;
@@ -105,6 +132,8 @@ pub trait HtmlRenderer {
     fn tile(&mut self, doc: &mut Self::Document, index: u32) -> Option<Tile>;
     /// Ziel des Links an dieser Stelle (logische Pixel im Dokument).
     fn link_at(&self, doc: &Self::Document, x: f32, y: f32) -> Option<String>;
+    /// Ändert die Textauswahl; die nächsten Kacheln zeigen sie.
+    fn select(&mut self, doc: &mut Self::Document, op: Select) -> Selected;
 }
 
 /// Kennung eines Dokuments im Render-Thread.
@@ -142,6 +171,7 @@ enum Job {
     Layout(Page, mpsc::Sender<Result<Layout, Error>>),
     Tile(DocId, u32, mpsc::Sender<Result<Option<Tile>, Error>>),
     LinkAt(DocId, f32, f32, mpsc::Sender<Option<String>>),
+    Select(DocId, Select, mpsc::Sender<Result<Selected, Error>>),
     Release(DocId),
 }
 
@@ -200,6 +230,14 @@ impl Renderer {
         let (tx, rx) = mpsc::channel();
         self.jobs.send(Job::LinkAt(doc, x, y, tx)).ok()?;
         rx.recv().ok()?
+    }
+
+    pub fn select(&self, doc: DocId, op: Select) -> Result<Selected, Error> {
+        let (tx, rx) = mpsc::channel();
+        self.jobs
+            .send(Job::Select(doc, op, tx))
+            .map_err(|_| Error::Stopped)?;
+        rx.recv().map_err(|_| Error::Stopped)?
     }
 
     /// Gibt ein Dokument frei (z. B. wenn die Vorschau eine andere Mail zeigt).
@@ -268,6 +306,24 @@ fn run<E: HtmlRenderer>(mut engine: E, inbox: mpsc::Receiver<Job>) {
                         .flatten()
                 });
                 let _ = reply.send(link);
+            }
+            Job::Select(id, op, reply) => {
+                let result = match docs.get_mut(&id) {
+                    None => Err(Error::Gone),
+                    Some(slot) => {
+                        slot.used = clock;
+                        catch_unwind(AssertUnwindSafe(|| engine.select(&mut slot.doc, op))).map_err(
+                            |_| {
+                                tracing::warn!("HTML-Engine beim Auswählen abgestürzt");
+                                Error::Crashed
+                            },
+                        )
+                    }
+                };
+                if result == Err(Error::Crashed) {
+                    docs.remove(&id);
+                }
+                let _ = reply.send(result);
             }
             Job::Release(id) => {
                 docs.remove(&id);

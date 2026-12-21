@@ -198,6 +198,8 @@ pub struct MainData<'a> {
     pub update: Option<&'a crate::updates::Release>,
     pub confirm: Option<&'a Confirm>,
     pub row_menu: Option<i64>,
+    /// Offenes Menü „Kopieren“ in der Vorschau (B11).
+    pub text_menu: Option<&'a mail_view::TextMenu>,
     pub folder_form: Option<&'a FolderForm>,
     pub overflow: bool,
     pub drag: &'a Drag,
@@ -2932,12 +2934,18 @@ fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         let account = data
             .account_of(c.entry.folder)
             .map(|a| (a.display_name.as_str(), account_color(ui, a.color)));
-        return container(mail_view::conversation(ui, c, account, data.now.clone()))
-            .id(ids::PREVIEW)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(style::surface(p.background, p.text))
-            .into();
+        return container(mail_view::conversation(
+            ui,
+            c,
+            account,
+            data.now.clone(),
+            data.text_menu,
+        ))
+        .id(ids::PREVIEW)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(style::surface(p.background, p.text))
+        .into();
     }
     let content: Element<'a, Message> = match data.preview {
         Some(reader) => {
@@ -2956,6 +2964,7 @@ fn preview<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                     monospace: data.monospace,
                     needles: &data.search.needles,
                     contacts: data.contacts,
+                    menu: data.text_menu,
                 },
                 Pane::Preview,
             )

@@ -7,14 +7,16 @@ use std::sync::{Arc, Mutex};
 
 use anyrender::ImageRenderer;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
-use blitz_dom::{DocumentConfig, FontContext, local_name};
+use blitz_dom::{BaseDocument, DocumentConfig, FontContext, local_name};
 use blitz_html::HtmlDocument;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
+use blitz_traits::node_id::NodeId;
 use blitz_traits::shell::{ColorScheme, Viewport};
+use franko_core::selection::{paragraph_at, word_at};
 
 use crate::{
-    HtmlRenderer, MAX_HEIGHT, Measured, Page, Resources, TILE_HEIGHT, Tile, percent_decode,
-    sanitize,
+    HtmlRenderer, MAX_HEIGHT, Measured, Page, Resources, Select, Selected, TILE_HEIGHT, Tile,
+    percent_decode, sanitize,
 };
 
 /// Blitz mit eigener Schriftverwaltung (einmal angelegt, je Dokument geklont).
@@ -70,6 +72,8 @@ pub struct BlitzDocument {
     width_px: u32,
     scale: f32,
     height: f32,
+    /// Hat die Auswahl einen Anfang? (Blitz verrät es nicht.)
+    anchored: bool,
 }
 
 impl HtmlRenderer for BlitzEngine {
@@ -121,6 +125,7 @@ impl HtmlRenderer for BlitzEngine {
                 width_px,
                 scale,
                 height,
+                anchored: false,
             },
             Measured { height, external },
         )
@@ -178,6 +183,184 @@ impl HtmlRenderer for BlitzEngine {
         }
         None
     }
+
+    fn select(&mut self, d: &mut BlitzDocument, op: Select) -> Selected {
+        let width = d.width_px as f32 / d.scale;
+        let doc: &mut BaseDocument = &mut d.doc;
+        let before = extent(doc);
+        match op {
+            Select::Start(x, y) => {
+                let found = text_position(doc, width, x, y).or_else(|| nearest_position(doc, y));
+                d.anchored = match found {
+                    Some((node, offset)) => {
+                        doc.set_text_selection(node, offset, node, offset);
+                        true
+                    }
+                    None => {
+                        doc.clear_text_selection();
+                        false
+                    }
+                };
+            }
+            Select::Extend(x, y) => {
+                let found = text_position(doc, width, x, y).or_else(|| nearest_position(doc, y));
+                if let Some((node, offset)) = found {
+                    if d.anchored {
+                        doc.update_selection_focus(node, offset);
+                    } else {
+                        doc.set_text_selection(node, offset, node, offset);
+                        d.anchored = true;
+                    }
+                }
+            }
+            Select::Word(x, y) | Select::Paragraph(x, y) => {
+                let found = text_position(doc, width, x, y).and_then(|(node, offset)| {
+                    let text = inline_text(doc, node)?;
+                    let range = match op {
+                        Select::Word(..) => word_at(text, offset),
+                        _ => paragraph_at(text, offset),
+                    };
+                    Some((node, range))
+                });
+                if let Some((node, range)) = found {
+                    doc.set_text_selection(node, range.start, node, range.end);
+                    d.anchored = true;
+                }
+            }
+            Select::All => {
+                let roots = inline_roots(doc);
+                if let (Some(&first), Some(&last)) = (roots.first(), roots.last()) {
+                    let len = inline_text(doc, last).map_or(0, str::len);
+                    doc.set_text_selection(first, 0, last, len);
+                    d.anchored = true;
+                }
+            }
+            Select::Clear => {
+                doc.clear_text_selection();
+                d.anchored = false;
+            }
+        }
+        let after = extent(doc);
+        let changed = match (before, after) {
+            (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
+            (a, b) => a.or(b),
+        };
+        Selected {
+            text: selected_text(doc),
+            changed,
+        }
+    }
+}
+
+/// Textstelle (Inline-Wurzel, Byte-Versatz) an einem Punkt. Liegt der Punkt neben dem Text
+/// (Rand, Lücke zwischen Absätzen), zählt die nächste Stelle darüber oder darunter. Blöcke ohne
+/// echten Text (nur ein Bild) zählen nicht: mit ihnen liefert Blitz keine Auswahl.
+fn text_position(doc: &BaseDocument, width: f32, x: f32, y: f32) -> Option<(NodeId, usize)> {
+    const STEPS: [f32; 9] = [0.0, -8.0, 8.0, -16.0, 16.0, -24.0, 24.0, -32.0, 32.0];
+    let mut xs: Vec<f32> = (0..=8).map(|i| width * i as f32 / 8.0).collect();
+    xs.sort_by(|a, b| (a - x).abs().total_cmp(&(b - x).abs()));
+    xs.insert(0, x);
+    STEPS.iter().find_map(|dy| {
+        xs.iter()
+            .find_map(|px| doc.find_text_position(px.clamp(0.0, width), y + dy))
+            .filter(|(node, _)| has_text(doc, *node))
+    })
+}
+
+/// Hat die Inline-Wurzel Text außer Leerraum und eingebetteten Kästen (Bildern)?
+fn has_text(doc: &BaseDocument, node: NodeId) -> bool {
+    let Some(layout) = doc
+        .get_node(node)
+        .and_then(|n| n.element_data())
+        .and_then(|e| e.inline_layout_data.as_ref())
+    else {
+        return false;
+    };
+    layout
+        .text
+        .char_indices()
+        .any(|(i, c)| !c.is_whitespace() && !layout.is_inline_box_char(i))
+}
+
+/// Stelle für einen Punkt fern von jedem Text (große Lücke, unter dem letzten Absatz, über dem
+/// ersten): Ende des letzten Absatzes, der oberhalb beginnt, sonst Anfang des ersten.
+fn nearest_position(doc: &BaseDocument, y: f32) -> Option<(NodeId, usize)> {
+    let roots = inline_roots(doc);
+    let above = roots.iter().rev().find(|&&id| {
+        doc.get_node(id)
+            .is_some_and(|n| n.absolute_position(0.0, 0.0).y <= y)
+    });
+    match above {
+        Some(&id) => Some((id, inline_text(doc, id).map_or(0, str::len))),
+        None => roots.first().map(|&id| (id, 0)),
+    }
+}
+
+/// Text einer Inline-Wurzel.
+fn inline_text(doc: &BaseDocument, node: NodeId) -> Option<&str> {
+    let layout = doc
+        .get_node(node)?
+        .element_data()?
+        .inline_layout_data
+        .as_ref()?;
+    Some(layout.text.as_str())
+}
+
+/// Alle Inline-Wurzeln mit Text in Dokumentreihenfolge (auch anonyme Blöcke).
+fn inline_roots(doc: &BaseDocument) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    let mut stack = vec![doc.root_element().id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        if node.flags.is_inline_root() && has_text(doc, id) {
+            out.push(id);
+        }
+        let children = node
+            .layout_children
+            .borrow()
+            .as_ref()
+            .map_or_else(|| node.children.to_vec(), |c| c.to_vec());
+        stack.extend(children.into_iter().rev());
+    }
+    out
+}
+
+/// Senkrechte Ausdehnung der Auswahl (oben, unten; logische Pixel), etwas großzügig.
+fn extent(doc: &BaseDocument) -> Option<(f32, f32)> {
+    doc.get_text_selection_ranges()
+        .into_iter()
+        .filter_map(|(id, _, _)| {
+            let node = doc.get_node(id)?;
+            let top = node.absolute_position(0.0, 0.0).y;
+            Some((top, top + node.final_layout().size.height))
+        })
+        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        .map(|(top, bottom)| (top - 2.0, bottom + 2.0))
+}
+
+/// Ausgewählter Text, je Inline-Wurzel eine Zeile. (Blitz verbindet mit Leerzeichen.)
+fn selected_text(doc: &BaseDocument) -> Option<String> {
+    let parts: Vec<String> = doc
+        .get_text_selection_ranges()
+        .into_iter()
+        .filter_map(|(id, start, end)| {
+            let layout = doc
+                .get_node(id)?
+                .element_data()?
+                .inline_layout_data
+                .as_ref()?;
+            let text = layout.text.get(start..end)?;
+            let piece: String = text
+                .char_indices()
+                .filter(|(i, _)| !layout.is_inline_box_char(start + i))
+                .map(|(_, c)| c)
+                .collect();
+            (!piece.is_empty()).then_some(piece)
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
 /// Beantwortet jede Anfrage sofort – auch Fehlschläge, sonst wartet Blitz ewig auf

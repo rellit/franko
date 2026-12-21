@@ -1,10 +1,11 @@
 //! HTML-Fassung einer Mail in Vorschau und Mail-Fenster (M05): Layout und Kacheln im
-//! Render-Thread, externe Inhalte nach der Bilder-Regel über den eigenen HTTP-Client.
+//! Render-Thread, externe Inhalte nach der Bilder-Regel über den eigenen HTTP-Client,
+//! Textauswahl (B11) im Dokument des Render-Threads.
 
 use std::sync::Arc;
 
 use franko_core::external::{self, Situation};
-use franko_html::{Layout, Page, Tile};
+use franko_html::{Layout, Page, Select, Selected, TILE_HEIGHT, Tile};
 use iced::Point;
 use iced::Task;
 use iced::futures::StreamExt as _;
@@ -14,6 +15,8 @@ use super::{Franko, Message, Pane};
 use crate::folders::Role;
 use crate::reader::{DocGuard, Format, Loaded, MAX_FETCH_ROUNDS, MailResources};
 use crate::sync as engines;
+use crate::ui::html_view::Pick;
+use crate::ui::mail_view::{Part, TextMenu};
 
 /// Kacheln außerhalb des sichtbaren Bereichs, die noch behalten werden (je Richtung).
 const KEEP_AROUND: u32 = 2;
@@ -52,6 +55,10 @@ pub enum HtmlMsg {
     Fetched(i64, Vec<(String, Option<Vec<u8>>)>),
     Release(Release),
     Format(Format),
+    /// Geste der Textauswahl aus der Anzeige.
+    Pick(Pick),
+    /// Auswahl im Render-Thread geändert (Generation, Ergebnis).
+    Selected(u64, Result<Selected, String>),
 }
 
 impl Franko {
@@ -179,8 +186,15 @@ impl Franko {
                         r.html.error = Some(e);
                     }
                 }
-                Task::none()
+                // Während die Kachel unterwegs war, hat sich die Auswahl geändert: neu zeichnen.
+                if r.html.dirty.is_empty() {
+                    Task::none()
+                } else {
+                    self.request_tiles(pane)
+                }
             }
+            HtmlMsg::Pick(pick) => self.html_pick(pane, pick),
+            HtmlMsg::Selected(generation, result) => self.html_selected(pane, generation, result),
             HtmlMsg::Pointer(point) => match (point, self.html_doc(pane)) {
                 (Some(p), Some((generation, doc))) => {
                     let renderer = self.html.clone();
@@ -297,6 +311,12 @@ impl Franko {
                 r.html.tiles.clear();
                 r.html.pending.clear();
                 r.html.error = None;
+                // Neues Dokument, keine Auswahl.
+                r.html.selected = None;
+                r.html.selecting = false;
+                r.html.select_busy = false;
+                r.html.select_queue.clear();
+                r.html.dirty.clear();
             }
         }
         Task::batch([self.request_tiles(pane), self.fetch_external(pane)])
@@ -320,9 +340,11 @@ impl Franko {
         let (first, last) = r.html.range.unwrap_or((0, 1));
         let mut tasks = Vec::new();
         for index in first..=last.min(count - 1) {
-            if r.html.tiles.contains_key(&index) || !r.html.pending.insert(index) {
+            let current = r.html.tiles.contains_key(&index) && !r.html.dirty.contains(&index);
+            if current || !r.html.pending.insert(index) {
                 continue;
             }
+            r.html.dirty.remove(&index);
             let renderer = renderer.clone();
             tasks.push(Task::perform(
                 engines::blocking(move || {
@@ -335,6 +357,125 @@ impl Franko {
             ));
         }
         Task::batch(tasks)
+    }
+
+    /// Geste der Textauswahl: an den Render-Thread, Kopieren, Menü „Kopieren“.
+    fn html_pick(&mut self, pane: Pane, pick: Pick) -> Task<Message> {
+        let Some(r) = self.reader_mut(pane) else {
+            return Task::none();
+        };
+        match pick {
+            Pick::Select(op) => {
+                r.html.selecting = !matches!(op, Select::All | Select::Clear);
+                // Beim Ziehen zählt nur die letzte Stelle.
+                if matches!(op, Select::Extend(..))
+                    && matches!(r.html.select_queue.back(), Some(Select::Extend(..)))
+                {
+                    r.html.select_queue.pop_back();
+                }
+                r.html.select_queue.push_back(op);
+                self.html_select_next(pane)
+            }
+            Pick::Done => {
+                r.html.selecting = false;
+                match (
+                    &r.html.selected,
+                    r.html.select_busy || !r.html.select_queue.is_empty(),
+                ) {
+                    (Some(text), false) => super::copy_primary(text.clone()),
+                    _ => Task::none(),
+                }
+            }
+            Pick::Copy => match r.html.selected.clone() {
+                Some(text) => self.update(Message::Copy(text)),
+                None => Task::none(),
+            },
+            Pick::Menu(at) => {
+                let mail = r.id;
+                if let Some(text) = r.html.selected.clone() {
+                    self.text_menu = Some(TextMenu {
+                        pane,
+                        mail,
+                        part: Part::Html,
+                        at,
+                        text,
+                    });
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// Schickt den nächsten wartenden Auswahl-Auftrag, wenn keiner unterwegs ist.
+    fn html_select_next(&mut self, pane: Pane) -> Task<Message> {
+        let renderer = self.html.clone();
+        let doc = self.html_doc(pane);
+        let Some(r) = self.reader_mut(pane) else {
+            return Task::none();
+        };
+        let Some((generation, doc)) = doc else {
+            r.html.select_queue.clear();
+            return Task::none();
+        };
+        if r.html.select_busy {
+            return Task::none();
+        }
+        let Some(op) = r.html.select_queue.pop_front() else {
+            return Task::none();
+        };
+        r.html.select_busy = true;
+        Task::perform(
+            engines::blocking(move || renderer.select(doc, op).map_err(|e| e.to_string())),
+            move |result| Message::Html(pane, HtmlMsg::Selected(generation, result)),
+        )
+    }
+
+    /// Auswahl geändert: Text merken, betroffene Kacheln neu zeichnen, weiter mit dem nächsten
+    /// Auftrag; ist die Auswahl fertig, unter Linux in die Primärauswahl.
+    fn html_selected(
+        &mut self,
+        pane: Pane,
+        generation: u64,
+        result: Result<Selected, String>,
+    ) -> Task<Message> {
+        let Some(r) = self.reader_mut(pane) else {
+            return Task::none();
+        };
+        if r.html.generation != generation {
+            return Task::none();
+        }
+        r.html.select_busy = false;
+        match result {
+            Ok(selected) => {
+                r.html.selected = selected.text;
+                let count = r.html.layout.as_ref().map_or(0, Layout::tiles);
+                if let (Some((top, bottom)), Some(last)) = (selected.changed, count.checked_sub(1))
+                {
+                    let first = (top.max(0.0) / TILE_HEIGHT).floor() as u32;
+                    let end = ((bottom.max(0.0) / TILE_HEIGHT).floor() as u32).min(last);
+                    for index in first..=end {
+                        if r.html.tiles.contains_key(&index) || r.html.pending.contains(&index) {
+                            r.html.dirty.insert(index);
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::debug!(error = %e, "Auswahl in der HTML-Fassung fehlgeschlagen");
+                r.html.selected = None;
+                r.html.select_queue.clear();
+            }
+        }
+        let done = !r.html.selecting && r.html.select_queue.is_empty();
+        let primary = match (&r.html.selected, done) {
+            (Some(text), true) => super::copy_primary(text.clone()),
+            _ => Task::none(),
+        };
+        Task::batch([
+            self.html_select_next(pane),
+            self.request_tiles(pane),
+            primary,
+        ])
     }
 
     /// Lädt fehlende externe Inhalte, wenn sie geladen werden dürfen.

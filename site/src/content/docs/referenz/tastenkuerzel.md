@@ -53,6 +53,15 @@ Die Pfeiltasten wirken in dem Bereich, den du zuletzt angeklickt oder mit **Tab*
 | Einzelne Mail hinzufügen oder entfernen | Strg+Klick |
 | Bereich auswählen | Shift+Klick |
 
+## Text in der Mail
+
+| Aktion | Kürzel |
+| --- | --- |
+| Markierten Text kopieren | Strg+C |
+| Ganzen Mailtext markieren (nach einem Klick hinein) | Strg+A |
+| Wort / Absatz markieren | Doppelklick / Dreifachklick |
+| Markierung erweitern | Shift+Klick |
+
 ## Verfassen
 
 | Aktion | Kürzel |
