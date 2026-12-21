@@ -1,8 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "xtask"]
-# Spike-Code aus M01 ist Wegwerf-Code und gehört nicht zum Workspace.
-exclude = ["spikes"]
+# Spike-Code aus M01 ist Wegwerf-Code und gehört nicht zum Workspace; `vendor` enthält gepatchte
+# Fremd-Crates (ADR 0022), die nicht mitgeprüft werden.
+exclude = ["spikes", "vendor"]
 
 [workspace.package]
 version = "0.9.2"
@@ -146,3 +147,9 @@ debug = false
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+# cosmic-text 0.15.0 (über Iced 0.14) setzt reine ASCII-Wörter ganz in der Schrift ihres ersten
+# Zeichens – fett mitten im Wort fehlte im Editor (B12). Kopie mit dem Fix aus cosmic-text 0.16,
+# bis Iced eine neuere Version mitbringt (ADR 0022, vendor/cosmic-text/FRANKO.md).
+[patch.crates-io]
+cosmic-text = { path = "vendor/cosmic-text" }
