@@ -30,6 +30,8 @@ tokio-rustls = { workspace = true, optional = true }
 franko-smtp = { path = ".", features = ["testing"] }
 # Integration (M10): Mails bauen und die Mailpit-API lesen.
 franko-mime.workspace = true
+# M16: formatierte Mail mit Bildern.
+image.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
 

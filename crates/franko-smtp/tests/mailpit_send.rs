@@ -93,6 +93,8 @@ async fn mailpit_receives_reply_with_markdown_and_umlaut_attachment() {
         text: "Hallo **Anna**,\n\n- eins\n- zwei\n\nim Anhang die Übersicht.\n\n> Frage von dir"
             .into(),
         kind: BodyKind::Markdown,
+        html: String::new(),
+        related: Vec::new(),
         attachments: vec![OutAttachment {
             name: "Übersicht März.pdf".into(),
             mime: "application/pdf".into(),
@@ -191,4 +193,83 @@ async fn mailpit_receives_plain_flowed_text() {
     let parsed = parse(&source);
     assert_eq!(parsed.text[0].text, long, "fließt beim Empfänger zusammen");
     assert!(parsed.html.is_none());
+}
+
+/// M16: formatierte Mail mit zwei Bildern – `multipart/alternative` aus Text und
+/// `multipart/related` (HTML, zwei Bilder mit Content-ID), Bilder auf die doppelte Breite
+/// verkleinert.
+#[tokio::test]
+#[ignore = "braucht docker compose (tests/docker-compose.yml)"]
+async fn mailpit_receives_formatted_mail_with_two_images() {
+    use franko_core::richtext::{Block, Document, Kind, Run, Style};
+    let png = |w: u32, h: u32| {
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::new(w, h));
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    };
+    let (first, second) = (png(1000, 500), png(300, 300));
+    let bold = Style {
+        bold: true,
+        ..Style::default()
+    };
+    let doc = Document::new(vec![
+        Block::text(
+            Kind::Paragraph,
+            vec![Run::new("Hallo ", Style::default()), Run::new("Anna", bold)],
+        ),
+        Block::image(1, (1000, 500), 200),
+        Block::image(2, (300, 300), 100),
+    ]);
+    let files = |i: i64| match i {
+        1 => Some(first.clone()),
+        2 => Some(second.clone()),
+        _ => None,
+    };
+    let id = unique();
+    let body = compose::rich_body(&doc, &files, &id).unwrap();
+    let mail = Outgoing {
+        from: Mailbox::new(Some("Tim Müller"), Some("tim@example.org")),
+        to: vec![Mailbox::new(None, Some("anna@example.org"))],
+        subject: "Bilder".into(),
+        text: body.text,
+        kind: BodyKind::Html,
+        html: body.html,
+        related: body.related,
+        message_id: compose::message_id("tim@example.org", &id),
+        date: 1_765_000_000,
+        ..Outgoing::default()
+    };
+    let raw = compose::build(&mail, Purpose::Send).unwrap();
+    let (from, rcpts) = compose::envelope(&mail).unwrap();
+    submit(&cfg(), &Secret::new("egal"), &from, &rcpts, &raw)
+        .await
+        .unwrap();
+
+    let pid = find(&format!("{id}@example.org")).await;
+    let m = json(&format!("/api/v1/message/{pid}")).await;
+    assert!(m["HTML"].as_str().unwrap().contains("<b>Anna</b>"), "{m}");
+    assert!(m["Text"].as_str().unwrap().contains("Hallo Anna"));
+    let inline = m["Inline"].as_array().expect("eingebettete Teile");
+    assert_eq!(inline.len(), 2, "{m}");
+    for part in inline {
+        let cid = part["ContentID"].as_str().unwrap();
+        assert!(m["HTML"].as_str().unwrap().contains(&format!("cid:{cid}")));
+    }
+    let source = get(&format!("/api/v1/message/{pid}/raw")).await;
+    let text = String::from_utf8_lossy(&source);
+    let top = text.split("\r\n\r\n").next().unwrap().to_ascii_lowercase();
+    assert!(top.contains("content-type: multipart/alternative"), "{top}");
+    assert!(text.contains("multipart/related"));
+    let parsed = parse(&source);
+    let sizes: Vec<(u32, u32)> = parsed
+        .attachments
+        .iter()
+        .filter(|a| a.inline)
+        .map(|a| {
+            let img = image::load_from_memory(&a.data).unwrap();
+            (img.width(), img.height())
+        })
+        .collect();
+    assert_eq!(sizes, [(400, 200), (200, 200)]);
 }

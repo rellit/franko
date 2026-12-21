@@ -2420,7 +2420,9 @@ dependencies = [
 name = "franko-mime"
 version = "0.9.2"
 dependencies = [
+ "ammonia",
  "franko-core",
+ "image",
  "lettre",
  "mail-parser",
  "pulldown-cmark",
@@ -2471,6 +2473,7 @@ dependencies = [
  "franko-mime",
  "franko-net",
  "franko-smtp",
+ "image",
  "rand 0.8.8",
  "serde_json",
  "thiserror 2.0.21",

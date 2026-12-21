@@ -1,0 +1,11 @@
+# WYSIWYG-Editor (M16, ADR 0021)
+
+# Mails bauen
+Ein Bild ließ sich nicht einbetten: {error}
+= An image could not be embedded: {error}
+
+Unbekanntes Bildformat
+= Unknown image format
+
+Bild
+= Image

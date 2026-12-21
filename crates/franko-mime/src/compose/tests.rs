@@ -18,6 +18,8 @@ fn sample() -> Outgoing {
         subject: "Grüße aus Köln".into(),
         text: "Hallo Anna,\n\nhier der Text.\n\nViele Grüße\nTim".into(),
         kind: BodyKind::Plain,
+        html: String::new(),
+        related: Vec::new(),
         attachments: Vec::new(),
         message_id: message_id("tim@example.org", "abc123"),
         date: 1_765_000_000,
@@ -447,4 +449,106 @@ fn recipients_from_input() {
 fn message_ids_use_the_sender_domain() {
     assert_eq!(message_id("a@example.org", "x1"), "<x1@example.org>");
     assert_eq!(message_id("kaputt", "x1"), "<x1@franko.invalid>");
+}
+
+// ------------------------------------------------------------------------------------------------
+// Formatiert mit Bildern (M16)
+
+/// JPEG `w × h`, Ausrichtung 6 (90° gedreht) und GPS-Eintrag im EXIF.
+fn photo(w: u32, h: u32) -> Vec<u8> {
+    use std::io::Cursor;
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        w,
+        h,
+        image::Rgb([10, 120, 200]),
+    ));
+    let mut jpeg = Cursor::new(Vec::new());
+    img.write_to(&mut jpeg, image::ImageFormat::Jpeg).unwrap();
+    let jpeg = jpeg.into_inner();
+    let mut tiff: Vec<u8> = b"MM\0\x2a\0\0\0\x08\0\x02".to_vec();
+    tiff.extend([0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0]);
+    tiff.extend([0x88, 0x25, 0, 4, 0, 0, 0, 1, 0, 0, 0, 38, 0, 0, 0, 0]);
+    tiff.extend([0, 1, 0, 1, 0, 2, 0, 0, 0, 2, b'N', 0, 0, 0, 0, 0, 0, 0]);
+    let mut app1 = b"Exif\0\0".to_vec();
+    app1.extend(tiff);
+    let len = u16::try_from(app1.len() + 2).unwrap().to_be_bytes();
+    let mut out = jpeg[..2].to_vec();
+    out.extend([0xFF, 0xE1, len[0], len[1]]);
+    out.extend(app1);
+    out.extend(&jpeg[2..]);
+    out
+}
+
+fn rich_sample() -> (Outgoing, Vec<u8>) {
+    use franko_core::richtext::{Block, Document};
+    let photo = photo(1200, 800);
+    let doc = Document::new(vec![
+        Block::paragraph("Hallo Anna, zwei Bilder:"),
+        Block::image(1, (800, 1200), 200),
+        Block::image(2, (800, 1200), 100),
+        Block::paragraph("Gruß"),
+    ]);
+    let files = |i: i64| (i == 1 || i == 2).then(|| photo.clone());
+    let body = rich_body(&doc, &files, "abc123").unwrap();
+    let mut mail = sample();
+    mail.kind = BodyKind::Html;
+    mail.text = body.text;
+    mail.html = body.html;
+    mail.related = body.related;
+    (mail, photo)
+}
+
+#[test]
+fn formatted_mail_with_two_images_is_alternative_with_related_parts() {
+    let (mail, _) = rich_sample();
+    let raw = build(&mail, Purpose::Send).unwrap();
+    let text = String::from_utf8(raw.clone()).unwrap();
+    let types: Vec<String> = text
+        .split("\r\n")
+        .filter_map(|l| l.strip_prefix("Content-Type: "))
+        .map(|t| t.split(';').next().unwrap().to_ascii_lowercase())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "multipart/alternative",
+            "text/plain",
+            "multipart/related",
+            "text/html",
+            "image/jpeg",
+            "image/jpeg"
+        ],
+        "{text}"
+    );
+    let p = parse(&raw);
+    assert_eq!(
+        p.text.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+        ["Hallo Anna, zwei Bilder:", "", "", "Gruß"]
+    );
+    let html = p.html.unwrap();
+    let images: Vec<_> = p.attachments.iter().filter(|a| a.inline).collect();
+    assert_eq!(images.len(), 2);
+    for (a, width) in images.iter().zip([200u32, 100]) {
+        let cid = a.content_id.as_deref().unwrap();
+        assert!(
+            html.contains(&format!("src=\"cid:{cid}\"")),
+            "{cid} fehlt im HTML"
+        );
+        let img = image::load_from_memory(&a.data).unwrap();
+        assert_eq!(
+            (img.width(), img.height()),
+            (width * 2, width * 3),
+            "auf die doppelte Breite verkleinert und nach EXIF gedreht"
+        );
+        assert!(!a.data.windows(4).any(|w| w == b"Exif"), "ohne EXIF/GPS");
+    }
+}
+
+#[test]
+fn images_missing_from_the_draft_are_left_out() {
+    use franko_core::richtext::{Block, Document};
+    let doc = Document::new(vec![Block::image(9, (10, 10), 10)]);
+    let body = rich_body(&doc, &|_| None, "x").unwrap();
+    assert!(body.related.is_empty());
+    assert!(!body.html.contains("<img"));
 }

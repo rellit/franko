@@ -435,6 +435,8 @@ pub fn outgoing(
             EditorMode::Plain => BodyKind::Plain,
             EditorMode::Formatted => BodyKind::Markdown,
         },
+        html: String::new(),
+        related: Vec::new(),
         attachments: files
             .into_iter()
             .map(|f| OutAttachment {
