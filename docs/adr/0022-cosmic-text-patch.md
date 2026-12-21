@@ -1,6 +1,6 @@
 # 0022 – Gepatchtes cosmic-text 0.15 für Stilwechsel im Wort
 
-- **Status:** vorgeschlagen – umgesetzt auf `backlog-b12`, gilt mit dem Merge
+- **Status:** angenommen (Tim, 21.12.2026: „funktioniert, merge in main“; in 0.10.0)
 - **Datum:** 2026-12-21
 - **Meilenstein:** Backlog B12 (nach M16)
 
