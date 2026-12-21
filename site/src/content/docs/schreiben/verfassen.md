@@ -22,11 +22,11 @@ Alle Vorschläge bleiben auf deinem Rechner. Kontakte und gesehene Adressen verl
 **Betreff** und **Text.** Der Editor kennt zwei Modi, die du oben umschaltest:
 
 - **Nur Text** – reiner Text ohne Formatierung.
-- **Formatiert** – fett, kursiv, Listen, Links und Zitate über eine kleine Leiste oder per [Markdown](../markdown/).
+- **Formatiert** – du schreibst direkt in der formatierten Ansicht: fett, kursiv, unterstrichen, Links, Überschriften, Listen, Zitate und Bilder im Text. Alles dazu unter [Formatiert schreiben](../markdown/).
 
 ## Anhänge
 
-Klicke auf **Anhängen** oder ziehe Dateien aus dem Dateimanager ins Fenster (unter Wayland geht Ziehen nicht – nimm dort den Knopf). Anhänge stehen mit Name und Größe in einer Leiste unter dem Text; das Kreuz entfernt einen. Dateinamen mit Umlauten kommen beim Empfänger unverändert an. Ist die Mail größer, als dein Server annimmt, warnt Franko dich vor dem Senden.
+Klicke auf **Anhängen** oder ziehe Dateien aus dem Dateimanager ins Fenster (unter Wayland geht Ziehen nicht – nimm dort den Knopf). Im Modus **Formatiert** landen gezogene Bilder (PNG, JPEG, GIF, WebP) im Text statt in den Anhängen; über **Anhängen** gewählte Bilder bleiben Anhänge. Anhänge stehen mit Name und Größe in einer Leiste unter dem Text; das Kreuz entfernt einen. Dateinamen mit Umlauten kommen beim Empfänger unverändert an. Ist die Mail größer, als dein Server annimmt, warnt Franko dich vor dem Senden.
 
 ## Antworten und Weiterleiten
 
@@ -37,6 +37,13 @@ Klicke auf **Anhängen** oder ziehe Dateien aus dem Dateimanager ins Fenster (un
 | **Weiterleiten** | Strg+L | Original im Text unter „Weitergeleitete Nachricht“, samt seinen Anhängen; mit dem Umschalter **Im Text / Als Anhang** oben im Fenster auch als Anhang – dann bleibt die Original-Mail unverändert |
 
 Beim Antworten wählt Franko automatisch die Identität, an die die ursprüngliche Mail ging. Ob dein Text über oder unter dem Zitat steht, legst du pro Identität fest.
+
+Im Modus **Formatiert** hängt das Zitat davon ab, wie die ursprüngliche Mail aussah:
+
+- Auf eine **Text-Mail** antwortest du mit einem normalen Zitat, in dem du kürzen und zwischen den Zeilen antworten kannst.
+- Bei einer **HTML-Mail** steht das Original als unveränderbarer Block im Zitat – mit Tabellen, Bildern und Gestaltung, so wie du es gelesen hast. Du kannst den Block als Ganzes löschen, aber nicht darin schreiben. Beim Senden geht er unverändert mit; nur Skripte und Stile, die Franko auch beim Lesen nicht ausführt, fallen weg.
+
+Im Modus **Nur Text** wird jede Mail als Text zitiert.
 
 ## Vor dem Senden
 

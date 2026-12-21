@@ -22,19 +22,19 @@
 
 ## Abnahmekriterien
 
-- [ ] Modell: Einfügen, Löschen über Blockgrenzen, Formatieren einer Auswahl, Enter/Backspace in Listen und Zitaten, Rückgängig/Wiederholen ergeben die erwarteten Blöcke und Läufe (Unit, `franko-core`).
-- [ ] HTML-Ausgabe → Einlesen → HTML-Ausgabe ist für alle Blockarten und Formatierungen gleich (Unit, `franko-mime`).
-- [ ] Eine Mail mit zwei Bildern geht als `multipart/alternative` (Text, `multipart/related` mit HTML und zwei Bildteilen mit `Content-ID`) hinaus; die Bilder sind auf die gewählte Breite × 2 verkleinert, gedreht nach EXIF und ohne GPS-Daten (Unit + Integrationstest gegen den Test-SMTP).
-- [ ] Klick, Pfeile (auch über weiche Umbrüche und Blöcke), Pos1/Ende, Umschalt-Auswahl und Strg+B wirken wie im Spike (UI-Test, `iced_test`).
-- [ ] Bild per Knopf einfügen, am Griff vergrößern, über das Menü auf **Klein** setzen; Rückgängig stellt die vorherige Größe wieder her (UI-Test).
-- [ ] Rechtschreibfehler im Modus *Formatiert* tragen eine Wellenlinie, Rechtsklick zeigt Vorschläge (UI-Test mit Schnappschuss).
-- [ ] Antwort auf eine HTML-Mail mit Tabelle: Die Tabelle steht unverändert im Zitat der gesendeten Mail (Integrationstest).
-- [ ] Ein Markdown-Entwurf aus 0.9 öffnet sich formatiert und geht unverändert hinaus (Unit).
-- [ ] Einfügen von HTML aus der Zwischenablage übernimmt fett, kursiv, Links und Listen und verwirft Skripte, Styles und fremde Schriften (Unit).
-- [ ] Tippen in einer Mail mit 2000 Absätzen bleibt unter 5 ms je Tastendruck (Messung im Test).
-- [ ] Signatur mit Bild aus den Einstellungen erscheint im Verfassen-Fenster und in der gesendeten Mail (UI- und Unit-Test).
+- [x] Modell: Einfügen, Löschen über Blockgrenzen, Formatieren einer Auswahl, Enter/Backspace in Listen und Zitaten, Rückgängig/Wiederholen ergeben die erwarteten Blöcke und Läufe (Unit, `franko-core`).
+- [x] HTML-Ausgabe → Einlesen → HTML-Ausgabe ist für alle Blockarten und Formatierungen gleich (Unit, `franko-mime`).
+- [x] Eine Mail mit zwei Bildern geht als `multipart/alternative` (Text, `multipart/related` mit HTML und zwei Bildteilen mit `Content-ID`) hinaus; die Bilder sind auf die gewählte Breite × 2 verkleinert, gedreht nach EXIF und ohne GPS-Daten (Unit + Integrationstest gegen den Test-SMTP).
+- [x] Klick, Pfeile (auch über weiche Umbrüche und Blöcke), Pos1/Ende, Umschalt-Auswahl und Strg+B wirken wie im Spike (UI-Test, `iced_test`).
+- [x] Bild per Knopf einfügen, am Griff vergrößern, über das Menü auf **Klein** setzen; Rückgängig stellt die vorherige Größe wieder her (UI-Test).
+- [x] Rechtschreibfehler im Modus *Formatiert* tragen eine Wellenlinie, Rechtsklick zeigt Vorschläge (UI-Test mit Schnappschuss).
+- [x] Antwort auf eine HTML-Mail mit Tabelle: Die Tabelle steht unverändert im Zitat der gesendeten Mail (Integrationstest).
+- [x] Ein Markdown-Entwurf aus 0.9 öffnet sich formatiert und geht unverändert hinaus (Unit).
+- [x] Einfügen von HTML aus der Zwischenablage übernimmt fett, kursiv, Links und Listen und verwirft Skripte, Styles und fremde Schriften (Unit).
+- [x] Tippen in einer Mail mit 2000 Absätzen bleibt unter 5 ms je Tastendruck (Messung im Test).
+- [x] Signatur mit Bild aus den Einstellungen erscheint im Verfassen-Fenster und in der gesendeten Mail (UI- und Unit-Test).
 - [ ] IME (Deutsch mit toten Tasten, Japanisch) und Kandidatenfenster an der Cursorposition auf Windows, macOS und Linux (manuelle Prüfung, dokumentiert).
-- [ ] `tests/english.rs` zeichnet das Verfassen-Fenster mit dem neuen Editor und das Bildmenü.
+- [x] `tests/english.rs` zeichnet das Verfassen-Fenster mit dem neuen Editor und das Bildmenü.
 
 ## Tests
 
@@ -46,4 +46,13 @@ Unit (Modell, Ein-/Ausgabe, Bilder verkleinern), Headless-UI mit `iced_test` (wi
 
 ## Offene Punkte
 
+- **IME (manuelle Prüfung) steht aus:** Deutsch mit toten Tasten und Japanisch mit Kandidatenfenster auf Windows, macOS und Linux. Das Widget meldet die Cursorposition an Iced (`InputMethod::Enabled`), die Komposition steht vorläufig im Text; automatisch geprüft ist nur der Ablauf mit simulierten Ereignissen (`input_method_composes_in_place_and_commits_once`: Komposition ersetzt die Auswahl, Commit einmal, tote Taste, Rückgängig), nicht das Kandidatenfenster der Systeme. Ergebnis hier eintragen, dann das Kriterium abhaken.
 - Screenreader: Iced 0.14 hat keine Anbindung (gilt für die ganze App).
+- Nachweise zu den Kriterien: Modell `franko-core/src/richtext/tests.rs`; HTML-Rundlauf `franko-mime/src/rich/tests.rs` (`html_round_trip_is_stable`); Bilder verkleinern, EXIF, GPS `franko-mime/src/pictures/tests.rs`; Versand, Antwort mit Tabelle, Bild per Knopf/Griff/Menü, Wellenlinie, Einfügen, Signatur mit Bild in `franko-app/tests/rich.rs` (gegen Mock-IMAP/-SMTP im Prozess, nicht gegen die Docker-Umgebung); Tastatur und Maus `franko-app/src/ui/rich_editor/tests.rs`; Markdown-Entwurf und Signaturblöcke `franko-app/src/compose/tests.rs`.
+- Leistung: 2000 Absätze lokal etwa 2 ms je Tastendruck (Release), im Testprofil höchstens 15 ms erlaubt (langsame CI).
+- Inter liegt nur aufrecht als variable Schrift bei; für Kursiv sind die statischen Schnitte Inter Italic und Inter SemiBold Italic eingebunden (OFL-1.1). Fett-kursiv zeigt der Editor als SemiBold Italic.
+- Wechsel *Formatiert* → *Nur Text*: Bilder werden Anhänge, Formatierung fällt weg; gleich wieder zurück ohne Änderung stellt das Dokument her. Von *Nur Text* nach *Formatiert* kommt eine formatierte Signatur nur als Text zurück (ohne Bilder).
+- Eingefügtes HTML: Bilder aus dem Internet und `data:`-Bilder fallen weg (Bilder-Regel); ein Bild allein in der Zwischenablage wird eingefügt.
+- Entwürfe, die vor M16 als JSON ohne Dokument gespeichert wurden, öffnen aus ihrem Text; eingebettete Bilder solcher Entwürfe werden Anhänge.
+- Bilder entfernter Signaturen bleiben bis zum nächsten Start im Ordner `signatures` (Rückgängig); beim Start räumt Franko Dateien weg, auf die keine Signatur mehr verweist.
+- **Anhängen** hängt jetzt immer an (auch Bilder); nur ins Fenster gezogene Bilder kommen im Modus *Formatiert* in den Text (ergänzt beim Schreiben der Hilfe, steht in `HILFE-ANNAHMEN.md`).

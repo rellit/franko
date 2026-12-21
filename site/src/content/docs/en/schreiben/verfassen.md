@@ -22,11 +22,11 @@ All suggestions stay on your computer. Contacts and seen addresses never leave i
 **Subject** and **Text**. The editor has two modes, which you switch at the top:
 
 - **Plain text** – plain text without formatting.
-- **Formatted** – bold, italic, lists, links and quotes via a small toolbar or with [Markdown](../markdown/).
+- **Formatted** – you write directly in the formatted view: bold, italic, underline, links, headings, lists, quotes and images in the text. All about it in [Writing formatted mail](../markdown/).
 
 ## Attachments
 
-Click **Attach** or drag files from your file manager into the window (dragging doesn't work under Wayland – use the button there). Attachments appear with name and size in a bar below the text; the cross removes one. File names with umlauts arrive unchanged. If the email is larger than your server accepts, Franko warns you before sending.
+Click **Attach** or drag files from your file manager into the window (dragging doesn't work under Wayland – use the button there). In **Formatted** mode, dragged images (PNG, JPEG, GIF, WebP) go into the text instead of the attachments; images chosen with **Attach** stay attachments. Attachments appear with name and size in a bar below the text; the cross removes one. File names with umlauts arrive unchanged. If the email is larger than your server accepts, Franko warns you before sending.
 
 ## Replying and forwarding
 
@@ -37,6 +37,13 @@ Click **Attach** or drag files from your file manager into the window (dragging 
 | **Forward** | Ctrl+L | Original in the text below “Forwarded message”, with its attachments; with the **Inline / As attachment** switch at the top of the window also as an attachment – then the original email stays unchanged |
 
 When you reply, Franko automatically picks the identity the original email was sent to. Whether your text goes above or below the quote is set per identity.
+
+In **Formatted** mode, the quote depends on what the original email looked like:
+
+- Replying to a **plain text email** gives you a normal quote you can trim and answer between the lines.
+- For an **HTML email**, the original sits in the quote as a block you can't change – with tables, images and layout, just as you read it. You can delete the block as a whole but not write inside it. It goes out unchanged when you send; only scripts and styles that Franko doesn't run when reading either are dropped.
+
+In **Plain text** mode every email is quoted as text.
 
 ## Before sending
 

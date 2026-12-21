@@ -299,7 +299,7 @@ Franko prüft beim Schreiben mit der Rechtschreibprüfung bzw. den Wörterbüche
 - Jede Identität hat eine Default-Signatur für neue Mails und eine für Antworten und Weiterleitungen; beide dürfen „keine“ sein.
 - Im Verfassen-Fenster lässt sich die Signatur per Auswahl wechseln. Wechselt man die Absender-Identität, tauscht der Client die Signatur automatisch, solange sie nicht von Hand geändert wurde.
 - Position über oder unter dem Zitat einstellbar; Trennzeile ` --  ` nach RFC 3676 optional.
-- Bilder in Signaturen (z. B. Logo) folgen nach V1.
+- Formatierte Signaturen können Bilder enthalten (z. B. ein Logo; M16, ADR 0021). Gespeichert wird die Signatur als HTML in den Einstellungen, die Bilder als Dateien im Ordner `signatures` neben `settings.toml`; beim Einsetzen werden sie Dateien des Entwurfs und gehen eingebettet mit. In Mails im Modus *Nur Text* steht die Textfassung ohne Bilder.
 
 ## S/MIME und OpenPGP
 

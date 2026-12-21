@@ -58,7 +58,13 @@ Die Pfeiltasten wirken in dem Bereich, den du zuletzt angeklickt oder mit **Tab*
 | Aktion | Kürzel |
 | --- | --- |
 | Senden | Strg+Enter |
-| Fett / Kursiv / Link | Strg+B / Strg+I / Strg+K |
+| Fett / Kursiv / Unterstrichen (Modus *Formatiert*) | Strg+B / Strg+I / Strg+U |
+| Link einfügen oder bearbeiten (Modus *Formatiert*) | Strg+K |
+| Rückgängig / Wiederholen | Strg+Z / Strg+Y oder Strg+Shift+Z |
+| Ausschneiden / Kopieren / Einfügen | Strg+X / Strg+C / Strg+V |
+| Wortweise springen / löschen | Strg+← / Strg+→, Strg+Rücktaste / Strg+Entf |
+| Anfang / Ende der Zeile, der Mail | Pos1 / Ende, Strg+Pos1 / Strg+Ende |
+| Listenpunkt ein- / ausrücken (Modus *Formatiert*) | Tab / Shift+Tab |
 
 ## Programm
 

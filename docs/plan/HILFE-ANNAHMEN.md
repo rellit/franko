@@ -32,6 +32,8 @@ Die Anwenderhilfe in `site/` beschreibt den geplanten V1-Stand. An einigen Stell
 - [ ] Bild-Vorschauen in der Anhangleiste (Konzept „Bild-Thumbnails“, `lesen/mails-lesen.md` nennt sie nicht mehr).
 - [x] Update-Hinweis beim Start, abschaltbar unter **Einstellungen → Allgemein** (M15): **Nach Updates suchen**, Hinweis „Franko … ist erschienen“ rechts in der Statusleiste.
 
+- [x] WYSIWYG-Editor (M16, ADR 0021): Formatleiste **B**, *I*, U (Tooltip „Unterstrichen (Strg+U)“), Link, **H** („Überschrift“), •, 1., “, Bild („Bild einfügen“); Hinweis „Wird als HTML mit Textfassung versendet“ statt des Markdown-Hinweises; beim gewählten Bild **Klein** · **Mittel** · **Groß** · **Original** (240/480/720 px, eigene Breite); Linkleiste mit „Adresse, z. B. https://example.org“, **Übernehmen**, **Link entfernen**, **Abbrechen**; Kontextmenü mit Vorschlägen, **Bildgröße**, **Ausschneiden**, **Kopieren**, **Einfügen**, **Link einfügen …** / **Link bearbeiten …**, **Link entfernen**. Kürzel Strg+U, Strg+Z/Strg+Y/Strg+Shift+Z, Tab/Shift+Tab in Listen. **Anhängen** hängt immer an, gezogene Bilder kommen im Modus *Formatiert* in den Text. Formatierte Signaturen mit derselben Leiste (ohne Überschrift, Listen, Zitat), Bilder im Ordner `signatures` neben `settings.toml`, `[[signatures.signature]] html = "…"`. Die Seite `schreiben/markdown.md` heißt jetzt „Formatiert schreiben“ (`schreiben/verfassen.md`, `schreiben/markdown.md`, `schreiben/identitaeten-und-signaturen.md`, `referenz/tastenkuerzel.md`).
+
 ## Einstellungsseiten (M14)
 
 Allgemein · Darstellung · Konten · Sonderordner · Aktionsleiste · Lesen · Schreiben · Signaturen · Schlüssel & Zertifikate · Tastenkürzel · Erweitert. Inhalte siehe `site/src/content/docs/referenz/einstellungen.md`.

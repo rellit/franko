@@ -63,6 +63,9 @@ struct Lang {
     contacts: [(&'static str, &'static str); 3],
     /// Wörterbuch der (erfundenen) Rechtschreibprüfung.
     spell: &'static str,
+    /// Neue Mail im Modus Formatiert (M16): Betreff, Anrede, Text vor dem fetten Teil, fetter
+    /// Teil, Text danach, Gruß nach dem Bild.
+    formatted: [&'static str; 6],
 }
 
 /// Rechtschreibprüfung fürs Bild: unabhängig davon, welche Wörterbücher der Rechner hat, eine
@@ -198,6 +201,14 @@ fn german() -> Lang {
             ("Lena Hoffmann", "lena.hoffmann@example.org"),
         ],
         spell: "de-DE",
+        formatted: [
+            "Fotos vom Stausee",
+            "Hallo Jonas,",
+            "hier das schönste Bild von Samstag – ",
+            "der Blick vom Damm",
+            ":",
+            "Bis zum nächsten Mal!",
+        ],
     }
 }
 
@@ -318,6 +329,14 @@ fn english() -> Lang {
             ("Lena Hoffmann", "lena.hoffmann@example.org"),
         ],
         spell: "en-US",
+        formatted: [
+            "Photos from the lake",
+            "Hi Jonas,",
+            "here's the best picture from Saturday – ",
+            "the view from the dam",
+            ":",
+            "See you next time!",
+        ],
     }
 }
 
@@ -390,6 +409,53 @@ fn file_name(lang: &str, name: &str, scheme: ColorScheme) -> String {
     format!("franko-{name}-{variant}.png")
 }
 
+/// Erfundenes Foto für das Verfassen-Fenster: Himmel, Hügel, See (keine fremden Bilder im
+/// Repository).
+fn landscape(path: &Path) -> PathBuf {
+    let (w, h) = (960u32, 600u32);
+    let mut data = Vec::with_capacity((w * h * 3) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
+            let hill = 0.48 + 0.08 * (fx * 5.0).sin() + 0.04 * (fx * 13.0 + 1.0).sin();
+            let far = 0.40 + 0.06 * (fx * 3.0 + 2.0).sin();
+            let shore = 0.66;
+            let mix = |a: [f32; 3], b: [f32; 3], t: f32| {
+                [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t.clamp(0.0, 1.0))
+            };
+            let px = if fy > shore {
+                // See mit Spiegelung und leichten Wellen.
+                let t = (fy - shore) / (1.0 - shore);
+                let wave = 0.04 * ((fy * 90.0).sin() * (fx * 7.0).cos());
+                mix([94.0, 140.0, 170.0], [40.0, 78.0, 104.0], t + wave)
+            } else if fy > hill {
+                mix(
+                    [88.0, 130.0, 72.0],
+                    [52.0, 92.0, 50.0],
+                    (fy - hill) / (shore - hill),
+                )
+            } else if fy > far {
+                mix(
+                    [120.0, 150.0, 140.0],
+                    [96.0, 128.0, 112.0],
+                    (fy - far) / 0.2,
+                )
+            } else {
+                // Himmel, oben kräftiger, am Horizont hell.
+                mix([110.0, 160.0, 214.0], [214.0, 230.0, 240.0], fy / far)
+            };
+            data.extend(px.map(|v| v as u8));
+        }
+    }
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&data).unwrap();
+    writer.finish().unwrap();
+    path.to_path_buf()
+}
+
 /// Zeichnet ein Fenster und legt das Bild unter seinem endgültigen Namen ab.
 fn shoot(app: &Franko, window: window::Id, size: (f32, f32), lang: &str, name: &str) {
     let tokens = Tokens::bundled().unwrap();
@@ -397,7 +463,11 @@ fn shoot(app: &Franko, window: window::Id, size: (f32, f32), lang: &str, name: &
     let snapshot = ui.snapshot(&app.ui().p.iced_theme()).unwrap();
     let dir = out_dir(lang);
     std::fs::create_dir_all(&dir).unwrap();
-    let tmp = std::env::temp_dir().join(format!("franko-screens-{}", std::process::id()));
+    // Eigener Ordner je Aufnahme: `write_png` räumt nach Präfix auf, und „verfassen“ ist eines
+    // von „verfassen-formatiert“.
+    let tmp = std::env::temp_dir()
+        .join(format!("franko-screens-{}", std::process::id()))
+        .join(name);
     std::fs::create_dir_all(&tmp).unwrap();
     let written = write_png(&snapshot, &tmp, name);
     let target = dir.join(file_name(lang, name, app.settings.appearance.color_scheme));
@@ -433,6 +503,7 @@ fn website_screenshots() {
             name: lang.signature.0.into(),
             text: lang.signature.1.into(),
             formatted: false,
+            html: String::new(),
         }];
         for a in &accounts {
             secrets
@@ -530,6 +601,81 @@ fn website_screenshots() {
         let compose = *h.app.composers.keys().next().expect("Verfassen-Fenster");
         h.send(Message::WindowOpened(compose, WindowKind::Compose));
         shoot(&h.app, compose, (1040.0, 880.0), lang.code, "verfassen");
+
+        // Modus Formatiert (M16): neue Mail mit fettem Text und einem gewählten Bild.
+        {
+            use franko_app::app::ComposeMsg;
+            use franko_app::app::compose_rich::RichMsg;
+            use franko_app::ui::rich_editor::Action;
+            use franko_core::richtext::{Mark, Pos};
+            h.send(Message::NewMail);
+            h.until("zweites Fenster", |app| app.composers.len() == 2);
+            let new = *h
+                .app
+                .composers
+                .keys()
+                .find(|w| **w != compose)
+                .expect("neues Fenster");
+            h.send(Message::WindowOpened(new, WindowKind::Compose));
+            let [subject, hello, before, bold, after, bye] = lang.formatted;
+            let edit = |h: &mut Harness, a: Action| {
+                h.send(Message::Compose(new, ComposeMsg::Rich(RichMsg::Edit(a))));
+            };
+            h.send(Message::Compose(
+                new,
+                ComposeMsg::Input(
+                    franko_app::compose::Field::To,
+                    "Jonas Weber <jonas.weber@example.org>,".into(),
+                ),
+            ));
+            h.send(Message::Compose(new, ComposeMsg::Subject(subject.into())));
+            edit(&mut h, Action::Move(Pos::new(0, 0), false));
+            for a in [
+                Action::Type(hello.into()),
+                Action::Enter,
+                Action::Enter,
+                Action::Type(before.into()),
+                Action::Toggle(Mark::Bold),
+                Action::Type(bold.into()),
+                Action::Toggle(Mark::Bold),
+                Action::Type(after.into()),
+                Action::Enter,
+            ] {
+                edit(&mut h, a);
+            }
+            let picture = landscape(
+                &std::env::temp_dir()
+                    .join(format!("franko-screens-stausee-{}.png", std::process::id())),
+            );
+            h.send(Message::Compose(
+                new,
+                ComposeMsg::Rich(RichMsg::Images(vec![picture.clone()])),
+            ));
+            h.until("Bild im Text", |app| !app.composers[&new].images.is_empty());
+            // Gruß unter das Bild, dann das Bild wieder wählen (Rahmen, Griff, Größen).
+            let image_block = (0..h.app.composers[&new].rich.doc().blocks.len())
+                .find(|&i| h.app.composers[&new].rich.doc().is_image(i))
+                .expect("Bildblock");
+            edit(&mut h, Action::Move(Pos::new(image_block + 1, 0), false));
+            edit(&mut h, Action::Enter);
+            edit(&mut h, Action::Type(bye.into()));
+            edit(
+                &mut h,
+                Action::Select(Pos::new(image_block, 0), Pos::new(image_block, 1)),
+            );
+            shoot(
+                &h.app,
+                new,
+                (1040.0, 880.0),
+                lang.code,
+                "verfassen-formatiert",
+            );
+            h.send(Message::Compose(
+                new,
+                ComposeMsg::Close(franko_app::app::CloseChoice::Discard),
+            ));
+            let _ = std::fs::remove_file(picture);
+        }
 
         // Einstellungen: Sonderordner des ersten Kontos.
         let settings = window::Id::unique();

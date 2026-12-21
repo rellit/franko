@@ -58,7 +58,13 @@ The arrow keys work in the area you last clicked or selected with **Tab**: in th
 | Action | Shortcut |
 | --- | --- |
 | Send | Ctrl+Enter |
-| Bold / Italic / Link | Ctrl+B / Ctrl+I / Ctrl+K |
+| Bold / Italic / Underline (**Formatted** mode) | Ctrl+B / Ctrl+I / Ctrl+U |
+| Insert or edit a link (**Formatted** mode) | Ctrl+K |
+| Undo / Redo | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z |
+| Cut / Copy / Paste | Ctrl+X / Ctrl+C / Ctrl+V |
+| Jump / delete by word | Ctrl+← / Ctrl+→, Ctrl+Backspace / Ctrl+Delete |
+| Start / end of the line, of the email | Home / End, Ctrl+Home / Ctrl+End |
+| Indent / outdent a list item (**Formatted** mode) | Tab / Shift+Tab |
 
 ## Application
 
