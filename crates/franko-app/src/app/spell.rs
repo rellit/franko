@@ -227,7 +227,8 @@ impl Franko {
             return Task::none();
         };
         let n = c.spell.pending;
-        let text = c.editor.text();
+        // In beiden Modi die Textfassung (im Modus Formatiert aus dem Dokument).
+        let text = c.draft.text.clone();
         let ignored = c.spell.ignored.clone();
         let user = self.spell.user.clone();
         Task::perform(
@@ -344,11 +345,18 @@ impl Franko {
             SpellMsg::Replace(window, word) => {
                 if let Some(c) = self.composers.get_mut(&window) {
                     c.spell.menu = None;
-                    c.editor
-                        .perform(text_editor::Action::Edit(text_editor::Edit::Paste(
-                            Arc::new(word),
-                        )));
-                    c.draft.text = c.editor.text();
+                    c.rich_menu = None;
+                    if c.draft.mode == franko_core::account::EditorMode::Formatted {
+                        // Das Wort ist gewählt (Rechtsklick).
+                        c.rich.type_text(&word);
+                        c.sync_rich();
+                    } else {
+                        c.editor
+                            .perform(text_editor::Action::Edit(text_editor::Edit::Paste(
+                                Arc::new(word),
+                            )));
+                        c.draft.text = c.editor.text();
+                    }
                 }
                 // Sichern und neu prüfen wie nach dem Tippen.
                 self.after_change(window)
@@ -357,6 +365,7 @@ impl Franko {
                 if let Some(c) = self.composers.get_mut(&window)
                     && let Some(menu) = c.spell.menu.take()
                 {
+                    c.rich_menu = None;
                     c.spell.ignored.insert(menu.word.clone());
                     let mut set = (*c.spell.misspelled).clone();
                     set.remove(&menu.word);
@@ -366,11 +375,10 @@ impl Franko {
                 Task::none()
             }
             SpellMsg::AddWord(window) => {
-                let Some(menu) = self
-                    .composers
-                    .get_mut(&window)
-                    .and_then(|c| c.spell.menu.take())
-                else {
+                let Some(menu) = self.composers.get_mut(&window).and_then(|c| {
+                    c.rich_menu = None;
+                    c.spell.menu.take()
+                }) else {
                     return Task::none();
                 };
                 self.spell.learn(&menu.word);
@@ -430,6 +438,7 @@ impl Franko {
             SpellMsg::CloseMenu(window) => {
                 if let Some(c) = self.composers.get_mut(&window) {
                     c.spell.menu = None;
+                    c.rich_menu = None;
                 }
                 Task::none()
             }
@@ -438,7 +447,6 @@ impl Franko {
 
     /// Rechtsklick: Wort unter dem Zeiger wählen; ist es ein Fehler, Menü mit Vorschlägen.
     fn spell_context(&mut self, window: window::Id) -> Task<Message> {
-        let checker = self.spell.checker.clone();
         let Some(c) = self.composers.get_mut(&window) else {
             return Task::none();
         };
@@ -455,6 +463,15 @@ impl Franko {
             at,
             suggestions: None,
         });
+        self.spell_suggest(window, word)
+    }
+
+    /// Sucht Vorschläge für das Wort im offenen Menü.
+    pub(super) fn spell_suggest(&mut self, window: window::Id, word: String) -> Task<Message> {
+        let checker = self.spell.checker.clone();
+        let Some(c) = self.composers.get(&window) else {
+            return Task::none();
+        };
         let (Some(shared), Some(lang)) = (checker, c.spell.lang.clone()) else {
             return Task::none();
         };

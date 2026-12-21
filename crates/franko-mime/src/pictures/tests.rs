@@ -125,3 +125,14 @@ fn previews_are_rotated_rgba_and_at_most_the_given_width() {
     assert_eq!((p.width, p.height), (150, 50));
     assert!(preview(b"kein Bild", 100).is_none());
 }
+
+#[test]
+fn pixels_from_the_clipboard_become_a_png() {
+    let rgba: Vec<u8> = (0..6 * 4).flat_map(|_| [10u8, 20, 30, 255]).collect();
+    let data = png(6, 4, &rgba).unwrap();
+    assert_eq!(probe(&data), Some(("image/png".into(), (6, 4))));
+    let back = preview(&data, 100).unwrap();
+    assert_eq!(back.rgba, rgba);
+    assert!(png(6, 4, &rgba[..10]).is_none(), "zu wenige Pixel");
+    assert!(png(0, 0, &[]).is_none());
+}

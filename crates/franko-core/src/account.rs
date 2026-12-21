@@ -340,7 +340,7 @@ impl CryptoMethod {
 pub enum EditorMode {
     /// Reiner Text, versendet als `format=flowed`.
     Plain,
-    /// Markdown, versendet als Text und HTML.
+    /// Formatiert (WYSIWYG, ADR 0021), versendet als HTML mit Textfassung.
     #[default]
     Formatted,
 }

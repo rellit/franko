@@ -37,6 +37,7 @@ mod about;
 mod actions;
 mod compose;
 pub mod compose_crypto;
+pub mod compose_rich;
 pub mod contacts;
 mod html;
 pub mod identities;

@@ -3,6 +3,7 @@
 //!
 //! Die reine Logik steht in [`crate::compose`], der Versand im Postausgang ([`super::outbox`]).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,13 +11,16 @@ use std::time::Duration;
 use franko_core::account::{EditorMode, Protocol};
 use franko_core::action::Action;
 use franko_core::i18n::{tr, trf};
+use franko_core::richtext::{self, Document};
 use franko_core::signature;
 use franko_mime::compose::{self as mime, Purpose};
 use franko_store::{DraftFile, KnownAddress, NewOutgoing, Store};
 use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::widget::image::Handle;
 use iced::widget::{operation, text_editor};
 use iced::{Size, Task, window};
 
+use super::compose_rich::{self, LinkEdit, RichMenu, RichMsg};
 use super::{Franko, Message, WindowKind, unix_now};
 use crate::compose::{self, Draft, Field, FileRef, Format, Kind, Origin, Warning};
 use crate::folders::Role;
@@ -73,6 +77,10 @@ pub mod ids {
     pub const SUBJECT: &str = "verfassen-betreff";
     pub const PASSPHRASE: &str = "verfassen-passphrase";
     pub const EDITOR: &str = "verfassen-text";
+    /// Adresse in der Linkleiste (Modus *Formatiert*).
+    pub const LINK: &str = "verfassen-link";
+    /// Knopf „Bild einfügen“ (für Tests).
+    pub const IMAGE: &str = "verfassen-bild";
 
     pub fn field(f: crate::compose::Field) -> &'static str {
         match f {
@@ -110,6 +118,8 @@ pub enum ComposeMsg {
     Subject(String),
     SubjectSubmit,
     Edit(text_editor::Action),
+    /// Modus *Formatiert* (M16).
+    Rich(RichMsg),
     Mode(EditorMode),
     Format(Format),
     /// Weitergeleitete Mail als Anhang (statt im Text) und zurück.
@@ -164,7 +174,24 @@ pub struct Forwarded {
 #[derive(Debug)]
 pub struct Composer {
     pub draft: Draft,
+    /// Text im Modus *Nur Text*.
     pub editor: text_editor::Content,
+    /// Text im Modus *Formatiert* (M16).
+    pub rich: richtext::Editor,
+    /// Inhalte der Bilder im formatierten Text und in Originalen (Dateinummer → Daten).
+    pub inline: HashMap<i64, Arc<Vec<u8>>>,
+    /// Vorschauen der Bilder (Dateinummer → Bild).
+    pub images: HashMap<i64, Handle>,
+    /// Originale in Antworten auf HTML-Mails, von Blitz gezeichnet.
+    pub originals: HashMap<u64, crate::ui::rich_editor::OriginalView>,
+    /// Breite des Editors für die Originale (vom Widget gemeldet).
+    pub rich_width: Option<f32>,
+    /// Linkleiste.
+    pub link: Option<LinkEdit>,
+    /// Kontextmenü im Modus *Formatiert*.
+    pub rich_menu: Option<RichMenu>,
+    /// Stand beim Wechsel zu *Nur Text*: Text und formatierter Text.
+    pub(super) switched: Option<(String, Document)>,
     /// Was je Feld gerade getippt wird.
     pub inputs: [String; 3],
     pub suggestions: Vec<KnownAddress>,
@@ -195,11 +222,32 @@ pub struct Composer {
 }
 
 impl Composer {
-    pub fn new(draft: Draft) -> Self {
+    pub fn new(mut draft: Draft) -> Self {
         let editor = text_editor::Content::with_text(&draft.text);
+        // Formatiert ohne formatierten Text: Entwurf aus 0.9 (Markdown) oder neu.
+        let rich = if draft.mode == EditorMode::Formatted {
+            let doc = draft
+                .rich
+                .get_or_insert_with(|| {
+                    compose::rich_from_text(&draft.text, draft.signature_block.as_deref(), true)
+                })
+                .clone();
+            draft.text = doc.to_plain();
+            richtext::Editor::new(doc)
+        } else {
+            richtext::Editor::default()
+        };
         Self {
             draft,
             editor,
+            rich,
+            inline: HashMap::new(),
+            images: HashMap::new(),
+            originals: HashMap::new(),
+            rich_width: None,
+            link: None,
+            rich_menu: None,
+            switched: None,
             inputs: Default::default(),
             suggestions: Vec::new(),
             suggest_field: None,
@@ -273,8 +321,10 @@ impl Franko {
         let mut composer = Composer::new(draft);
         composer.forwarded = forwarded;
         composer.server_dirty = true;
-        let save = self.save_draft(&composer, files);
+        let formatted = composer.draft.mode == EditorMode::Formatted;
+        let save = self.save_draft(&composer, files.clone());
         self.composers.insert(window, composer);
+        let rich = self.rich_open(window, &files);
         // Sprache der Rechtschreibprüfung: von Hand gewählt (wieder geöffneter Entwurf) oder
         // Vorgabe der Identität.
         let lang = self
@@ -290,11 +340,12 @@ impl Franko {
             open,
             operation::focus(focus),
             save,
+            rich,
             self.load_known(),
             self.schedule_server_save(window),
             self.spell_schedule(window),
         ];
-        if focus == ids::EDITOR {
+        if focus == ids::EDITOR && !formatted {
             tasks.push(Task::done(Message::Compose(
                 window,
                 ComposeMsg::Edit(text_editor::Action::Move(
@@ -408,10 +459,14 @@ impl Franko {
             },
             compose::unique(),
         );
+        let mut draft = draft;
+        // Bilder des Originals (Antwort auf eine HTML-Mail im Modus Formatiert).
+        let originals = compose::adopt_images(&mut draft, &loaded.mail.attachments);
         let (draft, files, forwarded) = match kind {
             Kind::Forward | Kind::ForwardAttached => {
                 let attached = kind == Kind::ForwardAttached;
-                let (draft, files) = forwarded_files(draft, &loaded, attached);
+                let (draft, mut files) = forwarded_files(draft, &loaded, attached);
+                files.extend(originals);
                 let forwarded = Forwarded {
                     mail: loaded.clone(),
                     attached,
@@ -419,7 +474,7 @@ impl Franko {
                 };
                 (draft, files, Some(forwarded))
             }
-            Kind::Reply | Kind::ReplyAll => (draft, Vec::new(), None),
+            Kind::Reply | Kind::ReplyAll => (draft, originals, None),
         };
         let mut draft = draft;
         self.sign(&mut draft, signature::Use::Reply);
@@ -445,24 +500,8 @@ impl Franko {
             .map(|a| a.identities.iter().map(|i| i.address.clone()).collect())
             .unwrap_or_default();
         let identity = mime::pick_identity(&loaded.mail, &addresses).unwrap_or(0);
-        let mut draft = compose::reopen(&loaded.mail, account, identity, folder, compose::unique());
-        let mut files = Vec::new();
-        for a in loaded.mail.attachments.iter().filter(|a| !a.inline) {
-            let file = draft.next_file;
-            draft.next_file += 1;
-            draft.files.push(FileRef {
-                file,
-                name: a.name.clone(),
-                mime: a.mime.clone(),
-                size: a.data.len() as u64,
-            });
-            files.push(DraftFile {
-                file,
-                name: a.name.clone(),
-                mime: a.mime.clone(),
-                data: a.data.clone(),
-            });
-        }
+        let (mut draft, files) =
+            compose::reopen(&loaded.mail, account, identity, folder, compose::unique());
         self.crypto_defaults(&mut draft, loaded.was_encrypted());
         self.open_composer(draft, files, None)
     }
@@ -525,7 +564,7 @@ impl Franko {
     pub(super) fn restore_drafts(&mut self, drafts: Vec<(Draft, Vec<DraftFile>)>) -> Task<Message> {
         let tasks: Vec<Task<Message>> = drafts
             .into_iter()
-            .map(|(draft, _)| self.open_composer(draft, Vec::new(), None))
+            .map(|(draft, files)| self.open_composer(draft, files, None))
             .collect();
         Task::batch(tasks)
     }
@@ -696,16 +735,13 @@ impl Franko {
                 }
                 Task::none()
             }
-            ComposeMsg::Mode(mode) => {
-                c.draft.mode = mode;
-                Task::none()
-            }
+            ComposeMsg::Rich(msg) => return self.rich_update(window, msg),
+            ComposeMsg::Mode(mode) => return self.switch_mode(window, mode),
             ComposeMsg::Format(format) => {
                 if c.draft.mode != EditorMode::Formatted {
                     return Task::none();
                 }
-                apply_format(c, format);
-                operation::focus(ids::EDITOR)
+                return self.rich_format(window, format);
             }
             ComposeMsg::ForwardAttached(attached) => return self.switch_forward(window, attached),
             ComposeMsg::Attach => {
@@ -726,6 +762,22 @@ impl Franko {
                 if paths.is_empty() {
                     return Task::none();
                 }
+                // Formatiert: Bilder kommen in den Text, alles andere wird angehängt.
+                if c.draft.mode == EditorMode::Formatted {
+                    let (images, others): (Vec<PathBuf>, Vec<PathBuf>) = paths
+                        .into_iter()
+                        .partition(|p| compose_rich::is_image_path(p));
+                    let images = self.rich_update(window, RichMsg::Images(images));
+                    if others.is_empty() {
+                        return images;
+                    }
+                    let Some(c) = self.composers.get_mut(&window) else {
+                        return images;
+                    };
+                    let first = c.draft.next_file.max(1);
+                    c.draft.next_file = first + others.len() as i64;
+                    return Task::batch([images, self.read_files(window, others, first)]);
+                }
                 let first = c.draft.next_file;
                 c.draft.next_file += paths.len() as i64;
                 return self.read_files(window, paths, first);
@@ -737,6 +789,7 @@ impl Franko {
                         name: f.name.clone(),
                         mime: f.mime.clone(),
                         size: f.data.len() as u64,
+                        inline: false,
                     });
                 }
                 c.warnings.clear();
@@ -921,9 +974,32 @@ impl Franko {
         let below = use_ == signature::Use::Reply && identity.reply_below;
         if let Some(block) = self.settings.signatures.block(id.as_deref()) {
             draft.text = signature::insert(&draft.text, &block, below);
+            if draft.mode == EditorMode::Formatted {
+                let doc =
+                    compose::sign_rich(draft.rich.take(), self.signature_blocks(id.as_deref()));
+                draft.text = doc.to_plain();
+                draft.rich = Some(doc);
+            }
             draft.signature = id;
             draft.signature_block = Some(block);
         }
+    }
+
+    /// Blöcke der Signatur `id` für den formatierten Text (mit Trennzeile, wenn gewünscht).
+    fn signature_blocks(&self, id: Option<&str>) -> Vec<richtext::Block> {
+        let list = &self.settings.signatures;
+        let Some(sig) = signature::find(&list.list, id) else {
+            return Vec::new();
+        };
+        let Some(block) = signature::block(sig, false) else {
+            return Vec::new();
+        };
+        let mut blocks = Vec::new();
+        if list.separator {
+            blocks.push(richtext::Block::paragraph(signature::SEPARATOR));
+        }
+        blocks.extend(compose::signature_blocks(&block, sig.formatted));
+        blocks
     }
 
     /// Tauscht die Signatur im offenen Fenster. Steht der alte Block nicht mehr unverändert im
@@ -938,6 +1014,36 @@ impl Franko {
             return;
         };
         if c.draft.signature == id && c.draft.signature_block == new_block {
+            return;
+        }
+        if c.draft.mode == EditorMode::Formatted {
+            // Steht die alte Signatur nicht mehr unverändert im Text, bleibt der Text.
+            let current = c.rich.doc().signature_text();
+            let old_id = c.draft.signature.clone();
+            let had = c.draft.signature_block.is_some();
+            let old = Document::new(
+                self.signature_blocks(old_id.as_deref())
+                    .into_iter()
+                    .map(richtext::Block::signed)
+                    .collect(),
+            )
+            .signature_text();
+            let unchanged = if had {
+                current == old
+            } else {
+                current.is_none()
+            };
+            let blocks = self.signature_blocks(id.as_deref());
+            let Some(c) = self.composers.get_mut(&window) else {
+                return;
+            };
+            if !unchanged {
+                return;
+            }
+            c.rich.replace_signature(blocks);
+            c.sync_rich();
+            c.draft.signature = id;
+            c.draft.signature_block = new_block;
             return;
         }
         let text = c.editor.text();
@@ -981,9 +1087,13 @@ impl Franko {
                 if c.closing {
                     c.closing = false;
                     Task::none()
-                } else if c.spell.menu.is_some() {
+                } else if c.spell.menu.is_some() || c.rich_menu.is_some() {
                     c.spell.menu = None;
+                    c.rich_menu = None;
                     Task::none()
+                } else if c.link.is_some() {
+                    c.link = None;
+                    operation::focus(ids::EDITOR)
                 } else if !c.suggestions.is_empty() {
                     c.suggestions.clear();
                     Task::none()
@@ -1058,13 +1168,34 @@ impl Franko {
         if let Some(fw) = c.forwarded.as_mut() {
             fw.files = files.iter().map(|f| f.file).collect();
         }
-        let own = compose::before_forward(&c.draft.text).trim_end().to_owned();
-        c.draft.text = if attached {
-            own
+        let mut files = files;
+        if c.draft.mode == EditorMode::Formatted {
+            let mut blocks = compose::before_forward_rich(c.rich.doc());
+            if !attached {
+                blocks.push(richtext::Block::paragraph(""));
+                blocks.extend(compose::forward_blocks(&mail.mail, &tz));
+            }
+            c.draft.rich = Some(Document::new(blocks));
+            // Bilder eines HTML-Originals gehören zur Weiterleitung.
+            let adopted = compose::adopt_images(&mut c.draft, &mail.mail.attachments);
+            for f in &adopted {
+                c.inline.insert(f.file, Arc::new(f.data.clone()));
+            }
+            files.extend(adopted);
+            if let Some(fw) = c.forwarded.as_mut() {
+                fw.files = files.iter().map(|f| f.file).collect();
+            }
+            let doc = c.draft.rich.clone().unwrap_or_default();
+            c.set_rich(doc);
         } else {
-            format!("{own}\n\n{}", compose::forward_block(&mail.mail, &tz))
-        };
-        c.editor = text_editor::Content::with_text(&c.draft.text);
+            let own = compose::before_forward(&c.draft.text).trim_end().to_owned();
+            c.draft.text = if attached {
+                own
+            } else {
+                format!("{own}\n\n{}", compose::forward_block(&mail.mail, &tz))
+            };
+            c.editor = text_editor::Content::with_text(&c.draft.text);
+        }
         let id = c.draft.id.clone();
         let draft = c.draft.clone();
         let seal = self.seal_key(&draft);
@@ -1432,7 +1563,11 @@ impl Franko {
             return Task::none();
         }
         c.commit_inputs();
-        c.draft.text = c.editor.text();
+        if c.draft.mode == EditorMode::Formatted {
+            c.sync_rich();
+        } else {
+            c.draft.text = c.editor.text();
+        }
         let account = c
             .draft
             .account
@@ -1616,21 +1751,6 @@ fn refresh_suggestions(c: &mut Composer, field: Field, known: &[KnownAddress]) {
     c.highlighted = 0;
 }
 
-/// Formatierung über die Leiste oder Strg+B/I/K.
-fn apply_format(c: &mut Composer, format: Format) {
-    use text_editor::{Action, Edit, Motion};
-    let selection = c.editor.selection();
-    let (text, back) = compose::apply(format, selection.as_deref());
-    if selection.is_none() && matches!(format, Format::Bullets | Format::Numbers | Format::Quote) {
-        c.editor.perform(Action::Move(Motion::Home));
-    }
-    c.editor.perform(Action::Edit(Edit::Paste(Arc::new(text))));
-    for _ in 0..back {
-        c.editor.perform(Action::Move(Motion::Left));
-    }
-    c.draft.text = c.editor.text();
-}
-
 /// Dateien eines weitergeleiteten Originals: seine Anhänge (im Text) oder es selbst (als
 /// Anhang). Legt sie in `draft.files` ab.
 fn forwarded_files(mut draft: Draft, loaded: &Loaded, attached: bool) -> (Draft, Vec<DraftFile>) {
@@ -1643,6 +1763,7 @@ fn forwarded_files(mut draft: Draft, loaded: &Loaded, attached: bool) -> (Draft,
             name: name.clone(),
             mime: mime.clone(),
             size: data.len() as u64,
+            inline: false,
         });
         files.push(DraftFile {
             file,
@@ -1733,6 +1854,7 @@ pub(super) fn open_drafts(
                     name: f.name.clone(),
                     mime: f.mime.clone(),
                     size: f.data.len() as u64,
+                    inline: false,
                 });
             }
         }

@@ -7,6 +7,7 @@ pub mod about;
 pub mod access;
 pub mod actions;
 pub mod app;
+pub mod clipboard;
 pub mod compose;
 pub mod contacts_file;
 pub mod crypto;

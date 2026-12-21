@@ -424,6 +424,7 @@ impl Franko {
             name: name.clone(),
             mime: mime.to_owned(),
             size: text.len() as u64,
+            inline: false,
         });
         draft.next_file = 2;
         self.crypto_defaults(&mut draft, false);

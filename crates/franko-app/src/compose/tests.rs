@@ -102,6 +102,7 @@ fn warnings_before_sending() {
         name: "a.pdf".into(),
         mime: "application/pdf".into(),
         size: 9_000_000,
+        inline: false,
     });
     assert_eq!(
         warnings(&d, Some(10_000_000)),
@@ -169,10 +170,15 @@ Date: Tue, 15 Dec 2026 09:00:00 +0100\r\nMessage-ID: <p1@example.org>\r\n\r\n\
 Hallo Tim,\r\n\r\nwie besprochen.\r\n> alte Frage\r\n";
 
 fn starting(kind: Kind, below: bool) -> Draft {
-    let parent = franko_mime::parse(PARENT);
+    starting_with(PARENT, kind, below, EditorMode::Formatted)
+}
+
+fn starting_with(raw: &[u8], kind: Kind, below: bool, editor: EditorMode) -> Draft {
+    let parent = franko_mime::parse(raw);
     let own = vec!["tim@example.org".to_owned(), "info@example.org".to_owned()];
     let mut ident = identity("tim@example.org");
     ident.reply_below = below;
+    ident.editor = editor;
     start(
         &Start {
             parent: &parent,
@@ -291,13 +297,15 @@ Bcc: geheim@example.org, \"B, C\" <bc@example.org>\r\nSubject: Entwurf\r\n\
 Message-ID: <d.1@example.org>\r\nIn-Reply-To: <p@x>\r\nReferences: <o@x> <p@x>\r\n\
 Content-Type: text/plain; charset=utf-8\r\n\r\nNoch nicht fertig\r\n";
     let mail = franko_mime::parse(raw);
-    let d = reopen(
+    let (d, files) = reopen(
         &mail,
         AccountId::new("a1"),
         0,
         "Drafts".into(),
         "neu".into(),
     );
+    assert!(files.is_empty());
+    assert_eq!(d.rich, None);
     assert_eq!(d.recipients[0], ["Anna <anna@example.org>"]);
     assert_eq!(
         d.recipients[2],
@@ -320,28 +328,6 @@ Content-Type: text/plain; charset=utf-8\r\n\r\nNoch nicht fertig\r\n";
 }
 
 #[test]
-fn markdown_formatting_from_the_bar() {
-    assert_eq!(apply(Format::Bold, Some("fett")), ("**fett**".into(), 0));
-    assert_eq!(apply(Format::Bold, None), ("****".into(), 2));
-    assert_eq!(apply(Format::Italic, Some("")), ("**".into(), 1));
-    assert_eq!(
-        apply(Format::Link, Some("Seite")),
-        ("[Seite](https://)".into(), 1)
-    );
-    assert_eq!(
-        apply(Format::Link, Some("https://a.de")),
-        ("[](https://a.de)".into(), 15)
-    );
-    assert_eq!(apply(Format::Link, None), ("[](https://)".into(), 11));
-    assert_eq!(
-        apply(Format::Numbers, Some("eins\nzwei")),
-        ("1. eins\n2. zwei".into(), 0)
-    );
-    assert_eq!(apply(Format::Bullets, None), ("- ".into(), 0));
-    assert_eq!(apply(Format::Quote, Some("a\nb")), ("> a\n> b".into(), 0));
-}
-
-#[test]
 fn drafts_round_trip_as_json() {
     let mut d = starting(Kind::ReplyAll, false);
     d.files.push(FileRef {
@@ -349,6 +335,7 @@ fn drafts_round_trip_as_json() {
         name: "x.pdf".into(),
         mime: "application/pdf".into(),
         size: 3,
+        inline: true,
     });
     let json = serde_json::to_string(&d).unwrap();
     assert_eq!(serde_json::from_str::<Draft>(&json).unwrap(), d);
@@ -357,4 +344,276 @@ fn drafts_round_trip_as_json() {
     assert!(empty.is_empty());
     assert!(!d.is_empty());
     assert_eq!(identities(&[]), Vec::<(usize, usize)>::new());
+}
+
+// ------------------------------------------------------------------------------------------------
+// Formatierter Text (M16)
+
+/// 1×1-PNG.
+const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = ::png::Encoder::new(&mut out, width, height);
+    encoder.set_color(::png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&vec![200; (width * height * 3) as usize])
+        .unwrap();
+    writer.finish().unwrap();
+    out
+}
+
+fn html_parent() -> Vec<u8> {
+    format!(
+        "From: Shop <shop@example.org>\r\nTo: Tim <tim@example.org>\r\nSubject: Rechnung\r\n\
+Date: Tue, 15 Dec 2026 09:00:00 +0100\r\nMessage-ID: <h1@example.org>\r\nMIME-Version: 1.0\r\n\
+Content-Type: multipart/related; boundary=\"b1\"\r\n\r\n--b1\r\n\
+Content-Type: text/html; charset=utf-8\r\n\r\n\
+<html><head><style>td{{color:red}}</style></head><body><table><tr><td>Artikel</td>\
+<td>9,90 EUR</td></tr></table><img src=\"cid:logo@shop\"><script>alert(1)</script></body></html>\r\n\
+--b1\r\nContent-Type: image/png\r\nContent-ID: <logo@shop>\r\n\
+Content-Transfer-Encoding: base64\r\n\r\n{PIXEL}\r\n--b1--\r\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn formatted_reply_to_a_text_mail_quotes_editably() {
+    let d = starting(Kind::Reply, false);
+    let doc = d.rich.as_ref().unwrap();
+    assert_eq!((doc.text(0).as_str(), doc.text(1).as_str()), ("", ""));
+    assert_eq!(
+        doc.text(2),
+        "Am Di, 15.12.2026 um 09:00 schrieb Anna <anna@example.org>:"
+    );
+    assert_eq!(
+        roles(doc),
+        [
+            Role::Own,
+            Role::Own,
+            Role::Citation,
+            Role::Citation,
+            Role::Citation,
+            Role::Citation,
+            Role::Citation
+        ]
+    );
+    assert!(
+        doc.blocks[3..]
+            .iter()
+            .all(|b| b.kind() == Some(richtext::Kind::Quote))
+    );
+    assert_eq!(doc.text(3), "Hallo Tim,");
+    assert_eq!(doc.text(6), "> alte Frage");
+
+    let below = starting(Kind::Reply, true);
+    let doc = below.rich.as_ref().unwrap();
+    assert_eq!(doc.blocks[0].role, Role::Citation);
+    assert_eq!(doc.blocks.last().unwrap().role, Role::Own);
+
+    let plain = starting_with(PARENT, Kind::Reply, false, EditorMode::Plain);
+    assert_eq!(plain.rich, None);
+}
+
+#[test]
+fn formatted_reply_to_an_html_mail_keeps_the_original_and_its_images() {
+    let raw = html_parent();
+    let mut d = starting_with(&raw, Kind::Reply, false, EditorMode::Formatted);
+    let parent = franko_mime::parse(&raw);
+    let files = adopt_images(&mut d, &parent.attachments);
+    assert_eq!(files.len(), 1);
+    assert!(d.files[0].inline);
+    assert_eq!(d.attachments().count(), 0);
+    let doc = d.rich.as_ref().unwrap();
+    assert!(doc.is_original(3));
+    let richtext::Content::Original { html, text } = &doc.blocks[3].content else {
+        unreachable!()
+    };
+    assert!(html.contains("<td>9,90 EUR</td>"), "{html}");
+    for gone in ["script", "alert", "<style", "<body", "<html"] {
+        assert!(!html.contains(gone), "{gone}: {html}");
+    }
+    assert!(html.contains(&format!("cid:franko-file-{}", files[0].file)));
+    assert!(text.contains("Artikel"));
+
+    // Gesendet: Tabelle unverändert im Zitat, Bild als eingebetteter Teil.
+    d.recipients[0] = vec!["shop@example.org".into()];
+    let mail = outgoing(&d, &identity("tim@example.org"), files, 5, "u1", false).unwrap();
+    assert_eq!(mail.kind, BodyKind::Html);
+    assert!(mail.html.contains("<td>Artikel</td><td>9,90 EUR</td>"));
+    assert_eq!(mail.related.len(), 1);
+    assert!(
+        mail.html
+            .contains(&format!("src=\"cid:{}\"", mail.related[0].content_id))
+    );
+    assert!(mail.attachments.is_empty(), "das Bild ist kein Anhang");
+    assert!(mail.text.contains("Am Di, 15.12.2026"));
+}
+
+#[test]
+fn formatted_forward_and_own_text_before_it() {
+    let d = starting(Kind::Forward, false);
+    let doc = d.rich.as_ref().unwrap();
+    assert_eq!(doc.text(2), FORWARD_MARK);
+    assert!(doc.blocks[2..].iter().all(|b| b.role == Role::Citation));
+    assert!(before_forward_rich(doc).is_empty());
+    let mut own = doc.clone();
+    own.blocks[0] = Block::paragraph("Zur Info");
+    assert_eq!(
+        before_forward_rich(&own),
+        vec![Block::paragraph("Zur Info")]
+    );
+
+    let attached = starting(Kind::ForwardAttached, false);
+    assert_eq!(attached.rich, Some(Document::default()));
+}
+
+#[test]
+fn own_html_drafts_reopen_without_loss() {
+    use franko_core::richtext::{Kind as K, Run, Style};
+    let mut d = Draft::new(
+        "d".into(),
+        Some(AccountId::new("a1")),
+        0,
+        EditorMode::Formatted,
+    );
+    let data = png(400, 200);
+    let img = d.add_file(
+        "bild.png".into(),
+        "image/png".into(),
+        data.len() as u64,
+        true,
+    );
+    let bold = Style {
+        bold: true,
+        ..Style::default()
+    };
+    let doc = Document::new(vec![
+        Block::text(K::Heading, vec![Run::new("Plan", Style::default())]),
+        Block::text(
+            K::Paragraph,
+            vec![Run::new("Hallo ", Style::default()), Run::new("Anna", bold)],
+        ),
+        Block::image(img, (400, 200), 240),
+        Block::text(K::Bullet, vec![Run::new("Brot", Style::default())]),
+        Block::paragraph(""),
+        Block::paragraph("Gruß").signed(),
+    ]);
+    d.rich = Some(doc.clone());
+    d.subject = "Entwurf".into();
+    let files = vec![DraftFile {
+        file: img,
+        name: "bild.png".into(),
+        mime: "image/png".into(),
+        data,
+    }];
+    let mail = outgoing(&d, &identity("tim@example.org"), files, 5, "u1", true).unwrap();
+    let raw = mime::build(&mail, mime::Purpose::Draft).unwrap();
+    let parsed = franko_mime::parse(&raw);
+    let (back, files) = reopen(
+        &parsed,
+        AccountId::new("a1"),
+        0,
+        "Drafts".into(),
+        "neu".into(),
+    );
+    assert_eq!(back.mode, EditorMode::Formatted);
+    assert_eq!(files.len(), 1);
+    assert!(back.files[0].inline, "{:?}", back.files);
+    assert_eq!(files[0].mime, "image/png");
+    let mut expected = doc;
+    expected.blocks[2] = Block::image(back.files[0].file, (400, 200), 240);
+    assert_eq!(back.rich.unwrap(), expected);
+}
+
+#[test]
+fn markdown_drafts_of_0_9_open_formatted_and_go_out_unchanged() {
+    // Ein Entwurf aus 0.9: Modus Formatiert, Markdown im Text, HTML daraus erzeugt.
+    let mut d = Draft::new(
+        "d".into(),
+        Some(AccountId::new("a1")),
+        0,
+        EditorMode::Formatted,
+    );
+    d.subject = "Alt".into();
+    d.text = "Hallo **Anna**,\n\n- Brot\n- [Liste](https://example.org/l)\n\n> Zitat".into();
+    let old = outgoing(&d, &identity("tim@example.org"), Vec::new(), 5, "u1", true).unwrap();
+    assert_eq!(old.kind, BodyKind::Markdown);
+    let raw = mime::build(&old, mime::Purpose::Draft).unwrap();
+    let (mut back, _) = reopen(
+        &franko_mime::parse(&raw),
+        AccountId::new("a1"),
+        0,
+        "Drafts".into(),
+        "neu".into(),
+    );
+    assert_eq!(back.mode, EditorMode::Formatted);
+    let doc = back.rich.clone().unwrap();
+    assert_eq!(doc.text(0), "Hallo Anna,");
+    assert!(doc.blocks[0].runs().unwrap()[1].style.bold);
+    // Wieder versendet: dieselben Inhalte, jetzt als HTML aus dem Dokument.
+    back.recipients[0] = vec!["anna@example.org".into()];
+    let new = outgoing(
+        &back,
+        &identity("tim@example.org"),
+        Vec::new(),
+        5,
+        "u2",
+        false,
+    )
+    .unwrap();
+    assert_eq!(new.kind, BodyKind::Html);
+    for part in [
+        "<b>Anna</b>",
+        "<a href=\"https://example.org/l\">Liste</a>",
+        "<li>Brot</li>",
+        "<blockquote",
+    ] {
+        assert!(new.html.contains(part), "{part}: {}", new.html);
+    }
+    assert!(new.text.contains("Hallo Anna,"));
+    assert!(new.text.contains("Liste <https://example.org/l>"));
+}
+
+#[test]
+fn a_signature_in_old_text_becomes_signature_blocks() {
+    let doc = rich_from_text("Hallo\n\n-- \nTim", Some("-- \nTim"), true);
+    assert_eq!(
+        doc.blocks.iter().map(|b| b.plain()).collect::<Vec<_>>(),
+        ["Hallo", "", "-- ", "Tim"]
+    );
+    assert_eq!(
+        roles(&doc),
+        [Role::Own, Role::Own, Role::Signature, Role::Signature]
+    );
+    let fresh = rich_from_text("\n\n-- \nTim", Some("-- \nTim"), true);
+    assert_eq!(roles(&fresh)[..2], [Role::Own, Role::Own]);
+    assert_eq!(fresh.signature_text().as_deref(), Some("-- \nTim"));
+    // Aus reinem Text bleibt Markdown stehen.
+    let plain = rich_from_text("**nicht fett**", None, false);
+    assert_eq!(plain.text(0), "**nicht fett**");
+}
+
+#[test]
+fn signatures_go_into_new_formatted_mails_and_above_a_quote() {
+    let sig = signature_blocks("-- \nTim", false);
+    let new = sign_rich(None, sig.clone());
+    assert_eq!(
+        new.blocks.iter().map(|b| b.plain()).collect::<Vec<_>>(),
+        ["", "-- ", "Tim"]
+    );
+    let reply = starting(Kind::Reply, false);
+    let signed = sign_rich(reply.rich, sig);
+    assert_eq!(
+        roles(&signed)[..5],
+        [
+            Role::Own,
+            Role::Own,
+            Role::Signature,
+            Role::Signature,
+            Role::Own
+        ]
+    );
+    assert_eq!(signed.blocks[5].role, Role::Citation);
 }

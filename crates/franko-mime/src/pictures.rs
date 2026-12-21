@@ -91,6 +91,19 @@ pub fn preview(data: &[u8], max_width: u32) -> Option<Preview> {
     })
 }
 
+/// RGBA-Pixel (etwa aus der Zwischenablage) als PNG.
+pub fn png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    let img = image::RgbaImage::from_raw(width, height, rgba.to_vec())?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let mut out = Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(img)
+        .write_to(&mut out, ImageFormat::Png)
+        .ok()?;
+    Some(out.into_inner())
+}
+
 /// Bereitet ein Bild für den Versand vor; `width` ist die im Editor gewählte Breite.
 pub fn prepare(data: &[u8], width: u32) -> Result<Picture, String> {
     let reader = ImageReader::new(Cursor::new(data))
