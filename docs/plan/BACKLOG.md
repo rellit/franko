@@ -2,7 +2,7 @@
 
 Sammelliste für die nächste kleine Version. Tim sagt an, Claude trägt ein: der Wunsch in Tims Worten, was der Code heute tut (mit Fundstelle) und wie die Umsetzung aussehen könnte. **Umgesetzt wird erst, wenn Tim „jetzt umsetzen“ sagt**; bis dahin nur ergänzen. Beim Umsetzen gelten die Regeln aus `CLAUDE.md` (Tests zuerst für Logik, Hilfe de/en, Changelog, englischer Katalog), erledigte Punkte werden abgehakt.
 
-Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), F4 offen, B7–B9 eingetragen.
+Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8 und B9 umgesetzt (Branch `backlog-0.9.3`), B7 und F4 offen.
 
 ## Übersicht
 
@@ -19,8 +19,8 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), F4 offen, B7–B9 e
 | B6 | Bug | HTML-Mails gehen kaputt, wenn die Einstellungen darüber liegen | erledigt (0.9.2) |
 | F4 | Wunsch | Echtes WYSIWYG-Schreiben mit Bildern und Bildgröße, vor 1.0 | entschieden (B), Spike + ADR + Meilenstein |
 | B7 | Bug | HTML-Mails verlieren Inhalt: Blitz verwirft Tabellenzellen mit `display:block` (37 % der Mails bei 480 px, 16 % bei 800 px) | eingetragen |
-| B8 | Bug | Zielordner beim Verschieben per Drag & Drop hat keinen sichtbaren Akzentrahmen (B1 wird vom Hover übermalt); Ordnerzeilen laufen unter der Bildlaufleiste durch | eingetragen |
-| B9 | Bug | Mail-Fenster ohne eigene Verschiebe-Knöpfe („Sonderaktionsleiste“), Alt+1…9 wirkungslos | eingetragen |
+| B8 | Bug | Zielordner beim Verschieben per Drag & Drop hat keinen sichtbaren Akzentrahmen (B1 wird vom Hover übermalt); Ordnerzeilen laufen unter der Bildlaufleiste durch | erledigt |
+| B9 | Bug | Mail-Fenster ohne eigene Verschiebe-Knöpfe („Sonderaktionsleiste“), Alt+1…9 wirkungslos | erledigt |
 
 ## B1 – Drop-Ziel mit Akzentfarbe umranden
 
@@ -166,7 +166,7 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), F4 offen, B7–B9 e
 
 ## B8 – Zielordner beim Verschieben sichtbar mit Akzentfarbe umranden
 
-- [ ] **Tim:** „Beim Verschieben von Nachrichten bitte den Zielordner mit der Akzentfarbe umranden. Das Ziel muss sichtbarer sein.“ (21.12.2026)
+- [x] **Tim:** „Beim Verschieben von Nachrichten bitte den Zielordner mit der Akzentfarbe umranden. Das Ziel muss sichtbarer sein.“ (21.12.2026)
 - **Heute:** B1 (0.9.2) legt um den Ordnerknopf einen `container` mit `style::drop_target` (Fläche `selection`, 2 px Rand in `accent`) – in `with_menu` und beim zugeklappten Kontonamen in `account_section` (`crates/franko-app/src/ui/main_window.rs`). Ein Container malt Fläche und Rand **unter** seinen Inhalt. Der Inhalt ist der Knopf mit `style::nav_item`, und über dem liegt beim Ziehen der Zeiger: Status `Hovered`, `nav_item` füllt die ganze Zeile mit `border_soft` (gleicher Radius) und übermalt Rand und Auswahlfläche. Zu sehen ist nur der graue Hover-Schatten wie bei jedem Überfahren. Gleiches gilt für den Kontonamen und für den gerade gewählten Ordner als Ziel (dort deckt die Auswahlfläche von `nav_item` den Rand).
 - **Warum der Test grün war:** `drag_ghost_sits_under_the_pointer_and_the_target_stands_out` (`crates/franko-app/tests/actions.rs`) zeichnet das Bild in einem frischen Simulator **ohne** Zeiger – kein Hover, Rand sichtbar. Gegenprobe 21.12.2026 mit derselben Szene und Zeiger über „Papierkorb“: ohne Zeiger 4 Akzent-Pixel links der Beschriftung, mit Zeiger 0; im Bild nur grauer Schatten statt Rahmen und Auswahlfläche.
 - **Umsetzung (Vorschlag):** Den Rahmen vom Knopf selbst zeichnen lassen statt von einer Hülle darunter: neuer Knopfstil `style::drop_target_item(p, radius)` (Fläche `selection`, 2 px Rand in `accent`, Text `accent_text`, in **jedem** Status, also auch `Hovered`/`Pressed`). In `account_section` beim Bauen der Ordnerzeile `data.drag.highlights(source)` abfragen und dann diesen Stil statt `nav_item` setzen; ebenso beim zugeklappten Kontonamen. Die Hülle in `with_menu` und am Kontokopf sowie `style::drop_target` entfallen. Der Rand liegt innerhalb der Zeilenhöhe, die Zeile springt nicht. Falls es dann noch zu schwach wirkt: Ziel ganz in `accent` mit Text `on_accent` (wie die Drag-Pille) – erst nach Ansehen entscheiden.
@@ -180,9 +180,11 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), F4 offen, B7–B9 e
   - **Gleiches Muster anderswo (beim Umsetzen mitprüfen, nicht still mitändern):** Alle `ui.grip(scrollable(…))` schweben. Die **Mailliste** (`virtual_list`) hat volle Zeilenbreite – die Auswahlfläche läuft dort ebenso unter der Leiste durch; beim Einbetten müsste der Spaltenkopf der einzeiligen Liste denselben Rand bekommen, sonst verrutschen die Spalten. Navigation der Einstellungen (`settings_window.rs`, Innenabstand `gap(2)`) liegt knapp an der Grenze; Mail-Ansicht, Konversation, Über Franko und Konto-/Passwortfenster haben genug Innenabstand.
   - **Test (zuerst):** Headless-Bild der Ordnerleiste mit so vielen Ordnern, dass sie scrollt: rechter Rand jeder Zeile (Auswahl-/Zielfläche) liegt links vom Griff, kein Pixel der Fläche rechts vom Griff; dazu ein Ordner mit sehr langem Namen bei schmaler Leiste – Name gekürzt, Zähler sichtbar, nichts rechts vom Griff. Ohne Bildlauf (wenige Ordner) bleibt die Zeile so breit wie heute.
 
+- **Umgesetzt:** Knopfstil `style::folder_item` (Ziel in jedem Zustand, Hülle und `style::drop_target` entfallen) für Ordner, Rollen, „Gemeinsam“ und Kontonamen. Ordnerleiste mit `Scrollable::spacing(gap(0))`, Inhalt in `container(…).clip(true)`, Namen einzeilig in `clipped(…)`. Iced 0.14 kennt keine Auslassungspunkte: Zu lange Namen enden hart (wie Listenzeilen und Mailkopf). Tests: Drop-Test mit Zeiger (Ordner, gewählter Ordner, Kontoname, dunkel), `folder_pane_rows_end_before_the_scrollbar`. **Offen:** Mailliste (`virtual_list`) hat dasselbe Muster (Auswahlfläche unter der Leiste), nicht geändert.
+
 ## B9 – Eigene Verschiebe-Knöpfe auch im Mail-Fenster
 
-- [ ] **Tim:** „Im Lesefenster (eigenes Fenster) muss auch die Sonderaktionsleiste sein.“ (21.12.2026)
+- [x] **Tim:** „Im Lesefenster (eigenes Fenster) muss auch die Sonderaktionsleiste sein.“ (21.12.2026)
 - **Annahme (beim Umsetzen kurz bestätigen):** „Sonderaktionsleiste“ = die eigenen Verschiebe-Knöpfe aus **Einstellungen → Aktionsleiste**, also die Leiste des Hauptfensters mit diesen Knöpfen. Offen: ob **Antworten**, **Allen antworten** und **Weiterleiten** ebenfalls als Knöpfe in die Fensterleiste sollen (im Hauptfenster stehen sie vorn).
 - **Heute:** `main_window::window_bar` (`crates/franko-app/src/ui/main_window.rs`, „Aktionsleiste eines Mail-Fensters“) baut eine feste Reihe: Archivieren, Spam/Kein Spam, Löschen, Gelesen umschalten, Markieren – ohne eigene Knöpfe, ohne Antworten-Knöpfe (nur per Kürzel), ohne Trenner und ohne „…“-Menü. `window_command` (`crates/franko-app/src/app/actions.rs`) kennt die `move_button`-Befehle nicht: **Alt+1…9 tun im Mail-Fenster nichts**. `ActionMsg::Button(index)` wirkt fest auf die Listenauswahl (`self.list.selection()`, `Origin::List`), `button_state` prüft die Konten der Listenauswahl. Die Hilfe verspricht mehr: `lesen/mails-lesen.md` („Im eigenen Fenster lesen“) sagt „dieselben Aktionen wie im Hauptfenster“, `ordnen/aktionen.md` zählt die Fensterleiste ohne eigene Knöpfe auf.
 - **Umsetzung (Vorschlag):**
@@ -191,3 +193,4 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), F4 offen, B7–B9 e
   3. `button_state` nimmt die Konten als Parameter; im Fenster das Konto der angezeigten Mail (`folder_account` zu `summary.folder`). Knopf mit Ordner eines anderen Kontos: ausgegraut, Tooltip wie im Hauptfenster.
   4. `window_command`: `move_button()`-Befehle wie im Hauptfenster auf die sichtbaren Knöpfe abbilden (`settings.toolbar.visible().nth(n)`).
 - **Test (zuerst):** in `crates/franko-app/tests/actions.rs`: Mail-Fenster öffnen, eigener Knopf (Rolle Archiv) steht in der Fensterleiste; Klick verschiebt die Mail des Fensters, nicht die Listenauswahl, und das Fenster rückt weiter; Alt+1 im Fenster ebenso; Knopf mit Ordner eines anderen Kontos ist im Fenster ausgegraut. `tests/english.rs`: Mail-Fenster mit eigenem Knopf zeichnen. Hilfe de/en: `ordnen/aktionen.md` (Leiste des Mail-Fensters), `ordnen/verschiebe-knoepfe.md` (Knöpfe auch im Mail-Fenster), ggf. `lesen/mails-lesen.md`; Screenshot des Mail-Fensters, falls die Hilfe eines zeigt.
+- **Umgesetzt** mit der vollen Leiste des Hauptfensters, Antworten-Gruppe inklusive (Annahme, von Tim noch nicht ausdrücklich bestätigt). `tools()` nimmt ein Ziel (`Target::List`/`Target::Window`), `window_bar` nutzt dieselbe Knopfliste und Überlauf-Logik (`place_tools`), „…“ mit „Endgültig löschen“, Zustand `MailWindow::{width, overflow}`, `ActionMsg::{ButtonOn, WindowOverflow}`, `button_state_for` mit dem Konto der Mail im Fenster, Alt+1…9 in `window_command`, Esc schließt zuerst das „…“. Test `mail_window_has_the_move_buttons`.

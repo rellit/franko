@@ -54,7 +54,7 @@ An email counts as read as soon as you open it in the preview pane. Under **Sett
 
 ## Reading in a separate window
 
-**Double-click** or press **Enter** to open the email in its own window. There you have the same actions as in the main window; with **Previous email** and **Next email** at the top (or **↑** and **↓**) you move through the emails in the order the list had when you opened the window. **Esc** closes the window.
+**Double-click** or press **Enter** to open the email in its own window. There you have the same action bar as in the main window, including your move buttons, and it acts on the email in the window; with **Previous email** and **Next email** at the top (or **↑** and **↓**) you move through the emails in the order the list had when you opened the window. **Esc** closes the window.
 
 ## Sorting and filtering
 

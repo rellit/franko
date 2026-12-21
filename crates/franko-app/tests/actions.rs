@@ -11,8 +11,8 @@ use std::time::Instant;
 use common::{Harness, PASSWORD, account, now, secrets_with};
 use franko_app::actions::Verb;
 use franko_app::app::{
-    ActionMsg, BootConfig, CONFIRM_DELETE, DragMsg, FolderVerb, Franko, Message, RoleMsg,
-    ThreadMsg, WindowKind,
+    ActionMsg, BootConfig, CONFIRM_DELETE, DragMsg, FolderVerb, Franko, Message, Origin, Pane,
+    RoleMsg, ThreadMsg, WindowKind,
 };
 use franko_app::folders::Role;
 use franko_app::reader::Source;
@@ -31,6 +31,7 @@ use franko_secrets::{SecretKey, SecretStore};
 use franko_store::FolderId;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::window;
+use iced_test::Simulator;
 
 struct Setup {
     h: Harness,
@@ -410,6 +411,122 @@ fn move_buttons_role_across_accounts_folder_only_in_its_own() {
     s.server_has("im Projektordner", |a, _| {
         a.subjects("Projekte/Franko") == ["A eins"]
     });
+}
+
+/// Bedienoberfläche eines Mail-Fensters in der Größe `size`.
+fn window_ui(app: &Franko, window: window::Id, size: (f32, f32)) -> Simulator<'_, Message> {
+    let tokens = Tokens::bundled().unwrap();
+    Simulator::with_size(franko_app::iced_settings(&tokens), size, app.view(window))
+}
+
+/// B9: Ein Mail-Fenster hat dieselbe Leiste wie das Hauptfenster, mit den eigenen
+/// Verschiebe-Knöpfen. Sie wirken auf die Mail im Fenster, nicht auf die Auswahl der Liste – per
+/// Klick und per Alt+1…9 –, danach zeigt das Fenster die nächste Mail. Ein Knopf mit dem Ordner
+/// eines anderen Kontos ist im Fenster ausgegraut. Im schmalen Fenster wandern Knöpfe ins „…“.
+#[test]
+fn mail_window_has_the_move_buttons() {
+    let first = account(0).id;
+    let folder_button = MoveButton {
+        label: "Projekt".into(),
+        icon: "folder".into(),
+        target: ButtonTarget::Folder {
+            account: first,
+            folder: "Projekte/Franko".into(),
+        },
+        show_label: true,
+        ..MoveButton::default()
+    };
+    let mut s = setup(
+        vec![role_button("Ablegen", SpecialRole::Archive), folder_button],
+        None,
+    );
+    // Liste (neueste zuerst): B eins (Projekte), A zwei, A eins (beide Privat).
+    let (b_eins, a_zwei) = (id_of(&s.h.app, "B eins"), id_of(&s.h.app, "A zwei"));
+    s.select("A eins");
+    s.h.send(Message::OpenWindow(b_eins));
+    let window = *s.h.app.mail_windows.keys().next().unwrap();
+    s.h.send(Message::WindowOpened(window, WindowKind::Mail));
+    s.h.until("Fenster kennt seine Mail", |app| {
+        app.reader(Pane::Window(window))
+            .is_some_and(|r| r.summary.is_some())
+    });
+
+    // Die Leiste des Fensters hat die eigenen Knöpfe samt Beschriftung. Der Ordner-Knopf
+    // (Konto Privat) ist für die Mail von „Projekte“ ausgegraut – obwohl die Auswahl der Liste
+    // aus Privat stammt.
+    {
+        let mut ui = window_ui(&s.h.app, window, (900.0, 820.0));
+        ui.find("Ablegen")
+            .expect("Rollen-Knopf in der Fensterleiste");
+        common::save_snapshot(&s.h.app, &mut ui, "b9-mail-fenster");
+        ui.click("Projekt").unwrap();
+        assert!(
+            !ui.into_messages()
+                .any(|m| matches!(m, Message::Action(ActionMsg::ButtonOn(..)))),
+            "ausgegraut: kein Klick"
+        );
+    }
+
+    // Alt+1 im Fenster: die Mail des Fensters ins Archiv ihres Kontos; das Fenster rückt weiter,
+    // die Auswahl der Liste bleibt, wo sie war.
+    let (key, m) = key_of("Alt+1");
+    s.h.send(Message::Key(window, key, m));
+    s.server_has("B eins im Archiv von Projekte", |a, b| {
+        b.subjects("Archiv") == ["B eins"] && a.subjects("Archiv").is_empty()
+    });
+    assert_eq!(s.h.app.mail_windows[&window].reader.id, a_zwei);
+    assert_eq!(s.h.app.list.selection(), [id_of(&s.h.app, "A eins")]);
+
+    // Klick auf den Ordner-Knopf: jetzt aktiv (A zwei ist aus Privat).
+    s.h.until("Fenster kennt A zwei", |app| {
+        app.reader(Pane::Window(window))
+            .is_some_and(|r| r.summary.is_some())
+    });
+    let message = {
+        let mut ui = window_ui(&s.h.app, window, (900.0, 820.0));
+        ui.click("Projekt").unwrap();
+        ui.into_messages()
+            .find(|m| {
+                matches!(
+                    m,
+                    Message::Action(ActionMsg::ButtonOn(1, ids, Origin::Window(w)))
+                        if ids == &[a_zwei] && *w == window
+                )
+            })
+            .expect("Knopf wirkt auf die Mail im Fenster")
+    };
+    s.h.send(message);
+    s.server_has("A zwei im Projektordner, A eins bleibt", |a, _| {
+        a.subjects("Projekte/Franko") == ["A zwei"] && a.subjects("INBOX") == ["A eins"]
+    });
+
+    // Schmales Fenster: Was nicht passt, steht im „…“-Menü, dort auch „Endgültig löschen“.
+    s.h.send(Message::Resized(window, iced::Size::new(520.0, 820.0)));
+    {
+        let mut ui = window_ui(&s.h.app, window, (520.0, 820.0));
+        assert!(ui.find("Projekt").is_err(), "„Projekt“ passt nicht mehr");
+    }
+    s.h.send(Message::Action(ActionMsg::WindowOverflow(window, true)));
+    {
+        let mut ui = window_ui(&s.h.app, window, (520.0, 820.0));
+        ui.find("Projekt").expect("im „…“-Menü");
+        ui.find(
+            main_window::with_key(
+                main_window::DELETE_FOREVER,
+                &s.h.app.keymap,
+                Command::DeleteForever,
+            )
+            .as_str(),
+        )
+        .expect("Endgültig löschen im Menü");
+    }
+    // Esc schließt zuerst das Menü, nicht das Fenster.
+    s.h.send(Message::Key(
+        window,
+        Key::Named(Named::Escape),
+        Modifiers::empty(),
+    ));
+    assert!(!s.h.app.mail_windows[&window].overflow);
 }
 
 /// Kriterium 6: Alle Standard-Kürzel lösen den richtigen Befehl aus und wirken; eine Umbelegung

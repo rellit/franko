@@ -54,7 +54,7 @@ Eine Mail gilt als gelesen, sobald du sie in der Vorschau öffnest. Unter **Eins
 
 ## Im eigenen Fenster lesen
 
-**Doppelklick** oder **Enter** öffnet die Mail in einem eigenen Fenster. Dort hast du dieselben Aktionen wie im Hauptfenster; mit **Vorherige Mail** und **Nächste Mail** oben (oder **↑** und **↓**) blätterst du in der Reihenfolge, die die Liste beim Öffnen hatte. **Esc** schließt das Fenster.
+**Doppelklick** oder **Enter** öffnet die Mail in einem eigenen Fenster. Dort hast du dieselbe Aktionsleiste wie im Hauptfenster, samt deinen Verschiebe-Knöpfen, und sie wirkt auf die Mail im Fenster; mit **Vorherige Mail** und **Nächste Mail** oben (oder **↑** und **↓**) blätterst du in der Reihenfolge, die die Liste beim Öffnen hatte. **Esc** schließt das Fenster.
 
 ## Sortieren und filtern
 

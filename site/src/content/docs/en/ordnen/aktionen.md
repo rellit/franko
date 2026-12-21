@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Every action applies to the whole selection—even if the emails come from different accounts. Every action is available in the action bar, in the context menu (right-click an email) and as a keyboard shortcut. An email window has its own bar with **Archive**, **Spam**, **Delete**, **Toggle read** and **Flag**; it acts on the email in that window.
+Every action applies to the whole selection—even if the emails come from different accounts. Every action is available in the action bar, in the context menu (right-click an email) and as a keyboard shortcut. An email window has the same bar as the main window, including your [move buttons](../verschiebe-knoepfe/); there, the bar and the keyboard shortcuts act on the email in that window. If the email leaves its folder, the window shows the next email (if there is none, it closes). **Delete permanently** is in the **…** menu there.
 
 ## Selecting
 

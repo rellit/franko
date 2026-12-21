@@ -6,6 +6,15 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Mail-Fenster: dieselbe Aktionsleiste wie im Hauptfenster, mit **Antworten**, **Allen antworten**, **Weiterleiten** und den eigenen Verschiebe-Knöpfen (auch **Alt+1** … **Alt+9**); sie wirkt auf die Mail im Fenster, was nicht passt, steht im Menü **…**.
+
+### Behoben
+
+- Drag & Drop: Der Rahmen in Akzentfarbe um das Ziel war beim Ziehen nicht zu sehen, weil die Hover-Farbe ihn übermalte.
+- Ordnerleiste: Die Einträge liefen unter der Bildlaufleiste durch und ragten rechts darüber hinaus; jetzt enden sie davor, zu lange Namen werden abgeschnitten.
+
 ### In Arbeit
 
 - **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
