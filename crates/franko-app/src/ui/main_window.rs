@@ -586,16 +586,18 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
             container(
                 row![
                     ui.icon(icon, t.size.icon_regular, color),
-                    ui.text(
-                        label,
-                        if selected {
-                            scale.list_unread
-                        } else {
-                            scale.list
-                        },
-                        if selected { p.accent_text } else { p.text }
-                    )
-                    .width(Length::Fill),
+                    clipped(
+                        ui.text(
+                            label,
+                            if selected {
+                                scale.list_unread
+                            } else {
+                                scale.list
+                            },
+                            if selected { p.accent_text } else { p.text }
+                        )
+                        .wrapping(iced::widget::text::Wrapping::None)
+                    ),
                     count,
                 ]
                 .spacing(ui.gap(2))
@@ -607,7 +609,12 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
         .height(t.size.folder_row)
         .padding([0.0, ui.gap(2)])
         .on_press(Message::SelectSource(source))
-        .style(style::nav_item(p, selected, t.radius.medium))
+        .style(style::folder_item(
+            p,
+            selected,
+            data.drag.highlights(source),
+            t.radius.medium,
+        ))
     };
 
     // Im Postausgang ist keine Ansicht gewählt.
@@ -671,16 +678,18 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
                 container(
                     row![
                         ui.icon(Icon::Send, t.size.icon_regular, color),
-                        ui.text(
-                            tr(OUTBOX),
-                            if selected {
-                                scale.list_unread
-                            } else {
-                                scale.list
-                            },
-                            if selected { p.accent_text } else { p.text }
-                        )
-                        .width(Length::Fill),
+                        clipped(
+                            ui.text(
+                                tr(OUTBOX),
+                                if selected {
+                                    scale.list_unread
+                                } else {
+                                    scale.list
+                                },
+                                if selected { p.accent_text } else { p.text }
+                            )
+                            .wrapping(iced::widget::text::Wrapping::None)
+                        ),
                         ui.text(data.outbox.len().to_string(), scale.list_unread, color),
                     ]
                     .spacing(ui.gap(2))
@@ -783,7 +792,17 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
     let content = column![
         head,
         column![
-            ui.grip(scrollable(column![shared, accounts]).height(Length::Fill)),
+            // Die Leiste sitzt neben den Einträgen (eingebettet, solange etwas zu scrollen ist),
+            // und was nicht schmaler werden kann, endet an ihr (B8).
+            ui.grip(
+                scrollable(
+                    container(column![shared, accounts])
+                        .width(Length::Fill)
+                        .clip(true)
+                )
+                .spacing(ui.gap(0))
+                .height(Length::Fill)
+            ),
             note,
             ui.hline(),
             container(footer).padding([ui.gap(2), 0.0]),
@@ -826,12 +845,16 @@ fn account_section<'a>(
     } else {
         Space::new().into()
     };
+    // Zugeklappt nimmt der Kontoname Mails für den Posteingang des Kontos an (Drag & Drop).
+    let inbox = Source::Role(index, Role::Inbox);
     let head = button(
         container(
             row![
                 dot,
-                ui.text(account.display_name.as_str(), scale.list_unread, p.text)
-                    .width(Length::Fill),
+                clipped(
+                    ui.text(account.display_name.as_str(), scale.list_unread, p.text)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                ),
                 count,
                 ui.icon(
                     if collapsed {
@@ -852,16 +875,12 @@ fn account_section<'a>(
     .height(t.size.folder_row)
     .padding([0.0, ui.gap(2)])
     .on_press(Message::ToggleAccount(account.id.clone()))
-    .style(style::nav_item(p, false, t.radius.medium));
-    // Zugeklappt nimmt der Kontoname Mails für den Posteingang des Kontos an (Drag & Drop).
-    let inbox = Source::Role(index, Role::Inbox);
-    let head: Element<'a, Message> = if collapsed && data.drag.highlights(inbox) {
-        container(head)
-            .style(style::drop_target(p, t.radius.medium))
-            .into()
-    } else {
-        head.into()
-    };
+    .style(style::folder_item(
+        p,
+        false,
+        collapsed && data.drag.highlights(inbox),
+        t.radius.medium,
+    ));
     let mut head = mouse_area(head).on_right_press(Message::Roles(RoleMsg::Menu(Some(index))));
     if collapsed {
         head = head
@@ -1026,17 +1045,24 @@ fn account_section<'a>(
                         t.size.icon_regular,
                         if selected { p.accent_text } else { icon_color }
                     ),
-                    ui.text(
-                        label,
-                        if unread || selected {
-                            scale.list_unread
-                        } else {
-                            scale.list
-                        },
-                        label_color
+                    // Zu lange Namen werden gekürzt, der Zähler bleibt sichtbar.
+                    clipped(
+                        row![
+                            ui.text(
+                                label,
+                                if unread || selected {
+                                    scale.list_unread
+                                } else {
+                                    scale.list
+                                },
+                                label_color
+                            )
+                            .wrapping(iced::widget::text::Wrapping::None),
+                            layers,
+                        ]
+                        .spacing(ui.gap(2))
+                        .align_y(Alignment::Center)
                     ),
-                    layers,
-                    Space::new().width(Length::Fill),
                     count,
                 ]
                 .spacing(ui.gap(2))
@@ -1047,7 +1073,12 @@ fn account_section<'a>(
         .width(Length::Fill)
         .height(t.size.folder_row)
         .padding([0.0, ui.gap(2)])
-        .style(style::nav_item(p, selected, t.radius.medium));
+        .style(style::folder_item(
+            p,
+            selected,
+            selectable && data.drag.highlights(source),
+            t.radius.medium,
+        ));
         col = col.push(if selectable {
             with_menu(
                 ui,
@@ -1076,13 +1107,7 @@ fn with_menu<'a>(
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
-    let entry: Element<'a, Message> = if data.drag.highlights(source) {
-        container(entry)
-            .style(style::drop_target(p, t.radius.medium))
-            .into()
-    } else {
-        entry
-    };
+    // Das Ziel beim Ziehen zeichnet der Eintrag selbst (`style::folder_item`).
     let area = mouse_area(entry)
         .on_right_press(Message::Thread(ThreadMsg::Menu(Some(source))))
         .on_enter(Message::Action(ActionMsg::Drag(DragMsg::Enter(source))))
