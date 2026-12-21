@@ -138,6 +138,16 @@ fn role_with_two_sources_counter_and_tree() {
         app.list.loaded && subjects(app) == ["Vom Handy", "Aus Franko"]
     });
     assert!(h.app.list_labels(), "Etikett des Quellordners");
+    // Die Zähler kommen getrennt von der Liste; auf langsamen Runnern (macOS) erst danach.
+    h.until("Zähler beider Quellen", |app| {
+        app.folders
+            .values()
+            .flatten()
+            .filter(|f| f.id == gesendet || f.id == sent)
+            .map(|f| f.unseen)
+            .sum::<u32>()
+            == 2
+    });
     {
         let mut ui = h.main_ui();
         // Zähler der Rolle: je eine ungelesene Mail in beiden Quellen.
