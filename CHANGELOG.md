@@ -6,6 +6,14 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### In Arbeit
+
+- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
+
+## [0.10.0] - 2026-12-21
+
+Formatiert schreiben wie in einer Textverarbeitung, mit Bildern im Text; Text in der Mail-Ansicht markieren und kopieren; Mail-Fenster mit voller Aktionsleiste.
+
 ### Hinzugefügt
 
 - Verfassen im Modus **Formatiert** (M16): Du schreibst direkt in der formatierten Ansicht statt in Markdown – fett, kursiv, unterstrichen, Links (Linkleiste mit **Strg+K**), Überschrift, Listen, Zitat; Markdown-Zeichen wie `**fett**` oder `- ` wandeln sich beim Tippen um.
@@ -27,10 +35,6 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 - Drag & Drop: Der Rahmen in Akzentfarbe um das Ziel war beim Ziehen nicht zu sehen, weil die Hover-Farbe ihn übermalte.
 - Formatiert schreiben: Fett, kursiv und unterstrichen für einen Teil eines Worts waren im Editor nicht zu sehen (oder galten fürs ganze Wort); die Mail selbst war richtig formatiert.
 - Ordnerleiste: Die Einträge liefen unter der Bildlaufleiste durch und ragten rechts darüber hinaus; jetzt enden sie davor, zu lange Namen werden abgeschnitten.
-
-### In Arbeit
-
-- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
 
 ## [0.9.2] - 2026-12-18
 

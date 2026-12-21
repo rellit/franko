@@ -2,7 +2,7 @@
 
 Sammelliste für die nächste kleine Version. Tim sagt an, Claude trägt ein: der Wunsch in Tims Worten, was der Code heute tut (mit Fundstelle) und wie die Umsetzung aussehen könnte. **Umgesetzt wird erst, wenn Tim „jetzt umsetzen“ sagt**; bis dahin nur ergänzen. Beim Umsetzen gelten die Regeln aus `CLAUDE.md` (Tests zuerst für Logik, Hilfe de/en, Changelog, englischer Katalog), erledigte Punkte werden abgehakt.
 
-Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B10 (Branch `backlog-0.9.3`) und B11 (Branch `backlog-b11`) umgesetzt und in `main`, B12 (Branch `backlog-b12`) umgesetzt, F4: Spike, ADR 0021 und M16 (Branch `m16-wysiwyg`, in `main`), B7 offen.
+Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), B7 offen.
 
 ## Übersicht
 
@@ -17,13 +17,13 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B10 (Branch `b
 | F2 | Wunsch | Hilfe, Tastenkürzel und „Über Franko“ aus dem „…“-Menü nehmen | erledigt (0.9.2) |
 | F3 | Wunsch | Version und Build im Reiter „Info“ von „Über Franko“ | erledigt (0.9.2) |
 | B6 | Bug | HTML-Mails gehen kaputt, wenn die Einstellungen darüber liegen | erledigt (0.9.2) |
-| F4 | Wunsch | Echtes WYSIWYG-Schreiben mit Bildern und Bildgröße, vor 1.0 | ADR 0021 angenommen, M16 in Arbeit |
+| F4 | Wunsch | Echtes WYSIWYG-Schreiben mit Bildern und Bildgröße, vor 1.0 | erledigt (0.10.0, M16) |
 | B7 | Bug | HTML-Mails verlieren Inhalt: Blitz verwirft Tabellenzellen mit `display:block` (37 % der Mails bei 480 px, 16 % bei 800 px) | eingetragen |
-| B8 | Bug | Zielordner beim Verschieben per Drag & Drop hat keinen sichtbaren Akzentrahmen (B1 wird vom Hover übermalt); Ordnerzeilen laufen unter der Bildlaufleiste durch | erledigt |
-| B9 | Bug | Mail-Fenster ohne eigene Verschiebe-Knöpfe („Sonderaktionsleiste“), Alt+1…9 wirkungslos | erledigt |
-| B10 | Wunsch | Linux: „Kein Wörterbuch installiert“ ohne Hinweis, was zu installieren ist; Sprache im Verfassen-Fenster nicht umstellbar | erledigt |
-| B11 | Bug | In der Mail-Ansicht lässt sich kein Text markieren und kopieren – auch nicht in der Textfassung, die die Hilfe dafür empfiehlt | erledigt |
-| B12 | Bug | Formatiert schreiben: fett, kursiv, unterstrichen wirken nicht, wenn nur ein Teil eines Worts markiert ist | erledigt (Branch `backlog-b12`) |
+| B8 | Bug | Zielordner beim Verschieben per Drag & Drop hat keinen sichtbaren Akzentrahmen (B1 wird vom Hover übermalt); Ordnerzeilen laufen unter der Bildlaufleiste durch | erledigt (0.10.0) |
+| B9 | Bug | Mail-Fenster ohne eigene Verschiebe-Knöpfe („Sonderaktionsleiste“), Alt+1…9 wirkungslos | erledigt (0.10.0) |
+| B10 | Wunsch | Linux: „Kein Wörterbuch installiert“ ohne Hinweis, was zu installieren ist; Sprache im Verfassen-Fenster nicht umstellbar | erledigt (0.10.0) |
+| B11 | Bug | In der Mail-Ansicht lässt sich kein Text markieren und kopieren – auch nicht in der Textfassung, die die Hilfe dafür empfiehlt | erledigt (0.10.0) |
+| B12 | Bug | Formatiert schreiben: fett, kursiv, unterstrichen wirken nicht, wenn nur ein Teil eines Worts markiert ist | erledigt (0.10.0) |
 
 ## B1 – Drop-Ziel mit Akzentfarbe umranden
 
