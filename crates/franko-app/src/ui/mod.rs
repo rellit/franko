@@ -19,6 +19,7 @@ pub mod markdown;
 pub mod menu_button;
 pub mod passwords_window;
 pub mod resizable;
+pub mod rich_editor;
 pub mod roles_page;
 pub mod scroll_grip;
 pub mod settings_window;

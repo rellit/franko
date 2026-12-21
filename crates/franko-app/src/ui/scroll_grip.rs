@@ -22,7 +22,7 @@ use iced::{
 /// Mindesthöhe des Griffs.
 pub const MIN_GRIP: f32 = 24.0;
 /// Breite der Leiste, wie die von Iced (`Scrollbar::default`).
-const WIDTH: f32 = 10.0;
+pub const WIDTH: f32 = 10.0;
 
 /// Farben des Griffs (aus den Design-Tokens).
 #[derive(Debug, Clone, Copy)]

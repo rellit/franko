@@ -32,10 +32,13 @@ use std::time::Instant;
 
 use anyhow::Context as _;
 
-/// Inter (OFL-1.1), mitgeliefert.
-pub const FONTS: [&[u8]; 2] = [
+/// Inter (OFL-1.1), mitgeliefert. Die kursiven Schnitte sind statische Instanzen (400, 600) der
+/// variablen Inter 4.001 Italic – für kursiven Text im WYSIWYG-Editor (M16).
+pub const FONTS: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/Inter-Regular.ttf"),
     include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/Inter-Italic.ttf"),
+    include_bytes!("../assets/fonts/Inter-SemiBoldItalic.ttf"),
 ];
 
 /// Iced-Einstellungen mit mitgelieferter Schrift und Basisgröße aus den Tokens.
