@@ -56,6 +56,41 @@ pub fn probe(data: &[u8]) -> Option<(String, (u32, u32))> {
     Some((mime.to_owned(), if turns(o) { (h, w) } else { (w, h) }))
 }
 
+/// Vorschau für den Editor: RGBA, nach EXIF gedreht, höchstens `max_width` breit.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Preview {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Preview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Preview({}×{})", self.width, self.height)
+    }
+}
+
+/// Dekodiert ein Bild für die Anzeige im Editor (erstes Bild eines GIFs).
+pub fn preview(data: &[u8], max_width: u32) -> Option<Preview> {
+    let reader = ImageReader::new(Cursor::new(data))
+        .with_guessed_format()
+        .ok()?;
+    mime_of(reader.format()?)?;
+    let mut decoder = reader.into_decoder().ok()?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut img = DynamicImage::from_decoder(decoder).ok()?;
+    img.apply_orientation(orientation);
+    if img.width() > max_width.max(1) {
+        img = img.resize(max_width.max(1), u32::MAX, FilterType::Triangle);
+    }
+    let rgba = img.to_rgba8();
+    Some(Preview {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}
+
 /// Bereitet ein Bild für den Versand vor; `width` ist die im Editor gewählte Breite.
 pub fn prepare(data: &[u8], width: u32) -> Result<Picture, String> {
     let reader = ImageReader::new(Cursor::new(data))

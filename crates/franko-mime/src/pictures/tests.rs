@@ -112,3 +112,16 @@ fn formats_for_sending() {
     assert_eq!(p.data, gif, "GIFs bleiben (Animationen)");
     assert!(prepare(b"kein Bild", 50).is_err());
 }
+
+#[test]
+fn previews_are_rotated_rgba_and_at_most_the_given_width() {
+    let p = preview(&jpeg_with_exif(), 1000).unwrap();
+    assert_eq!((p.width, p.height), (20, 40), "gedreht, nicht vergrößert");
+    assert_eq!(p.rgba.len(), 20 * 40 * 4);
+    assert_eq!(&p.rgba[..4], &[p.rgba[0], p.rgba[1], p.rgba[2], 255]);
+
+    let wide = DynamicImage::ImageRgba8(RgbaImage::new(300, 100));
+    let p = preview(&encoded(&wide, ImageFormat::Png), 150).unwrap();
+    assert_eq!((p.width, p.height), (150, 50));
+    assert!(preview(b"kein Bild", 100).is_none());
+}

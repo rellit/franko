@@ -545,6 +545,39 @@ fn formatted_mail_with_two_images_is_alternative_with_related_parts() {
 }
 
 #[test]
+fn images_of_an_original_go_out_unchanged_with_their_own_content_id() {
+    use franko_core::richtext::{Block, Document};
+    let mut png = Vec::new();
+    image::DynamicImage::new_rgb8(4, 2)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let mut doc = Document::new(vec![
+        Block::paragraph("Antwort"),
+        crate::rich::original_block(
+            "<div><table><tr><td><img src=\"cid:logo@shop\"></td><td>Preis</td></tr></table>\
+             <img src=\"cid:unbekannt@shop\"></div>"
+                .to_owned(),
+        ),
+    ]);
+    crate::rich::adopt_original_images(&mut doc, &mut |cid| (cid == "logo@shop").then_some(12));
+    assert_eq!(crate::rich::original_images(&doc), vec![12]);
+    let body = rich_body(&doc, &|id| (id == 12).then(|| png.clone()), "u1").unwrap();
+    assert_eq!(body.related.len(), 1);
+    let r = &body.related[0];
+    assert_eq!(r.content_id, "o12.u1@franko");
+    assert_eq!(r.mime, "image/png");
+    assert_eq!(r.data, png, "unverändert");
+    assert!(
+        body.html.contains("src=\"cid:o12.u1@franko\""),
+        "{}",
+        body.html
+    );
+    assert!(body.html.contains("src=\"cid:unbekannt@shop\""));
+    assert!(body.html.contains("<td>Preis</td>"));
+    assert!(crate::rich::is_own_html(&body.html));
+}
+
+#[test]
 fn images_missing_from_the_draft_are_left_out() {
     use franko_core::richtext::{Block, Document};
     let doc = Document::new(vec![Block::image(9, (10, 10), 10)]);

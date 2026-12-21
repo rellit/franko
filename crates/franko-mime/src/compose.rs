@@ -349,11 +349,32 @@ pub fn rich_body(
             .find(|(id, _)| *id == i)
             .map(|(_, r)| r.content_id.clone())
     };
-    let html = crate::rich::to_html(doc, &cid);
+    let mut html = crate::rich::to_html(doc, &cid);
+    let mut related: Vec<Related> = related.into_iter().map(|(_, r)| r).collect();
+    // Bilder der Originale (Antwort auf HTML-Mails) gehen unverändert mit.
+    for id in crate::rich::original_images(doc) {
+        let Some(data) = image(id) else {
+            continue;
+        };
+        let mime = crate::pictures::probe(&data)
+            .map(|(m, _)| m)
+            .unwrap_or_else(|| "application/octet-stream".to_owned());
+        let content_id = format!("o{id}.{unique}@franko");
+        html = html.replace(
+            &format!("\"cid:{}{id}\"", crate::rich::ORIGINAL_IMAGE),
+            &format!("\"cid:{content_id}\""),
+        );
+        related.push(Related {
+            content_id,
+            name: format!("{}-o{id}", tr("Bild")),
+            mime,
+            data,
+        });
+    }
     Ok(RichBody {
         text: doc.to_text(),
         html,
-        related: related.into_iter().map(|(_, r)| r).collect(),
+        related,
     })
 }
 

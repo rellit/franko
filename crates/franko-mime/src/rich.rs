@@ -20,6 +20,13 @@ use crate::text::find_links;
 pub const ORIGINAL_START: &str = "<!--franko-original-->";
 pub const ORIGINAL_END: &str = "<!--/franko-original-->";
 
+/// Kennzeichen eigener HTML-Teile (Entwürfe ab M16; die aus 0.9 kamen aus Markdown).
+pub const GENERATOR: &str = "<meta name=\"generator\" content=\"Franko\">";
+
+/// Platzhalter-Content-ID für ein Bild des Originals, das als Datei im Entwurf liegt:
+/// `cid:franko-file-<Dateinummer>`. Beim Senden wird daraus eine echte Content-ID.
+pub const ORIGINAL_IMAGE: &str = "franko-file-";
+
 const QUOTE_STYLE: &str = "margin:0 0 0 0.8ex;border-left:2px solid #ccc;padding-left:1ex";
 const LIST_STYLE: &str = "margin:0;padding-left:1.5em";
 const SIGNATURE_CLASS: &str = "franko-signature";
@@ -39,9 +46,62 @@ pub struct ImageRef {
 /// Klammern); Bilder ohne Content-ID fallen weg.
 pub fn to_html(doc: &Document, cid: &dyn Fn(i64) -> Option<String>) -> String {
     format!(
-        "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"></head>\n<body>\n{}</body></html>\n",
+        "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">{GENERATOR}</head>\n<body>\n{}</body></html>\n",
         body_html(doc, cid)
     )
+}
+
+/// Stammt das HTML aus [`to_html`] (Entwurf ab M16)?
+pub fn is_own_html(html: &str) -> bool {
+    html.contains(GENERATOR)
+}
+
+/// Dateinummern der Bilder, auf die Originale per [`ORIGINAL_IMAGE`] verweisen.
+pub fn original_images(doc: &Document) -> Vec<i64> {
+    let mut out = Vec::new();
+    for b in &doc.blocks {
+        if let Content::Original { html, .. } = &b.content {
+            let pattern = format!("cid:{ORIGINAL_IMAGE}");
+            for (at, _) in html.match_indices(&pattern) {
+                let digits: String = html[at + pattern.len()..]
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                if let Ok(id) = digits.parse::<i64>()
+                    && !out.contains(&id)
+                {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Ersetzt in Originalen `cid:<alt>` durch Platzhalter; `files` liefert je Content-ID (ohne
+/// spitze Klammern) die Dateinummer, unter der das Bild im Entwurf liegt.
+pub fn adopt_original_images(doc: &mut Document, files: &mut dyn FnMut(&str) -> Option<i64>) {
+    for b in &mut doc.blocks {
+        if let Content::Original { html, .. } = &mut b.content {
+            let mut out = String::with_capacity(html.len());
+            let mut rest = html.as_str();
+            while let Some(at) = rest.find("cid:") {
+                out.push_str(&rest[..at + 4]);
+                rest = &rest[at + 4..];
+                let end = rest
+                    .find(|c: char| c == '"' || c == '\'' || c == ')' || c.is_whitespace())
+                    .unwrap_or(rest.len());
+                let cid = rest[..end].trim_matches(['<', '>']);
+                match files(cid) {
+                    Some(id) => out.push_str(&format!("{ORIGINAL_IMAGE}{id}")),
+                    None => out.push_str(&rest[..end]),
+                }
+                rest = &rest[end..];
+            }
+            out.push_str(rest);
+            *html = out;
+        }
+    }
 }
 
 /// Nur der Inhalt (für die Zwischenablage).

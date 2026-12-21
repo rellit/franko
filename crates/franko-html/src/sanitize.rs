@@ -52,17 +52,26 @@ const TAG_ATTRIBUTES: &[(&str, &[&str])] = &[
 const SCHEMES: &[&str] = &["http", "https", "mailto", "tel", "cid", "data"];
 
 fn builder() -> Builder<'static> {
+    configured(true)
+}
+
+/// `styles`: `<style>`-Blöcke behalten (Leseansicht) oder samt Inhalt entfernen (Fragmente).
+fn configured(styles: bool) -> Builder<'static> {
     let mut b = Builder::default();
-    b.add_tags(EXTRA_TAGS)
-        .rm_clean_content_tags(["style"])
-        .add_clean_content_tags(DROP_WITH_CONTENT)
+    b.add_tags(EXTRA_TAGS.iter().filter(|t| styles || **t != "style"));
+    if styles {
+        b.rm_clean_content_tags(["style"]);
+    }
+    b.add_clean_content_tags(DROP_WITH_CONTENT)
         .add_generic_attributes(GENERIC_ATTRIBUTES)
         .url_schemes(SCHEMES.iter().copied().collect::<HashSet<_>>())
         .url_relative(UrlRelative::Deny)
         .link_rel(Some("noopener noreferrer"))
         .strip_comments(true);
     for (tag, attributes) in TAG_ATTRIBUTES {
-        b.add_tag_attributes(tag, attributes.iter().copied());
+        if styles || *tag != "style" {
+            b.add_tag_attributes(tag, attributes.iter().copied());
+        }
     }
     b
 }
@@ -81,6 +90,19 @@ pub fn clean(html: &str) -> String {
     format!(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body{attributes}>{content}</body></html>"
     )
+}
+
+/// Bereinigt eine HTML-Mail zu einem Fragment – für das Original im Zitat einer Antwort (M16):
+/// der Inhalt des `<body>` in einem `<div>` mit dessen bereinigten Attributen, ohne `<html>`,
+/// `<head>` und `<body>`.
+///
+/// Anders als [`clean`] fallen `<style>`-Blöcke samt Inhalt weg: im Zitat würden sie die ganze
+/// Mail umgestalten. Inline-Styles bleiben.
+pub fn clean_fragment(html: &str) -> String {
+    let html = rename_body(html);
+    let cleaned = configured(false).clean(&html).to_string();
+    let (attributes, content) = lift_body_attributes(&cleaned);
+    format!("<div{attributes}>{content}</div>")
 }
 
 /// Nimmt die Attribute des markierten `<div>` heraus: (` style="…" bgcolor="…"`, Rest).
@@ -147,6 +169,27 @@ mod tests {
         let start = cleaned.find("<body>").map_or(0, |i| i + 6);
         let end = cleaned.rfind("</body>").unwrap_or(cleaned.len());
         cleaned[start..end].to_owned()
+    }
+
+    #[test]
+    fn fragments_keep_tables_and_drop_the_document_frame() {
+        let out = clean_fragment(
+            "<html><head><style>p{color:red}</style><title>T</title></head>\
+             <body style=\"color:#333\" onload=\"x()\"><table><tr><td>A</td><td>B</td></tr>\
+             </table><script>alert(1)</script><img src=\"cid:logo@x\"></body></html>",
+        );
+        assert!(out.starts_with("<div style=\"color:#333\">"), "{out}");
+        assert!(out.ends_with("</div>"), "{out}");
+        assert!(
+            out.contains("<table>") && out.contains("<td>B</td>"),
+            "{out}"
+        );
+        assert!(out.contains("src=\"cid:logo@x\""), "{out}");
+        for gone in [
+            "<html", "<head", "<body", "<title", "script", "onload", "<style",
+        ] {
+            assert!(!out.contains(gone), "{gone} in {out}");
+        }
     }
 
     #[test]
