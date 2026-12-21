@@ -16,7 +16,7 @@ pub const REMOVE: &str = "Entfernen";
 pub const UNDO: &str = "Rückgängig";
 pub const NONE: &str = "Keine";
 pub const SYSTEM_LANGUAGE: &str = "Wie das System";
-pub const NO_DICTIONARY: &str = "Kein Wörterbuch installiert – die Rechtschreibprüfung bleibt aus. Siehe Hilfe „Rechtschreibprüfung“.";
+pub const NO_DICTIONARY: &str = "Kein Wörterbuch installiert – die Rechtschreibprüfung bleibt aus. Was zu installieren ist, steht unter Einstellungen → Schreiben.";
 
 /// Eintrag einer Auswahl: Wert und Anzeigetext.
 #[derive(Debug, Clone, PartialEq, Eq)]

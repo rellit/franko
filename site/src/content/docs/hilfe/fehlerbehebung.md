@@ -84,7 +84,7 @@ Das ist Absicht: siehe [Bilder und Datenschutz](../../lesen/bilder-und-datenschu
 
 ### Rechtschreibprüfung markiert nichts
 
-Für die gewählte Sprache ist kein Wörterbuch installiert. Siehe [Wörterbücher installieren](../../schreiben/rechtschreibung/#wörterbücher-installieren).
+Für die gewählte Sprache ist kein Wörterbuch installiert. Unter Linux zeigt **Einstellungen → Schreiben → Rechtschreibprüfung**, was fehlt, mit dem Befehl zum Installieren; danach **Erneut suchen**. Siehe auch [Wörterbücher installieren](../../schreiben/rechtschreibung/#wörterbücher-installieren).
 
 ## Einen Fehler melden
 

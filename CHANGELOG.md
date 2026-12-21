@@ -6,6 +6,16 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Mail-Fenster: dieselbe Aktionsleiste wie im Hauptfenster, mit **Antworten**, **Allen antworten**, **Weiterleiten** und den eigenen Verschiebe-Knöpfen (auch **Alt+1** … **Alt+9**); sie wirkt auf die Mail im Fenster, was nicht passt, steht im Menü **…**.
+- Rechtschreibung unter Linux: Fehlen Wörterbücher oder `libhunspell`, zeigt **Einstellungen → Schreiben → Rechtschreibprüfung** den Installationsbefehl für Arch, Debian/Ubuntu und Fedora mit **Befehl kopieren**; **Erneut suchen** lädt die Prüfung ohne Neustart. Im Verfassen-Fenster führt **Einrichten** dorthin.
+
+### Behoben
+
+- Drag & Drop: Der Rahmen in Akzentfarbe um das Ziel war beim Ziehen nicht zu sehen, weil die Hover-Farbe ihn übermalte.
+- Ordnerleiste: Die Einträge liefen unter der Bildlaufleiste durch und ragten rechts darüber hinaus; jetzt enden sie davor, zu lange Namen werden abgeschnitten.
+
 ### In Arbeit
 
 - **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.

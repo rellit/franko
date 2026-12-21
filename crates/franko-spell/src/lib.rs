@@ -15,6 +15,7 @@ pub mod hunspell;
 #[cfg(target_os = "macos")]
 pub mod mac;
 pub mod scan;
+pub mod setup;
 pub mod user_dict;
 #[cfg(windows)]
 pub mod win;
@@ -62,6 +63,22 @@ pub fn system() -> Box<dyn SpellChecker> {
         return Box::new(m);
     }
     Box::new(NoChecker)
+}
+
+/// Was der Prüfung unter Linux fehlt (`libhunspell`, Wörterbücher); auf anderen Systemen nichts.
+/// Sucht im Dateisystem und lädt die Bibliothek probeweise: nie im UI-Thread.
+pub fn missing() -> setup::Missing {
+    #[cfg(target_os = "linux")]
+    {
+        setup::Missing {
+            library: !hunspell::library_loads(),
+            dictionaries: hunspell::find_dictionaries(&hunspell::search_dirs()).is_empty(),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        setup::Missing::default()
+    }
 }
 
 /// Passende Sprache für einen Wunsch (`de` → `de-DE`, `de-AT` → `de-AT` oder `de-DE`).

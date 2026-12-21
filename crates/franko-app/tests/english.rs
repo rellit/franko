@@ -590,6 +590,51 @@ fn every_window_speaks_english() {
                 h.send(Message::Keys(KeysMsg::ImportCancel));
                 h.app.keys.error = None;
             }
+            Page::Writing => {
+                // Rechtschreibung: Befehl für ein bekanntes System, Hilfe-Verweis für ein
+                // unbekanntes, gefundene Wörterbücher.
+                use franko_app::app::spell::{Shared, SpellMsg};
+                use std::sync::Mutex;
+                h.until("Prüfung geladen", |app| app.spell.ready);
+                let before = h.app.spell.languages.clone();
+                let ready = |languages: Vec<String>, hint| {
+                    let none: Box<dyn franko_spell::SpellChecker> =
+                        Box::new(franko_spell::NoChecker);
+                    Message::Spell(SpellMsg::Ready(
+                        Shared(Arc::new(Mutex::new(none))),
+                        languages,
+                        hint,
+                    ))
+                };
+                let arch = franko_spell::setup::system("NAME=\"Arch Linux\"\nID=arch\n");
+                let hint = arch.and_then(|s| {
+                    franko_spell::setup::hint(
+                        &s,
+                        franko_spell::setup::Missing {
+                            library: true,
+                            dictionaries: true,
+                        },
+                    )
+                });
+                h.send(ready(Vec::new(), hint));
+                h.send(Message::Spell(SpellMsg::CopyCommand));
+                check.screen(
+                    "Rechtschreibung einrichten",
+                    &h.app,
+                    settings,
+                    (900.0, 1400.0),
+                );
+                h.send(ready(Vec::new(), None));
+                check.screen("Rechtschreibung Hilfe", &h.app, settings, (900.0, 1400.0));
+                h.send(ready(vec!["de-DE".into(), "en-US".into()], None));
+                check.screen(
+                    "Rechtschreibung gefunden",
+                    &h.app,
+                    settings,
+                    (900.0, 1400.0),
+                );
+                h.send(ready(before, None));
+            }
             Page::Shortcuts => {
                 // Aufnahme läuft, und ein doppelt belegtes Kürzel zeigt die Warnung.
                 use franko_app::app::SystemMsg;

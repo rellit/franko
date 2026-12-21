@@ -85,7 +85,7 @@ pub fn selected_label(n: usize) -> String {
 }
 
 /// Tooltip mit Tastenkürzel: „Archivieren (A)“; `label` ist deutsch und wird übersetzt.
-fn with_key(label: &'static str, keymap: &Keymap, command: Command) -> String {
+pub fn with_key(label: &'static str, keymap: &Keymap, command: Command) -> String {
     let label = tr(label);
     match keymap.shortcut(command) {
         Some(s) => format!("{label} ({s})"),
@@ -586,16 +586,18 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
             container(
                 row![
                     ui.icon(icon, t.size.icon_regular, color),
-                    ui.text(
-                        label,
-                        if selected {
-                            scale.list_unread
-                        } else {
-                            scale.list
-                        },
-                        if selected { p.accent_text } else { p.text }
-                    )
-                    .width(Length::Fill),
+                    clipped(
+                        ui.text(
+                            label,
+                            if selected {
+                                scale.list_unread
+                            } else {
+                                scale.list
+                            },
+                            if selected { p.accent_text } else { p.text }
+                        )
+                        .wrapping(iced::widget::text::Wrapping::None)
+                    ),
                     count,
                 ]
                 .spacing(ui.gap(2))
@@ -607,7 +609,12 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
         .height(t.size.folder_row)
         .padding([0.0, ui.gap(2)])
         .on_press(Message::SelectSource(source))
-        .style(style::nav_item(p, selected, t.radius.medium))
+        .style(style::folder_item(
+            p,
+            selected,
+            data.drag.highlights(source),
+            t.radius.medium,
+        ))
     };
 
     // Im Postausgang ist keine Ansicht gewählt.
@@ -671,16 +678,18 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
                 container(
                     row![
                         ui.icon(Icon::Send, t.size.icon_regular, color),
-                        ui.text(
-                            tr(OUTBOX),
-                            if selected {
-                                scale.list_unread
-                            } else {
-                                scale.list
-                            },
-                            if selected { p.accent_text } else { p.text }
-                        )
-                        .width(Length::Fill),
+                        clipped(
+                            ui.text(
+                                tr(OUTBOX),
+                                if selected {
+                                    scale.list_unread
+                                } else {
+                                    scale.list
+                                },
+                                if selected { p.accent_text } else { p.text }
+                            )
+                            .wrapping(iced::widget::text::Wrapping::None)
+                        ),
                         ui.text(data.outbox.len().to_string(), scale.list_unread, color),
                     ]
                     .spacing(ui.gap(2))
@@ -783,7 +792,17 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
     let content = column![
         head,
         column![
-            ui.grip(scrollable(column![shared, accounts]).height(Length::Fill)),
+            // Die Leiste sitzt neben den Einträgen (eingebettet, solange etwas zu scrollen ist),
+            // und was nicht schmaler werden kann, endet an ihr (B8).
+            ui.grip(
+                scrollable(
+                    container(column![shared, accounts])
+                        .width(Length::Fill)
+                        .clip(true)
+                )
+                .spacing(ui.gap(0))
+                .height(Length::Fill)
+            ),
             note,
             ui.hline(),
             container(footer).padding([ui.gap(2), 0.0]),
@@ -826,12 +845,16 @@ fn account_section<'a>(
     } else {
         Space::new().into()
     };
+    // Zugeklappt nimmt der Kontoname Mails für den Posteingang des Kontos an (Drag & Drop).
+    let inbox = Source::Role(index, Role::Inbox);
     let head = button(
         container(
             row![
                 dot,
-                ui.text(account.display_name.as_str(), scale.list_unread, p.text)
-                    .width(Length::Fill),
+                clipped(
+                    ui.text(account.display_name.as_str(), scale.list_unread, p.text)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                ),
                 count,
                 ui.icon(
                     if collapsed {
@@ -852,16 +875,12 @@ fn account_section<'a>(
     .height(t.size.folder_row)
     .padding([0.0, ui.gap(2)])
     .on_press(Message::ToggleAccount(account.id.clone()))
-    .style(style::nav_item(p, false, t.radius.medium));
-    // Zugeklappt nimmt der Kontoname Mails für den Posteingang des Kontos an (Drag & Drop).
-    let inbox = Source::Role(index, Role::Inbox);
-    let head: Element<'a, Message> = if collapsed && data.drag.highlights(inbox) {
-        container(head)
-            .style(style::drop_target(p, t.radius.medium))
-            .into()
-    } else {
-        head.into()
-    };
+    .style(style::folder_item(
+        p,
+        false,
+        collapsed && data.drag.highlights(inbox),
+        t.radius.medium,
+    ));
     let mut head = mouse_area(head).on_right_press(Message::Roles(RoleMsg::Menu(Some(index))));
     if collapsed {
         head = head
@@ -1026,17 +1045,24 @@ fn account_section<'a>(
                         t.size.icon_regular,
                         if selected { p.accent_text } else { icon_color }
                     ),
-                    ui.text(
-                        label,
-                        if unread || selected {
-                            scale.list_unread
-                        } else {
-                            scale.list
-                        },
-                        label_color
+                    // Zu lange Namen werden gekürzt, der Zähler bleibt sichtbar.
+                    clipped(
+                        row![
+                            ui.text(
+                                label,
+                                if unread || selected {
+                                    scale.list_unread
+                                } else {
+                                    scale.list
+                                },
+                                label_color
+                            )
+                            .wrapping(iced::widget::text::Wrapping::None),
+                            layers,
+                        ]
+                        .spacing(ui.gap(2))
+                        .align_y(Alignment::Center)
                     ),
-                    layers,
-                    Space::new().width(Length::Fill),
                     count,
                 ]
                 .spacing(ui.gap(2))
@@ -1047,7 +1073,12 @@ fn account_section<'a>(
         .width(Length::Fill)
         .height(t.size.folder_row)
         .padding([0.0, ui.gap(2)])
-        .style(style::nav_item(p, selected, t.radius.medium));
+        .style(style::folder_item(
+            p,
+            selected,
+            selectable && data.drag.highlights(source),
+            t.radius.medium,
+        ));
         col = col.push(if selectable {
             with_menu(
                 ui,
@@ -1076,13 +1107,7 @@ fn with_menu<'a>(
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
-    let entry: Element<'a, Message> = if data.drag.highlights(source) {
-        container(entry)
-            .style(style::drop_target(p, t.radius.medium))
-            .into()
-    } else {
-        entry
-    };
+    // Das Ziel beim Ziehen zeichnet der Eintrag selbst (`style::folder_item`).
     let area = mouse_area(entry)
         .on_right_press(Message::Thread(ThreadMsg::Menu(Some(source))))
         .on_enter(Message::Action(ActionMsg::Drag(DragMsg::Enter(source))))
@@ -1279,13 +1304,65 @@ impl Tool {
     }
 }
 
+/// Worauf die Aktionsleiste wirkt.
+#[derive(Debug, Clone, Copy)]
+enum Target {
+    /// Auswahl der Liste (Hauptfenster).
+    List,
+    /// Die Mail `id` im Mail-Fenster `window`.
+    Window(iced::window::Id, i64),
+}
+
+impl Target {
+    fn run(self, verb: Verb) -> Message {
+        Message::Action(match self {
+            Target::List => ActionMsg::Run(verb),
+            Target::Window(window, id) => {
+                ActionMsg::RunOn(verb, vec![id], crate::app::Origin::Window(window))
+            }
+        })
+    }
+
+    fn respond(self, kind: Kind) -> Message {
+        match self {
+            Target::List => Message::Respond(kind, Pane::Preview),
+            Target::Window(window, _) => Message::Respond(kind, Pane::Window(window)),
+        }
+    }
+
+    /// Verschiebe-Knopf `index` (in `settings.toolbar.buttons`).
+    fn button(self, index: usize) -> Message {
+        Message::Action(match self {
+            Target::List => ActionMsg::Button(index),
+            Target::Window(window, id) => {
+                ActionMsg::ButtonOn(index, vec![id], crate::app::Origin::Window(window))
+            }
+        })
+    }
+}
+
+/// Was die Knöpfe der Leiste brauchen – im Hauptfenster wie im Mail-Fenster.
+struct Bar<'b, 'a> {
+    keys: &'a Keymap,
+    target: Target,
+    /// Gibt es etwas, worauf die Knöpfe wirken (Auswahl bzw. Mail im Fenster)?
+    any: bool,
+    /// Im Spam: „Kein Spam“ statt „Spam“.
+    junk: bool,
+    /// Sichtbare Verschiebe-Knöpfe: Index, Knopf, nutzbar oder warum nicht.
+    buttons: &'b [(usize, &'a MoveButton, Result<(), String>)],
+    /// „Gelesen umschalten“.
+    seen: Option<Message>,
+}
+
 /// Die Knöpfe der Leiste in Konzept-Reihenfolge: Antworten, Allen antworten, Weiterleiten ·
 /// Archiv, Spam, Löschen · eigene Verschiebe-Knöpfe · Gelesen, Markieren.
-fn tools(data: &MainData<'_>) -> Vec<Tool> {
-    let keys = data.keymap;
-    let any = data.selected_count > 0;
-    let run = |verb: Verb| any.then(|| Message::Action(ActionMsg::Run(verb)));
-    let respond = |kind: Kind| any.then_some(Message::Respond(kind, Pane::Preview));
+fn tools(bar: &Bar<'_, '_>) -> Vec<Tool> {
+    let keys = bar.keys;
+    let any = bar.any;
+    let target = bar.target;
+    let run = |verb: Verb| any.then(|| target.run(verb));
+    let respond = |kind: Kind| any.then(|| target.respond(kind));
     let mut out = vec![
         Tool::new(
             Icon::Reply,
@@ -1308,7 +1385,7 @@ fn tools(data: &MainData<'_>) -> Vec<Tool> {
             run(Verb::Archive),
         )
         .after_separator(),
-        if data.junk {
+        if bar.junk {
             Tool::new(
                 Icon::ShieldCheck,
                 with_key(NOT_SPAM, keys, Command::NotSpam),
@@ -1329,7 +1406,7 @@ fn tools(data: &MainData<'_>) -> Vec<Tool> {
             run(Verb::Delete),
         ),
     ];
-    for (n, (index, b, state)) in data.buttons.iter().enumerate() {
+    for (n, (index, b, state)) in bar.buttons.iter().enumerate() {
         let shortcut = Command::ALL
             .iter()
             .find(|c| c.move_button() == Some(n))
@@ -1342,9 +1419,7 @@ fn tools(data: &MainData<'_>) -> Vec<Tool> {
         let mut tool = Tool::new(
             Icon::from_name(&b.icon).unwrap_or(Icon::Folder),
             tip,
-            state
-                .is_ok()
-                .then_some(Message::Action(ActionMsg::Button(*index))),
+            state.is_ok().then(|| target.button(*index)),
         );
         if b.show_label {
             tool = tool.label(&b.label);
@@ -1354,16 +1429,11 @@ fn tools(data: &MainData<'_>) -> Vec<Tool> {
         }
         out.push(tool);
     }
-    let seen = if data.selected_count > 1 {
-        run(Verb::ToggleSeen)
-    } else {
-        data.preview.is_some().then_some(Message::ToggleSeen)
-    };
     out.push(
         Tool::new(
             Icon::MailOpen,
             with_key(TOGGLE_SEEN, keys, Command::ToggleSeen),
-            seen,
+            bar.seen.clone(),
         )
         .after_separator(),
     );
@@ -1375,41 +1445,85 @@ fn tools(data: &MainData<'_>) -> Vec<Tool> {
     out
 }
 
+/// Knopf der Aktionsleiste (Icon, ggf. Beschriftung, Tooltip; ohne Nachricht ausgegraut).
+fn tool_button<'a>(ui: Ui<'a>, tool: Tool) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let color = if tool.message.is_some() {
+        p.text_secondary
+    } else {
+        p.text_tertiary
+    };
+    let mut content = row![ui.icon(tool.icon, t.size.icon_regular, color)]
+        .spacing(ui.gap(1) + 2.0)
+        .align_y(Alignment::Center);
+    if let Some(text) = tool.text {
+        content = content.push(ui.text(text, t.typography.scale.list, color));
+    }
+    ui.tip(
+        button(content)
+            .padding(ui.gap(1) + 2.0)
+            .on_press_maybe(tool.message)
+            .style(style::flat_button(p, t.radius.small)),
+        tool.tip,
+    )
+}
+
+/// Trennstrich zwischen Knopfgruppen.
+fn tool_separator<'a>(ui: Ui<'a>) -> Element<'a, Message> {
+    container(Space::new())
+        .width(1)
+        .height(ui.t.size.icon_regular + 6.0)
+        .style(style::fill(ui.p.border))
+        .into()
+}
+
+/// Hängt die Knöpfe an `bar`, solange `room` reicht; der Rest (ab dem ersten, der nicht passt)
+/// kommt zurück und gehört ins „…“-Menü.
+fn place_tools<'a>(
+    ui: Ui<'a>,
+    mut bar: iced::widget::Row<'a, Message>,
+    tools: Vec<Tool>,
+    mut room: f32,
+) -> (iced::widget::Row<'a, Message>, Vec<Tool>) {
+    let mut overflowed = Vec::new();
+    for tool in tools {
+        let w = tool.width(ui);
+        if overflowed.is_empty() && w <= room {
+            room -= w;
+            if tool.separated {
+                bar = bar.push(tool_separator(ui));
+            }
+            bar = bar.push(tool_button(ui, tool));
+        } else {
+            overflowed.push(tool);
+        }
+    }
+    (bar, overflowed)
+}
+
+/// Breite des „…“-Knopfs samt Abstand.
+fn more_width(ui: Ui<'_>) -> f32 {
+    ui.t.size.icon_regular + 2.0 * (ui.gap(1) + 2.0) + ui.gap(1)
+}
+
+/// Einträge eines „…“-Menüs aus Knöpfen, die nicht in die Leiste passen.
+fn overflow_items(overflowed: Vec<Tool>) -> Vec<(Icon, String, Option<Message>)> {
+    overflowed
+        .into_iter()
+        .map(|tool| {
+            let label = tool.text.unwrap_or(tool.tip);
+            (tool.icon, label, tool.message)
+        })
+        .collect()
+}
+
 /// Aktionsleiste; was nicht in die Breite passt, steht im „…“-Menü (zweiter Rückgabewert).
 fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
     let icon_size = t.size.icon_regular;
-
-    let tool_button = move |tool: Tool| -> Element<'a, Message> {
-        let enabled = tool.message.is_some();
-        let color = if enabled {
-            p.text_secondary
-        } else {
-            p.text_tertiary
-        };
-        let mut content = row![ui.icon(tool.icon, icon_size, color)]
-            .spacing(ui.gap(1) + 2.0)
-            .align_y(Alignment::Center);
-        if let Some(text) = tool.text.clone() {
-            content = content.push(ui.text(text, scale.list, color));
-        }
-        ui.tip(
-            button(content)
-                .padding(ui.gap(1) + 2.0)
-                .on_press_maybe(tool.message.clone())
-                .style(style::flat_button(p, t.radius.small)),
-            tool.tip.clone(),
-        )
-    };
-    let separator = move || -> Element<'a, Message> {
-        container(Space::new())
-            .width(1)
-            .height(t.size.icon_regular + 6.0)
-            .style(style::fill(p.border))
-            .into()
-    };
 
     let new_mail = button(
         row![
@@ -1480,15 +1594,25 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     .align_y(Alignment::Center);
 
     // Platz für die Knöpfe: Fenster minus Ordnerleiste, Ränder, „Neu“, „…“ und Suche.
-    let all = tools(data);
-    let more_width = icon_size + 2.0 * (ui.gap(1) + 2.0) + ui.gap(1);
-    let mut room = data.width
+    let all = tools(&Bar {
+        keys: data.keymap,
+        target: Target::List,
+        any: data.selected_count > 0,
+        junk: data.junk,
+        buttons: &data.buttons,
+        seen: if data.selected_count > 1 {
+            Some(Target::List.run(Verb::ToggleSeen))
+        } else {
+            data.preview.is_some().then_some(Message::ToggleSeen)
+        },
+    });
+    let room = data.width
         - data.pane_widths.0
         - 1.0
         - 2.0 * ui.gap(3)
         - 96.0
         - ui.gap(1)
-        - more_width
+        - more_width(ui)
         - search_width
         - ui.gap(1)
         - scope_width
@@ -1496,20 +1620,12 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         - data
             .chrome
             .map_or(0.0, |_| super::window_bar::controls_width() + ui.gap(2));
-    let mut bar = row![new_mail].spacing(ui.gap(1)).align_y(Alignment::Center);
-    let mut overflowed = Vec::new();
-    for tool in all {
-        let w = tool.width(ui);
-        if overflowed.is_empty() && w <= room {
-            room -= w;
-            if tool.separated {
-                bar = bar.push(separator());
-            }
-            bar = bar.push(tool_button(tool));
-        } else {
-            overflowed.push(tool);
-        }
-    }
+    let (mut bar, overflowed) = place_tools(
+        ui,
+        row![new_mail].spacing(ui.gap(1)).align_y(Alignment::Center),
+        all,
+        room,
+    );
     // Das Menü hängt am Knopf selbst: Er steht je nach Fensterbreite und Zahl der Knöpfe an
     // einer anderen Stelle, eine feste Lage vom rechten Rand aus traf ihn nur bei schmalem Fenster.
     let more = container(
@@ -1569,71 +1685,71 @@ fn toolbar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
     }
 }
 
-/// Aktionsleiste eines Mail-Fensters: wirkt auf die angezeigte Mail.
-pub fn window_bar<'a>(
-    ui: Ui<'a>,
-    keys: &'a Keymap,
-    window: iced::window::Id,
-    id: i64,
-    junk: bool,
-) -> Element<'a, Message> {
+/// Was die Aktionsleiste eines Mail-Fensters braucht.
+pub struct WindowBar<'a> {
+    pub window: iced::window::Id,
+    /// Die angezeigte Mail.
+    pub id: i64,
+    pub keys: &'a Keymap,
+    /// Die Mail liegt im Spam: „Kein Spam“ statt „Spam“.
+    pub junk: bool,
+    /// Sichtbare Verschiebe-Knöpfe, nutzbar oder nicht für die Mail dieses Fensters.
+    pub buttons: Vec<(usize, &'a MoveButton, Result<(), String>)>,
+    /// Breite des Fensters.
+    pub width: f32,
+    /// „…“-Menü offen.
+    pub overflow: bool,
+}
+
+/// Aktionsleiste eines Mail-Fensters: dieselben Knöpfe wie im Hauptfenster samt eigenen
+/// Verschiebe-Knöpfen (B9), sie wirken auf die angezeigte Mail. Was nicht in die Breite passt,
+/// steht im „…“-Menü, dort auch „Endgültig löschen“.
+pub fn window_bar<'a>(ui: Ui<'a>, bar: WindowBar<'a>) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
-    let run = |verb: Verb| {
-        Message::Action(ActionMsg::RunOn(
-            verb,
-            vec![id],
-            crate::app::Origin::Window(window),
-        ))
-    };
-    let tool = |icon: Icon, tip: String, message: Message| -> Element<'a, Message> {
-        ui.tip(
-            button(ui.icon(icon, t.size.icon_regular, p.text_secondary))
-                .padding(ui.gap(1) + 2.0)
-                .on_press(message)
-                .style(style::flat_button(p, t.radius.small)),
-            tip,
+    let target = Target::Window(bar.window, bar.id);
+    let all = tools(&Bar {
+        keys: bar.keys,
+        target,
+        any: true,
+        junk: bar.junk,
+        buttons: &bar.buttons,
+        seen: Some(target.run(Verb::ToggleSeen)),
+    });
+    let room = bar.width - 2.0 * ui.gap(3) - more_width(ui);
+    let (row, overflowed) = place_tools(
+        ui,
+        row![].spacing(ui.gap(1)).align_y(Alignment::Center),
+        all,
+        room,
+    );
+    let mut items = overflow_items(overflowed);
+    items.push((
+        Icon::Trash2,
+        with_key(DELETE_FOREVER, bar.keys, Command::DeleteForever),
+        Some(target.run(Verb::DeleteForever)),
+    ));
+    let window = bar.window;
+    let more = ui.tip(
+        button(ui.icon(Icon::Ellipsis, t.size.icon_regular, p.text_secondary))
+            .padding(ui.gap(1) + 2.0)
+            .on_press(Message::Action(ActionMsg::WindowOverflow(
+                window,
+                !bar.overflow,
+            )))
+            .style(style::toggle_button(p, bar.overflow, t.radius.small)),
+        tr(MORE),
+    );
+    let row = row.push(
+        ContextMenu::new(
+            more,
+            menu_card(ui, items),
+            bar.overflow,
+            Message::Action(ActionMsg::WindowOverflow(window, false)),
         )
-    };
-    let spam = if junk {
-        tool(
-            Icon::ShieldCheck,
-            with_key(NOT_SPAM, keys, Command::NotSpam),
-            run(Verb::NotSpam),
-        )
-    } else {
-        tool(
-            Icon::ShieldAlert,
-            with_key(SPAM, keys, Command::Spam),
-            run(Verb::Spam),
-        )
-    };
-    let bar = row![
-        tool(
-            Icon::Archive,
-            with_key(ARCHIVE, keys, Command::Archive),
-            run(Verb::Archive)
-        ),
-        spam,
-        tool(
-            Icon::Trash2,
-            with_key(DELETE, keys, Command::Delete),
-            run(Verb::Delete)
-        ),
-        tool(
-            Icon::MailOpen,
-            with_key(TOGGLE_SEEN, keys, Command::ToggleSeen),
-            run(Verb::ToggleSeen)
-        ),
-        tool(
-            Icon::Star,
-            with_key(TOGGLE_FLAG, keys, Command::ToggleFlag),
-            run(Verb::ToggleFlag)
-        ),
-    ]
-    .spacing(ui.gap(1))
-    .align_y(Alignment::Center);
-    container(bar)
+        .width(OVERFLOW_WIDTH),
+    );
+    container(row)
         .padding([ui.gap(1), ui.gap(3)])
         .width(Length::Fill)
         .into()
@@ -1649,13 +1765,7 @@ fn overflow_menu<'a>(
     overflowed: Vec<Tool>,
 ) -> Element<'a, Message> {
     let any = data.selected_count > 0;
-    let mut items: Vec<(Icon, String, Option<Message>)> = overflowed
-        .into_iter()
-        .map(|tool| {
-            let label = tool.text.clone().unwrap_or_else(|| tool.tip.clone());
-            (tool.icon, label, tool.message)
-        })
-        .collect();
+    let mut items = overflow_items(overflowed);
     items.push((
         Icon::Trash2,
         with_key(DELETE_FOREVER, data.keymap, Command::DeleteForever),

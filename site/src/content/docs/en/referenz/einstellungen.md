@@ -75,6 +75,7 @@ Page **Reading**:
 Page **Writing**:
 
 - **Delay sending**: off, 5, 10, 20 or 30 seconds.
+- **Spell checking:** the dictionaries found; if they are missing on Linux, the command to install them with **Copy command** and **Search again**.
 - **User dictionary** for the spell checker.
 - **Checks before sending:** turn **Warn if the subject is empty** and **Warn about a missing attachment** on or off. Franko always warns about mail that is too large if the server states a limit.
 

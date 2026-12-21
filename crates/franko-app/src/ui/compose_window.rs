@@ -582,11 +582,27 @@ fn options_row<'a>(
     .spacing(ui.gap(4))
     .align_y(Alignment::Center);
     if languages.is_some_and(|l| l.is_empty()) {
-        out = out.push(ui.text(
-            tr(crate::app::spell::NO_DICTIONARY),
-            ui.t.typography.scale.meta,
-            ui.p.text_tertiary,
-        ));
+        // Ohne Wörterbuch: Hinweis und Link zu Einstellungen → Schreiben (dort steht, was zu
+        // installieren ist, und „Erneut suchen“).
+        out = out.push(
+            row![
+                ui.text(
+                    tr(crate::app::spell::NO_DICTIONARY),
+                    ui.t.typography.scale.meta,
+                    ui.p.text_tertiary,
+                ),
+                button(ui.text(
+                    tr(super::dictionary_page::SET_UP),
+                    ui.t.typography.scale.meta,
+                    ui.p.accent_text,
+                ))
+                .padding([0.0, ui.gap(1)])
+                .on_press(Message::Spell(SpellMsg::SetUp))
+                .style(style::flat_button(ui.p, ui.t.radius.small)),
+            ]
+            .spacing(ui.gap(1))
+            .align_y(Alignment::Center),
+        );
     }
     if let Some(languages) = languages.filter(|l| !l.is_empty()) {
         let mut langs = vec![Choice {

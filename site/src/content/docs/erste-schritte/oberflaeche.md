@@ -11,7 +11,7 @@ Franko besteht aus einem Fenster mit drei Bereichen und genau einer Aktionsleist
 
 ## Die Bereiche
 
-**Ordnerleiste.** Hast du mehrere Konten, steht ganz oben **Gemeinsam** mit dem Posteingang aller Konten (dazu Gesendet und Entwürfe). Darunter folgt jedes Konto mit seiner Farbe, seinen [Sonderordnern](../../ordnen/sonderordner/) (Posteingang, Entwürfe, Gesendet, Archiv, Spam, Papierkorb) und den übrigen Ordnern. Zahlen zeigen ungelesene Mails. Ein Klick auf den Kontonamen klappt das Konto zu; dann steht die Zahl der ungelesenen Mails im Posteingang neben dem Namen. Ein kleines Ebenen-Symbol bedeutet: Hinter diesem Eintrag stehen mehrere Ordner auf dem Server.
+**Ordnerleiste.** Hast du mehrere Konten, steht ganz oben **Gemeinsam** mit dem Posteingang aller Konten (dazu Gesendet und Entwürfe). Darunter folgt jedes Konto mit seiner Farbe, seinen [Sonderordnern](../../ordnen/sonderordner/) (Posteingang, Entwürfe, Gesendet, Archiv, Spam, Papierkorb) und den übrigen Ordnern. Zahlen zeigen ungelesene Mails. Ein Klick auf den Kontonamen klappt das Konto zu; dann steht die Zahl der ungelesenen Mails im Posteingang neben dem Namen. Ein kleines Ebenen-Symbol bedeutet: Hinter diesem Eintrag stehen mehrere Ordner auf dem Server. Zu lange Namen schneidet Franko ab, die Zahl bleibt sichtbar; die Einträge enden vor der Bildlaufleiste.
 
 **Aktionsleiste.** Von links nach rechts: **Neu** · **Antworten**, **Allen antworten**, **Weiterleiten** · **Archivieren**, **Spam**, **Löschen** · deine eigenen [Verschiebe-Knöpfe](../../ordnen/verschiebe-knoepfe/) · **Gelesen umschalten**, **Markieren** · rechts die **Suche**. Ist das Fenster zu schmal, wandern die hinteren Knöpfe in das Menü **…**.
 
@@ -55,7 +55,7 @@ Einzeilige Listen zeigen Spaltenköpfe: **Absender**, **Betreff**, **Datum** und
 
 ## Mails in eigenen Fenstern
 
-Ein **Doppelklick** oder **Enter** öffnet die ausgewählte Mail in einem eigenen Fenster – mit eigener Aktionsleiste und Pfeilen für die vorherige und nächste Mail. Du kannst mehrere solcher Fenster gleichzeitig offen haben.
+Ein **Doppelklick** oder **Enter** öffnet die ausgewählte Mail in einem eigenen Fenster – mit derselben Aktionsleiste wie das Hauptfenster (sie wirkt auf die Mail im Fenster) und Pfeilen für die vorherige und nächste Mail. Du kannst mehrere solcher Fenster gleichzeitig offen haben.
 
 ## Tastatur
 

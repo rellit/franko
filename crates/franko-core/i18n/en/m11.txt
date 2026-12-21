@@ -78,8 +78,8 @@ Rechtschreibung
 Kein Wörterbuch
 = No dictionary
 
-Kein Wörterbuch installiert – die Rechtschreibprüfung bleibt aus. Siehe Hilfe „Rechtschreibprüfung“.
-= No dictionary installed – spell checking stays off. See the help page “Spell checking”.
+Kein Wörterbuch installiert – die Rechtschreibprüfung bleibt aus. Was zu installieren ist, steht unter Einstellungen → Schreiben.
+= No dictionary installed – spell checking stays off. Settings → Writing shows what to install.
 
 Keine
 = None
@@ -246,6 +246,40 @@ DNS-Einträge der Domain
 
 Übliche Servernamen, Verbindung getestet
 = Common server names, connection tested
+
+# Rechtschreibprüfung einrichten (Einstellungen → Schreiben, Linux)
+RECHTSCHREIBPRÜFUNG
+= SPELL CHECKING
+
+Wörterbücher: {languages}
+= Dictionaries: {languages}
+
+Wörterbücher werden gesucht …
+= Looking for dictionaries …
+
+Kein Wörterbuch installiert – die Rechtschreibprüfung bleibt aus.
+= No dictionary installed – spell checking stays off.
+
+Unter {system} installierst du die Prüfung für Deutsch und Englisch im Terminal mit:
+= On {system}, install spell checking for German and English in a terminal with:
+
+Welche Pakete dein System braucht, steht in der Hilfe „Rechtschreibprüfung“.
+= The help page “Spell checking” lists the packages your system needs.
+
+Danach „Erneut suchen“ – ein Neustart ist nicht nötig.
+= Then click “Search again” – no restart needed.
+
+Befehl kopieren
+= Copy command
+
+Kopiert
+= Copied
+
+Erneut suchen
+= Search again
+
+Einrichten
+= Set up
 
 # Benutzerwörterbuch (Einstellungen → Schreiben)
 BENUTZERWÖRTERBUCH

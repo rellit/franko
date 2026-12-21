@@ -1191,9 +1191,22 @@ impl Reader {
 pub struct MailWindow {
     pub reader: Reader,
     pub order: Arc<Vec<i64>>,
+    /// Breite des Fensters (für die Aktionsleiste).
+    pub width: f32,
+    /// „…“-Menü der Aktionsleiste offen.
+    pub overflow: bool,
 }
 
 impl MailWindow {
+    pub fn new(reader: Reader, order: Arc<Vec<i64>>, width: f32) -> Self {
+        Self {
+            reader,
+            order,
+            width,
+            overflow: false,
+        }
+    }
+
     /// Nachbar in der Listenreihenfolge.
     pub fn neighbour(&self, delta: isize) -> Option<i64> {
         let index = self.order.iter().position(|id| *id == self.reader.id)?;
@@ -1469,16 +1482,10 @@ mod tests {
         assert_eq!(l.neighbour(1), Some(30));
         assert_eq!(l.neighbour(5), Some(30));
         assert_eq!(l.neighbour(-5), Some(10));
-        let w = MailWindow {
-            reader: Reader::new(20, None),
-            order: l.ids.clone(),
-        };
+        let w = MailWindow::new(Reader::new(20, None), l.ids.clone(), 900.0);
         assert_eq!(w.neighbour(1), Some(30));
         assert_eq!(w.neighbour(-1), Some(10));
-        let first = MailWindow {
-            reader: Reader::new(10, None),
-            order: l.ids.clone(),
-        };
+        let first = MailWindow::new(Reader::new(10, None), l.ids.clone(), 900.0);
         assert_eq!(first.neighbour(-1), None);
     }
 

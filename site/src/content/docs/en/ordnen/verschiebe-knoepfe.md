@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-If you regularly sort emails into the same folders—“Invoices”, “Later”, “Project X”—create your own buttons for them. They sit in the action bar after **Archive**, **Spam** and **Delete** and get keyboard shortcuts automatically.
+If you regularly sort emails into the same folders—“Invoices”, “Later”, “Project X”—create your own buttons for them. They sit in the action bar after **Archive**, **Spam** and **Delete** and get keyboard shortcuts automatically. Every email window has them in its bar too; there, the button and its shortcut act on the email in that window.
 
 ## Creating a button
 
@@ -29,8 +29,8 @@ The gear opens a button for editing, **×** removes it. Click the eye icon to hi
 ## Role or specific folder?
 
 - A button with a **role** as its destination works everywhere and for all accounts: each email ends up in the matching folder of **its own** account. Good for things like “Archive” that every account has.
-- A button with a **specific folder** only works on emails from that folder's account. If you've selected emails from another account, the button is grayed out, and its tooltip tells you why. To move emails between accounts, use drag and drop.
+- A button with a **specific folder** only works on emails from that folder's account. If you've selected emails from another account – or an email window shows an email from another account – the button is grayed out, and its tooltip tells you why. To move emails between accounts, use drag and drop.
 
 ## When there isn't enough room
 
-If the window is narrower than the bar, the buttons at the end move into the **…** menu at the end of the bar. The keyboard shortcuts keep working.
+If the window is narrower than the bar, the buttons at the end move into the **…** menu at the end of the bar – in the main window and in email windows alike. The keyboard shortcuts keep working.

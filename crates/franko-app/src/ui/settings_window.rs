@@ -309,7 +309,9 @@ pub fn view<'a>(
                 super::system_pages::writing_checks(ui, settings),
             ];
             if let Some(spell) = folders.spell {
-                page = page.push(super::dictionary_page::view(ui, spell));
+                page = page
+                    .push(super::dictionary_page::check_view(ui, spell))
+                    .push(super::dictionary_page::view(ui, spell));
             }
             page
         }

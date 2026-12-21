@@ -67,17 +67,31 @@ pub fn card(background: Color, border: Color, radius: f32) -> impl Fn(&Theme) ->
 /// Breite des Rands um ein Drop-Ziel.
 pub const DROP_BORDER: f32 = 2.0;
 
-/// Ziel beim Drag & Drop (Ordner, Rolle, zugeklappter Kontoname): Auswahlfläche mit kräftigem
-/// Rand in Akzentfarbe. Der Rand liegt innerhalb der Zeile, sie springt nicht.
-pub fn drop_target(p: Palette, radius: f32) -> impl Fn(&Theme) -> container::Style {
-    move |_| container::Style {
-        background: Some(Background::Color(p.selection)),
-        border: Border {
-            color: p.accent,
-            width: DROP_BORDER,
-            radius: radius.into(),
-        },
-        ..container::Style::default()
+/// Eintrag der Ordnerleiste (Ordner, Rolle, Kontoname): wie [`nav_item`], als Ziel beim
+/// Drag & Drop aber Auswahlfläche mit kräftigem Rand in Akzentfarbe – in **jedem** Zustand. Beim
+/// Ziehen liegt der Zeiger über dem Knopf; ein Hover-Stil darf den Rahmen nicht übermalen (B8).
+/// Der Rand liegt innerhalb der Zeile, sie springt nicht.
+pub fn folder_item(
+    p: Palette,
+    selected: bool,
+    target: bool,
+    radius: f32,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    let nav = nav_item(p, selected, radius);
+    move |theme, status| {
+        if !target {
+            return nav(theme, status);
+        }
+        button::Style {
+            background: Some(Background::Color(p.selection)),
+            text_color: p.accent_text,
+            border: Border {
+                color: p.accent,
+                width: DROP_BORDER,
+                radius: radius.into(),
+            },
+            ..button::Style::default()
+        }
     }
 }
 

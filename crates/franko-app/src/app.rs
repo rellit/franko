@@ -1278,6 +1278,9 @@ impl Franko {
                     self.main_width = size.width;
                     self.main_height = size.height;
                 }
+                if let Some(w) = self.mail_windows.get_mut(&window) {
+                    w.width = size.width;
+                }
                 window::is_maximized(window).map(move |on| Message::WindowMaximized(window, on))
             }
             Message::Action(msg) => self.action_update(msg),
@@ -1291,7 +1294,14 @@ impl Franko {
             }
             Message::Compose(window, msg) => self.compose_update(window, msg),
             Message::NewMail => self.new_mail(),
-            Message::Respond(kind, pane) => self.respond(kind, pane),
+            Message::Respond(kind, pane) => {
+                if let Pane::Window(window) = pane
+                    && let Some(w) = self.mail_windows.get_mut(&window)
+                {
+                    w.overflow = false;
+                }
+                self.respond(kind, pane)
+            }
             Message::RespondFetched(kind, result) => match result {
                 Ok(Fetched {
                     summary,
@@ -1996,13 +2006,12 @@ impl Franko {
         } else {
             Arc::new(vec![id])
         };
-        let (window, open) = self.open_window(mail_window_settings(), WindowKind::Mail);
+        let settings = mail_window_settings();
+        let width = settings.size.width;
+        let (window, open) = self.open_window(settings, WindowKind::Mail);
         self.mail_windows.insert(
             window,
-            MailWindow {
-                reader: Reader::new(id, summary),
-                order,
-            },
+            MailWindow::new(Reader::new(id, summary), order, width),
         );
         Task::batch([open, self.load_reader(Pane::Window(window), id)])
     }
@@ -2253,6 +2262,12 @@ impl Franko {
                 && r.menu
             {
                 r.menu = false;
+                return Task::none();
+            }
+            if let Some(w) = self.mail_windows.get_mut(&window)
+                && w.overflow
+            {
+                w.overflow = false;
                 return Task::none();
             }
             if self.row_menu.is_some() || self.overflow || self.folder_form.is_some() {
@@ -3105,17 +3120,35 @@ impl Franko {
                 )
             });
         let nav = (w.neighbour(-1).is_some(), w.neighbour(1).is_some());
-        let junk = w
+        let shown = w
             .reader
             .summary
             .as_ref()
-            .and_then(|s| self.folder_by_id(s.shown_folder()))
-            .is_some_and(|(a, f)| {
-                self.roles
-                    .get(a)
-                    .is_some_and(|r| r.role_of(f) == Role::Junk)
-            });
-        let bar = main_window::window_bar(ui, &self.keymap, window, w.reader.id, junk);
+            .and_then(|s| self.folder_by_id(s.shown_folder()));
+        let junk = shown.is_some_and(|(a, f)| {
+            self.roles
+                .get(a)
+                .is_some_and(|r| r.role_of(f) == Role::Junk)
+        });
+        // Verschiebe-Knöpfe gelten für das Konto der Mail im Fenster, nicht für die Auswahl.
+        let accounts: BTreeSet<AccountId> = shown.map(|(a, _)| a.clone()).into_iter().collect();
+        let bar = main_window::window_bar(
+            ui,
+            main_window::WindowBar {
+                window,
+                id: w.reader.id,
+                keys: &self.keymap,
+                junk,
+                buttons: self
+                    .settings
+                    .toolbar
+                    .visible()
+                    .map(|(i, b)| (i, b, self.button_state_for(b, &accounts)))
+                    .collect(),
+                width: w.width,
+                overflow: w.overflow,
+            },
+        );
         iced::widget::container(iced::widget::column![
             bar,
             ui.hline(),

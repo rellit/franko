@@ -11,8 +11,8 @@ use std::time::Instant;
 use common::{Harness, PASSWORD, account, now, secrets_with};
 use franko_app::actions::Verb;
 use franko_app::app::{
-    ActionMsg, BootConfig, CONFIRM_DELETE, DragMsg, FolderVerb, Franko, Message, RoleMsg,
-    ThreadMsg, WindowKind,
+    ActionMsg, BootConfig, CONFIRM_DELETE, DragMsg, FolderVerb, Franko, Message, Origin, Pane,
+    RoleMsg, ThreadMsg, WindowKind,
 };
 use franko_app::folders::Role;
 use franko_app::reader::Source;
@@ -31,6 +31,7 @@ use franko_secrets::{SecretKey, SecretStore};
 use franko_store::FolderId;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::window;
+use iced_test::Simulator;
 
 struct Setup {
     h: Harness,
@@ -412,6 +413,122 @@ fn move_buttons_role_across_accounts_folder_only_in_its_own() {
     });
 }
 
+/// Bedienoberfläche eines Mail-Fensters in der Größe `size`.
+fn window_ui(app: &Franko, window: window::Id, size: (f32, f32)) -> Simulator<'_, Message> {
+    let tokens = Tokens::bundled().unwrap();
+    Simulator::with_size(franko_app::iced_settings(&tokens), size, app.view(window))
+}
+
+/// B9: Ein Mail-Fenster hat dieselbe Leiste wie das Hauptfenster, mit den eigenen
+/// Verschiebe-Knöpfen. Sie wirken auf die Mail im Fenster, nicht auf die Auswahl der Liste – per
+/// Klick und per Alt+1…9 –, danach zeigt das Fenster die nächste Mail. Ein Knopf mit dem Ordner
+/// eines anderen Kontos ist im Fenster ausgegraut. Im schmalen Fenster wandern Knöpfe ins „…“.
+#[test]
+fn mail_window_has_the_move_buttons() {
+    let first = account(0).id;
+    let folder_button = MoveButton {
+        label: "Projekt".into(),
+        icon: "folder".into(),
+        target: ButtonTarget::Folder {
+            account: first,
+            folder: "Projekte/Franko".into(),
+        },
+        show_label: true,
+        ..MoveButton::default()
+    };
+    let mut s = setup(
+        vec![role_button("Ablegen", SpecialRole::Archive), folder_button],
+        None,
+    );
+    // Liste (neueste zuerst): B eins (Projekte), A zwei, A eins (beide Privat).
+    let (b_eins, a_zwei) = (id_of(&s.h.app, "B eins"), id_of(&s.h.app, "A zwei"));
+    s.select("A eins");
+    s.h.send(Message::OpenWindow(b_eins));
+    let window = *s.h.app.mail_windows.keys().next().unwrap();
+    s.h.send(Message::WindowOpened(window, WindowKind::Mail));
+    s.h.until("Fenster kennt seine Mail", |app| {
+        app.reader(Pane::Window(window))
+            .is_some_and(|r| r.summary.is_some())
+    });
+
+    // Die Leiste des Fensters hat die eigenen Knöpfe samt Beschriftung. Der Ordner-Knopf
+    // (Konto Privat) ist für die Mail von „Projekte“ ausgegraut – obwohl die Auswahl der Liste
+    // aus Privat stammt.
+    {
+        let mut ui = window_ui(&s.h.app, window, (900.0, 820.0));
+        ui.find("Ablegen")
+            .expect("Rollen-Knopf in der Fensterleiste");
+        common::save_snapshot(&s.h.app, &mut ui, "b9-mail-fenster");
+        ui.click("Projekt").unwrap();
+        assert!(
+            !ui.into_messages()
+                .any(|m| matches!(m, Message::Action(ActionMsg::ButtonOn(..)))),
+            "ausgegraut: kein Klick"
+        );
+    }
+
+    // Alt+1 im Fenster: die Mail des Fensters ins Archiv ihres Kontos; das Fenster rückt weiter,
+    // die Auswahl der Liste bleibt, wo sie war.
+    let (key, m) = key_of("Alt+1");
+    s.h.send(Message::Key(window, key, m));
+    s.server_has("B eins im Archiv von Projekte", |a, b| {
+        b.subjects("Archiv") == ["B eins"] && a.subjects("Archiv").is_empty()
+    });
+    assert_eq!(s.h.app.mail_windows[&window].reader.id, a_zwei);
+    assert_eq!(s.h.app.list.selection(), [id_of(&s.h.app, "A eins")]);
+
+    // Klick auf den Ordner-Knopf: jetzt aktiv (A zwei ist aus Privat).
+    s.h.until("Fenster kennt A zwei", |app| {
+        app.reader(Pane::Window(window))
+            .is_some_and(|r| r.summary.is_some())
+    });
+    let message = {
+        let mut ui = window_ui(&s.h.app, window, (900.0, 820.0));
+        ui.click("Projekt").unwrap();
+        ui.into_messages()
+            .find(|m| {
+                matches!(
+                    m,
+                    Message::Action(ActionMsg::ButtonOn(1, ids, Origin::Window(w)))
+                        if ids == &[a_zwei] && *w == window
+                )
+            })
+            .expect("Knopf wirkt auf die Mail im Fenster")
+    };
+    s.h.send(message);
+    s.server_has("A zwei im Projektordner, A eins bleibt", |a, _| {
+        a.subjects("Projekte/Franko") == ["A zwei"] && a.subjects("INBOX") == ["A eins"]
+    });
+
+    // Schmales Fenster: Was nicht passt, steht im „…“-Menü, dort auch „Endgültig löschen“.
+    s.h.send(Message::Resized(window, iced::Size::new(520.0, 820.0)));
+    {
+        let mut ui = window_ui(&s.h.app, window, (520.0, 820.0));
+        assert!(ui.find("Projekt").is_err(), "„Projekt“ passt nicht mehr");
+    }
+    s.h.send(Message::Action(ActionMsg::WindowOverflow(window, true)));
+    {
+        let mut ui = window_ui(&s.h.app, window, (520.0, 820.0));
+        ui.find("Projekt").expect("im „…“-Menü");
+        ui.find(
+            main_window::with_key(
+                main_window::DELETE_FOREVER,
+                &s.h.app.keymap,
+                Command::DeleteForever,
+            )
+            .as_str(),
+        )
+        .expect("Endgültig löschen im Menü");
+    }
+    // Esc schließt zuerst das Menü, nicht das Fenster.
+    s.h.send(Message::Key(
+        window,
+        Key::Named(Named::Escape),
+        Modifiers::empty(),
+    ));
+    assert!(!s.h.app.mail_windows[&window].overflow);
+}
+
 /// Kriterium 6: Alle Standard-Kürzel lösen den richtigen Befehl aus und wirken; eine Umbelegung
 /// wird gespeichert und gilt nach dem Neustart.
 #[test]
@@ -578,10 +695,13 @@ fn drag_ghost_sits_under_the_pointer_and_the_target_stands_out() {
     drag(&mut s, DragMsg::Moved(300.0, 200.0));
     drag(&mut s, DragMsg::Moved(300.0, 260.0));
     assert!(s.h.app.drag.active);
-    let (label, target) = {
+    let target = {
         let mut ui = s.h.main_ui();
-        let label = ui.find("Papierkorb").unwrap().visible_bounds().unwrap();
-        (label, label.center())
+        ui.find("Papierkorb")
+            .unwrap()
+            .visible_bounds()
+            .unwrap()
+            .center()
     };
     drag(&mut s, DragMsg::Moved(target.x, target.y));
     let messages: Vec<Message> = {
@@ -611,35 +731,194 @@ fn drag_ghost_sits_under_the_pointer_and_the_target_stands_out() {
     drag(&mut s, DragMsg::Enter(entered));
     assert!(s.h.app.drag.highlights(entered));
 
-    // Rand des Ziels: links neben der Beschriftung, auf ihrer Höhe.
+    assert_drop_frame(&mut s, "Papierkorb", entered, "Ordner");
+
+    // B8: auch der gerade gewählte Ordner (Gemeinsam → Posteingang), der zugeklappte Kontoname
+    // und das dunkle Schema.
+    assert_drop_frame(
+        &mut s,
+        "Posteingang",
+        Source::Shared(Role::Inbox),
+        "gewählter Ordner",
+    );
+    let first = s.first.clone();
+    s.h.send(Message::ToggleAccount(first.clone()));
+    assert_drop_frame(&mut s, "Privat", Source::Role(0, Role::Inbox), "Kontoname");
+    s.h.send(Message::ToggleAccount(first));
+    s.h.send(Message::ColorSchemeSelected(
+        franko_core::settings::ColorScheme::Dark,
+    ));
+    assert_drop_frame(&mut s, "Papierkorb", entered, "dunkel");
+}
+
+/// Bild des Hauptfensters mit dem Zeiger an `at`: Beim echten Ziehen liegt der Zeiger über dem
+/// Ziel, dessen Knopf ist also „überfahren“ (B8 – vorher übermalte der Hover den Rahmen).
+fn shot_with_pointer(s: &Setup, at: iced::Point, stem: &str) -> (u32, Vec<u8>, f32) {
     let palette = s.h.app.ui().p;
     let snapshot = {
         let mut ui = s.h.main_ui();
+        ui.point_at(at);
+        let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: at,
+        })]);
+        common::save_snapshot(&s.h.app, &mut ui, &format!("b8-ziel-{stem}"));
         ui.snapshot(&palette.iced_theme()).unwrap()
     };
-    let dir = std::env::temp_dir().join(format!("franko-drop-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("franko-drop-{}-{stem}", std::process::id()));
     let path = common::write_png(&snapshot, &dir, "ziel");
     let (w, _, rgba) = common::image_rgba(&path);
-    let scale = w as f32 / 1440.0;
-    let y = (target.y * scale) as u32;
+    let _ = std::fs::remove_dir_all(dir);
+    (w, rgba, w as f32 / 1440.0)
+}
+
+/// Zieht über den Eintrag `label` der Ordnerleiste, meldet ihn als Ziel und prüft im Bild mit
+/// Zeiger: links neben der Beschriftung ein Rand von 2 px in Akzentfarbe, dahinter die
+/// Auswahlfläche.
+fn assert_drop_frame(s: &mut Setup, label: &str, target: Source, what: &str) {
+    let bounds = {
+        let mut ui = s.h.main_ui();
+        ui.find(label).unwrap().visible_bounds().unwrap()
+    };
+    assert!(bounds.x < 300.0, "{what}: {label} in der Ordnerleiste");
+    let at = bounds.center();
+    for m in [DragMsg::Moved(at.x, at.y), DragMsg::Enter(target)] {
+        s.h.send(Message::Action(ActionMsg::Drag(m)));
+    }
+    assert!(s.h.app.drag.highlights(target), "{what}: Ziel erkannt");
+
+    let palette = s.h.app.ui().p;
+    let rgb = |c: iced::Color| {
+        let [r, g, b, _] = c.into_rgba8();
+        [r, g, b]
+    };
+    let (accent, selection) = (rgb(palette.accent), rgb(palette.selection));
+    let (w, rgba, scale) = shot_with_pointer(s, at, what);
+    let y = (at.y * scale) as u32;
     let px = |x: u32| {
         let i = ((y * w + x) * 4) as usize;
         [rgba[i], rgba[i + 1], rgba[i + 2]]
     };
-    let [r, g, b, _] = palette.accent.into_rgba8();
-    let accent = [r, g, b];
-    let left = (0..(label.x * scale) as u32)
+    let label_x = (bounds.x * scale) as u32;
+    let left = (0..label_x)
         .find(|x| px(*x) == accent)
-        .expect("Rand in Akzentfarbe links vom Ziel");
-    let width = (left..(label.x * scale) as u32)
-        .take_while(|x| px(*x) == accent)
-        .count();
+        .unwrap_or_else(|| panic!("{what}: Rand in Akzentfarbe links vom Ziel"));
+    let width = (left..label_x).take_while(|x| px(*x) == accent).count() as u32;
     assert_eq!(
         width as f32,
         (franko_app::ui::style::DROP_BORDER * scale).round(),
-        "Randbreite"
+        "{what}: Randbreite"
     );
-    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(
+        px(left + width + 1),
+        selection,
+        "{what}: Auswahlfläche im Rahmen"
+    );
+}
+
+/// B8: Die Bildlaufleiste der Ordnerleiste sitzt neben den Einträgen, nicht über ihnen. Solange
+/// die Leiste scrollt, enden Auswahlfläche und Text vor dem Griff – auch bei einem Namen, der in
+/// der schmalsten Leiste nicht in die Zeile passt. Ohne Bildlauf bleibt die volle Breite.
+#[test]
+fn folder_pane_rows_end_before_the_scrollbar() {
+    let mut s = setup(Vec::new(), None);
+    let first = s.first.clone();
+    let parent = folder_id(&s.h.app, &first, "Projekte/Franko");
+    let long = "Ein sehr langer Ordnername, der nie in die Leiste passt";
+    s.h.send(Message::Action(ActionMsg::Folder(
+        parent,
+        FolderVerb::NewSubfolder,
+    )));
+    s.h.send(Message::Action(ActionMsg::FormName(long.into())));
+    s.h.send(Message::Action(ActionMsg::FormSubmit));
+    let name = format!("Projekte/Franko/{long}");
+    s.h.until("langer Ordner in der Leiste", |app| {
+        app.folders[&first].iter().any(|f| f.info.name == name)
+    });
+    let id = folder_id(&s.h.app, &first, &name);
+    s.h.send(Message::SelectSource(Source::Folder(id)));
+    let pane = franko_app::ui::resizable::FOLDERS_MIN;
+    s.h.send(Message::PaneWidth(
+        franko_app::ui::resizable::PaneEdge::Folders,
+        pane,
+    ));
+    s.h.send(Message::PaneWidthDone);
+
+    let palette = s.h.app.ui().p;
+    let rgb = |c: iced::Color| {
+        let [r, g, b, _] = c.into_rgba8();
+        [r, g, b]
+    };
+    let (grip, sidebar, selection) = (
+        rgb(palette.border),
+        rgb(palette.sidebar),
+        rgb(palette.selection),
+    );
+    let shot = |s: &mut Setup, stem: &str| {
+        let snapshot = {
+            let mut ui = s.h.main_ui();
+            common::save_snapshot(&s.h.app, &mut ui, &format!("b8-ordnerleiste-{stem}"));
+            ui.snapshot(&palette.iced_theme()).unwrap()
+        };
+        let dir = std::env::temp_dir().join(format!("franko-griff-{}-{stem}", std::process::id()));
+        let path = common::write_png(&snapshot, &dir, stem);
+        let (w, _, rgba) = common::image_rgba(&path);
+        let _ = std::fs::remove_dir_all(dir);
+        (w, rgba, w as f32 / 1440.0)
+    };
+
+    // Zeile des langen Ordners: rechts vom Griffanfang nur noch Griff und Leistengrund.
+    let row_y = {
+        let mut ui = s.h.main_ui();
+        let icon_row = ui.find(long).unwrap().bounds();
+        icon_row.center().y
+    };
+    let (w, rgba, scale) = shot(&mut s, "lang");
+    let y = (row_y * scale) as u32;
+    let px = |x: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    let right = (pane * scale) as u32;
+    let grip_left = (right / 2..right)
+        .find(|x| px(*x) == grip)
+        .expect("Griff der Bildlaufleiste auf Höhe des Ordners");
+    assert!(
+        (0..grip_left).any(|x| px(x) == selection),
+        "Auswahlfläche vor dem Griff"
+    );
+    for x in grip_left..right {
+        assert!(
+            px(x) == grip || px(x) == sidebar,
+            "bei x = {} liegt die Zeile unter oder neben dem Griff: {:?}",
+            x as f32 / scale,
+            px(x)
+        );
+    }
+
+    // Ohne Bildlauf (beide Konten zugeklappt) reicht die Auswahl wie bisher fast bis zum Rand.
+    let second = s.h.app.settings.accounts[1].id.clone();
+    s.h.send(Message::SelectSource(Source::Shared(Role::Inbox)));
+    s.h.send(Message::ToggleAccount(first));
+    s.h.send(Message::ToggleAccount(second));
+    let row_y = {
+        let mut ui = s.h.main_ui();
+        ui.find("Posteingang").unwrap().bounds().center().y
+    };
+    let (w, rgba, scale) = shot(&mut s, "kurz");
+    let y = (row_y * scale) as u32;
+    let px = |x: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    let last = (0..right)
+        .rev()
+        .find(|x| px(*x) == selection)
+        .expect("ausgewählter Posteingang");
+    assert!(
+        (right - last) as f32 / scale <= 14.0,
+        "ohne Bildlauf volle Breite: endet {} px vor dem Rand",
+        (right - last) as f32 / scale
+    );
 }
 
 /// Kriterium 7 (UI): Ablegen auf eine Rolle schreibt ins Standardziel, auch wenn die Rolle zwei

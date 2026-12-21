@@ -17,7 +17,7 @@ Quotes, your signature, email and web addresses, and code are not checked.
 
 ## Choosing the language
 
-The language is shown at the bottom of the compose window and can be switched for each email; **Don't check** turns spell checking off for that email. You set the default per [identity](../identitaeten-und-signaturen/); **Same as system** uses your system language. The list only offers languages that have a dictionary installed on your system. If there is none at all, the bottom of the window says “No dictionary installed – checking off”.
+The language is shown at the bottom of the compose window and can be switched for each email; **Don't check** turns spell checking off for that email. You set the default per [identity](../identitaeten-und-signaturen/); **Same as system** uses your system language. The list only offers languages that have a dictionary installed on your system. If there is none at all, the bottom of the window says “No dictionary installed – checking off”; **Set up** next to it opens **Settings → Writing**, which shows what to install (see below). As soon as dictionaries are there, the language list appears – in windows that are already open, too.
 
 You find your user dictionary under **Settings → Writing → User dictionary**: add words there and remove them again; **Undo** brings back a removed word. It is the same on every system and is stored as `woerterbuch.txt` in Franko's data folder.
 
@@ -27,12 +27,15 @@ You find your user dictionary under **Settings → Writing → User dictionary**
 
 **macOS.** Spell checking is built in for many languages. Under **System Settings → Keyboard → Text Input → Edit**, choose the languages under **Spelling**, or **Automatic by Language**.
 
-**Linux.** Franko uses Hunspell dictionaries. Install the package for your language, for example:
+**Linux.** Franko uses the `libhunspell` library and Hunspell dictionaries; both come from your distribution's packages. If something is missing, **Settings → Writing → Spell checking** shows the right command for German and English on Arch, Debian, Ubuntu, Fedora and their derivatives (such as Manjaro, Linux Mint, AlmaLinux). **Copy command** puts it on the clipboard; run it in a terminal, then click **Search again** – no restart needed.
 
-| Distribution | German | English |
-| --- | --- | --- |
-| Arch | `hunspell-de` | `hunspell-en_us` |
-| Debian, Ubuntu | `hunspell-de-de` | `hunspell-en-us` |
-| Fedora | `hunspell-de` | `hunspell-en-US` |
+To install the packages by hand:
 
-Then restart Franko. Franko looks for dictionaries in the usual folders (e.g. `/usr/share/hunspell`).
+| Distribution | Command |
+| --- | --- |
+| Arch, Manjaro | `sudo pacman -S --needed hunspell hunspell-de hunspell-en_us` |
+| Debian, Ubuntu, Linux Mint | `sudo apt install libhunspell-1.7-0 hunspell-de-de hunspell-en-us` |
+| Fedora | `sudo dnf install hunspell hunspell-de hunspell-en-US` |
+| openSUSE | `sudo zypper install hunspell myspell-de_DE myspell-en_US` |
+
+Other languages follow the same pattern, such as `hunspell-fr` (Arch, Fedora) or `hunspell-fr` and `hunspell-es` (Debian, Ubuntu). Franko looks for dictionaries in the usual folders (`/usr/share/hunspell`, `/usr/share/myspell`, `~/.local/share/hunspell`).

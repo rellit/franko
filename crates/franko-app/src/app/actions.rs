@@ -67,8 +67,12 @@ pub enum ActionMsg {
     Run(Verb),
     /// Auf bestimmte Zeilen (Kontextmenü, Mail-Fenster, Ablegen).
     RunOn(Verb, Vec<i64>, Origin),
-    /// Verschiebe-Knopf (Index in `settings.toolbar.buttons`).
+    /// Verschiebe-Knopf (Index in `settings.toolbar.buttons`) auf die Auswahl der Liste.
     Button(usize),
+    /// Verschiebe-Knopf auf bestimmte Mails (Mail-Fenster).
+    ButtonOn(usize, Vec<i64>, Origin),
+    /// „…“-Menü der Leiste eines Mail-Fensters auf- oder zuklappen.
+    WindowOverflow(window::Id, bool),
     /// Zusammenfassungen der betroffenen Mails sind gelesen.
     Picked(Verb, Vec<i64>, Origin, Result<Vec<MessageSummary>, String>),
     /// In Cache und Warteschlange geschrieben.
@@ -208,23 +212,23 @@ impl Franko {
             }
             ActionMsg::RunOn(verb, keys, origin) => {
                 self.row_menu = None;
+                self.close_window_overflow(origin);
                 self.prepare(verb, keys, origin)
             }
             ActionMsg::Button(index) => {
                 self.overflow = false;
-                match self.settings.toolbar.buttons.get(index).cloned() {
-                    Some(b) => match self.button_verb(&b) {
-                        Some(verb) => {
-                            let keys = self.list.selection();
-                            self.prepare(verb, keys, Origin::List)
-                        }
-                        None => self.show_toast(
-                            trf("Ziel von „{button}“ fehlt", &[("button", &b.label)]),
-                            None,
-                        ),
-                    },
-                    None => Task::none(),
+                let keys = self.list.selection();
+                self.run_button(index, keys, Origin::List)
+            }
+            ActionMsg::ButtonOn(index, keys, origin) => {
+                self.close_window_overflow(origin);
+                self.run_button(index, keys, origin)
+            }
+            ActionMsg::WindowOverflow(window, open) => {
+                if let Some(w) = self.mail_windows.get_mut(&window) {
+                    w.overflow = open;
                 }
+                Task::none()
             }
             ActionMsg::Picked(verb, keys, origin, result) => match result {
                 Ok(rows) => self.planned(&verb, keys, origin, &rows),
@@ -357,10 +361,42 @@ impl Franko {
         })
     }
 
+    /// Verschiebe-Knopf `index` auf die Mails `keys`.
+    fn run_button(&mut self, index: usize, keys: Vec<i64>, origin: Origin) -> Task<Message> {
+        let Some(b) = self.settings.toolbar.buttons.get(index).cloned() else {
+            return Task::none();
+        };
+        match self.button_verb(&b) {
+            Some(verb) => self.prepare(verb, keys, origin),
+            None => self.show_toast(
+                trf("Ziel von „{button}“ fehlt", &[("button", &b.label)]),
+                None,
+            ),
+        }
+    }
+
+    /// Eine Aktion aus der Leiste eines Mail-Fensters schließt dessen „…“-Menü.
+    fn close_window_overflow(&mut self, origin: Origin) {
+        if let Origin::Window(window) = origin
+            && let Some(w) = self.mail_windows.get_mut(&window)
+        {
+            w.overflow = false;
+        }
+    }
+
     /// Ist ein Verschiebe-Knopf für die Auswahl nutzbar? Mit konkretem Ordner nur, wenn alle
     /// ausgewählten Mails aus seinem Konto stammen. `Err` erklärt, warum nicht.
     pub fn button_state(&self, b: &MoveButton) -> Result<(), String> {
-        let accounts = self.selection_accounts();
+        self.button_state_for(b, &self.selection_accounts())
+    }
+
+    /// Wie [`Self::button_state`] für Mails aus den Konten `accounts` (Mail-Fenster: das Konto
+    /// der angezeigten Mail).
+    pub fn button_state_for(
+        &self,
+        b: &MoveButton,
+        accounts: &BTreeSet<AccountId>,
+    ) -> Result<(), String> {
         if accounts.is_empty() {
             return Err(tr("Keine Nachricht ausgewählt").to_owned());
         }
@@ -826,7 +862,20 @@ impl Franko {
             Command::Reply => return self.respond(Kind::Reply, Pane::Window(window)),
             Command::ReplyAll => return self.respond(Kind::ReplyAll, Pane::Window(window)),
             Command::Forward => return self.respond(Kind::Forward, Pane::Window(window)),
-            _ => return Task::none(),
+            // Alt+1…9: die sichtbaren Verschiebe-Knöpfe, wie im Hauptfenster.
+            other => {
+                return match other
+                    .move_button()
+                    .and_then(|n| self.settings.toolbar.visible().nth(n))
+                {
+                    Some((index, _)) => self.action_update(ActionMsg::ButtonOn(
+                        index,
+                        vec![id],
+                        Origin::Window(window),
+                    )),
+                    None => Task::none(),
+                };
+            }
         };
         self.prepare(verb, vec![id], Origin::Window(window))
     }

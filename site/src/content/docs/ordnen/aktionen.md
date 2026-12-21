@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Jede Aktion wirkt auf die gesamte Auswahl – auch, wenn die Mails aus verschiedenen Konten stammen. Jede Aktion gibt es in der Aktionsleiste, im Kontextmenü (Rechtsklick auf eine Mail) und per Tastenkürzel. Ein Mail-Fenster hat eine eigene Leiste mit **Archivieren**, **Spam**, **Löschen**, **Gelesen umschalten** und **Markieren**; sie wirkt auf die Mail in diesem Fenster.
+Jede Aktion wirkt auf die gesamte Auswahl – auch, wenn die Mails aus verschiedenen Konten stammen. Jede Aktion gibt es in der Aktionsleiste, im Kontextmenü (Rechtsklick auf eine Mail) und per Tastenkürzel. Ein Mail-Fenster hat dieselbe Leiste wie das Hauptfenster, samt deinen [Verschiebe-Knöpfen](../verschiebe-knoepfe/); sie und die Tastenkürzel wirken dort auf die Mail in diesem Fenster. Verlässt die Mail dabei ihren Ordner, zeigt das Fenster die nächste Mail (gibt es keine, schließt es sich). **Endgültig löschen** steht dort im Menü **…**.
 
 ## Auswählen
 
