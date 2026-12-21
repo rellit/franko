@@ -2,7 +2,7 @@
 
 Sammelliste für die nächste kleine Version. Tim sagt an, Claude trägt ein: der Wunsch in Tims Worten, was der Code heute tut (mit Fundstelle) und wie die Umsetzung aussehen könnte. **Umgesetzt wird erst, wenn Tim „jetzt umsetzen“ sagt**; bis dahin nur ergänzen. Beim Umsetzen gelten die Regeln aus `CLAUDE.md` (Tests zuerst für Logik, Hilfe de/en, Changelog, englischer Katalog), erledigte Punkte werden abgehakt.
 
-Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B10 (Branch `backlog-0.9.3`) und B11 (Branch `backlog-b11`) umgesetzt und in `main`, F4: Spike, ADR 0021 und M16 (Branch `m16-wysiwyg`, in `main`), B7 offen.
+Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B10 (Branch `backlog-0.9.3`) und B11 (Branch `backlog-b11`) umgesetzt und in `main`, B12 (Branch `backlog-b12`) umgesetzt, F4: Spike, ADR 0021 und M16 (Branch `m16-wysiwyg`, in `main`), B7 offen.
 
 ## Übersicht
 
@@ -23,6 +23,7 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B10 (Branch `b
 | B9 | Bug | Mail-Fenster ohne eigene Verschiebe-Knöpfe („Sonderaktionsleiste“), Alt+1…9 wirkungslos | erledigt |
 | B10 | Wunsch | Linux: „Kein Wörterbuch installiert“ ohne Hinweis, was zu installieren ist; Sprache im Verfassen-Fenster nicht umstellbar | erledigt |
 | B11 | Bug | In der Mail-Ansicht lässt sich kein Text markieren und kopieren – auch nicht in der Textfassung, die die Hilfe dafür empfiehlt | erledigt |
+| B12 | Bug | Formatiert schreiben: fett, kursiv, unterstrichen wirken nicht, wenn nur ein Teil eines Worts markiert ist | erledigt (Branch `backlog-b12`) |
 
 ## B1 – Drop-Ziel mit Akzentfarbe umranden
 
@@ -236,3 +237,10 @@ Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B10 (Branch `b
   - **HTML:** `HtmlRenderer::select` mit `franko_html::Select`; der Render-Thread markiert im Blitz-Dokument und meldet Text und betroffene Höhe. Die App schickt beim Ziehen nur die jeweils letzte Stelle hinterher und zeichnet nur die betroffenen Kacheln neu. Fern von jedem Text (große Lücke, unter dem Dokument) rastet die Auswahl am nächsten Absatz ein; Blöcke nur mit einem Bild zählen nicht, mit ihnen liefert Blitz keine Auswahl. Die Markierung hat Blitz' feste Farbe (hellblau), nicht das Token `selection` – auf dem weißen „Papier“ passt das.
   - **Kopieren:** `Message::Copy` (Zwischenablage, schließt das Menü), `Message::CopyPrimary` (nur Linux), `Message::TextMenu` (Menü **Kopieren**, schließt bei jeder Taste).
   - **Tests:** `franko-core` `selection` (7), `franko-html/tests/engine.rs` (Ziehen über Absätze mit Neuzeichnen nur dort, Wort/Absatz/Alles/Aufheben, Einrasten fern vom Text, Bild unter dem Text, Render-Thread), `tests/reading.rs` (`mail_text_selects_and_copies`, `quoted_text_copies_plain_and_context_menu`), `tests/html.rs` (`html_text_selection` mit Hervorhebung in der Kachel, `html_view_reports_selection_gestures`), `tests/english.rs` (Menü **Copy**).
+
+## B12 – Formatierung mitten im Wort
+
+- [x] **Tim:** „wenn teile eines wortes markiert sind, funktioniert bold/kursiv usw. nicht“ (21.12.2026, Bildschirmfoto: „sfsdfds“, Mitte markiert, **B** aktiv, Text normal)
+- **Ursache:** Modell und Leiste stimmen – nach **B** hat der Block die Läufe `s` / **`fsd`** / `fds`. Falsch ist nur die Darstellung: cosmic-text 0.15.0 (über Iced 0.14) setzt reine ASCII-Wörter in einem Lauf mit der Schrift ihres ersten Zeichens. Mitten im Wort fett bleibt so unsichtbar, fetter Wortanfang macht das ganze Wort fett; Wörter mit Umlaut waren nicht betroffen. Upstream ab cosmic-text 0.16 behoben, für 0.15 gibt es keinen Fix, Iced 0.14 ist aktuell.
+- **Umgesetzt:** cosmic-text 0.15.0 als Kopie mit dem Upstream-Fix unter `vendor/cosmic-text`, per `[patch.crates-io]` (ADR 0022, Optionen dort). Wirkt auf alle Iced-Texte, nicht nur den Editor.
+- **Test (zuerst, rot ohne Fix):** `bold_inside_a_word_is_drawn_bold_only_there` in `crates/franko-app/src/ui/rich_editor/tests.rs` – Breite von „sfsdfds“ normal < fett an Anfang, Mitte, Ende < ganz fett; dazu „Größe“ mit fettem Anfang.

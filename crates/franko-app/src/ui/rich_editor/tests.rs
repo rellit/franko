@@ -310,6 +310,49 @@ fn shift_selects_and_ctrl_b_formats() {
     assert!(!app.editor.has_selection());
 }
 
+/// B12: Fett mitten im Wort. cosmic-text 0.15.0 setzte reine ASCII-Wörter ganz in der Schrift
+/// ihres ersten Zeichens; „sfsdfds“ mit fettem „fsd“ blieb so normal, mit fettem Anfang wurde es
+/// ganz fett. Gemessen an der Breite des Worts (Cursor am Ende).
+#[test]
+fn bold_inside_a_word_is_drawn_bold_only_there() {
+    let word = |runs: &[(&str, bool)]| {
+        let runs = runs
+            .iter()
+            .map(|(t, bold)| {
+                Run::new(
+                    *t,
+                    Style {
+                        bold: *bold,
+                        ..Style::default()
+                    },
+                )
+            })
+            .collect();
+        let app = App::new(Document::new(vec![Block::text(Kind::Paragraph, runs)]));
+        app.point(Pos::new(0, 7)).x
+    };
+    let plain = word(&[("sfsdfds", false)]);
+    let bold = word(&[("sfsdfds", true)]);
+    assert!(bold > plain + 1.0, "fett ist breiter: {plain} → {bold}");
+    for (name, runs) in [
+        ("Mitte", [("s", false), ("fsd", true), ("fds", false)]),
+        ("Anfang", [("sfs", true), ("dfd", false), ("s", false)]),
+        ("Ende", [("sfs", false), ("d", false), ("fds", true)]),
+    ] {
+        let part = word(&runs);
+        assert!(
+            plain + 0.5 < part && part + 0.5 < bold,
+            "{name}: nur der fette Teil fett ({plain} < {part} < {bold})"
+        );
+    }
+    // Ebenso kursiv in einem Wort mit Umlaut (anderer Weg in cosmic-text).
+    let mut app = App::new(Document::from_plain("Größe"));
+    let before = app.point(Pos::new(0, 7)).x;
+    app.editor.select(Pos::new(0, 0), Pos::new(0, 2));
+    app.editor.toggle(Mark::Bold);
+    assert!(app.point(Pos::new(0, 7)).x > before + 0.5);
+}
+
 #[test]
 fn double_and_triple_click_select_word_and_block() {
     let mut app = App::new(sample());
