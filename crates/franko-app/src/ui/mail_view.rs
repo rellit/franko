@@ -547,10 +547,11 @@ fn html_body<'a>(
     let (height, width) = html
         .layout
         .as_ref()
-        .map_or((240.0, 0.0), |l| (l.height, l.width));
+        .map_or((240.0, 0.0), |l| (l.height, l.content_width));
     let view = HtmlView::new(
         height,
         width,
+        reader.id,
         html_view::Known {
             width: html.width,
             range: html.range,
@@ -561,6 +562,7 @@ fn html_body<'a>(
         // Das „Papier“ der Mail: HTML-Mails sind für hellen Grund gestaltet.
         Color::WHITE,
         p.border_soft,
+        ui.grip_colors(),
         move |w| Message::Html(pane, HtmlMsg::Width(w)),
         move |first, last| Message::Html(pane, HtmlMsg::Visible(first, last)),
         move |at| Message::Html(pane, HtmlMsg::Pointer(at)),

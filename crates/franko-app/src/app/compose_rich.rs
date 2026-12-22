@@ -321,6 +321,8 @@ pub struct NewImage {
 /// Original, von Blitz ausgelegt und gezeichnet.
 #[derive(Debug, Clone)]
 pub struct LaidOriginal {
+    /// Breite der Kacheln.
+    pub width: f32,
     pub height: f32,
     pub tiles: Vec<Arc<Tile>>,
 }
@@ -508,6 +510,7 @@ impl Franko {
                             key,
                             OriginalView {
                                 width,
+                                content_width: laid.width,
                                 height: laid.height,
                                 tiles,
                             },
@@ -792,7 +795,11 @@ impl Franko {
                     } else {
                         layout.height
                     };
-                    Ok(LaidOriginal { height, tiles })
+                    Ok(LaidOriginal {
+                        width: layout.content_width,
+                        height,
+                        tiles,
+                    })
                 }),
                 move |r| {
                     Message::Compose(window, ComposeMsg::Rich(RichMsg::Original(key, width, r)))

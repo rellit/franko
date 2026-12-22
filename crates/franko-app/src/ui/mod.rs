@@ -130,13 +130,15 @@ impl Ui<'_> {
 
     /// Senkrechte Bildlaufleiste mit Griff von mindestens 24 px ([`scroll_grip`]).
     pub fn grip<'b, M: 'b>(&self, content: iced::widget::Scrollable<'b, M>) -> Element<'b, M> {
-        scroll_grip::grip(
-            content,
-            scroll_grip::Colors {
-                grip: self.p.border,
-                active: self.p.text_tertiary,
-            },
-        )
+        scroll_grip::grip(content, self.grip_colors())
+    }
+
+    /// Farben eines Griffs (senkrecht wie waagerecht gleich).
+    pub fn grip_colors(&self) -> scroll_grip::Colors {
+        scroll_grip::Colors {
+            grip: self.p.border,
+            active: self.p.text_tertiary,
+        }
     }
 
     /// Waagerechte Trennlinie (1 px).

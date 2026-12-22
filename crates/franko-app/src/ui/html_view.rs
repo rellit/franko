@@ -4,6 +4,11 @@
 //! Textauswahl (B11: ziehen, Doppel-/Dreifachklick, Umschalt+Klick, Strg+C, Strg+A, Rechtsklick).
 //! Die Auswahl selbst lebt im Dokument des Render-Threads; die Kacheln zeigen sie.
 //!
+//! Ist das Dokument breiter als die Anzeige (es ragt über den Rand oder zerfällt schmal und ist
+//! deshalb breiter gelayoutet), scrollt die Anzeige selbst waagerecht: eine Leiste am unteren Rand
+//! des sichtbaren Teils (Griff ziehen oder in die Leiste klicken), Umschalt+Mausrad und
+//! waagerechtes Wischen auf dem Touchpad. Gemeldete Punkte sind Punkte im Dokument.
+//!
 //! Fehlende Kacheln bleiben weiß, bis sie da sind.
 
 use std::collections::BTreeMap;
@@ -17,14 +22,20 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell};
 use iced::widget::image::Handle;
 use iced::{
-    Border, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, keyboard,
-    window,
+    Background, Border, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme,
+    keyboard, window,
 };
+
+use super::scroll_grip::{self, Colors, Metrics};
 
 /// Zeiger muss sich so weit bewegen, bevor eine neue Linkabfrage rausgeht.
 const POINTER_STEP: f32 = 3.0;
 /// Beim Markieren: so weit, bevor die Auswahl neu erweitert wird.
 const SELECT_STEP: f32 = 2.0;
+/// Höhe der waagerechten Leiste (so hoch wie die senkrechte breit ist).
+pub const BAR: f32 = scroll_grip::WIDTH;
+/// Pixel je Zeile des Mausrads (wie bei Iced).
+const LINE: f32 = 60.0;
 
 /// Was die Anzeige zur Textauswahl meldet.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -41,8 +52,10 @@ pub enum Pick {
 pub struct HtmlView<'a, Message> {
     /// Höhe des Dokuments (logische Pixel).
     height: f32,
-    /// Breite, für die das Dokument gelayoutet ist.
+    /// Breite des Dokuments und seiner Kacheln; breiter als die Anzeige: sie scrollt waagerecht.
     content_width: f32,
+    /// Wechselt mit der Mail; dann steht die Anzeige wieder am linken Rand.
+    key: i64,
     /// Was das Modell zuletzt von dieser Anzeige weiß: Breite und sichtbare Kacheln. Weicht es
     /// vom Gemessenen ab, meldet das Widget neu – auch wenn es selbst nichts geändert hat (eine
     /// andere Anzeige derselben Mail kann dazwischen gemeldet haben).
@@ -54,6 +67,8 @@ pub struct HtmlView<'a, Message> {
     selected: bool,
     paper: Color,
     border: Color,
+    /// Griff der waagerechten Leiste.
+    grip: Colors,
     on_width: Box<dyn Fn(f32) -> Message + 'a>,
     on_visible: Box<dyn Fn(u32, u32) -> Message + 'a>,
     on_pointer: Box<dyn Fn(Option<Point>) -> Message + 'a>,
@@ -94,12 +109,14 @@ impl<'a, Message> HtmlView<'a, Message> {
     pub fn new(
         height: f32,
         content_width: f32,
+        key: i64,
         known: Known,
         tiles: &'a BTreeMap<u32, Handle>,
         on_link: bool,
         selected: bool,
         paper: Color,
         border: Color,
+        grip: Colors,
         on_width: impl Fn(f32) -> Message + 'a,
         on_visible: impl Fn(u32, u32) -> Message + 'a,
         on_pointer: impl Fn(Option<Point>) -> Message + 'a,
@@ -109,12 +126,14 @@ impl<'a, Message> HtmlView<'a, Message> {
         Self {
             height: height.max(1.0),
             content_width,
+            key,
             known,
             tiles,
             on_link,
             selected,
             paper,
             border,
+            grip,
             on_width: Box::new(on_width),
             on_visible: Box::new(on_visible),
             on_pointer: Box::new(on_pointer),
@@ -131,6 +150,21 @@ impl<'a, Message> HtmlView<'a, Message> {
             shell.publish((self.on_pick)(Pick::Select(Select::Clear)));
         }
     }
+
+    /// Waagerechte Maße in einer Anzeige dieser Breite; `None`, wenn das Dokument hineinpasst.
+    fn sideways(&self, state: &State, width: f32) -> Option<Metrics> {
+        let max = self.content_width - width;
+        (max > 0.5).then(|| Metrics {
+            viewport: width,
+            content: self.content_width,
+            // Neue Mail: wieder am linken Rand (der Zustand zieht beim nächsten Ereignis nach).
+            offset: if state.key == Some(self.key) {
+                state.scroll_x.clamp(0.0, max)
+            } else {
+                0.0
+            },
+        })
+    }
 }
 
 /// Welche Kacheln im sichtbaren Bereich liegen (erste, letzte).
@@ -146,6 +180,38 @@ pub fn visible_tiles(bounds: Rectangle, viewport: Rectangle, height: f32) -> Opt
     Some((first, last.max(first)))
 }
 
+/// Die waagerechte Leiste: am unteren Rand des sichtbaren Teils der Anzeige, damit sie auch bei
+/// langen Mails erreichbar ist.
+pub fn rail(bounds: Rectangle, viewport: Rectangle) -> Option<Rectangle> {
+    let visible = bounds.intersection(&viewport)?;
+    let height = BAR.min(visible.height);
+    Some(Rectangle {
+        x: bounds.x,
+        y: visible.y + visible.height - height,
+        width: bounds.width,
+        height,
+    })
+}
+
+/// Waagerechte Bewegung eines Mausrad-Ereignisses (Pixel, nach rechts positiv) und ob es auch
+/// senkrecht bewegt. Umschalt macht aus dem senkrechten Rad ein waagerechtes, wie bei Iced (macOS
+/// tauscht die Achsen dabei schon selbst).
+pub fn sideways_delta(delta: mouse::ScrollDelta, shift: bool) -> (f32, bool) {
+    let (x, y) = match delta {
+        mouse::ScrollDelta::Lines { x, y } => {
+            let (x, y) = if cfg!(target_os = "macos") && shift {
+                (y, x)
+            } else {
+                (x, y)
+            };
+            let (x, y) = if shift { (y, x) } else { (x, y) };
+            (x * LINE, y * LINE)
+        }
+        mouse::ScrollDelta::Pixels { x, y } => (x, y),
+    };
+    (-x, y != 0.0)
+}
+
 #[derive(Default)]
 struct State {
     pointer: Option<Point>,
@@ -158,6 +224,14 @@ struct State {
     sent: Option<Point>,
     last_click: Option<mouse::Click>,
     modifiers: keyboard::Modifiers,
+    /// Waagerechte Verschiebung (logische Pixel).
+    scroll_x: f32,
+    /// Mail, für die `scroll_x` gilt.
+    key: Option<i64>,
+    /// Griff der Leiste gezogen: Abstand des Zeigers vom linken Rand des Griffs.
+    grabbed: Option<f32>,
+    /// Zeiger über der Leiste (Hervorhebung).
+    over_rail: bool,
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for HtmlView<'_, Message> {
@@ -179,25 +253,35 @@ impl<Message> Widget<Message, Theme, Renderer> for HtmlView<'_, Message> {
         _renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        layout::atomic(limits, Length::Fill, self.height)
+        // Scrollt die Anzeige, bekommt die Leiste unter dem Dokument Platz: am Ende der Mail
+        // liegt sie dann nicht über deren letzter Zeile.
+        let bar = if self.content_width - limits.max().width > 0.5 {
+            BAR
+        } else {
+            0.0
+        };
+        layout::atomic(limits, Length::Fill, self.height + bar)
     }
 
     fn draw(
         &self,
-        _tree: &Tree,
+        tree: &Tree,
         renderer: &mut Renderer,
         _theme: &Theme,
         _style: &renderer::Style,
         layout: Layout<'_>,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else {
             return;
         };
-        let width = self.content_width.min(bounds.width).max(1.0);
-        let paper = Rectangle::new(bounds.position(), Size::new(width, bounds.height));
+        let state = tree.state.downcast_ref::<State>();
+        let sideways = self.sideways(state, bounds.width);
+        let dx = sideways.map_or(0.0, |m| m.offset);
+        let width = (self.content_width - dx).min(bounds.width).max(1.0);
+        let paper = Rectangle::new(bounds.position(), Size::new(width, self.height));
         renderer.fill_quad(
             renderer::Quad {
                 bounds: paper,
@@ -210,26 +294,60 @@ impl<Message> Widget<Message, Theme, Renderer> for HtmlView<'_, Message> {
             },
             self.paper,
         );
-        for (index, handle) in self.tiles {
-            let top = *index as f32 * TILE_HEIGHT;
-            if top >= self.height {
-                continue;
+        // Eigene Ebene: Kacheln breiter als die Anzeige schneidet nicht jeder Renderer am
+        // `clip` von `draw_image` ab (tiny-skia nicht), eine Ebene schon.
+        renderer.with_layer(clip, |renderer| {
+            for (index, handle) in self.tiles {
+                let top = *index as f32 * TILE_HEIGHT;
+                if top >= self.height {
+                    continue;
+                }
+                let tile = Rectangle::new(
+                    Point::new(bounds.x - dx, bounds.y + top),
+                    Size::new(self.content_width, (self.height - top).min(TILE_HEIGHT)),
+                );
+                if !tile.intersects(&clip) {
+                    continue;
+                }
+                renderer.draw_image(
+                    advanced_image::Image::new(handle.clone())
+                        .filter_method(advanced_image::FilterMethod::Linear)
+                        .snap(true),
+                    tile,
+                    clip,
+                );
             }
-            let tile = Rectangle::new(
-                Point::new(bounds.x, bounds.y + top),
-                Size::new(self.content_width, (self.height - top).min(TILE_HEIGHT)),
-            );
-            if !tile.intersects(&clip) {
-                continue;
-            }
-            renderer.draw_image(
-                advanced_image::Image::new(handle.clone())
-                    .filter_method(advanced_image::FilterMethod::Linear)
-                    .snap(true),
-                tile,
-                clip,
-            );
-        }
+        });
+        // Die waagerechte Leiste: nur der Griff, wie bei der senkrechten.
+        let (Some(m), Some(rail)) = (sideways, rail(bounds, *viewport)) else {
+            return;
+        };
+        let Some((left, w)) = scroll_grip::grip_span(rail.x, rail.width, m) else {
+            return;
+        };
+        let active = state.grabbed.is_some() || cursor.is_over(rail);
+        let thickness = if active { 8.0 } else { 6.0 };
+        let quad = renderer::Quad {
+            bounds: Rectangle {
+                x: left + 2.0,
+                y: rail.y + (rail.height - thickness) / 2.0,
+                width: (w - 4.0).max(thickness),
+                height: thickness,
+            },
+            border: Border {
+                radius: (thickness / 2.0).into(),
+                ..Border::default()
+            },
+            ..renderer::Quad::default()
+        };
+        let color = if active {
+            self.grip.active
+        } else {
+            self.grip.grip
+        };
+        renderer.with_layer(clip, |renderer| {
+            renderer.fill_quad(quad, Background::Color(color));
+        });
     }
 
     fn update(
@@ -255,16 +373,34 @@ impl<Message> Widget<Message, Theme, Renderer> for HtmlView<'_, Message> {
             }
             return;
         }
-        let inside = cursor
+        if state.key != Some(self.key) {
+            state.key = Some(self.key);
+            state.scroll_x = 0.0;
+            state.grabbed = None;
+        }
+        let sideways = self.sideways(state, bounds.width);
+        state.scroll_x = sideways.map_or(0.0, |m| m.offset);
+        let dx = state.scroll_x;
+        let area = bounds.intersection(viewport).unwrap_or_default();
+        let rail = sideways.and_then(|_| rail(bounds, *viewport));
+        if self.scroll_sideways(state, event, cursor, sideways, area, rail, shell) {
+            return;
+        }
+        // Stelle im Widget (für das Menü) und im Dokument; die Leiste gehört nicht dazu.
+        let local = cursor
             .position_in(bounds)
-            .filter(|p| p.x <= self.content_width && p.y <= self.height);
+            .filter(|p| p.y <= self.height)
+            .filter(|_| !rail.is_some_and(|r| cursor.is_over(r)));
+        let inside = local
+            .map(|p| Point::new(p.x + dx, p.y))
+            .filter(|p| p.x <= self.content_width);
         if state.dragging
             && let Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) = event
         {
             // Beim Markieren auch über den Rand hinaus: an den Rand des Dokuments.
             if let Some(at) = cursor.position() {
                 let p = Point::new(
-                    (at.x - bounds.x).clamp(0.0, self.content_width.max(0.0)),
+                    (at.x - bounds.x + dx).clamp(0.0, self.content_width.max(0.0)),
                     (at.y - bounds.y).clamp(0.0, self.height),
                 );
                 if state.sent.is_none_or(|s| s.distance(p) >= SELECT_STEP) {
@@ -327,14 +463,16 @@ impl<Message> Widget<Message, Theme, Renderer> for HtmlView<'_, Message> {
                 shell.publish((self.on_pick)(Pick::Select(op)));
                 shell.capture_event();
             }
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => match inside {
-                Some(p) if self.selected => {
-                    shell.publish((self.on_pick)(Pick::Menu(p)));
-                    shell.capture_event();
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
+                match (inside, local) {
+                    (Some(_), Some(at)) if self.selected => {
+                        shell.publish((self.on_pick)(Pick::Menu(at)));
+                        shell.capture_event();
+                    }
+                    (Some(_), _) => {}
+                    (None, _) => self.blur(state, shell),
                 }
-                Some(_) => {}
-                None => self.blur(state, shell),
-            },
+            }
             Event::Mouse(mouse::Event::ButtonPressed(_)) if inside.is_none() => {
                 self.blur(state, shell);
             }
@@ -358,15 +496,112 @@ impl<Message> Widget<Message, Theme, Renderer> for HtmlView<'_, Message> {
         tree: &Tree,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
         _renderer: &Renderer,
     ) -> mouse::Interaction {
-        if tree.state.downcast_ref::<State>().dragging {
+        let state = tree.state.downcast_ref::<State>();
+        let bounds = layout.bounds();
+        let on_rail = self
+            .sideways(state, bounds.width)
+            .and_then(|_| rail(bounds, *viewport))
+            .is_some_and(|r| cursor.is_over(r));
+        if state.grabbed.is_some() {
+            mouse::Interaction::Grabbing
+        } else if state.dragging {
             mouse::Interaction::Text
-        } else if self.on_link && cursor.is_over(layout.bounds()) {
+        } else if on_rail {
+            mouse::Interaction::None
+        } else if self.on_link && cursor.is_over(bounds) {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::None
+        }
+    }
+}
+
+impl<Message> HtmlView<'_, Message> {
+    /// Waagerecht scrollen: Griff ziehen, in die Leiste klicken, Mausrad über dem sichtbaren
+    /// Teil `area`. `true`, wenn das Ereignis damit erledigt ist.
+    #[allow(clippy::too_many_arguments)]
+    fn scroll_sideways(
+        &self,
+        state: &mut State,
+        event: &Event,
+        cursor: mouse::Cursor,
+        sideways: Option<Metrics>,
+        area: Rectangle,
+        rail: Option<Rectangle>,
+        shell: &mut Shell<'_, Message>,
+    ) -> bool {
+        let (Some(m), Some(rail)) = (sideways, rail) else {
+            state.grabbed = None;
+            state.over_rail = false;
+            return false;
+        };
+        let span = scroll_grip::grip_span(rail.x, rail.width, m);
+        let scroll_to = |state: &mut State, left: f32, w: f32, shell: &mut Shell<'_, Message>| {
+            state.scroll_x = scroll_grip::offset_for(left, rail.x, rail.width, w, m);
+            shell.request_redraw();
+        };
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let (Some(p), Some((left, w))) = (cursor.position_over(rail), span) else {
+                    return false;
+                };
+                // Auf den Griff: dort festhalten; daneben: Griff mittig unter den Zeiger.
+                let grab = if (left..left + w).contains(&p.x) {
+                    p.x - left
+                } else {
+                    w / 2.0
+                };
+                state.grabbed = Some(grab);
+                scroll_to(state, p.x - grab, w, shell);
+                shell.capture_event();
+                true
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                let over = cursor.is_over(rail);
+                if over != state.over_rail {
+                    state.over_rail = over;
+                    shell.request_redraw();
+                }
+                match (state.grabbed, span) {
+                    (Some(grab), Some((_, w))) => {
+                        scroll_to(state, position.x - grab, w, shell);
+                        shell.capture_event();
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.grabbed.is_some() =>
+            {
+                state.grabbed = None;
+                shell.capture_event();
+                shell.request_redraw();
+                true
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+                if !cursor.is_over(area) {
+                    return false;
+                }
+                let (dx, vertical) = sideways_delta(*delta, state.modifiers.shift());
+                if dx == 0.0 {
+                    return false;
+                }
+                let before = state.scroll_x;
+                state.scroll_x = (before + dx).clamp(0.0, m.content - m.viewport);
+                if state.scroll_x != before {
+                    shell.request_redraw();
+                }
+                // Schräg gewischt: Den senkrechten Teil übernimmt der umgebende Bildlauf.
+                if !vertical {
+                    shell.capture_event();
+                }
+                !vertical
+            }
+            _ => false,
         }
     }
 }
@@ -402,6 +637,50 @@ mod tests {
         );
         assert_eq!(visible_tiles(bounds, view(3000.0, 800.0), 2000.0), None);
     }
+    /// Die waagerechte Leiste sitzt am unteren Rand des sichtbaren Teils, auch wenn die Mail
+    /// weiter unten weitergeht.
+    #[test]
+    fn rail_sits_at_the_bottom_of_what_is_visible() {
+        let bounds = Rectangle::new(Point::new(20.0, 100.0), Size::new(400.0, 2000.0));
+        let view = |y: f32| Rectangle::new(Point::new(0.0, y), Size::new(600.0, 800.0));
+        assert_eq!(
+            rail(bounds, view(0.0)),
+            Some(Rectangle::new(
+                Point::new(20.0, 800.0 - BAR),
+                Size::new(400.0, BAR)
+            ))
+        );
+        // Ganz unten: am Ende der Anzeige.
+        assert_eq!(rail(bounds, view(1500.0)).map(|r| r.y), Some(2100.0 - BAR));
+        assert_eq!(rail(bounds, view(3000.0)), None);
+    }
+
+    /// Umschalt+Mausrad und waagerechtes Wischen scrollen waagerecht; schräg gewischt bewegt
+    /// auch senkrecht (das übernimmt der umgebende Bildlauf).
+    #[test]
+    fn wheel_moves_sideways() {
+        use mouse::ScrollDelta::{Lines, Pixels};
+        // Was das System mit Umschalt meldet: macOS tauscht die Achsen selbst.
+        let shifted_down = if cfg!(target_os = "macos") {
+            Lines { x: -1.0, y: 0.0 }
+        } else {
+            Lines { x: 0.0, y: -1.0 }
+        };
+        assert_eq!(sideways_delta(shifted_down, true), (60.0, false));
+        // Ohne Umschalt bleibt das Rad senkrecht.
+        let (dx, vertical) = sideways_delta(Lines { x: 0.0, y: -1.0 }, false);
+        assert_eq!(dx, 0.0);
+        assert!(vertical);
+        assert_eq!(
+            sideways_delta(Pixels { x: -30.0, y: 0.0 }, false),
+            (30.0, false)
+        );
+        assert_eq!(
+            sideways_delta(Pixels { x: 12.0, y: 5.0 }, false),
+            (-12.0, true)
+        );
+    }
+
     /// B6: Gemeldet wird gegen den Stand des Modells. Hat eine andere Anzeige dazwischen eine
     /// schmale Breite und nur die erste Kachel gemeldet, meldet diese Anzeige beides neu.
     #[test]
