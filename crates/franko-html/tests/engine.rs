@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use franko_html::{
-    BlitzEngine, HtmlRenderer, Measured, NoResources, Page, Renderer, Resources, Select,
-    TILE_HEIGHT,
+    BlitzEngine, HtmlRenderer, MAX_WIDTH, Measured, NoResources, Page, Renderer, Resources, Select,
+    TILE_HEIGHT, WIDE,
 };
 
 const REGULAR: &[u8] = include_bytes!("../../franko-app/assets/fonts/Inter-Regular.ttf");
@@ -331,6 +331,7 @@ fn renderer_thread_serves_layout_tiles_and_links() {
         })
         .unwrap();
     assert_eq!(layout.tiles(), 1);
+    assert_eq!(layout.content_width, 300.0);
     let tile = renderer.tile(layout.doc, 0).unwrap().unwrap();
     assert_eq!(tile.width, 300);
     assert!(renderer.tile(layout.doc, 1).unwrap().is_none());
@@ -340,6 +341,97 @@ fn renderer_thread_serves_layout_tiles_and_links() {
     );
     renderer.release(layout.doc);
     assert_eq!(renderer.tile(layout.doc, 0), Err(franko_html::Error::Gone));
+}
+
+// ------------------------------------------------------------------------------------------------
+// Breiter als die Anzeige
+
+/// Newsletter-Muster: zwei Spalten als `<th>` einer 600 px breiten Tabelle, die auf schmalen
+/// Bildschirmen per `display: block` untereinander rutschen sollen. Blitz lässt solche Zellen
+/// samt Inhalt weg; übrig bliebe ein leerer Streifen.
+const STACKING: &str = "<style>@media (max-width: 600px) {\
+    .outer { width: 100% !important }\
+    .col { display: block !important; width: 100% !important } }</style>\
+    <body style=\"margin:0\"><table class=\"outer\" width=\"600\" style=\"width:600px\" \
+    cellpadding=\"0\" cellspacing=\"0\"><tr>\
+    <th class=\"col\" width=\"300\" style=\"font-weight:normal\">\
+    <p>Linke Spalte mit etwas Text für die Mail.</p></th>\
+    <th class=\"col\" width=\"300\" style=\"font-weight:normal\">\
+    <p>Rechte Spalte mit noch mehr Text darin.</p></th>\
+    </tr></table></body>";
+
+#[test]
+fn mail_that_falls_apart_when_narrow_is_laid_out_wide() {
+    let mut engine = engine();
+    let page = |width: f32| Page {
+        html: STACKING.into(),
+        width,
+        scale: 2.0,
+        resources: Arc::new(NoResources),
+    };
+    let (_, wide) = engine.load(&page(700.0));
+    assert_eq!(wide.width, 700.0, "breit genug: wie angefragt");
+    assert!(wide.height > 30.0, "{wide:?}");
+
+    let (mut doc, narrow) = engine.load(&page(380.0));
+    assert_eq!(narrow.width, WIDE, "schmal zerfallen: in der Ersatzbreite");
+    assert_eq!(narrow.height, wide.height, "{narrow:?}");
+    let tile = engine.tile(&mut doc, 0).unwrap();
+    assert_eq!(
+        tile.width,
+        (WIDE * 2.0) as u32,
+        "Kacheln so breit wie der Inhalt"
+    );
+    let all = engine
+        .select(&mut doc, Select::All)
+        .text
+        .unwrap_or_default();
+    assert!(
+        all.contains("Linke Spalte") && all.contains("Rechte Spalte"),
+        "{all}"
+    );
+}
+
+/// Blendet eine Mail schmal selbst etwas aus, bleibt sie schmal.
+#[test]
+fn text_the_mail_hides_when_narrow_keeps_the_narrow_layout() {
+    let mut engine = engine();
+    let html = std::fs::read_to_string(corpus().join("06-dunkel-media.html")).unwrap();
+    let (_, measured) = engine.load(&Page {
+        html,
+        width: 320.0,
+        scale: 1.0,
+        resources: Arc::new(NoResources),
+    });
+    assert_eq!(measured.width, 320.0);
+}
+
+#[test]
+fn content_wider_than_the_view_widens_the_tiles() {
+    let mut engine = engine();
+    let page = |width: &str| Page {
+        html: format!(
+            "<body style=\"margin:0\"><div style=\"width:{width};height:40px;\
+             background:#dc1414\"></div></body>"
+        ),
+        width: 380.0,
+        scale: 1.0,
+        resources: Arc::new(NoResources),
+    };
+    let (mut doc, measured) = engine.load(&page("600px"));
+    assert_eq!(measured.width, 600.0);
+    let tile = engine.tile(&mut doc, 0).unwrap();
+    assert_eq!(tile.width, 600);
+    // Rechts vom Rand der Anzeige ist der Inhalt mitgezeichnet.
+    let at = (((20 * tile.width + 550) * 4) as usize)..;
+    let px = &tile.rgba[at][..3];
+    assert!(
+        px.iter().zip(RED).all(|(a, b)| a.abs_diff(b) <= 6),
+        "{px:?}"
+    );
+
+    let (_, huge) = engine.load(&page("20000px"));
+    assert_eq!(huge.width, MAX_WIDTH, "begrenzt");
 }
 
 // ------------------------------------------------------------------------------------------------

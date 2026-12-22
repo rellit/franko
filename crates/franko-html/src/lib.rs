@@ -28,6 +28,14 @@ pub const TILE_HEIGHT: f32 = 512.0;
 /// Höchste dargestellte Höhe in logischen Pixeln; darunter wird abgeschnitten.
 pub const MAX_HEIGHT: f32 = 60_000.0;
 
+/// Höchste dargestellte Breite in logischen Pixeln; rechts davon wird abgeschnitten.
+pub const MAX_WIDTH: f32 = 4_000.0;
+
+/// Ersatzbreite in logischen Pixeln: Zerfällt eine Mail in einer schmaleren Anzeige (ihre
+/// `@media`-Regeln für kleine Bildschirme bekommt die Engine nicht hin), wird sie so breit
+/// gelayoutet und die Anzeige scrollt waagerecht. Newsletter sind meist für 600 px gestaltet.
+pub const WIDE: f32 = 680.0;
+
 /// Wie viele Dokumente der Render-Thread höchstens hält (die zuletzt benutzten bleiben).
 const MAX_DOCUMENTS: usize = 8;
 
@@ -78,6 +86,10 @@ impl std::fmt::Debug for Page {
 pub struct Measured {
     /// Höhe in logischen Pixeln (höchstens [`MAX_HEIGHT`]).
     pub height: f32,
+    /// Breite des Inhalts in logischen Pixeln, mindestens [`Page::width`]: breiter, wenn die
+    /// Mail über den Rand ragt oder in [`WIDE`] gelayoutet wurde (höchstens [`MAX_WIDTH`]).
+    /// So breit sind die Kacheln.
+    pub width: f32,
     /// Externe Adressen (http/https), die angefordert, aber nicht geliefert wurden.
     pub external: Vec<String>,
 }
@@ -126,9 +138,11 @@ pub struct Selected {
 /// Austauschbare HTML-Engine. Läuft auf genau einem Thread.
 pub trait HtmlRenderer {
     type Document;
-    /// Bereinigt, parst und layoutet.
+    /// Bereinigt, parst und layoutet. Zerfällt die Mail in der angefragten Breite, layoutet die
+    /// Engine sie in [`WIDE`] ([`Measured::width`] sagt, wie breit es geworden ist).
     fn load(&mut self, page: &Page) -> (Self::Document, Measured);
-    /// Zeichnet Kachel `index` (Höhe [`TILE_HEIGHT`], die letzte kürzer); `None` hinter dem Ende.
+    /// Zeichnet Kachel `index` (Höhe [`TILE_HEIGHT`], die letzte kürzer, Breite
+    /// [`Measured::width`]); `None` hinter dem Ende.
     fn tile(&mut self, doc: &mut Self::Document, index: u32) -> Option<Tile>;
     /// Ziel des Links an dieser Stelle (logische Pixel im Dokument).
     fn link_at(&self, doc: &Self::Document, x: f32, y: f32) -> Option<String>;
@@ -144,7 +158,11 @@ pub struct DocId(u64);
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     pub doc: DocId,
+    /// Angefragte Breite ([`Page::width`]).
     pub width: f32,
+    /// Breite des Inhalts und der Kacheln ([`Measured::width`]); breiter als `width`, wenn die
+    /// Anzeige waagerecht scrollen muss.
+    pub content_width: f32,
     pub scale: f32,
     pub height: f32,
     pub external: Vec<String>,
@@ -269,6 +287,7 @@ fn run<E: HtmlRenderer>(mut engine: E, inbox: mpsc::Receiver<Job>) {
                         Ok(Layout {
                             doc: id,
                             width: page.width,
+                            content_width: measured.width,
                             scale: page.scale,
                             height: measured.height,
                             external: measured.external,
