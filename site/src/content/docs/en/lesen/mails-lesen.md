@@ -26,6 +26,8 @@ Many emails contain two versions: a formatted one (HTML) and a plain-text one. F
 
 Franko always shows HTML emails **without scripts, forms or embedded pages**, on a white background—the way most senders designed them. Images and other content from the internet are only loaded once you allow them—see [Images and privacy](../bilder-und-datenschutz/). Images that are part of the email itself (such as a logo) appear in place in the text and not a second time in the attachment bar; in the text version they appear there as normal attachments.
 
+If an HTML email is wider than the space in the preview or the message window—say, a fixed-width newsletter or a very long word—Franko doesn't cut it off: a horizontal scroll bar appears at the bottom. Move the email with its handle, with **Shift+mouse wheel** or by swiping sideways on the touchpad. Many newsletters rearrange themselves for narrow screens. Where that doesn't work, Franko shows the email at its usual width with a scroll bar instead of losing parts of it.
+
 If an HTML email can't be displayed for some reason, Franko shows the text version along with a short note.
 
 Franko shows plain-text emails in a proportional font or, if you choose so under **Settings → Reading**, in a monospaced font. Quoted passages (lines starting with `>`) are colored by quote level, and links are clickable.

@@ -26,6 +26,8 @@ Viele Mails enthalten zwei Fassungen: eine formatierte (HTML) und eine reine Tex
 
 HTML-Mails zeigt Franko immer **ohne Skripte, Formulare und eingebettete Seiten**, auf weißem Grund – so, wie die meisten Absender sie gestaltet haben. Bilder und andere Inhalte aus dem Internet lädt es erst nach deiner Freigabe – siehe [Bilder und Datenschutz](../bilder-und-datenschutz/). Bilder, die in der Mail selbst stecken (etwa ein Logo), erscheinen an ihrer Stelle im Text und nicht noch einmal in der Anhangleiste; in der Textfassung stehen sie dort als normale Anhänge.
 
+Ist eine HTML-Mail breiter als der Platz in der Vorschau oder im Mailfenster – etwa ein Newsletter mit fester Breite oder ein sehr langes Wort –, schneidet Franko sie nicht ab: Am unteren Rand erscheint eine waagerechte Bildlaufleiste. Du verschiebst die Mail mit ihrem Griff, mit **Shift+Mausrad** oder durch seitliches Wischen auf dem Touchpad. Viele Newsletter stellen sich für schmale Bildschirme um. Gelingt das nicht, zeigt Franko die Mail in ihrer üblichen Breite mit Bildlaufleiste, statt Teile davon zu verlieren.
+
 Lässt sich eine HTML-Mail ausnahmsweise nicht darstellen, zeigt Franko mit einem kurzen Hinweis die Textfassung.
 
 Reine Textmails zeigt Franko in einer Proportionalschrift oder, wenn du das unter **Einstellungen → Lesen** einstellst, in einer Schrift mit fester Zeichenbreite. Zitierte Passagen (Zeilen mit `>`) sind je nach Ebene farbig abgesetzt, Links sind anklickbar.
