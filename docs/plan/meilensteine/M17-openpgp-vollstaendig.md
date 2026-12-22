@@ -1,0 +1,100 @@
+# M17 – OpenPGP vollständig
+
+**Ziel:** Franko verteilt den eigenen OpenPGP-Schlüssel mit jeder Mail, übernimmt fremde Schlüssel nach Bestätigung, verknüpft sie mit Kontakten, sucht sie in WKD, DNS und Schlüsselverzeichnissen, veröffentlicht den eigenen Schlüssel dort und pflegt ihn über seine Lebenszeit.
+
+**Voraussetzungen:** M12, ADR 0015 (Kontakte), ADR 0023 (angenommen) · **Konzept:** S/MIME und OpenPGP („Schlüssel und Zertifikate“)
+
+> Der Umfang folgt ADR 0023; Tim hat den Vorschlag am 22.12.2026 bestätigt. Umsetzung in drei PRs (Teile A–C), je mit Hilfe, Changelog und Release.
+
+## Umfang
+
+### Teil A – Mitschicken und Bestätigen (ohne neue Netzverbindungen)
+
+- `Autocrypt:` in jeder Mail einer Identität mit eigenem OpenPGP-Schlüssel (verkleinerter Schlüssel), je Identität **Meinen Schlüssel mitschicken (Autocrypt)** und **Verschlüsselung bevorzugen**.
+- `Autocrypt-Gossip:` beim Verschlüsseln an mehrere Empfänger; Gossip lesen.
+- `OpenPGP:`-Kopfzeile in signierten Mails; lesen.
+- **Öffentlichen Schlüssel anhängen** je Identität; angehängte Schlüssel erkennen.
+- **Betreff verschlüsseln** (RFC 9788) für OpenPGP und S/MIME.
+- **Verschlüsseln, wenn möglich** je Identität; Autocrypt-Empfehlung bei beidseitig `mutual`.
+- Zustände angeboten/angenommen/überprüft, Leiste im Mailkopf mit **Schlüssel übernehmen** / **Nicht übernehmen** (Rückgängig), Chip-Hinweis im Verfassen-Fenster, Gruppe **ANGEBOTENE SCHLÜSSEL**, Einstellung **Schlüssel aus Mails**.
+- Updates gleicher Fingerabdrücke zusammenführen, Import-Hygiene, Autocrypt-Zustand je Adresse, Bestand bleibt angenommen.
+
+### Teil B – Adressbuch und Suchen
+
+- Kontakte mit Abschnitt **OpenPGP-Schlüssel**, `KEY:openpgp4fpr:` in `contacts.vcf`, **Mit Schlüsseln exportieren**, eingebettete Schlüssel beim Import.
+- Modul `franko-discovery::keys`: WKD (zieht aus `franko-app` um), DANE mit DNSSEC, keys.openpgp.org, keys.mailvelope.com, HKP nach Fingerabdruck.
+- **Automatisch suchen** beim Verfassen und für neue Kontakte; **Schlüssel suchen** im Siegel; Knopf **Schlüssel suchen** im Verfassen-Fenster für alle gewählten Verzeichnisse.
+- **Schlüssel regelmäßig aktualisieren** (gestreut, etwa alle 7 Tage).
+- Gruppe **SCHLÜSSELVERZEICHNISSE** auf **Schlüssel & Zertifikate**.
+- Datenschutzerklärung Ziffer 8.
+
+### Teil C – Veröffentlichen und eigener Schlüssel
+
+- **Veröffentlichen …** mit keys.openpgp.org (upload + request-verify, **Adresse bestätigen**), Web Key Service des Anbieters (**Veröffentlichung bestätigen**), keys.mailvelope.com, keyserver.ubuntu.com (Warnung); Stand auf der Karte; automatische Aktualisierung an dieselben Ziele.
+- **WKD-Dateien exportieren** für eigene Domains.
+- Ablauf 3 Jahre für neue Schlüssel, **Gültigkeit verlängern …**, Hinweis 30 Tage vorher.
+- Widerrufszertifikat beim Erzeugen/Import, **Widerrufen …** mit Grund, Verteilung des Widerrufs.
+- **Adresse hinzufügen**.
+- **Auf anderes Gerät übertragen …** und **Schlüssel einrichten** (Autocrypt Setup Message).
+- Datenschutzerklärung Ziffer 8 (Hochladen, WKS-Mails).
+
+## Nicht im Umfang
+
+Web of Trust (Beglaubigungen), Autocrypt v2 / v6-Schlüssel / Post-Quanten, Smartcards und GnuPG, Schlüssel aus Adressbüchern des Systems (ADR 0023, „Nicht dabei“).
+
+## Abnahmekriterien
+
+### Teil A
+
+- [ ] Eine von Franko gesendete Mail trägt genau eine `Autocrypt:`-Kopfzeile für die Absenderadresse; `keydata` enthält nur Primärschlüssel, einen Signier- und einen Verschlüsselungsunterschlüssel und eine User-ID, und `gpg --import` liest ihn (Round-Trip). Abgeschaltet an der Identität fehlt die Kopfzeile.
+- [ ] Verschlüsselt an zwei Empfänger: der innere Teil trägt je Empfänger `Autocrypt-Gossip:`; Franko liest Gossip nur aus verschlüsselten Mails mit gültiger Signatur, als Angebot.
+- [ ] Signierte Mail trägt `OpenPGP: id=<FPR>`; `url=` nur, wenn der Schlüssel veröffentlicht ist; `preference` folgt **Verschlüsselung bevorzugen**.
+- [ ] **Betreff verschlüsseln:** außen der Platzhalter, innen der Betreff mit `protected-headers="v1"`; Franko und GnuPG (`gpg --decrypt`) zeigen den echten Betreff; S/MIME ebenso mit OpenSSL.
+- [ ] Mail mit unbekanntem Autocrypt-Schlüssel: Siegel gelb, Leiste mit **Schlüssel übernehmen**; vor dem Klick bleibt der Empfänger-Chip markiert und Verschlüsseln gesperrt, danach geht die Mail verschlüsselt hinaus (UI-Test gegen Mock-IMAP/-SMTP).
+- [ ] **Nicht übernehmen** entfernt das Angebot, **Rückgängig** stellt es wieder her; derselbe Schlüssel wird nicht erneut angeboten.
+- [ ] *Automatisch übernehmen* und *Nie* wirken wie beschrieben (Unit).
+- [ ] Ein Update desselben Fingerabdrucks (verlängerter Ablauf, Widerruf) wird ohne Nachfrage zusammengeführt; ein anderer Fingerabdruck führt zu **Neuen Schlüssel annehmen** (Unit, Fixtures).
+- [ ] Beglaubigungen Dritter und Foto-IDs fehlen nach dem Import; ein Schlüssel über der Größengrenze wird abgelehnt (Unit).
+- [ ] Bestehende `state.toml` aus 0.10 öffnet sich, alle bisherigen Schlüssel gelten weiter als angenommen (Unit).
+- [ ] Angehängter Schlüssel (`application/pgp-keys`, Thunderbird-Fixture) erscheint als Angebot.
+
+### Teil B
+
+- [ ] Kontakt mit Schlüssel: `contacts.vcf` enthält `KEY;PREF=1:openpgp4fpr:<FPR>`; Export **Mit Schlüsseln exportieren** bettet den Schlüssel ein, Import einer solchen Datei (4.0 und 3.0) übernimmt ihn (Unit).
+- [ ] Suche gegen Mock-Server: WKD erweitert → direkt → DANE → keys.openpgp.org → Mailvelope in dieser Reihenfolge, erster Treffer gewinnt, abgeschaltete Verzeichnisse werden nicht gefragt (Integration im Prozess).
+- [ ] DANE: Antwort ohne gültige DNSSEC-Signatur wird verworfen (Unit mit nachgebauten Antworten).
+- [ ] HKP wird nie nach Adresse gefragt; ein Ergebnis mit anderem Fingerabdruck wird verworfen.
+- [ ] Treffer nach Adresse aus WKD/DANE/keys.openpgp.org sind sofort angenommen; Treffer nach Fingerabdruck sind Angebote.
+- [ ] Aktualisierung: Zeitpunkte gestreut, höchstens eine Anfrage gleichzeitig, nur angenommene fremde Schlüssel (Unit mit Uhr).
+- [ ] Kein Netzzugriff aus dem UI-Thread; Abrufe ohne Cookies und Referrer (Test am Mock-Server).
+- [ ] `cargo deny check` grün mit `hickory-resolver/dnssec-ring`.
+- [ ] Datenschutzerklärung Ziffer 8 nennt alle neuen Verbindungen.
+
+### Teil C
+
+- [ ] keys.openpgp.org gegen Mock: `upload`, `request-verify` mit den Adressen; die Bestätigungsmail im Cache zeigt **Adresse bestätigen**; der Stand erscheint auf der Karte.
+- [ ] Web Key Service gegen `gpg-wks-server` (Docker-Testumgebung, `--ignored`): Einreichung, Bestätigungsanfrage, **Veröffentlichung bestätigen**, danach liefert WKD den Schlüssel.
+- [ ] **WKD-Dateien exportieren** erzeugt `hu/<hash>` und `policy`, die der WKD-Abruf von Franko und `gpg --locate-keys` (lokaler Server) finden.
+- [ ] Neuer Schlüssel läuft nach 3 Jahren ab; **Gültigkeit verlängern …** verschiebt den Ablauf, GnuPG sieht das neue Datum; die Veröffentlichung wird automatisch aktualisiert (Mock).
+- [ ] **Widerrufen …** fragt in der Karte nach; danach ist der Schlüssel widerrufen (GnuPG bestätigt), signiert nicht mehr, fehlt in `Autocrypt:` und der Widerruf ging an alle Ziele (Mock).
+- [ ] **Adresse hinzufügen** ergänzt eine User-ID, GnuPG sieht sie.
+- [ ] Setup Message: Franko → Franko (zweites Profil) überträgt den geheimen Schlüssel mit dem Setup-Code; falscher Code scheitert ohne Absturz.
+- [ ] Kein geheimer Schlüssel, kein Setup-Code, keine Passphrase im Log oder im Cache (Test wie in M12).
+
+### Für alle Teile
+
+- [ ] `tests/english.rs` zeichnet die neuen Leisten, Gruppen und Karten auf Englisch.
+- [ ] Hilfe de/en beschreibt den Stand des jeweiligen Teils; `HILFE-ANNAHMEN.md` nachgezogen.
+
+## Tests
+
+Unit in `franko-crypto` (Kopfzeilen, Zusammenführen, Zustände, Lebenszeit), `franko-core` (vCard, Einstellungen), `franko-discovery` (Mock-HTTP, nachgebaute DNS-Antworten); Round-Trip gegen GnuPG und OpenSSL; Headless-UI gegen Mock-IMAP/-SMTP; Integration mit `gpg-wks-server` in der Docker-Testumgebung.
+
+## Anwenderhilfe
+
+`sicherheit/schluessel-verwalten.md`, `sicherheit/verschluesselung.md`, `schreiben/kontakte.md`, `schreiben/identitaeten-und-signaturen.md`, `referenz/einstellungen.md`; Datenschutzerklärung (`site/src/components/legal/Datenschutz.astro`, Ziffer 8).
+
+## Offene Punkte
+
+- Platzhalter für den äußeren Betreff: Thunderbird schreibt `...`, RFC 9788 (`hcp_baseline`) `[...]` – beim Umsetzen nach RFC, Interop mit Thunderbird prüfen.
+- Treffer von keys.mailvelope.com zählen als adressprüfend (der Dienst bestätigt Adressen per Mail), sind aber standardmäßig aus.

@@ -26,3 +26,4 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0020](0020-krypto-passphrasen-und-versiegelte-entwuerfe.md) | Krypto in der App: Schlüssel passphrasegeschützt im Datenordner, Passphrase im Schlüsselbund; versiegelte Entwürfe vertraulicher Mails | angenommen |
 | [0021](0021-wysiwyg-editor.md) | WYSIWYG-Editor zum Verfassen: eigenes Iced-Widget auf cosmic-text, Modell in `franko-core`, Bilder als `multipart/related` | angenommen |
 | [0022](0022-cosmic-text-patch.md) | Gepatchtes cosmic-text 0.15 (`vendor/`, `[patch.crates-io]`): Stilwechsel mitten im Wort, bis Iced cosmic-text ≥ 0.16 mitbringt | angenommen |
+| [0023](0023-openpgp-vollstaendig.md) | OpenPGP vollständig: Autocrypt in jeder Mail, Übernahme fremder Schlüssel nach Bestätigung, Suche in WKD/DANE/keys.openpgp.org, Veröffentlichen auf Klick, Lebenszeit des eigenen Schlüssels | angenommen |

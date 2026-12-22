@@ -61,7 +61,7 @@ V1 umfasst Empfangen per IMAP, Versenden per SMTP-Submission und alles zum Lesen
 | Ordnen | Threads, Spam-Knopf, Verschiebe-Knöpfe, Drag & Drop, Mehrfachauswahl, Rückgängig, Suche | Lokale Filterregeln, Labels/Tags-Verwaltung |
 | Schreiben | Text und formatiert (WYSIWYG mit Bildern, ADR 0021), Rechtschreibprüfung, Antworten, Weiterleiten, Entwürfe, Identitäten, Signaturen, Postausgang | Vorlagen, Serienbriefe, zeitversetztes Senden |
 | Kontakte | Autovervollständigung aus gesehenen Adressen; kleines Adressbuch (Name, Adressen, Notiz) als vCard mit Import/Export; Adressbücher des Systems lesend, wo per API erreichbar (ADR 0015) | Kontaktverwaltung mit Gruppen, Fotos, Telefon; CardDAV |
-| Kryptografie | S/MIME und OpenPGP: prüfen, entschlüsseln, signieren, verschlüsseln | Smartcards und Hardware-Token, GnuPG-Anbindung |
+| Kryptografie | S/MIME und OpenPGP: prüfen, entschlüsseln, signieren, verschlüsseln; OpenPGP-Schlüssel verteilen (Autocrypt), finden (WKD, DANE, Schlüsselverzeichnisse), veröffentlichen und pflegen (ADR 0023) | Smartcards und Hardware-Token, GnuPG-Anbindung, Web of Trust |
 | Sonstiges | Hell/Dunkel, Benachrichtigungen, Tray-Zähler, About-Dialog | Kalender, Aufgaben, Notizen, Feeds, Plugins |
 
 ## Konten, Anmeldung und Sicherheit
@@ -321,7 +321,9 @@ Franko prüft, entschlüsselt, signiert und verschlüsselt in V1 sowohl S/MIME a
 ### Schlüssel und Zertifikate
 
 - **Eigene:** OpenPGP-Schlüssel erzeugen oder importieren, S/MIME-Zertifikat als PKCS#12 importieren. Private Schlüssel liegen passphrasegeschützt im Datenverzeichnis; die Passphrase liegt im Schlüsselbund des Betriebssystems oder wird – ohne Schlüsselbund – abgefragt (ADR 0020).
-- **Fremde:** aus signierten Mails übernehmen, Autocrypt-Header auswerten, beim Verfassen per Web Key Directory (WKD) nachschlagen, manuell importieren.
+- **Eigene verteilen (ADR 0023):** `Autocrypt:` in jeder Mail einer Identität mit eigenem OpenPGP-Schlüssel, `Autocrypt-Gossip:` beim Verschlüsseln an mehrere, `OpenPGP:` in signierten Mails, auf Wunsch der Schlüssel als Anhang. Beim Verschlüsseln wird der Betreff mit verschlüsselt (RFC 9788).
+- **Fremde:** aus signierten Mails, Autocrypt, Gossip und angehängten Schlüsseln als **Angebot**, das erst nach Bestätigung zum Verschlüsseln gilt (einstellbar: nachfragen, automatisch, nie); Treffer adressprüfender Verzeichnisse (WKD, DANE, keys.openpgp.org) gelten direkt. Gesucht wird automatisch beim Verfassen und für Kontakte, angenommene Schlüssel werden regelmäßig aktualisiert; HKP-Server nur nach Fingerabdruck. Kontakte verweisen per `KEY:openpgp4fpr:` auf ihren Schlüssel. Manueller Import wie bisher.
+- **Veröffentlichen und pflegen (ADR 0023):** nur auf Klick bei keys.openpgp.org, beim Web Key Service des Anbieters, optional keys.mailvelope.com und keyserver.ubuntu.com; WKD-Dateien für eigene Domains. Neue Schlüssel laufen nach drei Jahren ab und lassen sich verlängern, widerrufen, um Adressen ergänzen und per Autocrypt Setup Message auf andere Geräte übertragen.
 - **Vertrauen:** OpenPGP nach „Trust on first use“ mit Fingerprint-Vergleich; S/MIME-Ketten gegen den Trust-Store des Systems.
 - Eine eigene Einstellungsseite *Schlüssel & Zertifikate* zeigt alles an einer Stelle.
 
@@ -523,6 +525,7 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 | Formatiert schreiben | WYSIWYG mit Bildern, eigenes Widget (ADR 0021, M16); bis dahin Markdown-basiert |
 | Rechtschreibprüfung | In V1, mit den Wörterbüchern des Systems |
 | S/MIME und OpenPGP | In V1: prüfen, entschlüsseln, signieren, verschlüsseln |
+| OpenPGP-Schlüssel verteilen und finden | In V1 (M17, ADR 0023): Autocrypt in jeder Mail, Übernahme nach Bestätigung, WKD/DANE/keys.openpgp.org, Veröffentlichen auf Klick |
 | GSSAPI/Kerberos | Nicht in V1 |
 | Designsprache | Eigenständig, nicht an Strax gekoppelt |
 | macOS-Signatur | Vorerst keine |
@@ -544,7 +547,7 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 2. **Lesen:** Konto mit Passwort und TLS, Sync-Engine, Cache, Ordnerbaum, Liste mit Threads, Vorschau für Text und HTML, Bilder-Freigabe, Layout-Varianten.
 3. **Ordnen:** Rollen mit Mehrfachzuordnung und Default, gemeinsamer Posteingang, Spam-Knopf, Verschiebe-Knöpfe, Drag & Drop, Mehrfachauswahl, Rückgängig, Suche.
 4. **Schreiben:** SMTP, Verfassen-Fenster, Markdown-Modus, Rechtschreibprüfung, Identitäten, Signaturen, Entwürfe, Postausgang.
-5. **Signieren und Verschlüsseln:** S/MIME und OpenPGP lesen und schreiben, Schlüsselverwaltung, Autocrypt, WKD.
+5. **Signieren und Verschlüsseln:** S/MIME und OpenPGP lesen und schreiben, Schlüsselverwaltung, Autocrypt, WKD; danach OpenPGP vollständig (M17: Schlüssel verteilen, suchen, veröffentlichen, pflegen).
 6. **Vervollständigen:** OAuth2, Client-Zertifikate, Autodiscovery, Benachrichtigungen und Tray, Einstellungen, About-Dialog, Pakete für winget, AUR, AppImage und ein unsigniertes macOS-`.dmg`.
 
 ## Quellen
