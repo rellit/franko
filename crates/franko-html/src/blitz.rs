@@ -15,8 +15,8 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use franko_core::selection::{paragraph_at, word_at};
 
 use crate::{
-    HtmlRenderer, MAX_HEIGHT, Measured, Page, Resources, Select, Selected, TILE_HEIGHT, Tile,
-    percent_decode, sanitize,
+    HtmlRenderer, MAX_HEIGHT, MAX_WIDTH, Measured, Page, Resources, Select, Selected, TILE_HEIGHT,
+    Tile, WIDE, percent_decode, sanitize,
 };
 
 /// Blitz mit eigener Schriftverwaltung (einmal angelegt, je Dokument geklont).
@@ -76,13 +76,10 @@ pub struct BlitzDocument {
     anchored: bool,
 }
 
-impl HtmlRenderer for BlitzEngine {
-    type Document = BlitzDocument;
-
-    fn load(&mut self, page: &Page) -> (BlitzDocument, Measured) {
-        let html = sanitize::clean(&page.html);
-        let scale = page.scale.clamp(0.5, 4.0);
-        let width_px = (page.width.max(1.0) * scale).round().max(1.0) as u32;
+impl BlitzEngine {
+    /// Parst und layoutet bereinigtes HTML in dieser Breite (logische Pixel).
+    fn build(&self, html: &str, page: &Page, width: f32, scale: f32) -> Built {
+        let width_px = (width * scale).round().max(1.0) as u32;
         let tile_px = (TILE_HEIGHT * scale).ceil() as u32;
         let provider = Arc::new(Provider {
             resources: page.resources.clone(),
@@ -95,7 +92,7 @@ impl HtmlRenderer for BlitzEngine {
             font_ctx: Some(self.fonts.clone()),
             ..Default::default()
         };
-        let mut doc = HtmlDocument::from_html(&html, config);
+        let mut doc = HtmlDocument::from_html(html, config);
         doc.resolve_at_time_origin();
         // Ressourcen werden synchron beantwortet, aber erst im nächsten Durchlauf eingebaut;
         // Stylesheets können weitere anfordern (Bilder, Schriften).
@@ -106,12 +103,47 @@ impl HtmlRenderer for BlitzEngine {
                 break;
             }
         }
+        Built { doc, provider }
+    }
+}
+
+/// Ein gelayoutetes Dokument samt seinen Anfragen nach Ressourcen.
+struct Built {
+    doc: HtmlDocument,
+    provider: Arc<Provider>,
+}
+
+impl HtmlRenderer for BlitzEngine {
+    type Document = BlitzDocument;
+
+    fn load(&mut self, page: &Page) -> (BlitzDocument, Measured) {
+        let html = sanitize::clean(&page.html);
+        let scale = page.scale.clamp(0.5, 4.0);
+        let width = page.width.max(1.0);
+        let mut built = self.build(&html, page, width, scale);
+        // Schmaler als die Ersatzbreite, mit Regeln für kleine Bildschirme, und im Layout fehlt
+        // Text: breit versuchen. Zeigt die breite Fassung mehr, gilt sie (die Anzeige scrollt).
+        if width < WIDE && responsive(&html) {
+            let narrow = Shown::of(&built.doc);
+            if narrow.falls_apart() {
+                let wide = self.build(&html, page, WIDE, scale);
+                if Shown::of(&wide.doc).laid > narrow.laid {
+                    tracing::debug!(width, "HTML zerfällt in schmaler Anzeige, breit gelayoutet");
+                    built = wide;
+                }
+            }
+        }
+        let Built { doc, provider } = built;
         let root = doc.root_element().final_layout();
         let height = root
             .size
             .height
             .max(root.scroll_height())
             .clamp(1.0, MAX_HEIGHT);
+        let content_width = (root.size.width + root.scroll_width())
+            .max(width)
+            .min(MAX_WIDTH);
+        let width_px = (content_width * scale).round().max(1.0) as u32;
         let mut external = provider
             .external
             .lock()
@@ -127,7 +159,11 @@ impl HtmlRenderer for BlitzEngine {
                 height,
                 anchored: false,
             },
-            Measured { height, external },
+            Measured {
+                height,
+                width: width_px as f32 / scale,
+                external,
+            },
         )
     }
 
@@ -361,6 +397,71 @@ fn selected_text(doc: &BaseDocument) -> Option<String> {
         })
         .collect();
     (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+/// Hat die Mail Regeln, die von der Breite abhängen (`@media`, `<style media=…>`)? Nur dann
+/// kann sie schmal anders aussehen als breit.
+fn responsive(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    lower.contains("@media") || lower.contains("media=")
+}
+
+/// Text einer Mail in Zeichen ohne Leerraum: was ihr CSS zeigen will und was davon im Layout
+/// steht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Shown {
+    /// Text außerhalb von Elementen mit `display: none`.
+    wanted: usize,
+    /// Text in den Absätzen des Layouts.
+    laid: usize,
+}
+
+impl Shown {
+    fn of(doc: &BaseDocument) -> Self {
+        let laid = inline_roots(doc)
+            .into_iter()
+            .filter_map(|id| {
+                let layout = doc
+                    .get_node(id)?
+                    .element_data()?
+                    .inline_layout_data
+                    .as_ref()?;
+                Some(
+                    layout
+                        .text
+                        .char_indices()
+                        .filter(|(i, c)| !c.is_whitespace() && !layout.is_inline_box_char(*i))
+                        .count(),
+                )
+            })
+            .sum();
+        let mut wanted = 0;
+        let mut stack = vec![doc.root_element().id];
+        while let Some(id) = stack.pop() {
+            let Some(node) = doc.get_node(id) else {
+                continue;
+            };
+            if let Some(text) = node.text_data() {
+                wanted += text.content.chars().filter(|c| !c.is_whitespace()).count();
+                continue;
+            }
+            let shown = match node.display_style() {
+                Some(display) => !display.is_none(),
+                None => node.element_data().is_none(),
+            };
+            if shown {
+                stack.extend(node.children.iter().copied());
+            }
+        }
+        Self { wanted, laid }
+    }
+
+    /// Fehlt im Layout mehr als ein Fünftel des Texts, kann die Engine die Regeln der Mail nicht
+    /// umsetzen – etwa Tabellenzellen, die schmal per `display: block` untereinander rutschen
+    /// sollen: Blitz lässt sie samt Inhalt weg. Was die Mail selbst ausblendet, zählt nicht.
+    fn falls_apart(&self) -> bool {
+        self.laid * 5 < self.wanted * 4
+    }
 }
 
 /// Beantwortet jede Anfrage sofort – auch Fehlschläge, sonst wartet Blitz ewig auf

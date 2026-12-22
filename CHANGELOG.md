@@ -6,6 +6,11 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### Behoben
+
+- HTML-Mails, die breiter sind als die Vorschau (Tabellen mit fester Breite, sehr lange Wörter), werden nicht mehr rechts abgeschnitten: Sie lassen sich waagerecht scrollen – Griff ziehen, **Shift+Mausrad** oder seitlich wischen.
+- Newsletter, die sich für schmale Bildschirme umstellen wollen, zerfielen in einer schmalen Vorschau zu einem leeren Streifen; Franko erkennt das und zeigt sie in ihrer üblichen Breite mit Bildlaufleiste (B7, teilweise).
+
 ### In Arbeit
 
 - **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.

@@ -20,6 +20,12 @@ use franko_net::testing::HttpServer;
 
 const NEWS: &str = "news@laden.example";
 
+/// Farben des Griffs in Widget-Tests.
+const GRIP: franko_app::ui::scroll_grip::Colors = franko_app::ui::scroll_grip::Colors {
+    grip: iced::Color::BLACK,
+    active: iced::Color::BLACK,
+};
+
 /// Mail mit Text- und HTML-Fassung.
 fn html_mail(subject: &str, from: &str, html: &str) -> Vec<u8> {
     let id: String = subject
@@ -828,6 +834,7 @@ fn html_view_reports_selection_gestures() {
         let view = HtmlView::new(
             300.0,
             400.0,
+            1,
             Known {
                 width: Some(400.0),
                 range: Some((0, 0)),
@@ -837,6 +844,7 @@ fn html_view_reports_selection_gestures() {
             selected,
             iced::Color::WHITE,
             iced::Color::BLACK,
+            GRIP,
             |w| Message::Html(Pane::Preview, HtmlMsg::Width(w)),
             |a, b| Message::Html(Pane::Preview, HtmlMsg::Visible(a, b)),
             |at| Message::Html(Pane::Preview, HtmlMsg::Pointer(at)),
@@ -932,6 +940,116 @@ fn html_view_reports_selection_gestures() {
             Pick::Select(Select::Start(100.0, 100.0)),
             Pick::Done,
             Pick::Select(Select::Word(100.0, 100.0)),
+            Pick::Done,
+        ]
+    );
+}
+
+/// Breiter als die Anzeige: Die HTML-Anzeige scrollt waagerecht – Griff ziehen, wischen.
+/// Gemeldet werden Punkte im Dokument; als Breite fürs Layout meldet sie ihre eigene.
+#[test]
+fn html_view_scrolls_sideways() {
+    use franko_app::ui::html_view::{BAR, HtmlView, Known, Pick};
+    use franko_html::Select;
+    use iced::widget::{Space, column};
+
+    let tiles = std::collections::BTreeMap::new();
+    let run = |events: &dyn Fn(&mut iced_test::Simulator<'_, Message>)| {
+        let view = HtmlView::new(
+            300.0,
+            700.0,
+            1,
+            Known::default(),
+            &tiles,
+            false,
+            false,
+            iced::Color::WHITE,
+            iced::Color::BLACK,
+            GRIP,
+            |w| Message::Html(Pane::Preview, HtmlMsg::Width(w)),
+            |a, b| Message::Html(Pane::Preview, HtmlMsg::Visible(a, b)),
+            |at| Message::Html(Pane::Preview, HtmlMsg::Pointer(at)),
+            |at| Message::Html(Pane::Preview, HtmlMsg::Click(at)),
+            |pick| Message::Html(Pane::Preview, HtmlMsg::Pick(pick)),
+        );
+        let view: iced::Element<'_, Message> =
+            column![view, Space::new().width(iced::Length::Fill).height(100)].into();
+        let tokens = franko_app::theme::Tokens::bundled().unwrap();
+        let mut ui = iced_test::Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (400.0, 450.0),
+            view,
+        );
+        events(&mut ui);
+        let mut widths = Vec::new();
+        let mut picks = Vec::new();
+        for m in ui.into_messages() {
+            match m {
+                Message::Html(_, HtmlMsg::Width(w)) => widths.push(w),
+                Message::Html(_, HtmlMsg::Pick(p)) => picks.push(p),
+                _ => {}
+            }
+        }
+        (widths, picks)
+    };
+    let at = |ui: &mut iced_test::Simulator<'_, Message>, x: f32, y: f32| {
+        let p = iced::Point::new(x, y);
+        ui.point_at(p);
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position: p,
+        })]);
+    };
+    let mouse = |e| iced::Event::Mouse(e);
+    let left = iced::mouse::Button::Left;
+    let click = |ui: &mut iced_test::Simulator<'_, Message>, x: f32, y: f32| {
+        at(ui, x, y);
+        ui.simulate([
+            mouse(iced::mouse::Event::ButtonPressed(left)),
+            mouse(iced::mouse::Event::ButtonReleased(left)),
+        ]);
+    };
+    // Die Leiste liegt unter dem Dokument (300 hoch); ihr Griff ist 400 · 400/700 breit.
+    let bar = 300.0 + BAR / 2.0;
+
+    // Griff von links bis ganz nach rechts ziehen: 300 px verschoben. Das Ziehen an der Leiste
+    // markiert nichts; danach markiert ein Klick dort, wo er im Dokument liegt.
+    let (widths, picks) = run(&|ui| {
+        ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+            iced::time::Instant::now(),
+        ))]);
+        at(ui, 100.0, bar);
+        ui.simulate([mouse(iced::mouse::Event::ButtonPressed(left))]);
+        at(ui, 390.0, bar);
+        ui.simulate([mouse(iced::mouse::Event::ButtonReleased(left))]);
+        click(ui, 10.0, 10.0);
+    });
+    assert_eq!(widths, [400.0], "Layout in der Breite der Anzeige");
+    assert_eq!(
+        picks,
+        [Pick::Select(Select::Start(310.0, 10.0)), Pick::Done],
+        "Leiste markiert nichts"
+    );
+
+    // Waagerecht wischen (60 px nach rechts), dann über den rechten Rand hinaus markieren: an
+    // den Rand des Dokuments geklemmt.
+    let (_, picks) = run(&|ui| {
+        at(ui, 200.0, 100.0);
+        ui.simulate([mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Pixels { x: -60.0, y: 0.0 },
+        })]);
+        click(ui, 10.0, 10.0);
+        at(ui, 20.0, 20.0);
+        ui.simulate([mouse(iced::mouse::Event::ButtonPressed(left))]);
+        at(ui, 1000.0, 40.0);
+        ui.simulate([mouse(iced::mouse::Event::ButtonReleased(left))]);
+    });
+    assert_eq!(
+        picks,
+        [
+            Pick::Select(Select::Start(70.0, 10.0)),
+            Pick::Done,
+            Pick::Select(Select::Start(80.0, 20.0)),
+            Pick::Select(Select::Extend(700.0, 40.0)),
             Pick::Done,
         ]
     );

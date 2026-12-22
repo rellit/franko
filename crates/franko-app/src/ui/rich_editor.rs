@@ -208,6 +208,9 @@ impl Colors {
 pub struct OriginalView {
     /// Breite, für die ausgelegt wurde.
     pub width: f32,
+    /// Breite der Kacheln; breiter als `width`, wenn das Original über den Rand ragt (wird
+    /// abgeschnitten).
+    pub content_width: f32,
     pub height: f32,
     pub tiles: BTreeMap<u32, Handle>,
 }
@@ -1259,30 +1262,35 @@ impl<M> Widget<M, Theme, Renderer> for RichEditor<'_, M> {
                             .and_then(|o| o.get(&original_key(html)))
                             .filter(|v| v.height > 0.0)
                         {
-                            Some(view) => {
-                                for (index, tile) in &view.tiles {
-                                    let y = *index as f32 * franko_html::TILE_HEIGHT;
-                                    let h = (view.height - y).min(franko_html::TILE_HEIGHT);
-                                    if h <= 0.0 {
-                                        continue;
+                            // Breitere Kacheln abschneiden: in eigener Ebene, den `clip`
+                            // von `draw_image` beachtet nicht jeder Renderer.
+                            Some(view) => renderer.with_layer(
+                                rect.intersection(&bounds).unwrap_or_default(),
+                                |renderer| {
+                                    for (index, tile) in &view.tiles {
+                                        let y = *index as f32 * franko_html::TILE_HEIGHT;
+                                        let h = (view.height - y).min(franko_html::TILE_HEIGHT);
+                                        if h <= 0.0 {
+                                            continue;
+                                        }
+                                        renderer.draw_image(
+                                            adv_image::Image {
+                                                handle: tile.clone(),
+                                                filter_method: adv_image::FilterMethod::Linear,
+                                                rotation: iced::Radians(0.0),
+                                                border_radius: Default::default(),
+                                                opacity: 1.0,
+                                                snap: true,
+                                            },
+                                            Rectangle::new(
+                                                Point::new(rect.x, rect.y + y),
+                                                Size::new(view.content_width.max(view.width), h),
+                                            ),
+                                            rect.intersection(&bounds).unwrap_or_default(),
+                                        );
                                     }
-                                    renderer.draw_image(
-                                        adv_image::Image {
-                                            handle: tile.clone(),
-                                            filter_method: adv_image::FilterMethod::Linear,
-                                            rotation: iced::Radians(0.0),
-                                            border_radius: Default::default(),
-                                            opacity: 1.0,
-                                            snap: true,
-                                        },
-                                        Rectangle::new(
-                                            Point::new(rect.x, rect.y + y),
-                                            Size::new(view.width.min(rect.width), h),
-                                        ),
-                                        bounds,
-                                    );
-                                }
-                            }
+                                },
+                            ),
                             None => {
                                 if let Some(built) = st.cache.built.get(&block.id) {
                                     renderer.fill_paragraph(

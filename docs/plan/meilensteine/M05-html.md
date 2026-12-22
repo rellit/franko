@@ -39,4 +39,5 @@ Sanitizer-Unit-Tests, Snapshot-Tests der Engine, lokaler Test-HTTP-Server.
 - **Netz:** kein System-Proxy, keine Sperre für Adressen im lokalen Netz; Zeitlimit 20 s, 8 MB je Inhalt, höchstens 64 Adressen und 3 Abrufrunden je Mail.
 - **Bereinigung:** `<link rel=stylesheet>` wird entfernt (nur `<style>` und Inline-Stile wirken); externe Schriften per `@font-face` gelten als externer Inhalt.
 - **Darstellung:** Text in der HTML-Fassung war zunächst nicht markierbar; seit Backlog B11 markierbar und kopierbar (Auswahl im Render-Thread, Markierung in der festen Farbe von Blitz). Skalierung folgt dem Hauptfenster; Mail-Fenster auf einem Bildschirm mit anderer Skalierung werden mit der des Hauptfensters gerendert. Kacheln 512 px hoch, Dokumente höchstens 60 000 px.
+- **Breite:** Ist eine Mail breiter als die Anzeige, sind die Kacheln so breit wie der Inhalt (höchstens 4 000 px) und die Anzeige scrollt waagerecht; zerfällt eine Mail in schmaler Anzeige, gilt ihre Fassung in 680 px (Backlog B7, teilweise).
 - **Lokal:** Docker-Integrationstests liefen hier nicht (Kernelmodule nach Update); in CI grün.
