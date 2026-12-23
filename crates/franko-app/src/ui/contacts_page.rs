@@ -7,7 +7,11 @@ use iced::{Alignment, Element, Length};
 
 use super::{Ui, style};
 use crate::app::Message;
-use crate::app::contacts::{ADD, Contacts, ContactsMsg, EXPORT, IMPORT, SYSTEM};
+use crate::app::contacts::{
+    ADD, Contacts, ContactsMsg, EXPORT, EXPORT_KEYS, IMPORT, KEY_ACCEPT, KEY_IMPORT, KEY_LOOKUP,
+    KEY_REMOVE, KEY_VERIFY, KeyRow, KeyState, SYSTEM, key_rows,
+};
+use crate::crypto::Crypto;
 use crate::icons::Icon;
 
 pub const TITLE: &str = "Kontakte";
@@ -22,6 +26,10 @@ pub const NOTE: &str = "Notiz";
 pub const REMOVE: &str = "Entfernen";
 pub const DONE: &str = "Fertig";
 pub const UNDO: &str = "Rückgängig";
+pub const KEYS: &str = "OPENPGP-SCHLÜSSEL";
+pub const KEYS_EMPTY: &str = "Noch kein Schlüssel. „Suchen“ fragt die gewählten Verzeichnisse.";
+pub const KEY_BUSY: &str = "Suche läuft …";
+pub const KEY_REMOVED: &str = "Schlüssel entfernt";
 /// Höchstens so viele Zeilen; den Rest findet die Suche.
 pub const MAX_ROWS: usize = 200;
 
@@ -66,7 +74,139 @@ pub fn system_status(contacts: &Contacts, on: bool) -> Option<String> {
     })
 }
 
-pub fn view<'a>(ui: Ui<'a>, contacts: &'a Contacts, system_on: bool) -> Element<'a, Message> {
+/// Zustand eines Schlüssels in Worten.
+pub fn state_text(state: KeyState) -> &'static str {
+    match state {
+        KeyState::Verified => tr("Überprüft"),
+        KeyState::Accepted => tr("Angenommen"),
+        KeyState::Offered => tr("Angeboten"),
+        KeyState::Missing => tr("Nicht in der Schlüsselablage"),
+    }
+}
+
+/// Abschnitt „OpenPGP-Schlüssel“ im Kontakt (ADR 0023 §3).
+fn keys_section<'a>(ui: Ui<'a>, contacts: &'a Contacts, rows: Vec<KeyRow>) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let small = move |label: &str, on: Option<ContactsMsg>| {
+        let b = button(ui.text(label.to_owned(), scale.meta, p.text))
+            .padding([ui.gap(0) + 2.0, ui.gap(2)])
+            .style(style::secondary_button(p, t.radius.small));
+        match on {
+            Some(m) => b.on_press(msg(m)),
+            None => b,
+        }
+    };
+    let lookup = if contacts.key_busy {
+        small(tr(KEY_BUSY), None)
+    } else {
+        small(tr(KEY_LOOKUP), Some(ContactsMsg::LookupKeys))
+    };
+    let mut col = column![
+        row![
+            ui.text(tr(KEYS), scale.label, p.text_tertiary),
+            Space::new().width(Length::Fill),
+            lookup,
+            small(tr(KEY_IMPORT), Some(ContactsMsg::ImportKey)),
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center)
+    ]
+    .spacing(ui.gap(1));
+    if rows.is_empty() {
+        col = col.push(ui.text(tr(KEYS_EMPTY), scale.meta, p.text_tertiary));
+    }
+    for r in rows {
+        let mut status = vec![state_text(r.state).to_owned()];
+        if let Some(source) = r.source {
+            status.push(super::keys_page::source_text(source).to_owned());
+        }
+        if let Some(info) = &r.info {
+            status.push(info.algorithm.clone());
+        }
+        if !r.emails.is_empty() {
+            status.push(r.emails.join(", "));
+        }
+        let mut actions = row![].spacing(ui.gap(1));
+        match r.state {
+            KeyState::Offered => {
+                if let Some(email) = r.emails.first() {
+                    actions = actions.push(small(
+                        tr(KEY_ACCEPT),
+                        Some(ContactsMsg::AcceptOffer(
+                            email.clone(),
+                            r.fingerprint.clone(),
+                        )),
+                    ));
+                }
+            }
+            KeyState::Accepted => {
+                actions = actions.push(small(
+                    tr(KEY_VERIFY),
+                    Some(ContactsMsg::VerifyKey(r.fingerprint.clone())),
+                ));
+                actions = actions.push(small(
+                    tr(KEY_REMOVE),
+                    Some(ContactsMsg::RemoveKey(r.fingerprint.clone())),
+                ));
+            }
+            KeyState::Verified | KeyState::Missing => {
+                actions = actions.push(small(
+                    tr(KEY_REMOVE),
+                    Some(ContactsMsg::RemoveKey(r.fingerprint.clone())),
+                ));
+            }
+        }
+        let color = match r.state {
+            KeyState::Verified | KeyState::Accepted => p.text_secondary,
+            KeyState::Offered | KeyState::Missing => p.warning_text,
+        };
+        col = col.push(
+            row![
+                ui.icon(Icon::Key, t.size.icon_regular, color),
+                column![
+                    ui.text(
+                        franko_crypto::grouped_fingerprint(&r.fingerprint),
+                        scale.meta,
+                        p.text
+                    )
+                    .font(iced::Font::MONOSPACE),
+                    ui.text(status.join(" · "), scale.meta, p.text_tertiary),
+                ]
+                .spacing(2)
+                .width(Length::Fill),
+                actions,
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+        );
+    }
+    if contacts.unlinked.is_some() {
+        col = col.push(
+            row![
+                ui.text(tr(KEY_REMOVED), scale.meta, p.text_secondary),
+                button(ui.text(tr(UNDO), scale.meta, p.accent_text))
+                    .padding([0.0, ui.gap(1)])
+                    .on_press(msg(ContactsMsg::RestoreKey))
+                    .style(style::flat_button(p, t.radius.small)),
+            ]
+            .spacing(ui.gap(1))
+            .align_y(Alignment::Center),
+        );
+    }
+    if let Some(note) = &contacts.key_notice {
+        col = col.push(ui.text(note.as_str(), scale.meta, p.text_secondary));
+    }
+    col.into()
+}
+
+pub fn view<'a>(
+    ui: Ui<'a>,
+    contacts: &'a Contacts,
+    system_on: bool,
+    crypto: Option<&'a Crypto>,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -114,6 +254,18 @@ pub fn view<'a>(ui: Ui<'a>, contacts: &'a Contacts, system_on: bool) -> Element<
     ]
     .spacing(ui.gap(3));
 
+    if crypto.is_some() {
+        page = page.push(
+            row![
+                Space::new().width(Length::Fill),
+                button(ui.text(tr(EXPORT_KEYS), scale.meta, p.accent_text))
+                    .padding([0.0, ui.gap(1)])
+                    .on_press(msg(ContactsMsg::ExportWithKeys))
+                    .style(style::flat_button(p, t.radius.small)),
+            ]
+            .align_y(Alignment::Center),
+        );
+    }
     if let Some(notice) = &contacts.notice {
         page = page.push(ui.text(notice.as_str(), scale.meta, p.text_secondary));
     }
@@ -169,6 +321,13 @@ pub fn view<'a>(ui: Ui<'a>, contacts: &'a Contacts, system_on: bool) -> Element<
                         .id(ids::NOTE)
                         .on_input(|v| msg(ContactsMsg::Note(v)))
                 ),
+            ]
+            .spacing(ui.gap(2));
+            let editor = match crypto {
+                Some(crypto) => editor.push(keys_section(ui, contacts, key_rows(contact, crypto))),
+                None => editor,
+            };
+            let editor = editor.push(
                 row![
                     button(ui.text(tr(REMOVE), scale.list, p.danger))
                         .padding([ui.gap(1) + 2.0, ui.gap(3)])
@@ -181,8 +340,7 @@ pub fn view<'a>(ui: Ui<'a>, contacts: &'a Contacts, system_on: bool) -> Element<
                         .style(style::primary_button(p, t.radius.medium)),
                 ]
                 .spacing(ui.gap(2)),
-            ]
-            .spacing(ui.gap(2));
+            );
             list = list.push(container(editor).padding(ui.gap(3)).style(style::card(
                 p.background,
                 p.border,

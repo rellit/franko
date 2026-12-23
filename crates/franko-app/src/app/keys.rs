@@ -80,6 +80,12 @@ pub enum KeysMsg {
     KeyOffers(franko_core::settings::KeyOffers),
     /// Einstellung **Betreff verschlüsseln**.
     EncryptSubject(bool),
+    /// Ein Schlüsselverzeichnis wählen oder abwählen.
+    Directory(franko_core::settings::KeyDirectory, bool),
+    /// **Automatisch suchen**.
+    AutoLookup(bool),
+    /// **Schlüssel regelmäßig aktualisieren**.
+    Refresh(bool),
 }
 
 /// Dateiname für einen exportierten Schlüssel.
@@ -130,6 +136,27 @@ impl Franko {
             }
             KeysMsg::EncryptSubject(v) => {
                 self.settings.crypto.encrypt_subject = v;
+                self.save_settings();
+                return Task::none();
+            }
+            KeysMsg::Directory(d, on) => {
+                let dirs = &mut self.settings.crypto.directories;
+                dirs.retain(|x| *x != d);
+                if on {
+                    dirs.push(d);
+                }
+                // In der Reihenfolge der Suche speichern.
+                self.settings.crypto.directories = self.settings.crypto.directories_in_order();
+                self.save_settings();
+                return Task::none();
+            }
+            KeysMsg::AutoLookup(v) => {
+                self.settings.crypto.auto_lookup = v;
+                self.save_settings();
+                return Task::none();
+            }
+            KeysMsg::Refresh(v) => {
+                self.settings.crypto.refresh = v;
                 self.save_settings();
                 return Task::none();
             }
@@ -252,6 +279,9 @@ impl Franko {
                 page.busy = false;
                 match r {
                     Ok(list) => {
+                        // Zuerst die Kontakte nachziehen (die Seite wird danach neu geliehen).
+                        self.contacts_sync_keys();
+                        let page = &mut self.keys;
                         page.pending = None;
                         page.error = None;
                         page.note = Some(match list.len() {
@@ -387,8 +417,9 @@ impl Franko {
                 )
             }
             KeysMsg::Changed(r) => {
-                if let Err(e) = r {
-                    page.error = Some(e);
+                match r {
+                    Ok(()) => self.contacts_sync_keys(),
+                    Err(e) => page.error = Some(e),
                 }
                 Task::none()
             }
@@ -418,7 +449,11 @@ impl Franko {
                 )
             }
             // Oben behandelt.
-            KeysMsg::KeyOffers(_) | KeysMsg::EncryptSubject(_) => Task::none(),
+            KeysMsg::KeyOffers(_)
+            | KeysMsg::EncryptSubject(_)
+            | KeysMsg::Directory(..)
+            | KeysMsg::AutoLookup(_)
+            | KeysMsg::Refresh(_) => Task::none(),
         }
     }
 

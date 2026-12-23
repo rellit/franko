@@ -1175,6 +1175,10 @@ pub struct SealState {
     /// Gerade mit **Nicht übernehmen** abgelehnt (Adresse, Fingerabdruck): Hinweis mit
     /// **Rückgängig**.
     pub rejected: Option<(String, String)>,
+    /// **Schlüssel suchen** läuft.
+    pub lookup_busy: bool,
+    /// Ergebnis von **Schlüssel suchen**.
+    pub lookup_note: Option<String>,
 }
 
 impl std::fmt::Debug for SealState {

@@ -367,6 +367,31 @@ fn english_crypto(server: &MockServer) -> (franko_app::crypto::Crypto, franko_cr
     let mut with_key = format!("Autocrypt: {}\r\n", announced.autocrypt).into_bytes();
     with_key.extend_from_slice(&signed);
     server.append("INBOX", &with_key, &[], t);
+    // Carol (unbekannt) signiert ohne mitgeschickten Schlüssel: Siegel mit **Schlüssel suchen**.
+    let carol = Crypto::open_for_tests(root.join("carol"), TrustAnchors::empty()).unwrap();
+    let carol_key = carol
+        .generate(
+            "Carol Jones",
+            "carol@example.org",
+            Some(&Secret::new("pw")),
+            Some(&anna_secrets),
+        )
+        .unwrap();
+    let unknown = "From: Carol Jones <carol@example.org>\r\nTo: Tim <tim@example.org>\r\n\
+         Subject: Unknown signer\r\nDate: Tue, 15 Dec 2026 09:00:00 +0100\r\n\
+         Message-ID: <unknown-signer@example.org>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\nHello Tim.\r\n";
+    let signed = carol
+        .protect(
+            unknown.as_bytes(),
+            Method::OpenPgp,
+            Some(&carol_key.key),
+            None,
+            Some(&carol_key.key),
+            Some(&anna_secrets),
+        )
+        .unwrap();
+    server.append("INBOX", &signed, &[], t);
     // Neu geöffnet: Tims Schlüssel ist gesperrt.
     drop(tim);
     let tim = Crypto::open_for_tests(tim_dir, TrustAnchors::empty()).unwrap();
@@ -596,6 +621,35 @@ fn every_window_speaks_english() {
                 .and_then(|r| r.loaded())
                 .is_some_and(|l| l.offer.is_some())
         });
+
+        // Schlüssel des Unterzeichners fehlt (M17): **Schlüssel suchen**, dann das Ergebnis.
+        pick(&mut h, "Unknown signer");
+        h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
+        check.screen("Schlüssel suchen (Siegel)", &h.app, main, (1440.0, 1200.0));
+        let signer = h
+            .app
+            .reader(Pane::Preview)
+            .and_then(|r| r.loaded())
+            .and_then(|l| match &l.crypt {
+                Crypt::Opened(s) => Some(s.signatures[0].signer_id.clone()),
+                _ => None,
+            })
+            .expect("Signatur");
+        h.send(Message::Reader(
+            Pane::Preview,
+            ReaderMsg::LookupSigner(signer, Some("carol@example.org".into())),
+        ));
+        h.until("Suche fertig", |app| {
+            app.reader(Pane::Preview)
+                .is_some_and(|r| !r.seal.lookup_busy && r.seal.lookup_note.is_some())
+        });
+        check.screen(
+            "Kein Schlüssel gefunden (Siegel)",
+            &h.app,
+            main,
+            (1440.0, 1200.0),
+        );
+
         h.send(Message::SelectMessage(first));
         h.until("Vorschau geladen", |app| {
             app.reader(Pane::Preview)
@@ -645,10 +699,30 @@ fn every_window_speaks_english() {
                 )));
             }
             Page::Contacts => {
+                use franko_app::app::contacts::ContactsMsg;
                 check.screen("Kontakte leer", &h.app, settings, (900.0, 900.0));
-                h.send(Message::Contacts(
-                    franko_app::app::contacts::ContactsMsg::Add,
-                ));
+                // Kontakt mit Schlüssel (M17): angenommen, fehlt in der Ablage, entfernt.
+                let mut anna =
+                    franko_core::contacts::Contact::new("Anna Smith", "anna@example.org");
+                anna.keys = vec!["AB".repeat(20)];
+                let uid = anna.uid.clone();
+                h.app.contacts.book.contacts.push(anna);
+                h.send(Message::Contacts(ContactsMsg::Edit(Some(uid))));
+                h.app.contacts_sync_keys();
+                check.screen("Kontakt mit Schlüssel", &h.app, settings, (900.0, 1400.0));
+                let fpr = h.app.contacts.book.contacts[0].keys[0].clone();
+                h.send(Message::Contacts(ContactsMsg::RemoveKey(fpr)));
+                h.until("entfernt", |app| app.contacts.unlinked.is_some());
+                check.screen(
+                    "Kontaktschlüssel entfernt",
+                    &h.app,
+                    settings,
+                    (900.0, 1400.0),
+                );
+                h.send(Message::Contacts(ContactsMsg::RestoreKey));
+                h.send(Message::Contacts(ContactsMsg::Edit(None)));
+                h.app.contacts.book.contacts.clear();
+                h.send(Message::Contacts(ContactsMsg::Add));
             }
             Page::Account(0) => {
                 // Name ändern: Feld mit Platzhalter (F6).

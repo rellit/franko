@@ -83,8 +83,8 @@ pub const NO_SUGGESTIONS: &str = "Keine Vorschläge";
 pub const LOADING_SUGGESTIONS: &str = "Vorschläge werden gesucht …";
 pub const SIGN: &str = "Signieren";
 pub const ENCRYPT: &str = "Verschlüsseln";
-pub const WKD_BUTTON: &str = "Schlüssel suchen (WKD)";
-pub const WKD_BUSY: &str = "Suche läuft …";
+pub const LOOKUP_BUTTON: &str = "Schlüssel suchen";
+pub const LOOKUP_BUSY: &str = "Suche läuft …";
 pub const OFFER_ACCEPT: &str = "Schlüssel übernehmen";
 pub const SIGN_ONLY: &str = "Nur signieren";
 pub const NOT_NOW: &str = "Nicht jetzt";
@@ -1217,7 +1217,7 @@ fn suggestions<'a>(
 }
 
 /// Hinweis vor dem Senden mit „Trotzdem senden“.
-/// Hinweise zu Verschlüsseln: fehlende Schlüssel (mit WKD-Suche und „Nur signieren“) oder der
+/// Hinweise zu Verschlüsseln: fehlende Schlüssel (mit Schlüsselsuche und „Nur signieren“) oder der
 /// Vorschlag, zu verschlüsseln, wenn alle Schlüssel vorliegen.
 fn crypto_banner<'a>(
     ui: Ui<'a>,
@@ -1284,10 +1284,10 @@ fn crypto_banner<'a>(
         );
         let mut row_ = line(Icon::Info, p.warning_text, text);
         if method == franko_crypto::Method::OpenPgp {
-            row_ = row_.push(if c.wkd_busy {
-                action(tr(WKD_BUSY), None, true)
+            row_ = row_.push(if c.lookup_busy {
+                action(tr(LOOKUP_BUSY), None, true)
             } else {
-                action(tr(WKD_BUTTON), Some(ComposeMsg::Wkd), true)
+                action(tr(LOOKUP_BUTTON), Some(ComposeMsg::LookupKeys), true)
             });
         }
         if plan.can_sign() {
@@ -1329,7 +1329,7 @@ fn crypto_banner<'a>(
                 .align_y(Alignment::Center),
             );
         }
-        if let Some(note) = &c.wkd_note {
+        if let Some(note) = &c.lookup_note {
             col = col.push(ui.text(note.as_str(), scale.meta, p.text_secondary));
         }
         return Some(card(col, p.warning_background));
@@ -1352,7 +1352,7 @@ fn crypto_banner<'a>(
         ));
         return Some(card(column![row_], p.selection));
     }
-    if let Some(note) = &c.wkd_note {
+    if let Some(note) = &c.lookup_note {
         return Some(ui.text(note.as_str(), scale.meta, p.text_secondary).into());
     }
     None

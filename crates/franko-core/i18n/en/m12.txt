@@ -193,9 +193,6 @@ Signieren
 Verschlüsseln
 = Encrypt
 
-Schlüssel suchen (WKD)
-= Find keys (WKD)
-
 Suche läuft …
 = Searching …
 

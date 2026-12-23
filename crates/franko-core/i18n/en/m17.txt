@@ -90,3 +90,94 @@ Schlüssel angeboten – übernimm ihn, um zu verschlüsseln
 
 {name} hat einen Schlüssel mitgeschickt: {fingerprint}
 = {name} sent a key: {fingerprint}
+
+# Teil B: Adressbuch und Schlüsselverzeichnisse
+OPENPGP-SCHLÜSSEL
+= OPENPGP KEYS
+
+OpenPGP-Schlüssel
+= OpenPGP keys
+
+Noch kein Schlüssel. „Suchen“ fragt die gewählten Verzeichnisse.
+= No key yet. “Search” asks the chosen directories.
+
+Überprüft
+= Verified
+
+Angenommen
+= Accepted
+
+Angeboten
+= Offered
+
+Nicht in der Schlüsselablage
+= Not in the key store
+
+Schlüssel entfernt
+= Key removed
+
+Schlüssel importieren
+= Import key
+
+Schlüssel importiert.
+= Key imported.
+
+Schlüssel importiert, er gehört aber zu keiner Adresse dieses Kontakts.
+= Key imported, but it belongs to none of this contact's addresses.
+
+Schlüssel gefunden für {emails}.
+= Key found for {emails}.
+
+Ein Schlüssel wurde gefunden und ist angeboten – übernimm ihn, wenn er passt.
+= A key was found and is offered – accept it if it fits.
+
+Kein Schlüssel gefunden.
+= No key found.
+
+Mit Schlüsseln exportieren …
+= Export with keys …
+
+Schlüssel suchen
+= Find keys
+
+SCHLÜSSELVERZEICHNISSE
+= KEY DIRECTORIES
+
+Web Key Directory
+= Web Key Directory
+
+DNS (DANE)
+= DNS (DANE)
+
+Beim Mailanbieter der Adresse – bestätigt die Adresse.
+= At the address's mail provider – confirms the address.
+
+Im DNS der Domain, nur mit geprüfter DNSSEC-Signatur – bestätigt die Adresse.
+= In the domain's DNS, only with a verified DNSSEC signature – confirms the address.
+
+Zeigt nur per Mail bestätigte Adressen.
+= Only shows addresses confirmed by email.
+
+Prüft keine Adressen; Franko fragt dort nur nach Fingerabdrücken, Treffer sind Angebote.
+= Checks no addresses; Franko only asks it by fingerprint, and hits are offers.
+
+Automatisch suchen
+= Search automatically
+
+Sucht beim Verfassen Schlüssel für Empfänger ohne Schlüssel und für neue Kontakte. Die Verzeichnisse erfahren dabei die Adresse.
+= Looks up keys for recipients without a key while composing, and for new contacts. The directories learn the address.
+
+Schlüssel regelmäßig aktualisieren
+= Refresh keys regularly
+
+Holt etwa einmal pro Woche neue Ablaufdaten und Widerrufe der Schlüssel anderer – einzeln, zu zufälligen Zeiten.
+= Fetches new expiry dates and revocations of other people's keys about once a week – one at a time, at random times.
+
+Aus einer signierten Mail
+= From a signed email
+
+Von dir importiert
+= Imported by you
+
+Eigener Schlüssel
+= Own key

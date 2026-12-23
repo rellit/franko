@@ -279,7 +279,8 @@ pub fn view<'a>(
             Some(contacts) => column![super::contacts_page::view(
                 ui,
                 contacts,
-                settings.contacts.system_address_books
+                settings.contacts.system_address_books,
+                folders.keys.and_then(|k| k.crypto),
             )],
             None => column![],
         },

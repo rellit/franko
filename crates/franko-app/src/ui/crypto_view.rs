@@ -16,6 +16,8 @@ use crate::reader::{Loaded, Reader};
 pub const SEAL_VALID: &str = "Signatur gültig";
 pub const SEAL_UNKNOWN: &str = "Gültig, Schlüssel unbekannt oder neu";
 pub const SEAL_NO_KEY: &str = "Nicht prüfbar – Schlüssel fehlt";
+pub const LOOKUP_SIGNER: &str = "Schlüssel suchen";
+pub const LOOKUP_SIGNER_BUSY: &str = "Suche läuft …";
 pub const SEAL_UNSUPPORTED: &str = "Nicht prüfbar";
 pub const SEAL_INVALID: &str = "Ungültig oder verändert";
 pub const ENCRYPTED: &str = "Verschlüsselt";
@@ -185,7 +187,8 @@ pub fn panel<'a>(
             any = true;
         }
         if reader.seal.open {
-            out = out.push(details(ui, status, pane));
+            let sender = loaded.mail.from.first().and_then(|m| m.email.as_deref());
+            out = out.push(details(ui, status, reader, sender, pane));
             any = true;
         }
     }
@@ -434,7 +437,13 @@ pub fn notes(report: &SignatureReport) -> Vec<String> {
     out
 }
 
-fn details<'a>(ui: Ui<'a>, status: &'a crate::crypto::Status, pane: Pane) -> Element<'a, Message> {
+fn details<'a>(
+    ui: Ui<'a>,
+    status: &'a crate::crypto::Status,
+    reader: &'a Reader,
+    sender: Option<&'a str>,
+    pane: Pane,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -499,6 +508,21 @@ fn details<'a>(ui: Ui<'a>, status: &'a crate::crypto::Status, pane: Pane) -> Ele
         }
         let mut actions = row![].spacing(ui.gap(2));
         let mut has_action = false;
+        // Schlüssel fehlt: in den Verzeichnissen suchen (nur auf Klick, ADR 0023).
+        if report.verdict == Verdict::NoPublicKey && report.method == Method::OpenPgp {
+            let b = if reader.seal.lookup_busy {
+                button(ui.text(tr(LOOKUP_SIGNER_BUSY), scale.list, p.text_secondary))
+            } else {
+                button(ui.text(tr(LOOKUP_SIGNER), scale.list, p.text)).on_press(msg(
+                    ReaderMsg::LookupSigner(report.signer_id.clone(), sender.map(str::to_owned)),
+                ))
+            };
+            actions = actions.push(
+                b.padding([ui.gap(1), ui.gap(3)])
+                    .style(style::secondary_button(p, t.radius.small)),
+            );
+            has_action = true;
+        }
         if let Some(signer) = &report.signer {
             let key = signer.key.clone();
             let (label, on) = match (report.method, report.notes.verified) {
@@ -534,6 +558,9 @@ fn details<'a>(ui: Ui<'a>, status: &'a crate::crypto::Status, pane: Pane) -> Ele
         }
         if has_action {
             col = col.push(actions);
+        }
+        if let Some(note) = &reader.seal.lookup_note {
+            col = col.push(ui.text(note.as_str(), scale.meta, p.text_secondary));
         }
     }
     if let Some(key) = &status.encrypted {

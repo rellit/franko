@@ -1,5 +1,5 @@
 //! Signieren und Verschlüsseln im Verfassen-Fenster (M12): Schalter, fehlende Empfängerschlüssel,
-//! WKD-Suche, Passphrase für den Signaturschlüssel, versiegelte Entwürfe.
+//! Schlüsselsuche, Passphrase für den Signaturschlüssel, versiegelte Entwürfe.
 
 use franko_core::account::{CryptoMethod, Identity};
 use franko_core::i18n::{tr, trf};
@@ -255,6 +255,46 @@ impl Franko {
         }
     }
 
+    /// **Automatisch suchen** (ADR 0023): Empfänger ohne OpenPGP-Schlüssel einmal je Fenster in
+    /// den gewählten Verzeichnissen suchen, wenn die Identität selbst einen hat. Im Hintergrund;
+    /// was gerade erst gesucht wurde, fragt der Dienst nicht wieder.
+    pub(super) fn crypto_auto_lookup(&mut self, window: window::Id) -> Task<Message> {
+        if !self.settings.crypto.auto_lookup || self.settings.crypto.directories.is_empty() {
+            return Task::none();
+        }
+        let Some(crypto) = self.crypto.clone() else {
+            return Task::none();
+        };
+        let Some(plan) = self
+            .composers
+            .get(&window)
+            .map(|c| self.crypto_plan(&c.draft))
+        else {
+            return Task::none();
+        };
+        if plan.method != Some(Method::OpenPgp) || plan.own.is_none() {
+            return Task::none();
+        }
+        let dirs = self.settings.crypto.directories_in_order();
+        let Some(c) = self.composers.get_mut(&window) else {
+            return Task::none();
+        };
+        let new: Vec<String> = plan
+            .missing
+            .iter()
+            .filter(|m| plan.offered_for(m).is_none() && !c.auto_looked.contains(*m))
+            .cloned()
+            .collect();
+        if new.is_empty() {
+            return Task::none();
+        }
+        c.auto_looked.extend(new.iter().cloned());
+        Task::perform(
+            async move { crypto.lookup(new, dirs, false).await },
+            move |found| Message::Compose(window, ComposeMsg::KeysLooked(found, true)),
+        )
+    }
+
     pub(super) fn compose_crypto(&mut self, window: window::Id, msg: ComposeMsg) -> Task<Message> {
         let plan = match self.composers.get(&window) {
             Some(c) => self.crypto_plan(&c.draft),
@@ -300,23 +340,26 @@ impl Franko {
                 c.problem = None;
                 self.after_change(window)
             }
-            ComposeMsg::Wkd => {
+            ComposeMsg::LookupKeys => {
                 let Some(crypto) = crypto else {
                     return Task::none();
                 };
-                if c.wkd_busy || plan.missing.is_empty() {
+                if c.lookup_busy || plan.missing.is_empty() {
                     return Task::none();
                 }
-                c.wkd_busy = true;
-                c.wkd_note = None;
+                c.lookup_busy = true;
+                c.lookup_note = None;
                 let missing = plan.missing.clone();
+                let dirs = self.settings.crypto.directories_in_order();
                 Task::perform(
-                    async move { crypto.wkd_lookup(missing).await },
-                    move |found| Message::Compose(window, ComposeMsg::WkdDone(found)),
+                    async move { crypto.lookup(missing, dirs, true).await },
+                    move |found| Message::Compose(window, ComposeMsg::KeysLooked(found, false)),
                 )
             }
-            ComposeMsg::WkdDone(found) => {
-                c.wkd_busy = false;
+            ComposeMsg::KeysLooked(found, auto) => {
+                if !auto {
+                    c.lookup_busy = false;
+                }
                 self.crypto_auto_encrypt(window);
                 let still = self
                     .composers
@@ -324,17 +367,26 @@ impl Franko {
                     .map(|c| self.crypto_plan(&c.draft).missing)
                     .unwrap_or_default();
                 if let Some(c) = self.composers.get_mut(&window) {
-                    c.wkd_note = Some(if still.is_empty() {
-                        tr("Schlüssel gefunden – Verschlüsseln ist jetzt möglich.").to_owned()
-                    } else if found.is_empty() {
-                        tr("Kein Schlüssel im Web Key Directory gefunden.").to_owned()
-                    } else {
-                        trf(
+                    let note = if !found.found.is_empty() && still.is_empty() {
+                        Some(tr("Schlüssel gefunden – Verschlüsseln ist jetzt möglich.").to_owned())
+                    } else if !found.found.is_empty() {
+                        Some(trf(
                             "Gefunden: {found}. Weiter ohne Schlüssel: {missing}",
-                            &[("found", &found.join(", ")), ("missing", &still.join(", "))],
-                        )
-                    });
+                            &[
+                                ("found", &found.found.join(", ")),
+                                ("missing", &still.join(", ")),
+                            ],
+                        ))
+                    } else if auto || !found.offered.is_empty() {
+                        None
+                    } else {
+                        Some(tr("Kein Schlüssel gefunden.").to_owned())
+                    };
+                    if note.is_some() || !auto {
+                        c.lookup_note = note;
+                    }
                 }
+                self.contacts_sync_keys();
                 Task::none()
             }
             ComposeMsg::AcceptOffer(email, fpr) => {

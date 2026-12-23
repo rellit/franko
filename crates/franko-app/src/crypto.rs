@@ -6,16 +6,20 @@
 //! bzw. eigene Tasks). Entschlüsselte Inhalte gehen nur an die Leseansicht zurück – nie in den
 //! Cache, nie in den Index, nie ins Protokoll.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use franko_core::i18n::{tr, trf};
+use franko_core::keyrefresh::Candidate;
 use franko_core::secret::Secret;
-use franko_core::settings::KeyOffers;
+use franko_core::settings::{KeyDirectory, KeyOffers};
 use franko_crypto::{
     CryptoError, CryptoKind, KeyInfo, KeyRef, KeyStore, Method, Offer, OpenContext,
-    PassphraseSource, Protection, SignatureReport, TofuRecord, TrustAnchors, UnlockedKey,
+    PassphraseSource, Protection, Received, SignatureReport, TofuRecord, TrustAnchors, UnlockedKey,
 };
+use franko_discovery::keys::{self as directory, Endpoints};
+use franko_discovery::net::SystemKeyNet;
 use franko_secrets::{SecretKey, SecretStore};
 use zeroize::Zeroizing;
 
@@ -36,6 +40,27 @@ struct Inner {
     anchors: OnceLock<TrustAnchors>,
     /// Nur Tests: feste Anker statt der Systemwurzeln.
     fixed_anchors: Option<TrustAnchors>,
+    /// Netz der Schlüsselsuche, beim ersten Bedarf angelegt.
+    key_net: OnceLock<SystemKeyNet>,
+    /// Nur Tests: DNS-Server der Schlüsselsuche statt des Systems.
+    key_dns: Option<std::net::SocketAddr>,
+    /// Wo die Schlüsselverzeichnisse liegen (Tests: lokaler Server).
+    endpoints: Mutex<Endpoints>,
+    /// Wann eine Adresse zuletzt automatisch gesucht wurde (Unix-Sekunden) – nicht bei jedem
+    /// Tastendruck wieder fragen.
+    tried: Mutex<HashMap<String, i64>>,
+}
+
+/// So lange sucht Franko eine Adresse nicht wieder von selbst.
+const RETRY_AFTER: i64 = 6 * 3600;
+
+/// Ergebnis einer Schlüsselsuche nach Adressen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lookup {
+    /// Adressen, für die jetzt ein Schlüssel angenommen ist.
+    pub found: Vec<String>,
+    /// Adressen, für die ein (anderer) Schlüssel angeboten ist.
+    pub offered: Vec<String>,
 }
 
 impl std::fmt::Debug for Crypto {
@@ -141,25 +166,54 @@ impl Crypto {
     /// Öffnet die Ablage (blockierend: liest die Schlüsseldateien).
     pub fn open(dir: PathBuf) -> Result<Self, String> {
         let store = KeyStore::open(dir).map_err(|e| e.to_string())?;
-        Ok(Self::with_store(store, None))
+        Ok(Self::with_store(store, None, None))
     }
 
     /// Für Tests: schnelle Schlüsselableitung und feste Vertrauensanker.
     pub fn open_for_tests(dir: PathBuf, anchors: TrustAnchors) -> Result<Self, String> {
         let store = KeyStore::open_with(dir, franko_crypto::KdfStrength::Weak)
             .map_err(|e| e.to_string())?;
-        Ok(Self::with_store(store, Some(anchors)))
+        // Tests gehen nie ins echte Netz: Verzeichnisse und DNS auf einen Port, der nichts
+        // annimmt, bis ein Test [`Crypto::use_key_servers`] aufruft.
+        Ok(Self::with_store(
+            store,
+            Some(anchors),
+            Some(([127, 0, 0, 1], 9).into()),
+        ))
     }
 
-    fn with_store(store: KeyStore, fixed_anchors: Option<TrustAnchors>) -> Self {
+    fn with_store(
+        store: KeyStore,
+        fixed_anchors: Option<TrustAnchors>,
+        key_dns: Option<std::net::SocketAddr>,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 store: Mutex::new(store),
                 unlocked: Mutex::new(Vec::new()),
                 anchors: OnceLock::new(),
                 fixed_anchors,
+                key_net: OnceLock::new(),
+                key_dns,
+                endpoints: Mutex::new(match key_dns {
+                    Some(_) => Endpoints::local("http://127.0.0.1:9"),
+                    None => Endpoints::default(),
+                }),
+                tried: Mutex::new(HashMap::new()),
             }),
         }
+    }
+
+    /// Nur Tests: Schlüsselverzeichnisse unter `endpoints` (etwa [`Endpoints::local`]).
+    pub fn use_key_servers(&self, endpoints: Endpoints) {
+        *locked_err(self.inner.endpoints.lock()) = endpoints;
+    }
+
+    fn key_net(&self) -> &SystemKeyNet {
+        self.inner.key_net.get_or_init(|| match self.inner.key_dns {
+            Some(dns) => SystemKeyNet::with_name_server(dns),
+            None => SystemKeyNet::new(),
+        })
     }
 
     fn anchors(&self) -> &TrustAnchors {
@@ -213,6 +267,54 @@ impl Crypto {
     /// Liegt der Schlüssel nur als Angebot vor (nicht unter „Schlüssel anderer“ zeigen)?
     pub fn is_offered_only(&self, key: &KeyRef) -> bool {
         locked_err(self.inner.store.lock()).is_offered_only(key)
+    }
+
+    /// Ein OpenPGP-Schlüssel der Ablage nach Fingerprint.
+    pub fn openpgp_key(&self, fingerprint: &str) -> Option<KeyInfo> {
+        locked_err(self.inner.store.lock()).get(&KeyRef::openpgp(fingerprint))
+    }
+
+    /// Der angenommene OpenPGP-Schlüssel einer Adresse.
+    pub fn accepted_for(&self, email: &str) -> Option<TofuRecord> {
+        locked_err(self.inner.store.lock()).tofu(email).cloned()
+    }
+
+    /// Öffentlicher Schlüssel binär (Export **Mit Schlüsseln exportieren**).
+    pub fn export_binary(&self, fingerprint: &str) -> Option<Vec<u8>> {
+        locked_err(self.inner.store.lock())
+            .export_openpgp_binary(&KeyRef::openpgp(fingerprint))
+            .ok()
+    }
+
+    /// Öffentliche OpenPGP-Schlüssel importieren (bewusst, wie **Importieren …**); liefert die
+    /// Fingerprints. Blockierend.
+    pub fn import_public(&self, data: &[u8]) -> Result<Vec<String>, String> {
+        locked_err(self.inner.store.lock())
+            .import_openpgp(data)
+            .map(|keys| keys.into_iter().map(|k| k.key.fingerprint).collect())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Löst die Zuordnung dieser Adressen zum Schlüssel (**Entfernen** im Kontakt) und liefert
+    /// die Einträge für **Rückgängig**. Blockierend.
+    pub fn unlink(&self, emails: &[String], fingerprint: &str) -> Result<Vec<TofuRecord>, String> {
+        let mut store = locked_err(self.inner.store.lock());
+        let mut out = Vec::new();
+        for e in emails {
+            if let Some(r) = store.unlink(e, fingerprint).map_err(|e| e.to_string())? {
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+
+    /// **Rückgängig** nach [`Crypto::unlink`]. Blockierend.
+    pub fn relink(&self, records: Vec<TofuRecord>) -> Result<(), String> {
+        let mut store = locked_err(self.inner.store.lock());
+        for r in records {
+            store.relink(r).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// **Schlüssel übernehmen**. Blockierend.
@@ -642,38 +744,121 @@ impl Crypto {
             .map_err(|e| e.to_string())
     }
 
-    /// Sucht OpenPGP-Schlüssel im Web Key Directory (Netz, im Hintergrund) und übernimmt sie.
-    /// Liefert die Adressen, für die einer gefunden wurde.
-    pub async fn wkd_lookup(&self, emails: Vec<String>) -> Vec<String> {
-        let Ok(fetcher) =
-            franko_net::http::Fetcher::with_limit(std::time::Duration::from_secs(10), 256 * 1024)
-        else {
-            return Vec::new();
-        };
-        let mut found = Vec::new();
+    /// Sucht OpenPGP-Schlüssel für Adressen in den gewählten Verzeichnissen (Netz, im
+    /// Hintergrund, eine Adresse nach der anderen) und übernimmt Treffer nach den Regeln der
+    /// Ablage: nach Adresse angenommen, ein abweichender Schlüssel nur angeboten. Ohne `force`
+    /// (automatische Suche) bleiben Adressen weg, die vor Kurzem schon gesucht wurden.
+    pub async fn lookup(
+        &self,
+        emails: Vec<String>,
+        directories: Vec<KeyDirectory>,
+        force: bool,
+    ) -> Lookup {
+        let mut out = Lookup::default();
+        let endpoints = locked_err(self.inner.endpoints.lock()).clone();
         for email in emails {
-            let Ok(urls) = franko_crypto::wkd_urls(&email) else {
+            let email = email.trim().to_ascii_lowercase();
+            let now = now();
+            {
+                let mut tried = locked_err(self.inner.tried.lock());
+                if !force && tried.get(&email).is_some_and(|t| now - t < RETRY_AFTER) {
+                    continue;
+                }
+                tried.insert(email.clone(), now);
+            }
+            let Some(hit) =
+                directory::by_address(self.key_net(), &endpoints, &email, &directories).await
+            else {
                 continue;
             };
-            let mut data = fetcher.get(&urls.advanced).await.ok();
-            if data.is_none() {
-                data = fetcher.get(&urls.direct).await.ok();
-            }
-            let Some(data) = data else { continue };
             let this = self.clone();
             let mail = email.clone();
-            let ok = tokio::task::spawn_blocking(move || {
-                locked_err(this.inner.store.lock())
-                    .import_wkd(&mail, &data)
-                    .is_ok()
+            let received = tokio::task::spawn_blocking(move || {
+                locked_err(this.inner.store.lock()).import_by_address(
+                    &mail,
+                    &hit.data,
+                    hit.directory,
+                )
             })
-            .await
-            .unwrap_or(false);
-            if ok {
-                found.push(email);
+            .await;
+            match received {
+                Ok(Ok(Received::Accepted | Received::Updated)) => out.found.push(email),
+                Ok(Ok(Received::Offered)) => out.offered.push(email),
+                Ok(Ok(Received::Nothing)) => {}
+                Ok(Err(e)) => tracing::debug!("Treffer nicht übernommen: {e}"),
+                Err(e) => tracing::warn!("Schlüsselsuche: {e}"),
             }
         }
-        found
+        out
+    }
+
+    /// Sucht den Schlüssel mit diesem Fingerabdruck (keys.openpgp.org, HKP – soweit gewählt) und
+    /// bietet ihn für `emails` an bzw. aktualisiert ihn, wenn er schon bekannt ist. `true` bei
+    /// einem Treffer.
+    pub async fn lookup_fingerprint(
+        &self,
+        fingerprint: String,
+        emails: Vec<String>,
+        directories: Vec<KeyDirectory>,
+    ) -> bool {
+        let endpoints = locked_err(self.inner.endpoints.lock()).clone();
+        let Some(hit) =
+            directory::by_fingerprint(self.key_net(), &endpoints, &fingerprint, &directories).await
+        else {
+            return false;
+        };
+        let this = self.clone();
+        let received = tokio::task::spawn_blocking(move || {
+            locked_err(this.inner.store.lock()).import_by_fingerprint(
+                &fingerprint,
+                &emails,
+                &hit.data,
+                hit.directory,
+            )
+        })
+        .await;
+        matches!(
+            received,
+            Ok(Ok(Received::Offered
+                | Received::Updated
+                | Received::Accepted))
+        )
+    }
+
+    /// Angenommene fremde Schlüssel mit ihrem Termin fürs Aktualisieren. Blockierend.
+    pub fn refresh_candidates(&self) -> Vec<Candidate> {
+        let mut rng = rand::thread_rng();
+        let mut spread = || rand::Rng::gen_range(&mut rng, 0.0..1.0);
+        locked_err(self.inner.store.lock())
+            .refresh_candidates(now(), &mut spread)
+            .unwrap_or_else(|e| {
+                tracing::warn!("Aktualisierungstermine: {e}");
+                Vec::new()
+            })
+    }
+
+    /// Aktualisiert einen Schlüssel (Netz): per WKD, wenn er von dort kam, sonst nach
+    /// Fingerabdruck bei keys.openpgp.org – nur bei gewählten Verzeichnissen. Danach hat er
+    /// einen neuen Termin, auch ohne Treffer.
+    pub async fn refresh(&self, candidate: Candidate, directories: Vec<KeyDirectory>) {
+        let wkd = candidate.via_wkd && directories.contains(&KeyDirectory::Wkd);
+        if wkd {
+            self.lookup(vec![candidate.email.clone()], vec![KeyDirectory::Wkd], true)
+                .await;
+        } else if directories.contains(&KeyDirectory::KeysOpenpgpOrg) {
+            self.lookup_fingerprint(
+                candidate.fingerprint.clone(),
+                Vec::new(),
+                vec![KeyDirectory::KeysOpenpgpOrg],
+            )
+            .await;
+        }
+        let this = self.clone();
+        let spread: f64 = rand::Rng::gen_range(&mut rand::thread_rng(), 0.0..1.0);
+        let _ = tokio::task::spawn_blocking(move || {
+            locked_err(this.inner.store.lock()).refreshed(&candidate.fingerprint, now(), spread)
+        })
+        .await;
     }
 }
 

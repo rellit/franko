@@ -2,7 +2,7 @@
 
 use franko_core::account::Account;
 use franko_core::i18n::{current, tr, trf};
-use franko_core::settings::{CryptoSettings, KeyOffers};
+use franko_core::settings::{CryptoSettings, KeyDirectory, KeyOffers};
 use franko_crypto::{KeyInfo, Method, TofuRecord};
 use franko_crypto::{KeySource, Offer};
 use iced::widget::{Space, button, column, container, pick_list, row, text_input};
@@ -40,6 +40,24 @@ pub const OFFERS_ACCEPT: &str = "Automatisch übernehmen";
 pub const OFFERS_NEVER: &str = "Nie";
 pub const ENCRYPTING: &str = "VERSCHLÜSSELN";
 pub const ENCRYPT_SUBJECT: &str = "Betreff verschlüsseln";
+pub const DIRECTORIES: &str = "SCHLÜSSELVERZEICHNISSE";
+pub const AUTO_LOOKUP: &str = "Automatisch suchen";
+pub const REFRESH: &str = "Schlüssel regelmäßig aktualisieren";
+
+/// Erklärung je Verzeichnis.
+pub fn directory_hint(d: KeyDirectory) -> &'static str {
+    match d {
+        KeyDirectory::Wkd => tr("Beim Mailanbieter der Adresse – bestätigt die Adresse."),
+        KeyDirectory::Dane => {
+            tr("Im DNS der Domain, nur mit geprüfter DNSSEC-Signatur – bestätigt die Adresse.")
+        }
+        KeyDirectory::KeysOpenpgpOrg => tr("Zeigt nur per Mail bestätigte Adressen."),
+        KeyDirectory::Mailvelope => tr("Zeigt nur per Mail bestätigte Adressen."),
+        KeyDirectory::Hkp => tr(
+            "Prüft keine Adressen; Franko fragt dort nur nach Fingerabdrücken, Treffer sind Angebote.",
+        ),
+    }
+}
 
 /// Was die Seite braucht.
 #[derive(Debug, Clone, Copy)]
@@ -383,6 +401,58 @@ pub fn view<'a>(
         .spacing(ui.gap(1)),
     );
 
+    // Schlüsselverzeichnisse (ADR 0023 §4).
+    col = col.push(section(tr(DIRECTORIES)));
+    let mut dirs = column![].spacing(ui.gap(1));
+    for d in KeyDirectory::ALL {
+        let on = settings.uses(d);
+        let label: &'a str = match d {
+            KeyDirectory::Wkd => tr("Web Key Directory"),
+            KeyDirectory::Dane => tr("DNS (DANE)"),
+            other => other.name(),
+        };
+        dirs = dirs.push(
+            column![
+                controls::check(ui, label, on, msg(KeysMsg::Directory(d, !on))),
+                container(ui.text(directory_hint(d), scale.meta, p.text_tertiary))
+                    .padding(iced::Padding::ZERO.left(ui.gap(4) + 4.0)),
+            ]
+            .spacing(2),
+        );
+    }
+    col = col.push(dirs);
+    col = col.push(
+        column![
+            controls::check(
+                ui,
+                tr(AUTO_LOOKUP),
+                settings.auto_lookup,
+                msg(KeysMsg::AutoLookup(!settings.auto_lookup)),
+            ),
+            ui.text(
+                tr(
+                    "Sucht beim Verfassen Schlüssel für Empfänger ohne Schlüssel und für neue Kontakte. Die Verzeichnisse erfahren dabei die Adresse.",
+                ),
+                scale.meta,
+                p.text_tertiary,
+            ),
+            controls::check(
+                ui,
+                tr(REFRESH),
+                settings.refresh,
+                msg(KeysMsg::Refresh(!settings.refresh)),
+            ),
+            ui.text(
+                tr(
+                    "Holt etwa einmal pro Woche neue Ablaufdaten und Widerrufe der Schlüssel anderer – einzeln, zu zufälligen Zeiten.",
+                ),
+                scale.meta,
+                p.text_tertiary,
+            ),
+        ]
+        .spacing(ui.gap(1)),
+    );
+
     // Verschlüsseln.
     col = col.push(section(tr(ENCRYPTING)));
     col = col.push(
@@ -407,6 +477,23 @@ pub fn view<'a>(
     col.into()
 }
 
+/// Woher ein fremder OpenPGP-Schlüssel stammt, für Karten und Kontakte.
+pub fn source_text(source: KeySource) -> &'static str {
+    match source {
+        KeySource::Autocrypt => tr("Mit einer Mail mitgeschickt (Autocrypt)"),
+        KeySource::Gossip => tr("Von einer Mail an mehrere Empfänger (Gossip)"),
+        KeySource::Attachment => tr("Als Anhang mitgeschickt"),
+        KeySource::Signature => tr("Aus einer signierten Mail"),
+        KeySource::Import => tr("Von dir importiert"),
+        KeySource::Own => tr("Eigener Schlüssel"),
+        KeySource::Wkd => tr("Web Key Directory"),
+        KeySource::Dane => tr("DNS (DANE)"),
+        KeySource::KeysOpenpgpOrg => "keys.openpgp.org",
+        KeySource::Mailvelope => "keys.mailvelope.com",
+        KeySource::Hkp => "keyserver.ubuntu.com",
+    }
+}
+
 /// Ein angebotener Schlüssel mit **Schlüssel übernehmen** und **Nicht übernehmen**.
 fn offer_card<'a, B>(
     ui: Ui<'a>,
@@ -423,12 +510,7 @@ where
     let who = info
         .and_then(|k| k.user_ids.first().cloned())
         .unwrap_or_else(|| offer.email.clone());
-    let source = match offer.source {
-        KeySource::Autocrypt => tr("Mit einer Mail mitgeschickt (Autocrypt)"),
-        KeySource::Gossip => tr("Von einer Mail an mehrere Empfänger (Gossip)"),
-        KeySource::Attachment => tr("Als Anhang mitgeschickt"),
-        _ => tr("Aus einer Mail"),
-    };
+    let source = source_text(offer.source);
     let mut status = vec![source.to_owned(), date(offer.seen)];
     if let Some(k) = info {
         status.insert(0, k.algorithm.clone());

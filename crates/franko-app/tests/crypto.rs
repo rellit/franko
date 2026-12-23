@@ -397,7 +397,7 @@ fn missing_recipient_key_marks_the_chip_and_never_sends_plaintext() {
     assert!(plan.lacks("bernd@example.org"), "Chip markiert");
     {
         let mut ui = compose_ui(&h.app, w);
-        ui.find(compose_window::WKD_BUTTON).unwrap();
+        ui.find(compose_window::LOOKUP_BUTTON).unwrap();
         ui.find(compose_window::SIGN_ONLY).unwrap();
     }
 
@@ -722,4 +722,141 @@ fn sent_mails_carry_the_own_key_as_the_identity_says() {
         "{:?}",
         imap.subjects("Gesendet")
     );
+}
+
+// ------------------------------------------------------------------------------------------------
+// Schlüsselverzeichnisse (M17 Teil B)
+
+/// Jemand mit eigener Ablage und Schlüssel.
+fn stranger(dir: &str, name: &str, email: &str) -> (Crypto, KeyInfo, MemoryStore) {
+    let secrets = MemoryStore::default();
+    let (crypto, key) = person(&temp(dir), name, email, &secrets);
+    (crypto, key, secrets)
+}
+
+#[test]
+fn keys_from_directories_while_composing_and_in_the_seal() {
+    use franko_app::app::ReaderMsg;
+    use franko_discovery::keys::Endpoints;
+    let _ = log();
+    let (bernd, bernd_key, _) = stranger("verz-bernd", "Bernd", "bernd@example.org");
+    let (dora, dora_key, dora_secrets) = stranger("verz-dora", "Dora", "dora@example.org");
+    // Dora signiert, Tim kennt ihren Schlüssel nicht (keine Autocrypt-Kopfzeile).
+    let signed = dora
+        .protect(
+            &mail(
+                "Dora <dora@example.org>",
+                "Tim <tim@example.org>",
+                "Von Dora",
+                "Hallo",
+            ),
+            Method::OpenPgp,
+            Some(&dora_key.key),
+            None,
+            Some(&dora_key.key),
+            Some(&dora_secrets),
+        )
+        .unwrap();
+    let inbox = signed.clone();
+    let Setup { mut h, crypto, .. } =
+        setup("verzeichnisse", CacheLocation::Memory, move |_, _, _| {
+            vec![inbox]
+        });
+    let signer_id = crypto
+        .open_message(&signed, None, KeyOffers::Ask)
+        .unwrap()
+        .status
+        .signatures[0]
+        .signer_id
+        .clone();
+
+    let server = h.rt.block_on(franko_net::testing::HttpServer::start());
+    server.put(
+        "/vks/vks/v1/by-email/bernd%40example.org",
+        bernd.export_public(&bernd_key.key).unwrap().into_bytes(),
+    );
+    server.put(
+        &format!("/vks/vks/v1/by-fingerprint/{signer_id}"),
+        dora.export_public(&dora_key.key).unwrap().into_bytes(),
+    );
+    crypto.use_key_servers(Endpoints::local(&server.url("")));
+
+    // Verfassen: Bernd hat keinen Schlüssel – Franko sucht von selbst und nimmt den Treffer an.
+    let w = new_mail(&mut h, "Bernd <bernd@example.org>", "Hallo", "Text");
+    h.eventually("Bernds Schlüssel gefunden", |app| {
+        !app.crypto_plan(&app.composers[&w].draft)
+            .lacks("bernd@example.org")
+    });
+    let record = crypto.accepted_for("bernd@example.org").unwrap();
+    assert_eq!(record.fingerprint, bernd_key.key.fingerprint);
+    assert_eq!(record.source, franko_crypto::KeySource::KeysOpenpgpOrg);
+    let paths: Vec<String> = server.requests().iter().map(|r| r.path.clone()).collect();
+    assert_eq!(
+        paths.len(),
+        3,
+        "WKD erweitert, direkt, keys.openpgp.org: {paths:?}"
+    );
+    assert!(paths[0].starts_with("/openpgpkey.example.org/.well-known/openpgpkey/"));
+    assert!(paths[1].starts_with("/example.org/.well-known/openpgpkey/hu/"));
+    for r in server.requests() {
+        let head = r.head.to_ascii_lowercase();
+        assert!(
+            !head.contains("\r\ncookie:") && !head.contains("\r\nreferer:"),
+            "{head}"
+        );
+    }
+    h.send(Message::Compose(
+        w,
+        ComposeMsg::Close(franko_app::app::CloseChoice::Discard),
+    ));
+
+    // Von Hand: **Schlüssel suchen** für Carol – nichts da; Mailvelope und HKP sind nicht
+    // gewählt und werden nie gefragt.
+    h.until("Fenster zu", |app| app.composers.is_empty());
+    let w = new_mail(&mut h, "Carol <carol@example.org>", "Hallo", "Text");
+    h.send(Message::Compose(w, ComposeMsg::LookupKeys));
+    h.eventually("Suche fertig", |app| {
+        app.composers[&w].lookup_note.is_some() && !app.composers[&w].lookup_busy
+    });
+    assert_eq!(
+        h.app.composers[&w].lookup_note.as_deref(),
+        Some("Kein Schlüssel gefunden.")
+    );
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| !r.path.starts_with("/mv") && !r.path.starts_with("/hkp")),
+        "abgeschaltete Verzeichnisse"
+    );
+
+    // Siegel: Doras Schlüssel fehlt – **Schlüssel suchen** findet ihn nach Fingerabdruck, er
+    // ist nur angeboten, das Siegel bleibt gelb.
+    h.until("Mail in der Liste", |app| id_of(app, "Von Dora").is_some());
+    h.send(Message::SelectMessage(id_of(&h.app, "Von Dora").unwrap()));
+    h.until("geprüft", |app| {
+        loaded(app).is_some_and(|l| matches!(l.crypt, Crypt::Opened(_)))
+    });
+    h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
+    h.main_ui().find(crypto_view::LOOKUP_SIGNER).unwrap();
+    h.send(Message::Reader(
+        Pane::Preview,
+        ReaderMsg::LookupSigner(signer_id.clone(), Some("dora@example.org".into())),
+    ));
+    h.until("neu geprüft", |app| {
+        loaded(app).is_some_and(|l| {
+            matches!(&l.crypt, Crypt::Opened(s)
+                if s.signatures[0].verdict == franko_crypto::Verdict::ValidUnknown)
+        })
+    });
+    let offer = crypto.offer_for("dora@example.org").expect("angeboten");
+    assert_eq!(offer.fingerprint, dora_key.key.fingerprint);
+    assert!(crypto.accepted_for("dora@example.org").is_none());
+    {
+        let Crypt::Opened(status) = &loaded(&h.app).unwrap().crypt else {
+            unreachable!()
+        };
+        assert!(status.signatures[0].notes.not_accepted);
+        assert_eq!(status.seal(), Some(Seal::Yellow));
+    }
 }

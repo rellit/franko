@@ -154,8 +154,10 @@ pub enum ComposeMsg {
     /// Fehlende Empfängerschlüssel: nur signieren.
     SignOnly,
     /// Fehlende Empfängerschlüssel im Web Key Directory suchen.
-    Wkd,
-    WkdDone(Vec<String>),
+    /// **Schlüssel suchen** (alle gewählten Verzeichnisse).
+    LookupKeys,
+    /// Suche fertig; `auto`: von selbst gestartet.
+    KeysLooked(crate::crypto::Lookup, bool),
     /// Angebotenen Schlüssel eines Empfängers übernehmen (Adresse, Fingerabdruck; ADR 0023).
     AcceptOffer(String, String),
     OfferAccepted(Result<(), String>),
@@ -221,8 +223,10 @@ pub struct Composer {
     /// Rechtschreibprüfung (M11).
     pub spell: super::spell::ComposerSpell,
     /// WKD-Suche läuft bzw. ihr Ergebnis (M12).
-    pub wkd_busy: bool,
-    pub wkd_note: Option<String>,
+    pub lookup_busy: bool,
+    pub lookup_note: Option<String>,
+    /// Adressen, die dieses Fenster schon von selbst gesucht hat.
+    pub auto_looked: std::collections::HashSet<String>,
     /// Gesperrter Signaturschlüssel und die getippte Passphrase.
     pub unlock: Option<(franko_crypto::KeyRef, zeroize::Zeroizing<String>)>,
     /// *Verschlüsseln* hat Franko von selbst eingeschaltet (ADR 0023); es geht wieder aus,
@@ -273,8 +277,9 @@ impl Composer {
             sending: false,
             forwarded: None,
             spell: super::spell::ComposerSpell::default(),
-            wkd_busy: false,
-            wkd_note: None,
+            lookup_busy: false,
+            lookup_note: None,
+            auto_looked: std::collections::HashSet::new(),
             unlock: None,
             encrypt_auto: false,
         }
@@ -638,8 +643,8 @@ impl Franko {
                 | ComposeMsg::ToggleEncrypt
                 | ComposeMsg::SuggestEncrypt(_)
                 | ComposeMsg::SignOnly
-                | ComposeMsg::Wkd
-                | ComposeMsg::WkdDone(_)
+                | ComposeMsg::LookupKeys
+                | ComposeMsg::KeysLooked(..)
                 | ComposeMsg::AcceptOffer(..)
                 | ComposeMsg::OfferAccepted(_)
                 | ComposeMsg::SignPassphrase(_)
@@ -917,8 +922,8 @@ impl Franko {
             | ComposeMsg::ToggleEncrypt
             | ComposeMsg::SuggestEncrypt(_)
             | ComposeMsg::SignOnly
-            | ComposeMsg::Wkd
-            | ComposeMsg::WkdDone(_)
+            | ComposeMsg::LookupKeys
+            | ComposeMsg::KeysLooked(..)
             | ComposeMsg::AcceptOffer(..)
             | ComposeMsg::OfferAccepted(_)
             | ComposeMsg::SignPassphrase(_)
@@ -950,7 +955,11 @@ impl Franko {
         let save = Task::perform(async { tokio::time::sleep(SAVE_DELAY).await }, move |()| {
             Message::Compose(window, ComposeMsg::SaveDue(serial))
         });
-        Task::batch([save, self.spell_schedule(window)])
+        Task::batch([
+            save,
+            self.spell_schedule(window),
+            self.crypto_auto_lookup(window),
+        ])
     }
 
     // --------------------------------------------------------------------------------------------

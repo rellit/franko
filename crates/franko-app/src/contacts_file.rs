@@ -36,7 +36,12 @@ pub fn save(path: &Path, book: &AddressBook) -> std::io::Result<()> {
 
 /// Schreibt Kontakte in eine beliebige Datei (Export).
 pub fn export(path: &Path, book: &AddressBook) -> std::io::Result<()> {
-    write_atomic(path, book.to_vcard().as_bytes())
+    export_text(path, &book.to_vcard())
+}
+
+/// Schreibt fertigen vCard-Text in eine beliebige Datei (Export, auch mit Schlüsseln).
+pub fn export_text(path: &Path, text: &str) -> std::io::Result<()> {
+    write_atomic(path, text.as_bytes())
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
