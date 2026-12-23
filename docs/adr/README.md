@@ -12,7 +12,7 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0006](0006-drag-and-drop.md) | Drag & Drop: eigener Code, kein Datei-Drop unter Wayland | angenommen |
 | [0007](0007-editor.md) | Editor: farbige Fehlermarkierung, eigenes Kontextmenü | angenommen |
 | [0008](0008-rechtschreibpruefung.md) | Rechtschreibprüfung: System-APIs, Hunspell unter Linux | umgesetzt mit `libhunspell` (L2); MPL-Frage für `spellbook` offen |
-| [0009](0009-krypto.md) | OpenPGP mit rPGP, S/MIME mit `cms` | angenommen – offene Punkte: bzip2-Lizenz, RSA-Advisory |
+| [0009](0009-krypto.md) | OpenPGP mit rPGP, S/MIME mit `cms` | angenommen – offener Punkt: RSA-Advisory |
 | [0010](0010-verbindungsschicht.md) | Verbindungsschicht: `franko-net`, eigener SMTP-Client, rustls mit ring | angenommen – offener Punkt: Post-Quanten-Schlüsselaustausch |
 | [0011](0011-sync-engine.md) | Sync-Engine und Cache: Arbeits- und Push-Verbindung, Abgleich mit QRESYNC/CONDSTORE/UID-Vergleich, Cache-Ablage | angenommen |
 | [0012](0012-statusleiste-und-schlanker-mailkopf.md) | Statusleiste, Vorrang für geöffnete Mails, schlanker Mailkopf mit „…“-Menü | angenommen |

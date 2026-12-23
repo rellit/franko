@@ -1,6 +1,6 @@
 # 0009 – OpenPGP mit rPGP, S/MIME mit RustCrypto `cms`
 
-- **Status:** angenommen – mit offenen Punkten (bzip2-Lizenz, RSA-Advisory), Bestätigung durch den Maintainer erbeten
+- **Status:** angenommen – offen: RSA-Advisory (Wechsel auf `rsa` 0.10); die bzip2-Lizenz ist erledigt (rPGP ohne das Feature `bzip2`, M12)
 - **Datum:** 2026-12-15
 - **Meilenstein:** M01
 
@@ -64,8 +64,8 @@ diese stabil sind – spätestens vor der Phase „Signieren und Verschlüsseln�
 ## Folgen
 
 - Bzip2-komprimierte OpenPGP-Nachrichten (selten; GnuPG nutzt ZIP/ZLIB) werden ohne das Feature nicht
-  gelesen und mit einem klaren Hinweis angezeigt. Alternative: Einzelfreigabe der Lizenz
-  `bzip2-1.0.6` für `libbz2-rs-sys` – **Entscheidung des Maintainers**.
+  gelesen und mit einem klaren Hinweis angezeigt. So umgesetzt in M12; eine Einzelfreigabe der
+  Lizenz `bzip2-1.0.6` für `libbz2-rs-sys` ist damit nicht nötig.
 - RUSTSEC-2023-0071: Bis zum Wechsel auf `rsa` 0.10 wird das Advisory in `deny.toml` mit Begründung
   ausgenommen, sobald die Krypto-Crates in den Workspace kommen. Risiko-Einschätzung: Franko
   entschlüsselt lokal und nur auf Aktion des Nutzers; ein Angreifer kann die Zeit nicht in großer Zahl

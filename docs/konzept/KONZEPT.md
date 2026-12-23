@@ -26,9 +26,9 @@ Der Client heißt **Franko**. „franko“ ist ein alter Kaufmanns- und Postbegr
 | Mail-Programme namens Franko | Keine gefunden |
 | Software namens Franko | Eine Shopify-App, die NPS-Umfragen per Mail verschickt (anderer Markt) |
 | crates.io `franko` | Frei |
-| Markenregister (DPMA, EUIPO) | Nicht abgefragt; vor der ersten öffentlichen Version in TMview prüfen (Klassen 9 und 42) |
+| Markenregister (DPMA, EUIPO) | Nicht abgefragt (Stand 23.12.2026, veröffentlicht ist 0.10.2); in TMview prüfen (Klassen 9 und 42) |
 
-**Konventionen:** Produktname Franko, Repo, Crate und Programmdatei `franko`, Projektseite über GitHub Pages. Das ist eine Einschätzung, keine Rechtsberatung.
+**Konventionen:** Produktname Franko, Repo, Crate und Programmdatei `franko`, Projektseite <https://franko-mail.org/> über GitHub Pages. Das ist eine Einschätzung, keine Rechtsberatung.
 
 ### Geprüfte Alternativen
 
@@ -505,7 +505,7 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 | Risiko | Auswirkung | Gegenmaßnahme |
 | --- | --- | --- |
 | HTML-Engine: litehtml kann kein CSS-Grid und beachtet alte Tabellen-Attribute nur teilweise, braucht C++-Tooling; Blitz ist Beta und bringt 14 Crates unter MPL-2.0 mit (Spike, ADR 0002) | Newsletter und Firmen-Mails sehen falsch aus | Spike mit synthetischem Korpus erledigt; Test mit ca. 200 echten Mails beim Maintainer; Engine hinter eigenem Trait kapseln |
-| Kryptografie ist sicherheitskritisch; rPGP und die RustCrypto-CMS-Crates sind jünger als GnuPG oder OpenSSL; `rsa` 0.9 hat ein offenes Seitenkanal-Advisory (RUSTSEC-2023-0071) | Falsch angezeigte Signaturen oder Klartext-Lecks | Interop mit GnuPG und OpenSSL im Spike grün (ADR 0009); Tests mit Mails aus Thunderbird und Outlook; Klartext nie cachen; Wechsel auf `rsa` 0.10 vor der Krypto-Phase; externer Review vor dem Release |
+| Kryptografie ist sicherheitskritisch; rPGP und die RustCrypto-CMS-Crates sind jünger als GnuPG oder OpenSSL; `rsa` 0.9 hat ein offenes Seitenkanal-Advisory (RUSTSEC-2023-0071) | Falsch angezeigte Signaturen oder Klartext-Lecks | Interop mit GnuPG und OpenSSL im Spike grün (ADR 0009); Tests mit Mails aus Thunderbird und Outlook; Klartext nie cachen; Wechsel auf `rsa` 0.10 steht noch aus (M12 nutzt 0.9, Meldung in `deny.toml` ausgenommen); externer Review vor dem Release |
 | Kein formatierter Rich-Text-Editor in Iced | WYSIWYG muss selbst gebaut werden; Pflege bei Iced-Upgrades | Eigenes Widget auf cosmic-text, Spike `spikes/wysiwyg` grün (ADR 0021); Iced-Interna in einem Modul gekapselt; eigener Meilenstein M16 |
 | Rechtschreib-Markierung: Der Iced-Editor kann keine Wellenlinien zeichnen (ADR 0007) | Weniger gewohnte Darstellung | Farbige Hervorhebung in *Nur Text*; im eigenen Editor (*Formatiert*, M16) Wellenlinien |
 | Drag-out aus der App ins Betriebssystem fehlt in Iced/winit | Anhänge nicht auf den Desktop ziehbar | *Speichern unter*, *Alle speichern* |
@@ -534,10 +534,10 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 ### Offene Fragen
 
 - [x] HTML-Engine: Blitz (ADR 0002, entschieden 2026-12-16); Test mit echten Mails bleibt empfohlen.
-- [~] MPL-2.0 als Einzelfreigabe: für Blitz/Stylo (14 Crates) freigegeben (ADR 0002); `spellbook` für Linux (ADR 0008) noch offen.
-- [ ] Lizenz `bzip2-1.0.6` für `libbz2-rs-sys` (über rPGP) zulassen, oder rPGP ohne bzip2 bauen (ADR 0009)?
-- [ ] Markenrecherche für „Franko“ in TMview vor der ersten öffentlichen Version?
-- [ ] Eigene Domain für Franko, oder reicht GitHub Pages?
+- [~] MPL-2.0 als Einzelfreigabe: für Blitz/Stylo (14 Crates) freigegeben (ADR 0002); `spellbook` für Linux (ADR 0008) noch offen, aber nicht nötig: Franko nutzt dort die `libhunspell` des Systems (M11).
+- [x] Lizenz `bzip2-1.0.6` für `libbz2-rs-sys`: nicht nötig, rPGP wird ohne das Feature `bzip2` gebaut (ADR 0009, M12).
+- [ ] Markenrecherche für „Franko“ in TMview: war vor der ersten öffentlichen Version vorgesehen, steht noch aus (0.9.0 bis 0.10.2 sind veröffentlicht).
+- [x] Eigene Domain: <https://franko-mail.org/>, ausgeliefert über GitHub Pages.
 - [ ] Lokale Filterregeln oder Sieve-Verwaltung als erstes Thema nach V1?
 - [ ] OpenPGP-Smartcards bzw. GnuPG-Anbindung nach V1?
 

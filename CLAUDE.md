@@ -119,4 +119,4 @@ Plattformpfade kommen aus `etcetera` statt `directories` (MPL-2.0 über `option-
 
 ## Offene Entscheidungen (nicht still entscheiden)
 
-MPL-2.0 für `spellbook` (ADR 0008)? · Lizenz `bzip2-1.0.6` (ADR 0009)? · OAuth2-Client-IDs für Google/Microsoft · eigene Domain · Lokale Filterregeln/Sieve nach V1 · OpenPGP-Smartcards/GnuPG nach V1 · Markenrecherche „Franko“ vor erster öffentlicher Version.
+MPL-2.0 für `spellbook` (ADR 0008)? · OAuth2-Client-IDs für Google/Microsoft · Lokale Filterregeln/Sieve nach V1 · OpenPGP-Smartcards/GnuPG nach V1 · Markenrecherche „Franko“ (steht noch aus, vor 1.0).
