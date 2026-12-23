@@ -252,7 +252,7 @@ Content-Disposition: attachment; filename=\"signature.asc\"\r\n\r\n"
     )
 }
 
-fn pgp_encrypted(armored: &[u8]) -> Vec<u8> {
+pub(crate) fn pgp_encrypted(armored: &[u8]) -> Vec<u8> {
     let b = mime::boundary(armored);
     let mut out = format!(
         "Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\";\r\n boundary=\"{b}\"\r\n\r\n\

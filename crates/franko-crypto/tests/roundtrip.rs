@@ -6,7 +6,6 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::*;
@@ -510,103 +509,6 @@ fn smime_store_persists_and_exports() {
 
 // ------------------------------------------------------------------------------------------------
 // Werkzeuge
-
-fn path(p: &Path) -> &str {
-    p.to_str().unwrap()
-}
-
-fn write(dir: &TempDir, name: &str, data: &[u8]) -> PathBuf {
-    let p = dir.path().join(name);
-    std::fs::write(&p, data).unwrap();
-    p
-}
-
-/// Der erste ASCII-Armor-Block mit diesem Namen.
-fn armor(data: &[u8], label: &str) -> String {
-    let text = String::from_utf8_lossy(data);
-    let begin = format!("-----BEGIN {label}-----");
-    let end = format!("-----END {label}-----");
-    let start = text.find(&begin).unwrap();
-    let stop = text[start..].find(&end).unwrap() + start + end.len();
-    format!("{}\n", &text[start..stop])
-}
-
-/// GnuPG mit eigenem, temporärem Schlüsselbund.
-struct Gpg {
-    dir: TempDir,
-}
-
-impl Gpg {
-    fn new() -> Option<Self> {
-        // Das gpg von Git for Windows ist ein MSYS-Programm und versteht `GNUPGHOME=C:\…` nicht;
-        // die Gegenprobe mit GnuPG läuft unter Linux (in der CI Pflicht) und macOS.
-        if cfg!(windows) || !tool("gpg", "--version") {
-            return None;
-        }
-        let dir = TempDir::short("gpg");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700));
-        }
-        Some(Self { dir })
-    }
-
-    fn write(&self, name: &str, data: &[u8]) -> PathBuf {
-        write(&self.dir, name, data)
-    }
-
-    /// Führt gpg aus; liefert die Statuszeilen (`[GNUPG:] …`) und Meldungen.
-    fn run(&self, args: &[&str]) -> String {
-        let out = Command::new("gpg")
-            .env("GNUPGHOME", self.dir.path())
-            .env("LC_ALL", "C")
-            .args([
-                "--batch",
-                "--yes",
-                "--no-tty",
-                "--trust-model",
-                "always",
-                "--pinentry-mode",
-                "loopback",
-                "--passphrase",
-                PW,
-                "--status-fd",
-                "2",
-            ])
-            .args(args)
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&out.stderr).into_owned()
-    }
-
-    /// Führt gpg aus und liefert die Ausgabe (etwa von `--list-keys`).
-    fn stdout(&self, args: &[&str]) -> String {
-        let out = Command::new("gpg")
-            .env("GNUPGHOME", self.dir.path())
-            .env("LC_ALL", "C")
-            .args(["--batch", "--no-tty"])
-            .args(args)
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    fn import(&self, data: &[u8]) {
-        let p = self.write("import.asc", data);
-        let out = self.run(&["--import", path(&p)]);
-        assert!(out.contains("IMPORT_OK"), "{out}");
-    }
-}
-
-impl Drop for Gpg {
-    fn drop(&mut self) {
-        let _ = Command::new("gpgconf")
-            .env("GNUPGHOME", self.dir.path())
-            .args(["--kill", "all"])
-            .output();
-    }
-}
 
 /// Betreff einer Mail bzw. Entität (dekodiert).
 fn subject(raw: &[u8]) -> Option<String> {

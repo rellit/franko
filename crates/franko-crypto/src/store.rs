@@ -28,8 +28,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::discovery::{Autocrypt, short};
 use crate::error::{CryptoError, Result};
+use crate::lifecycle::{self, RevocationReason};
 use crate::openpgp::{self, KdfStrength};
 use crate::pkcs;
+use crate::publish::{Publication, PublishState, PublishTarget, WkdFile};
 use crate::smime::Cert;
 use crate::trust;
 use crate::types::{KeyInfo, KeyRef, Method};
@@ -159,6 +161,9 @@ struct State {
     /// Nächste Aktualisierung je fremdem Schlüssel (Fingerprint → Unix-Sekunden).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     refresh: BTreeMap<String, i64>,
+    /// Veröffentlichungen eigener Schlüssel (ADR 0023 §5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    publications: Vec<Publication>,
 }
 
 /// Liefert Passphrasen für eigene Schlüssel – etwa aus dem Schlüsselbund des Systems unter
@@ -395,6 +400,11 @@ impl KeyStore {
         })
     }
 
+    /// Widerrufszertifikat eines eigenen Schlüssels.
+    fn revocation_path(&self, fpr: &str) -> PathBuf {
+        self.dir.join("openpgp").join(format!("{fpr}.rev.asc"))
+    }
+
     fn cert_path(&self, fpr: &str, key: bool) -> PathBuf {
         self.dir.join("smime").join(if key {
             format!("{fpr}.key")
@@ -579,6 +589,8 @@ impl KeyStore {
                 }
                 remove_if_exists(&self.pgp_path(fpr, true))?;
                 remove_if_exists(&self.pgp_path(fpr, false))?;
+                remove_if_exists(&self.revocation_path(fpr))?;
+                self.state.publications.retain(|p| p.fingerprint != *fpr);
                 self.state.tofu.retain(|r| r.fingerprint != *fpr);
                 self.state.offers.retain(|o| o.fingerprint != *fpr);
                 self.state.rejected.retain(|o| o.fingerprint != *fpr);
@@ -738,7 +750,21 @@ impl KeyStore {
         email: &str,
         passphrase: &Secret,
     ) -> Result<KeyInfo> {
-        let key = openpgp::generate(name, email, passphrase, self.strength)?;
+        self.generate_openpgp_at(name, email, passphrase, None)
+    }
+
+    /// Wie [`KeyStore::generate_openpgp`], mit Erzeugungszeitpunkt `at` (Unix-Sekunden). Für
+    /// Tests der Hinweise vor dem Ablauf.
+    pub fn generate_openpgp_at(
+        &mut self,
+        name: &str,
+        email: &str,
+        passphrase: &Secret,
+        at: Option<i64>,
+    ) -> Result<KeyInfo> {
+        let (key, revocation) = openpgp::generate_at(name, email, passphrase, self.strength, at)?;
+        let fpr = openpgp::fingerprint_hex(&key.primary_key);
+        self.put_revocation_certificate(&fpr, &revocation)?;
         let info = self.put_pgp_secret(key)?;
         tracing::info!(key = %info.key.fingerprint, "OpenPGP-Schlüssel erzeugt");
         Ok(info)
@@ -868,6 +894,10 @@ impl KeyStore {
                 PublicOrSecret::Public(_) => None,
             })
             .ok_or_else(|| CryptoError::InvalidKey("no secret key".into()))?;
+        let mut open = secret.clone();
+        openpgp::unlock_in_place(&mut open, &openpgp::password(current))?;
+        self.revocation_for_import(&open)?;
+        drop(open);
         openpgp::protect(&mut secret, &openpgp::password(current), new, self.strength)?;
         let info = self.put_pgp_secret(secret)?;
         tracing::info!(key = %info.key.fingerprint, "geheimer OpenPGP-Schlüssel importiert");
@@ -890,6 +920,376 @@ impl KeyStore {
             .ok_or(CryptoError::KeyNotFound)?;
         let s = e.secret.as_ref().ok_or(CryptoError::KeyNotFound)?;
         openpgp::armored_secret(s)
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Lebenszeit eigener OpenPGP-Schlüssel (ADR 0023 §6)
+
+    fn put_revocation_certificate(&self, fpr: &str, sig: &pgp::packet::Signature) -> Result<()> {
+        write_atomic(
+            &self.revocation_path(fpr),
+            lifecycle::armored_revocation(sig)?.as_bytes(),
+        )
+    }
+
+    /// Beim Import eines geheimen Schlüssels: Widerrufszertifikat anlegen, falls noch keins da
+    /// ist und der Schlüssel nicht schon widerrufen ist.
+    fn revocation_for_import(&self, open: &SignedSecretKey) -> Result<()> {
+        let fpr = openpgp::fingerprint_hex(&open.primary_key);
+        if self.revocation_path(&fpr).exists() || openpgp::revoked(&open.to_public_key()) {
+            return Ok(());
+        }
+        let sig = lifecycle::revocation(open, RevocationReason::Unspecified, now_unix())?;
+        self.put_revocation_certificate(&fpr, &sig)
+    }
+
+    /// Das bei Erzeugen bzw. Import abgelegte Widerrufszertifikat (ASCII-Armor).
+    pub fn revocation_certificate(&self, key: &KeyRef) -> Result<String> {
+        std::fs::read_to_string(self.revocation_path(&key.fingerprint))
+            .map_err(|_| CryptoError::KeyNotFound)
+    }
+
+    /// Ändert einen eigenen Schlüssel: entsperrt eine Kopie im Speicher, wendet `f` an und
+    /// übernimmt die neuen Signaturen in den geschützten Schlüssel.
+    fn change_own(
+        &mut self,
+        key: &KeyRef,
+        passphrase: &Secret,
+        f: impl FnOnce(&mut SignedSecretKey) -> Result<()>,
+    ) -> Result<KeyInfo> {
+        if key.method != Method::OpenPgp {
+            return Err(CryptoError::KeyNotFound);
+        }
+        let protected = self
+            .pgp
+            .get(&key.fingerprint)
+            .and_then(|e| e.secret.clone())
+            .ok_or(CryptoError::KeyNotFound)?;
+        let mut open = protected.clone();
+        openpgp::unlock_in_place(&mut open, &openpgp::password(passphrase))?;
+        f(&mut open)?;
+        let mut changed = protected;
+        changed.details = open.details.clone();
+        for (to, from) in changed.secret_subkeys.iter_mut().zip(&open.secret_subkeys) {
+            to.signatures = from.signatures.clone();
+        }
+        drop(open);
+        self.put_pgp_secret(changed)
+    }
+
+    /// **Gültigkeit verlängern …**: Ablauf `years` Jahre ab jetzt, für Primärschlüssel und
+    /// Unterschlüssel.
+    pub fn extend_openpgp(
+        &mut self,
+        key: &KeyRef,
+        passphrase: &Secret,
+        years: u32,
+    ) -> Result<KeyInfo> {
+        self.extend_openpgp_at(key, passphrase, years, now_unix())
+    }
+
+    pub(crate) fn extend_openpgp_at(
+        &mut self,
+        key: &KeyRef,
+        passphrase: &Secret,
+        years: u32,
+        now: i64,
+    ) -> Result<KeyInfo> {
+        if !(1..=10).contains(&years) || self.is_revoked(key) {
+            return Err(CryptoError::InvalidKey("cannot extend".into()));
+        }
+        let info = self.change_own(key, passphrase, |k| {
+            lifecycle::set_expiry(k, lifecycle::expiry_after(now, years), now)
+        })?;
+        tracing::info!(key = %key.fingerprint, years, "Gültigkeit verlängert");
+        Ok(info)
+    }
+
+    /// **Adresse hinzufügen**: neue User-ID `Name <email>` am eigenen Schlüssel.
+    pub fn add_openpgp_user_id(
+        &mut self,
+        key: &KeyRef,
+        passphrase: &Secret,
+        name: &str,
+        email: &str,
+    ) -> Result<KeyInfo> {
+        let email = email.trim();
+        if !email.contains('@') || email.contains(['<', '>', '\r', '\n']) || self.is_revoked(key) {
+            return Err(CryptoError::InvalidKey("invalid address".into()));
+        }
+        let name = name.trim().replace(['<', '>', '\r', '\n'], "");
+        let has = self
+            .pgp
+            .get(&key.fingerprint)
+            .is_some_and(|e| openpgp::emails(&e.public).contains(&email.to_ascii_lowercase()));
+        if has {
+            return Err(CryptoError::InvalidKey("address already on the key".into()));
+        }
+        let uid = if name.is_empty() {
+            format!("<{email}>")
+        } else {
+            format!("{name} <{email}>")
+        };
+        let info = self.change_own(key, passphrase, |k| {
+            lifecycle::add_user_id(k, &uid, now_unix())
+        })?;
+        tracing::info!(key = %key.fingerprint, email = %short(email), "Adresse zum Schlüssel hinzugefügt");
+        Ok(info)
+    }
+
+    /// **Widerrufen …**: mit Passphrase eine neue Widerrufssignatur mit Grund, sonst das
+    /// abgelegte Widerrufszertifikat (ohne Grund). Lässt sich nicht rückgängig machen.
+    pub fn revoke_openpgp(
+        &mut self,
+        key: &KeyRef,
+        passphrase: Option<&Secret>,
+        reason: RevocationReason,
+    ) -> Result<KeyInfo> {
+        let info = match passphrase {
+            Some(p) => self.change_own(key, p, |k| {
+                let sig = lifecycle::revocation(k, reason, now_unix())?;
+                lifecycle::apply_revocation(k, sig);
+                Ok(())
+            })?,
+            None => {
+                let sig = lifecycle::parse_revocation(&self.revocation_certificate(key)?)?;
+                let mut secret = self
+                    .pgp
+                    .get(&key.fingerprint)
+                    .and_then(|e| e.secret.clone())
+                    .ok_or(CryptoError::KeyNotFound)?;
+                lifecycle::apply_revocation(&mut secret, sig);
+                if !openpgp::revoked(&secret.to_public_key()) {
+                    return Err(CryptoError::InvalidKey("revocation does not match".into()));
+                }
+                self.put_pgp_secret(secret)?
+            }
+        };
+        tracing::info!(key = %key.fingerprint, ?reason, "Schlüssel widerrufen");
+        Ok(info)
+    }
+
+    fn is_revoked(&self, key: &KeyRef) -> bool {
+        self.pgp
+            .get(&key.fingerprint)
+            .is_some_and(|e| openpgp::revoked(&e.public))
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Veröffentlichen (ADR 0023 §5)
+
+    /// Veröffentlichungen eines eigenen Schlüssels.
+    pub fn publications(&self, key: &KeyRef) -> Vec<Publication> {
+        self.state
+            .publications
+            .iter()
+            .filter(|p| p.fingerprint == key.fingerprint)
+            .cloned()
+            .collect()
+    }
+
+    /// Ziele, an die der Schlüssel schon ging (für das automatische Aktualisieren).
+    pub fn publication_targets(&self, key: &KeyRef) -> Vec<PublishTarget> {
+        let mut out: Vec<PublishTarget> = self
+            .publications(key)
+            .into_iter()
+            .map(|p| p.target)
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Hält den Stand einer Veröffentlichung fest (ersetzt den bisherigen für Ziel und Adresse).
+    pub fn set_publication(
+        &mut self,
+        key: &KeyRef,
+        target: PublishTarget,
+        email: &str,
+        state: PublishState,
+    ) -> Result<()> {
+        self.put_publication(key, target, email, state, None)
+    }
+
+    /// Beim Web Key Service eingereicht: wartet auf die Bestätigungsanfrage von `submission`.
+    pub fn set_wks_submitted(&mut self, key: &KeyRef, email: &str, submission: &str) -> Result<()> {
+        self.put_publication(
+            key,
+            PublishTarget::Wks,
+            email,
+            PublishState::Pending,
+            Some(submission),
+        )
+    }
+
+    fn put_publication(
+        &mut self,
+        key: &KeyRef,
+        target: PublishTarget,
+        email: &str,
+        state: PublishState,
+        via: Option<&str>,
+    ) -> Result<()> {
+        if !self
+            .pgp
+            .get(&key.fingerprint)
+            .is_some_and(|e| e.secret.is_some())
+        {
+            return Err(CryptoError::NoOwnKey);
+        }
+        let email = email.trim().to_ascii_lowercase();
+        let same = |p: &Publication| {
+            p.fingerprint == key.fingerprint && p.target == target && p.email == email
+        };
+        let old_via = self
+            .state
+            .publications
+            .iter()
+            .find(|p| same(p))
+            .map(|p| p.via.clone())
+            .unwrap_or_default();
+        self.state.publications.retain(|p| !same(p));
+        self.state.publications.push(Publication {
+            fingerprint: key.fingerprint.clone(),
+            target,
+            email,
+            state,
+            via: via
+                .map(|v| v.trim().to_ascii_lowercase())
+                .unwrap_or(old_via),
+            updated: now_unix(),
+        });
+        self.save_state()
+    }
+
+    /// Eigener Schlüssel, der für `email` auf eine Bestätigung bei `target` wartet.
+    pub fn pending_publication(&self, target: PublishTarget, email: &str) -> Option<KeyRef> {
+        let email = email.trim().to_ascii_lowercase();
+        self.state
+            .publications
+            .iter()
+            .find(|p| p.target == target && p.email == email && p.state == PublishState::Pending)
+            .map(|p| KeyRef::openpgp(p.fingerprint.clone()))
+    }
+
+    /// Passt eine Bestätigungsanfrage eines Web Key Service zu einer eigenen Einreichung
+    /// (gleiche Adresse, gleiche Submission-Adresse, gleicher Schlüssel)?
+    pub fn pending_wks(&self, request: &crate::wks::WksRequest) -> Option<KeyRef> {
+        self.state
+            .publications
+            .iter()
+            .find(|p| {
+                p.target == PublishTarget::Wks
+                    && p.state == PublishState::Pending
+                    && p.email == request.address
+                    && p.via == request.sender
+                    && (request.fingerprint.is_empty() || request.fingerprint == p.fingerprint)
+            })
+            .map(|p| KeyRef::openpgp(p.fingerprint.clone()))
+    }
+
+    /// Öffentlicher Schlüssel zum Hochladen: bereinigt, nur mit den User-IDs für `emails`
+    /// (leer: alle).
+    pub fn publishable_key(&self, key: &KeyRef, emails: &[String]) -> Result<String> {
+        let e = self
+            .pgp
+            .get(&key.fingerprint)
+            .filter(|e| e.secret.is_some())
+            .ok_or(CryptoError::NoOwnKey)?;
+        let public = openpgp::clean(&e.public);
+        let public = match emails {
+            [one] if !openpgp::revoked(&public) => openpgp::minimize(&public, one, now_unix())
+                .ok_or_else(|| CryptoError::InvalidKey("no usable key for this address".into()))?,
+            _ => public,
+        };
+        openpgp::armored_public(&public)
+    }
+
+    /// **WKD-Dateien exportieren**: je Adresse `hu/<hash>` und `policy` für die erweiterte und
+    /// die direkte Methode (siehe [`crate::publish`]). Der Schlüssel enthält nur die User-ID der
+    /// jeweiligen Adresse.
+    pub fn wkd_files(&self, key: &KeyRef) -> Result<Vec<WkdFile>> {
+        let e = self
+            .pgp
+            .get(&key.fingerprint)
+            .filter(|e| e.secret.is_some())
+            .ok_or(CryptoError::NoOwnKey)?;
+        let now = now_unix();
+        let public = openpgp::clean(&e.public);
+        let mut out = Vec::new();
+        for email in openpgp::emails(&public) {
+            let Some(paths) = crate::publish::wkd_paths(&email) else {
+                continue;
+            };
+            let data = match openpgp::minimize(&public, &email, now) {
+                Some(min) => openpgp::binary_public(&min)?,
+                None => openpgp::binary_public(&public)?,
+            };
+            for (hu, policy) in paths {
+                out.push(WkdFile {
+                    path: hu,
+                    data: data.clone(),
+                });
+                if !out.iter().any(|f| f.path == policy) {
+                    out.push(WkdFile {
+                        path: policy,
+                        data: Vec::new(),
+                    });
+                }
+            }
+        }
+        if out.is_empty() {
+            return Err(CryptoError::InvalidKey("no address".into()));
+        }
+        Ok(out)
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Autocrypt Setup Message (ADR 0023 §6)
+
+    /// **Auf anderes Gerät übertragen …**: der geheime Schlüssel, verschlüsselt mit einem neuen
+    /// Setup-Code. Ergebnis: (Code, Inhalt für [`crate::wks::setup_mail`]).
+    pub fn setup_message(
+        &self,
+        key: &KeyRef,
+        passphrase: &Secret,
+        prefer_encrypt: bool,
+    ) -> Result<(zeroize::Zeroizing<String>, String)> {
+        let unlocked = self.unlock(key, passphrase)?;
+        let Unlocked::OpenPgp(open) = &unlocked.inner else {
+            return Err(CryptoError::KeyNotFound);
+        };
+        let code = crate::wks::setup_code();
+        let payload = crate::wks::seal_setup(open, &code, prefer_encrypt)?;
+        tracing::info!(key = %key.fingerprint, "Setup Message erzeugt");
+        Ok((code, payload))
+    }
+
+    /// **Schlüssel einrichten**: öffnet eine Setup Message mit dem Setup-Code und legt den
+    /// geheimen Schlüssel mit `new` geschützt ab. Falscher Code → [`CryptoError::WrongPassphrase`].
+    pub fn import_setup_message(
+        &mut self,
+        payload: &str,
+        code: &str,
+        new: &Secret,
+    ) -> Result<KeyInfo> {
+        let code = crate::wks::normalize_setup_code(code).ok_or(CryptoError::WrongPassphrase)?;
+        let mut secret = crate::wks::open_setup(payload, &code)?;
+        if openpgp::is_protected(&secret) {
+            return Err(CryptoError::InvalidKey(
+                "protected key in setup message".into(),
+            ));
+        }
+        self.revocation_for_import(&secret)?;
+        openpgp::protect(
+            &mut secret,
+            &pgp::types::Password::empty(),
+            new,
+            self.strength,
+        )?;
+        let info = self.put_pgp_secret(secret)?;
+        tracing::info!(key = %info.key.fingerprint, "Schlüssel aus Setup Message eingerichtet");
+        Ok(info)
     }
 
     /// Öffentlicher Schlüssel binär (für Autocrypt).
@@ -1145,7 +1545,7 @@ impl KeyStore {
         let e = self
             .pgp
             .get(&own.fingerprint)
-            .filter(|e| e.secret.is_some())
+            .filter(|e| e.secret.is_some() && !openpgp::revoked(&e.public))
             .ok_or(CryptoError::NoOwnKey)?;
         let min = openpgp::minimize(&e.public, addr, now_unix())
             .ok_or_else(|| CryptoError::InvalidKey("no usable key for this address".into()))?;

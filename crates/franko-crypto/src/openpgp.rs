@@ -555,13 +555,26 @@ pub(crate) fn password(secret: &franko_core::secret::Secret) -> Password {
 }
 
 /// Erzeugt Ed25519 (Primärschlüssel: zertifizieren, signieren) + Cv25519 (verschlüsseln) als
-/// v4-Schlüssel, wie GnuPG ihn erzeugt – damit lesen ihn auch ältere GnuPG-Versionen.
+/// v4-Schlüssel, wie GnuPG ihn erzeugt – damit lesen ihn auch ältere GnuPG-Versionen. Gültig
+/// für [`crate::DEFAULT_VALIDITY_YEARS`] Jahre; dazu ein Widerrufszertifikat zum Aufbewahren.
+#[cfg(test)]
 pub(crate) fn generate(
     name: &str,
     email: &str,
     passphrase: &franko_core::secret::Secret,
     strength: KdfStrength,
-) -> Result<SignedSecretKey> {
+) -> Result<(SignedSecretKey, pgp::packet::Signature)> {
+    generate_at(name, email, passphrase, strength, None)
+}
+
+/// Wie [`generate`], erzeugt zum Zeitpunkt `at` (Unix-Sekunden; `None`: jetzt).
+pub(crate) fn generate_at(
+    name: &str,
+    email: &str,
+    passphrase: &franko_core::secret::Secret,
+    strength: KdfStrength,
+    at: Option<i64>,
+) -> Result<(SignedSecretKey, pgp::packet::Signature)> {
     if passphrase.expose().is_empty() {
         return Err(CryptoError::EmptyPassphrase);
     }
@@ -570,12 +583,17 @@ pub(crate) fn generate(
     } else {
         format!("{} <{}>", name.trim(), email.trim())
     };
-    let sub = SubkeyParamsBuilder::default()
-        .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
-        .can_encrypt(EncryptionCaps::All)
-        .build()
-        .map_err(CryptoError::invalid_key)?;
-    let params = SecretKeyParamsBuilder::default()
+    let mut sub = SubkeyParamsBuilder::default();
+    sub.key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
+        .can_encrypt(EncryptionCaps::All);
+    let mut params = SecretKeyParamsBuilder::default();
+    if let Some(at) = at {
+        let at = crate::lifecycle::timestamp(at)?;
+        sub.created_at(at);
+        params.created_at(at);
+    }
+    let sub = sub.build().map_err(CryptoError::invalid_key)?;
+    let params = params
         .key_type(KeyType::Ed25519Legacy)
         .can_certify(true)
         .can_sign(true)
@@ -595,8 +613,13 @@ pub(crate) fn generate(
     let mut key = params
         .generate(rand::thread_rng())
         .map_err(CryptoError::invalid_key)?;
+    let created = i64::from(key.primary_key.created_at().as_secs());
+    let until = crate::lifecycle::expiry_after(created, crate::DEFAULT_VALIDITY_YEARS);
+    crate::lifecycle::set_expiry(&mut key, until, created)?;
+    let revocation =
+        crate::lifecycle::revocation(&key, crate::RevocationReason::Unspecified, created)?;
     protect(&mut key, &Password::empty(), passphrase, strength)?;
-    Ok(key)
+    Ok((key, revocation))
 }
 
 /// Schützt einen geheimen Schlüssel neu: entsperrt mit `current`, sperrt mit `new` (S2K, AES-256).
@@ -1078,6 +1101,7 @@ mod tests {
         let pw = Pass::new("geheim");
         let key = generate("Test", "test@example.org", &pw, KdfStrength::Weak)
             .unwrap()
+            .0
             .to_public_key();
         let min = minimize(&key, "TEST@example.org", 0).unwrap();
         assert_eq!(min.details.users.len(), 1);
@@ -1114,7 +1138,7 @@ mod tests {
     #[test]
     fn generate_sign_encrypt_roundtrip() {
         let pw = Pass::new("geheim");
-        let mut key = generate("Test", "test@example.org", &pw, KdfStrength::Weak).unwrap();
+        let (mut key, _) = generate("Test", "test@example.org", &pw, KdfStrength::Weak).unwrap();
         assert!(is_protected(&key));
         let public = key.to_public_key();
         let info = key_info(&public, true, 0);

@@ -2,6 +2,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use franko_core::secret::Secret;
@@ -119,4 +120,104 @@ pub fn tool(name: &str, arg: &str) -> bool {
 
 pub fn contains(hay: &[u8], needle: &str) -> bool {
     hay.windows(needle.len()).any(|w| w == needle.as_bytes())
+}
+
+// ------------------------------------------------------------------------------------------------
+// Werkzeuge
+
+pub fn path(p: &Path) -> &str {
+    p.to_str().unwrap()
+}
+
+pub fn write(dir: &TempDir, name: &str, data: &[u8]) -> PathBuf {
+    let p = dir.path().join(name);
+    std::fs::write(&p, data).unwrap();
+    p
+}
+
+/// Der erste ASCII-Armor-Block mit diesem Namen.
+pub fn armor(data: &[u8], label: &str) -> String {
+    let text = String::from_utf8_lossy(data);
+    let begin = format!("-----BEGIN {label}-----");
+    let end = format!("-----END {label}-----");
+    let start = text.find(&begin).unwrap();
+    let stop = text[start..].find(&end).unwrap() + start + end.len();
+    format!("{}\n", &text[start..stop])
+}
+
+/// GnuPG mit eigenem, temporärem Schlüsselbund.
+pub struct Gpg {
+    pub dir: TempDir,
+}
+
+impl Gpg {
+    pub fn new() -> Option<Self> {
+        // Das gpg von Git for Windows ist ein MSYS-Programm und versteht `GNUPGHOME=C:\…` nicht;
+        // die Gegenprobe mit GnuPG läuft unter Linux (in der CI Pflicht) und macOS.
+        if cfg!(windows) || !tool("gpg", "--version") {
+            return None;
+        }
+        let dir = TempDir::short("gpg");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700));
+        }
+        Some(Self { dir })
+    }
+
+    pub fn write(&self, name: &str, data: &[u8]) -> PathBuf {
+        write(&self.dir, name, data)
+    }
+
+    /// Führt gpg aus; liefert die Statuszeilen (`[GNUPG:] …`) und Meldungen.
+    pub fn run(&self, args: &[&str]) -> String {
+        let out = Command::new("gpg")
+            .env("GNUPGHOME", self.dir.path())
+            .env("LC_ALL", "C")
+            .args([
+                "--batch",
+                "--yes",
+                "--no-tty",
+                "--trust-model",
+                "always",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase",
+                PW,
+                "--status-fd",
+                "2",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    }
+
+    /// Führt gpg aus und liefert die Ausgabe (etwa von `--list-keys`).
+    pub fn stdout(&self, args: &[&str]) -> String {
+        let out = Command::new("gpg")
+            .env("GNUPGHOME", self.dir.path())
+            .env("LC_ALL", "C")
+            .args(["--batch", "--no-tty"])
+            .args(args)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    pub fn import(&self, data: &[u8]) {
+        let p = self.write("import.asc", data);
+        let out = self.run(&["--import", path(&p)]);
+        assert!(out.contains("IMPORT_OK"), "{out}");
+    }
+}
+
+impl Drop for Gpg {
+    fn drop(&mut self) {
+        let _ = Command::new("gpgconf")
+            .env("GNUPGHOME", self.dir.path())
+            .args(["--kill", "all"])
+            .output();
+    }
 }
