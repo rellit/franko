@@ -16,14 +16,17 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { short } from '../../data/release';
 import { Image } from 'astro:assets';
 import hell from '../../assets/screens/franko-hauptfenster-hell.png';
 import dunkel from '../../assets/screens/franko-hauptfenster-dunkel.png';
 
-:::note[Version 0.9]
-Franko 0.9 ist die erste veröffentlichte Version und enthält alles, was diese Hilfe beschreibt. Bis 1.0 kommt noch das formatierte Schreiben mit Bildern dazu, und Franko wird auf frischen Systemen geprüft; Fehler meldest du bitte als [Issue](https://github.com/rellit/franko/issues). Die Bilder zeigen die echte App mit ausgedachten Konten.
-:::
+<Aside type="note" title={`Version ${short}`}>
+
+Franko {short} ist die aktuelle Version und enthält alles, was diese Hilfe beschreibt. Bis 1.0 wird Franko noch auf frischen Systemen geprüft und die Hilfe durchgesehen; Fehler meldest du bitte als [Issue](https://github.com/rellit/franko/issues). Die Bilder zeigen die echte App mit ausgedachten Konten.
+
+</Aside>
 
 <Image class="dark:sl-hidden" src={hell} alt="Franko-Hauptfenster: Ordnerleiste links, Nachrichtenliste in der Mitte, Vorschau rechts" />
 <Image class="light:sl-hidden" src={dunkel} alt="Franko-Hauptfenster in dunkel: Ordnerleiste links, Nachrichtenliste in der Mitte, Vorschau rechts" />

@@ -16,14 +16,17 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { short } from '../../../data/release';
 import { Image } from 'astro:assets';
 import light from '../../../assets/screens/en/franko-hauptfenster-light.png';
 import dark from '../../../assets/screens/en/franko-hauptfenster-dark.png';
 
-:::note[Version 0.9]
-Franko 0.9 is the first released version and includes everything this guide describes. Before 1.0, formatted writing with images is still to come, and Franko is being tested on fresh systems; please report bugs as an [issue](https://github.com/rellit/franko/issues). The images show the real app with made-up accounts.
-:::
+<Aside type="note" title={`Version ${short}`}>
+
+Franko {short} is the current version and includes everything this guide describes. Before 1.0, Franko is still being tested on fresh systems and this guide reviewed; please report bugs as an [issue](https://github.com/rellit/franko/issues). The images show the real app with made-up accounts.
+
+</Aside>
 
 :::note[Language]
 Franko speaks English and German. It follows your system language; you can change it under **Settings → Appearance → Language**. This guide names menus and buttons exactly as the English interface shows them.

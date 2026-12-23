@@ -37,7 +37,7 @@ Die Skripte unter `packaging/` laufen auch lokal (Aufruf im Kopf jedes Skripts);
 2. Version in `Cargo.toml` (`[workspace.package] version`) setzen, `Cargo.lock` mit `cargo check` nachziehen.
 3. In `CHANGELOG.md` den Abschnitt `[Unreleased]` in `## [1.0.0] - JJJJ-MM-TT` umbenennen (Einträge einzeilig: GitHub zeigt jeden Zeilenumbruch).
 4. In `packaging/linux/org.franko_mail.Franko.metainfo.xml` unter `<releases>` einen Eintrag `<release version="1.0.0" date="JJJJ-MM-TT"/>` ergänzen.
-5. Nur bei 1.0.0: In der Hilfe den Hinweis „In Entwicklung“ auf der Startseite (`site/src/content/docs/index.mdx`, `en/index.mdx`) und den Satz „Franko befindet sich in Entwicklung …“ in `erste-schritte/installation.md` (de/en) entfernen – die Seite geht mit dem Push live.
+5. Hilfe: Der Hinweis oben auf der Startseite (`site/src/content/docs/index.mdx`, `en/index.mdx`) nennt die Version aus `Cargo.toml` (`site/src/data/release.ts`); `pages.yml` baut die Seite beim Push neu. Prüfen, ob sein Text („Bis 1.0 …“) noch stimmt, ebenso der Hinweis zu winget in `erste-schritte/installation.md` (de/en). Bei 1.0.0 beide Hinweise entfernen.
 6. Committen, Tag setzen und pushen:
 
    ```sh

@@ -8,6 +8,8 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      # Die Startseite nennt die Version aus Cargo.toml (site/src/data/release.ts).
+      - "Cargo.toml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

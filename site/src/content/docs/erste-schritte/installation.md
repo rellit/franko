@@ -5,8 +5,8 @@ sidebar:
   order: 1
 ---
 
-:::note[Version 0.9]
-Die Pakete unten liegen ab Version 0.9 auf der [Release-Seite](https://github.com/rellit/franko/releases). Über winget und das AUR gibt es Franko, sobald die Pakete dort aufgenommen sind; bis dahin nimm das MSI bzw. das tar.gz oder die AppImage.
+:::note[winget]
+Alle Pakete unten liegen auf der [Release-Seite](https://github.com/rellit/franko/releases), im AUR gibt es `franko-bin`. Über winget gibt es Franko, sobald Microsoft das Paket aufgenommen hat; bis dahin nimm unter Windows das MSI oder das ZIP.
 :::
 
 ## Systemvoraussetzungen
