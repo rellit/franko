@@ -132,6 +132,8 @@ pub struct Settings {
     pub signatures: crate::signature::Signatures,
     /// Kontakte (ADR 0015).
     pub contacts: Contacts,
+    /// OpenPGP-Schlüssel anderer und Verschlüsseln (Seite „Schlüssel & Zertifikate“, ADR 0023).
+    pub crypto: CryptoSettings,
     /// Konten in der Reihenfolge des Ordnerbaums. Passwörter stehen nie hier, sondern im
     /// Schlüsselbund.
     #[serde(rename = "account", skip_serializing_if = "Vec::is_empty")]
@@ -152,6 +154,7 @@ impl Default for Settings {
             keys: crate::keys::KeyOverrides::new(),
             signatures: crate::signature::Signatures::default(),
             contacts: Contacts::default(),
+            crypto: CryptoSettings::default(),
             accounts: Vec::new(),
         }
     }
@@ -267,6 +270,143 @@ impl Appearance {
     /// Zeigt die Liste einzeilige Zeilen mit Spalten?
     pub fn one_line(&self) -> bool {
         self.list_rows.one_line(self.reading_pane)
+    }
+}
+
+/// Was mit OpenPGP-Schlüsseln geschieht, die in Mails mitkommen (Autocrypt, Gossip, Anhang;
+/// ADR 0023).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyOffers {
+    /// Als Angebot merken; gilt erst nach **Schlüssel übernehmen**.
+    #[default]
+    Ask,
+    /// Sofort übernehmen (Trust on first use, wie Autocrypt es vorsieht).
+    Accept,
+    /// Nicht merken.
+    Never,
+}
+
+/// Verzeichnis für OpenPGP-Schlüssel (ADR 0023 §4). Die Reihenfolge von [`KeyDirectory::ALL`]
+/// ist die Reihenfolge der Suche.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum KeyDirectory {
+    /// Web Key Directory der Domain (erweitert, dann direkt).
+    #[serde(rename = "wkd")]
+    Wkd,
+    /// `OPENPGPKEY`-Eintrag im DNS, nur mit geprüftem DNSSEC.
+    #[serde(rename = "dane")]
+    Dane,
+    #[serde(rename = "keys.openpgp.org")]
+    KeysOpenpgpOrg,
+    #[serde(rename = "keys.mailvelope.com")]
+    Mailvelope,
+    /// HKP-Schlüsselserver, nur nach Fingerabdruck.
+    #[serde(rename = "keyserver.ubuntu.com")]
+    Hkp,
+}
+
+impl KeyDirectory {
+    pub const ALL: [KeyDirectory; 5] = [
+        KeyDirectory::Wkd,
+        KeyDirectory::Dane,
+        KeyDirectory::KeysOpenpgpOrg,
+        KeyDirectory::Mailvelope,
+        KeyDirectory::Hkp,
+    ];
+
+    /// Bestätigt das Verzeichnis die Adresse? Dann gilt ein Treffer nach Adresse sofort als
+    /// angenommen. Den HKP-Server fragt Franko nie nach einer Adresse.
+    pub fn by_address(self) -> bool {
+        self != KeyDirectory::Hkp
+    }
+
+    /// Fragt Franko das Verzeichnis nach einem Fingerabdruck?
+    pub fn by_fingerprint(self) -> bool {
+        matches!(self, KeyDirectory::KeysOpenpgpOrg | KeyDirectory::Hkp)
+    }
+
+    /// Name wie in den Einstellungen.
+    pub fn name(self) -> &'static str {
+        match self {
+            KeyDirectory::Wkd => "Web Key Directory",
+            KeyDirectory::Dane => "DANE",
+            KeyDirectory::KeysOpenpgpOrg => "keys.openpgp.org",
+            KeyDirectory::Mailvelope => "keys.mailvelope.com",
+            KeyDirectory::Hkp => "keyserver.ubuntu.com",
+        }
+    }
+}
+
+fn default_directories() -> Vec<KeyDirectory> {
+    vec![
+        KeyDirectory::Wkd,
+        KeyDirectory::Dane,
+        KeyDirectory::KeysOpenpgpOrg,
+    ]
+}
+
+/// Liest die Verzeichnisliste nachsichtig: Unbekannte Namen (aus einer neueren Version) fallen
+/// weg, statt die ganzen Einstellungen unlesbar zu machen.
+fn lenient_directories<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<KeyDirectory>, D::Error> {
+    let names: Vec<String> = Deserialize::deserialize(d)?;
+    let mut out = Vec::new();
+    for name in names {
+        let found = KeyDirectory::ALL
+            .into_iter()
+            .find(|k| serde_json::to_value(k).is_ok_and(|v| v.as_str() == Some(name.as_str())));
+        if let Some(k) = found
+            && !out.contains(&k)
+        {
+            out.push(k);
+        }
+    }
+    Ok(out)
+}
+
+/// Seite „Schlüssel & Zertifikate“: Einstellungen, die nicht an einem Schlüssel hängen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct CryptoSettings {
+    /// Schlüssel aus Mails: nachfragen, automatisch übernehmen oder nie.
+    pub key_offers: KeyOffers,
+    /// Beim Verschlüsseln den Betreff mit verschlüsseln (RFC 9788, außen „[...]“).
+    pub encrypt_subject: bool,
+    /// Beim Verfassen und für neue Kontakte Schlüssel in den Verzeichnissen suchen.
+    pub auto_lookup: bool,
+    /// Angenommene fremde Schlüssel etwa wöchentlich aktualisieren.
+    pub refresh: bool,
+    /// Gewählte Verzeichnisse.
+    #[serde(deserialize_with = "lenient_directories")]
+    pub directories: Vec<KeyDirectory>,
+}
+
+impl CryptoSettings {
+    /// Ist dieses Verzeichnis gewählt?
+    pub fn uses(&self, directory: KeyDirectory) -> bool {
+        self.directories.contains(&directory)
+    }
+
+    /// Gewählte Verzeichnisse in der Reihenfolge der Suche.
+    pub fn directories_in_order(&self) -> Vec<KeyDirectory> {
+        KeyDirectory::ALL
+            .into_iter()
+            .filter(|d| self.uses(*d))
+            .collect()
+    }
+}
+
+impl Default for CryptoSettings {
+    fn default() -> Self {
+        Self {
+            key_offers: KeyOffers::Ask,
+            encrypt_subject: true,
+            auto_lookup: true,
+            refresh: true,
+            directories: default_directories(),
+        }
     }
 }
 
@@ -418,6 +558,61 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.version, SETTINGS_VERSION);
         assert_eq!(s.appearance.color_scheme, ColorScheme::System);
+    }
+
+    #[test]
+    fn crypto_section_defaults_and_round_trip() {
+        let s = Settings::default();
+        assert_eq!(s.crypto.key_offers, KeyOffers::Ask);
+        assert!(s.crypto.encrypt_subject);
+        // Fehlt der Abschnitt (Einstellungen aus 0.10), gelten die Vorgaben.
+        let old = Settings::from_toml("version = 1\n").unwrap();
+        assert_eq!(old.crypto, CryptoSettings::default());
+        let mut s = Settings::default();
+        s.crypto.key_offers = KeyOffers::Never;
+        s.crypto.encrypt_subject = false;
+        let text = s.to_toml().unwrap();
+        assert!(text.contains("[crypto]"), "{text}");
+        assert!(text.contains("key-offers = \"never\""), "{text}");
+        assert!(text.contains("encrypt-subject = false"), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn key_directories_default_order_and_unknown_names() {
+        let s = CryptoSettings::default();
+        assert!(s.auto_lookup && s.refresh);
+        assert_eq!(
+            s.directories_in_order(),
+            [
+                KeyDirectory::Wkd,
+                KeyDirectory::Dane,
+                KeyDirectory::KeysOpenpgpOrg
+            ]
+        );
+        let text = Settings::default().to_toml().unwrap();
+        let compact: String = text.split_whitespace().collect();
+        assert!(
+            compact.contains(r#"directories=["wkd","dane","keys.openpgp.org",]"#),
+            "{text}"
+        );
+        // Reihenfolge der Datei zählt nicht, unbekannte Namen fallen weg, doppelte auch.
+        let read = Settings::from_toml(
+            "version = 1\n[crypto]\nauto-lookup = false\ndirectories = [\"keyserver.ubuntu.com\", \"nirgends.example\", \"wkd\", \"wkd\", \"keys.mailvelope.com\"]\n",
+        )
+        .unwrap();
+        assert!(!read.crypto.auto_lookup);
+        assert!(read.crypto.refresh);
+        assert_eq!(
+            read.crypto.directories_in_order(),
+            [
+                KeyDirectory::Wkd,
+                KeyDirectory::Mailvelope,
+                KeyDirectory::Hkp
+            ]
+        );
+        assert!(!KeyDirectory::Hkp.by_address() && KeyDirectory::Hkp.by_fingerprint());
+        assert!(KeyDirectory::Dane.by_address() && !KeyDirectory::Dane.by_fingerprint());
     }
 
     #[test]

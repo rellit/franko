@@ -6,15 +6,23 @@
 //! bzw. eigene Tasks). Entschlüsselte Inhalte gehen nur an die Leseansicht zurück – nie in den
 //! Cache, nie in den Index, nie ins Protokoll.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use franko_core::i18n::{tr, trf};
+use franko_core::keyrefresh::Candidate;
 use franko_core::secret::Secret;
+use franko_core::settings::{KeyDirectory, KeyOffers};
+use franko_crypto::wks::WksRequest;
 use franko_crypto::{
-    CryptoError, CryptoKind, KeyInfo, KeyRef, KeyStore, Method, OpenContext, PassphraseSource,
-    Protection, SignatureReport, TofuRecord, TrustAnchors, UnlockedKey,
+    CryptoError, CryptoKind, KeyInfo, KeyRef, KeyStore, Method, Offer, OpenContext,
+    PassphraseSource, Protection, Publication, PublishState, PublishTarget, Received,
+    RevocationReason, SignatureReport, TofuRecord, TrustAnchors, UnlockedKey, WkdFile,
 };
+use franko_discovery::keys::{self as directory, Endpoints};
+use franko_discovery::net::SystemKeyNet;
+use franko_discovery::publish::{self, VksStatus};
 use franko_secrets::{SecretKey, SecretStore};
 use zeroize::Zeroizing;
 
@@ -35,6 +43,27 @@ struct Inner {
     anchors: OnceLock<TrustAnchors>,
     /// Nur Tests: feste Anker statt der Systemwurzeln.
     fixed_anchors: Option<TrustAnchors>,
+    /// Netz der Schlüsselsuche, beim ersten Bedarf angelegt.
+    key_net: OnceLock<SystemKeyNet>,
+    /// Nur Tests: DNS-Server der Schlüsselsuche statt des Systems.
+    key_dns: Option<std::net::SocketAddr>,
+    /// Wo die Schlüsselverzeichnisse liegen (Tests: lokaler Server).
+    endpoints: Mutex<Endpoints>,
+    /// Wann eine Adresse zuletzt automatisch gesucht wurde (Unix-Sekunden) – nicht bei jedem
+    /// Tastendruck wieder fragen.
+    tried: Mutex<HashMap<String, i64>>,
+}
+
+/// So lange sucht Franko eine Adresse nicht wieder von selbst.
+const RETRY_AFTER: i64 = 6 * 3600;
+
+/// Ergebnis einer Schlüsselsuche nach Adressen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lookup {
+    /// Adressen, für die jetzt ein Schlüssel angenommen ist.
+    pub found: Vec<String>,
+    /// Adressen, für die ein (anderer) Schlüssel angeboten ist.
+    pub offered: Vec<String>,
 }
 
 impl std::fmt::Debug for Crypto {
@@ -140,25 +169,54 @@ impl Crypto {
     /// Öffnet die Ablage (blockierend: liest die Schlüsseldateien).
     pub fn open(dir: PathBuf) -> Result<Self, String> {
         let store = KeyStore::open(dir).map_err(|e| e.to_string())?;
-        Ok(Self::with_store(store, None))
+        Ok(Self::with_store(store, None, None))
     }
 
     /// Für Tests: schnelle Schlüsselableitung und feste Vertrauensanker.
     pub fn open_for_tests(dir: PathBuf, anchors: TrustAnchors) -> Result<Self, String> {
         let store = KeyStore::open_with(dir, franko_crypto::KdfStrength::Weak)
             .map_err(|e| e.to_string())?;
-        Ok(Self::with_store(store, Some(anchors)))
+        // Tests gehen nie ins echte Netz: Verzeichnisse und DNS auf einen Port, der nichts
+        // annimmt, bis ein Test [`Crypto::use_key_servers`] aufruft.
+        Ok(Self::with_store(
+            store,
+            Some(anchors),
+            Some(([127, 0, 0, 1], 9).into()),
+        ))
     }
 
-    fn with_store(store: KeyStore, fixed_anchors: Option<TrustAnchors>) -> Self {
+    fn with_store(
+        store: KeyStore,
+        fixed_anchors: Option<TrustAnchors>,
+        key_dns: Option<std::net::SocketAddr>,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 store: Mutex::new(store),
                 unlocked: Mutex::new(Vec::new()),
                 anchors: OnceLock::new(),
                 fixed_anchors,
+                key_net: OnceLock::new(),
+                key_dns,
+                endpoints: Mutex::new(match key_dns {
+                    Some(_) => Endpoints::local("http://127.0.0.1:9"),
+                    None => Endpoints::default(),
+                }),
+                tried: Mutex::new(HashMap::new()),
             }),
         }
+    }
+
+    /// Nur Tests: Schlüsselverzeichnisse unter `endpoints` (etwa [`Endpoints::local`]).
+    pub fn use_key_servers(&self, endpoints: Endpoints) {
+        *locked_err(self.inner.endpoints.lock()) = endpoints;
+    }
+
+    fn key_net(&self) -> &SystemKeyNet {
+        self.inner.key_net.get_or_init(|| match self.inner.key_dns {
+            Some(dns) => SystemKeyNet::with_name_server(dns),
+            None => SystemKeyNet::new(),
+        })
     }
 
     fn anchors(&self) -> &TrustAnchors {
@@ -185,6 +243,154 @@ impl Crypto {
     /// Adressen ohne passenden (gültigen) Schlüssel zum Verschlüsseln.
     pub fn missing_for(&self, method: Method, emails: &[&str]) -> Vec<String> {
         locked_err(self.inner.store.lock()).missing_for(method, emails)
+    }
+
+    /// Will die Adresse per Autocrypt verschlüsselte Mails (mit ihrem angenommenen Schlüssel)?
+    pub fn prefers_encryption(&self, email: &str) -> bool {
+        locked_err(self.inner.store.lock()).prefers_encryption(email)
+    }
+
+    /// Gibt es für die Adresse einen angenommenen OpenPGP-Schlüssel?
+    pub fn has_accepted(&self, email: &str) -> bool {
+        locked_err(self.inner.store.lock()).tofu(email).is_some()
+    }
+
+    /// Angebotene Schlüssel, neueste zuerst (ADR 0023).
+    pub fn offers(&self) -> Vec<Offer> {
+        locked_err(self.inner.store.lock()).offers()
+    }
+
+    /// Das Angebot für eine Adresse.
+    pub fn offer_for(&self, email: &str) -> Option<Offer> {
+        locked_err(self.inner.store.lock())
+            .offer_for(email)
+            .cloned()
+    }
+
+    /// Kann ein vorliegender Schlüssel Signaturen von `signer` prüfen (Fingerabdruck bzw. Key-ID
+    /// aus der Signatur)?
+    pub fn knows_signer(&self, signer: &str) -> bool {
+        locked_err(self.inner.store.lock()).knows_signer(signer)
+    }
+
+    /// Liegt der Schlüssel nur als Angebot vor (nicht unter „Schlüssel anderer“ zeigen)?
+    pub fn is_offered_only(&self, key: &KeyRef) -> bool {
+        locked_err(self.inner.store.lock()).is_offered_only(key)
+    }
+
+    /// Ein OpenPGP-Schlüssel der Ablage nach Fingerprint.
+    pub fn openpgp_key(&self, fingerprint: &str) -> Option<KeyInfo> {
+        locked_err(self.inner.store.lock()).get(&KeyRef::openpgp(fingerprint))
+    }
+
+    /// Der angenommene OpenPGP-Schlüssel einer Adresse.
+    pub fn accepted_for(&self, email: &str) -> Option<TofuRecord> {
+        locked_err(self.inner.store.lock()).tofu(email).cloned()
+    }
+
+    /// Öffentlicher Schlüssel binär (Export **Mit Schlüsseln exportieren**).
+    pub fn export_binary(&self, fingerprint: &str) -> Option<Vec<u8>> {
+        locked_err(self.inner.store.lock())
+            .export_openpgp_binary(&KeyRef::openpgp(fingerprint))
+            .ok()
+    }
+
+    /// Öffentliche OpenPGP-Schlüssel importieren (bewusst, wie **Importieren …**); liefert die
+    /// Fingerprints. Blockierend.
+    pub fn import_public(&self, data: &[u8]) -> Result<Vec<String>, String> {
+        locked_err(self.inner.store.lock())
+            .import_openpgp(data)
+            .map(|keys| keys.into_iter().map(|k| k.key.fingerprint).collect())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Löst die Zuordnung dieser Adressen zum Schlüssel (**Entfernen** im Kontakt) und liefert
+    /// die Einträge für **Rückgängig**. Blockierend.
+    pub fn unlink(&self, emails: &[String], fingerprint: &str) -> Result<Vec<TofuRecord>, String> {
+        let mut store = locked_err(self.inner.store.lock());
+        let mut out = Vec::new();
+        for e in emails {
+            if let Some(r) = store.unlink(e, fingerprint).map_err(|e| e.to_string())? {
+                out.push(r);
+            }
+        }
+        Ok(out)
+    }
+
+    /// **Rückgängig** nach [`Crypto::unlink`]. Blockierend.
+    pub fn relink(&self, records: Vec<TofuRecord>) -> Result<(), String> {
+        let mut store = locked_err(self.inner.store.lock());
+        for r in records {
+            store.relink(r).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// **Schlüssel übernehmen**. Blockierend.
+    pub fn accept_offer(&self, email: &str, fingerprint: &str) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .accept_offer(email, fingerprint)
+            .map_err(|e| e.to_string())
+    }
+
+    /// **Nicht übernehmen**. Blockierend.
+    pub fn reject_offer(&self, email: &str, fingerprint: &str) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .reject_offer(email, fingerprint)
+            .map_err(|e| e.to_string())
+    }
+
+    /// **Rückgängig** nach [`Crypto::reject_offer`]. Blockierend.
+    pub fn restore_offer(&self, email: &str, fingerprint: &str) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .restore_offer(email, fingerprint)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Kopfzeilen und Anhang mit dem eigenen OpenPGP-Schlüssel für eine ausgehende Mail
+    /// (ADR 0023): `Autocrypt:`, `OpenPGP:`, `OpenPGP_0x….asc`.
+    pub fn announce(&self, own: &KeyRef, addr: &str, prefer_encrypt: bool) -> Option<Announced> {
+        let endpoints = locked_err(self.inner.endpoints.lock()).clone();
+        let store = locked_err(self.inner.store.lock());
+        let autocrypt = store.autocrypt_for(own, addr, prefer_encrypt).ok()?;
+        // `url=` nur, wo der Schlüssel für diese Adresse veröffentlicht ist (ADR 0023 §5).
+        let publications = store.publications(own);
+        let published = |target: PublishTarget| {
+            publications.iter().any(|p| {
+                p.target == target
+                    && p.state == PublishState::Published
+                    && p.email.eq_ignore_ascii_case(addr.trim())
+            })
+        };
+        let url = if published(PublishTarget::KeysOpenpgpOrg) {
+            Some(format!(
+                "{}/vks/v1/by-fingerprint/{}",
+                endpoints.keys_openpgp_org, own.fingerprint
+            ))
+        } else if published(PublishTarget::Mailvelope) {
+            Some(format!(
+                "{}/api/v1/key?fingerprint={}",
+                endpoints.mailvelope,
+                own.fingerprint.to_ascii_lowercase()
+            ))
+        } else {
+            None
+        };
+        Some(Announced {
+            autocrypt: autocrypt.to_value(),
+            openpgp: franko_crypto::OpenPgpHeader {
+                id: Some(own.fingerprint.clone()),
+                url,
+                preference: Some(if prefer_encrypt {
+                    franko_crypto::Preference::SignEncrypt
+                } else {
+                    franko_crypto::Preference::Sign
+                }),
+            }
+            .to_value(),
+            key_name: format!("OpenPGP_0x{}.asc", store.openpgp_key_id(own)?),
+            key: store.export_openpgp_public(own).ok()?.into_bytes(),
+        })
     }
 
     fn cached(&self, key: &KeyRef) -> Option<Arc<UnlockedKey>> {
@@ -225,6 +431,7 @@ impl Crypto {
         &self,
         raw: &[u8],
         secrets: Option<&dyn SecretStore>,
+        offers: KeyOffers,
     ) -> Result<OpenedMail, OpenError> {
         let needed = {
             let store = locked_err(self.inner.store.lock());
@@ -238,6 +445,7 @@ impl Crypto {
         let refs: Vec<&UnlockedKey> = keys.iter().map(|k| k.as_ref()).collect();
         let mut ctx = OpenContext::new(&refs, self.anchors());
         ctx.now = now();
+        ctx.offers = offers;
         let opened = {
             let mut store = locked_err(self.inner.store.lock());
             franko_crypto::open_message(raw, &mut store, &ctx)
@@ -288,7 +496,7 @@ impl Crypto {
 
     /// Schützt eine fertige Mail. `sign`: eigener Schlüssel zum Signieren; `encrypt_to`:
     /// Empfängeradressen (zusätzlich wird an `own` bzw. den Signaturschlüssel verschlüsselt).
-    /// Blockierend.
+    /// Ohne geschützte Kopfzeilen und Gossip, siehe [`Crypto::protect_with`]. Blockierend.
     pub fn protect(
         &self,
         raw: &[u8],
@@ -298,6 +506,34 @@ impl Crypto {
         own: Option<&KeyRef>,
         secrets: Option<&dyn SecretStore>,
     ) -> Result<Vec<u8>, ProtectError> {
+        self.protect_with(
+            raw,
+            &ProtectRequest {
+                method,
+                sign,
+                encrypt_to,
+                own,
+                protect_headers: false,
+                gossip: false,
+            },
+            secrets,
+        )
+    }
+
+    /// Schützt eine fertige Mail nach `req`. Blockierend.
+    pub fn protect_with(
+        &self,
+        raw: &[u8],
+        req: &ProtectRequest<'_>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<Vec<u8>, ProtectError> {
+        let ProtectRequest {
+            method,
+            sign,
+            encrypt_to,
+            own,
+            ..
+        } = *req;
         let signer = match sign {
             Some(key) => Some(
                 self.unlock_from_keyring(key, secrets)
@@ -307,10 +543,9 @@ impl Crypto {
         };
         let store = locked_err(self.inner.store.lock());
         let p = Protection {
-            method,
-            sign: signer.as_deref(),
-            encrypt_to,
-            own,
+            protect_headers: req.protect_headers,
+            gossip: req.gossip,
+            ..Protection::new(method, signer.as_deref(), encrypt_to, own)
         };
         franko_crypto::protect_message(raw, &store, &p).map_err(|e| match e {
             CryptoError::MissingKeys(list) => ProtectError::MissingKeys(list),
@@ -476,19 +711,11 @@ impl Crypto {
             .map_err(|e| e.to_string())
     }
 
-    /// Autocrypt-Kopfzeile einer Mail übernehmen (falls vorhanden und neu). Blockierend.
-    pub fn take_autocrypt(&self, raw: &[u8]) {
-        let Some(header) = franko_crypto::Autocrypt::from_message(raw) else {
-            return;
-        };
-        let message_id = header_value(raw, "message-id");
+    /// Schlüssel, die eine Mail offen mitbringt (`Autocrypt:`, Anhang), nach der Einstellung
+    /// **Schlüssel aus Mails** anbieten oder übernehmen (ADR 0023). Blockierend.
+    pub fn take_keys(&self, raw: &[u8], offers: KeyOffers) {
         let mut store = locked_err(self.inner.store.lock());
-        if store.find_for(Method::OpenPgp, &header.addr).is_some() {
-            return;
-        }
-        if let Err(e) = store.import_autocrypt(&header, message_id.as_deref()) {
-            tracing::debug!(error = %e, "Autocrypt-Schlüssel nicht übernommen");
-        }
+        franko_crypto::receive_keys(raw, &mut store, offers, now());
     }
 
     /// Verschlüsselt Daten an einen eigenen Schlüssel (Entwürfe verschlüsselter Mails im Cache,
@@ -505,12 +732,7 @@ impl Crypto {
             entity.extend_from_slice(b"\r\n");
         }
         let store = locked_err(self.inner.store.lock());
-        let p = Protection {
-            method: own.method,
-            sign: None,
-            encrypt_to: Some(&[]),
-            own: Some(own),
-        };
+        let p = Protection::new(own.method, None, Some(&[]), Some(own));
         let protected =
             franko_crypto::protect_entity(&entity, &store, &p).map_err(|e| e.to_string())?;
         let mut out = SEALED_MAGIC.to_vec();
@@ -530,11 +752,13 @@ impl Crypto {
         let Some(sealed) = data.strip_prefix(SEALED_MAGIC) else {
             return Ok(Zeroizing::new(data.to_vec()));
         };
-        let opened = self.open_message(sealed, secrets).map_err(|e| match e {
-            OpenError::Locked(_) => tr("Der private Schlüssel ist gesperrt").to_owned(),
-            OpenError::NoKey => tr("Kein passender privater Schlüssel").to_owned(),
-            OpenError::Failed(e) => e,
-        })?;
+        let opened = self
+            .open_message(sealed, secrets, KeyOffers::Never)
+            .map_err(|e| match e {
+                OpenError::Locked(_) => tr("Der private Schlüssel ist gesperrt").to_owned(),
+                OpenError::NoKey => tr("Kein passender privater Schlüssel").to_owned(),
+                OpenError::Failed(e) => e,
+            })?;
         let message = &opened.message;
         let body = message
             .windows(4)
@@ -553,55 +777,651 @@ impl Crypto {
             .map_err(|e| e.to_string())
     }
 
-    /// Sucht OpenPGP-Schlüssel im Web Key Directory (Netz, im Hintergrund) und übernimmt sie.
-    /// Liefert die Adressen, für die einer gefunden wurde.
-    pub async fn wkd_lookup(&self, emails: Vec<String>) -> Vec<String> {
-        let Ok(fetcher) =
-            franko_net::http::Fetcher::with_limit(std::time::Duration::from_secs(10), 256 * 1024)
-        else {
-            return Vec::new();
-        };
-        let mut found = Vec::new();
+    /// Sucht OpenPGP-Schlüssel für Adressen in den gewählten Verzeichnissen (Netz, im
+    /// Hintergrund, eine Adresse nach der anderen) und übernimmt Treffer nach den Regeln der
+    /// Ablage: nach Adresse angenommen, ein abweichender Schlüssel nur angeboten. Ohne `force`
+    /// (automatische Suche) bleiben Adressen weg, die vor Kurzem schon gesucht wurden.
+    pub async fn lookup(
+        &self,
+        emails: Vec<String>,
+        directories: Vec<KeyDirectory>,
+        force: bool,
+    ) -> Lookup {
+        let mut out = Lookup::default();
+        let endpoints = locked_err(self.inner.endpoints.lock()).clone();
         for email in emails {
-            let Ok(urls) = franko_crypto::wkd_urls(&email) else {
+            let email = email.trim().to_ascii_lowercase();
+            let now = now();
+            {
+                let mut tried = locked_err(self.inner.tried.lock());
+                if !force && tried.get(&email).is_some_and(|t| now - t < RETRY_AFTER) {
+                    continue;
+                }
+                tried.insert(email.clone(), now);
+            }
+            let Some(hit) =
+                directory::by_address(self.key_net(), &endpoints, &email, &directories).await
+            else {
                 continue;
             };
-            let mut data = fetcher.get(&urls.advanced).await.ok();
-            if data.is_none() {
-                data = fetcher.get(&urls.direct).await.ok();
-            }
-            let Some(data) = data else { continue };
             let this = self.clone();
             let mail = email.clone();
-            let ok = tokio::task::spawn_blocking(move || {
-                locked_err(this.inner.store.lock())
-                    .import_wkd(&mail, &data)
-                    .is_ok()
+            let received = tokio::task::spawn_blocking(move || {
+                locked_err(this.inner.store.lock()).import_by_address(
+                    &mail,
+                    &hit.data,
+                    hit.directory,
+                )
             })
-            .await
-            .unwrap_or(false);
-            if ok {
-                found.push(email);
+            .await;
+            match received {
+                Ok(Ok(Received::Accepted | Received::Updated)) => out.found.push(email),
+                Ok(Ok(Received::Offered)) => out.offered.push(email),
+                Ok(Ok(Received::Nothing)) => {}
+                Ok(Err(e)) => tracing::debug!("Treffer nicht übernommen: {e}"),
+                Err(e) => tracing::warn!("Schlüsselsuche: {e}"),
             }
         }
-        found
+        out
+    }
+
+    /// Sucht den Schlüssel mit diesem Fingerabdruck (keys.openpgp.org, HKP – soweit gewählt) und
+    /// bietet ihn für `emails` an bzw. aktualisiert ihn, wenn er schon bekannt ist. `true` bei
+    /// einem Treffer.
+    pub async fn lookup_fingerprint(
+        &self,
+        fingerprint: String,
+        emails: Vec<String>,
+        directories: Vec<KeyDirectory>,
+    ) -> bool {
+        let endpoints = locked_err(self.inner.endpoints.lock()).clone();
+        let Some(hit) =
+            directory::by_fingerprint(self.key_net(), &endpoints, &fingerprint, &directories).await
+        else {
+            return false;
+        };
+        let this = self.clone();
+        let received = tokio::task::spawn_blocking(move || {
+            locked_err(this.inner.store.lock()).import_by_fingerprint(
+                &fingerprint,
+                &emails,
+                &hit.data,
+                hit.directory,
+            )
+        })
+        .await;
+        matches!(
+            received,
+            Ok(Ok(Received::Offered
+                | Received::Updated
+                | Received::Accepted))
+        )
+    }
+
+    /// Angenommene fremde Schlüssel mit ihrem Termin fürs Aktualisieren. Blockierend.
+    pub fn refresh_candidates(&self) -> Vec<Candidate> {
+        let mut rng = rand::thread_rng();
+        let mut spread = || rand::Rng::gen_range(&mut rng, 0.0..1.0);
+        locked_err(self.inner.store.lock())
+            .refresh_candidates(now(), &mut spread)
+            .unwrap_or_else(|e| {
+                tracing::warn!("Aktualisierungstermine: {e}");
+                Vec::new()
+            })
+    }
+
+    /// Aktualisiert einen Schlüssel (Netz): per WKD, wenn er von dort kam, sonst nach
+    /// Fingerabdruck bei keys.openpgp.org – nur bei gewählten Verzeichnissen. Danach hat er
+    /// einen neuen Termin, auch ohne Treffer.
+    pub async fn refresh(&self, candidate: Candidate, directories: Vec<KeyDirectory>) {
+        let wkd = candidate.via_wkd && directories.contains(&KeyDirectory::Wkd);
+        if wkd {
+            self.lookup(vec![candidate.email.clone()], vec![KeyDirectory::Wkd], true)
+                .await;
+        } else if directories.contains(&KeyDirectory::KeysOpenpgpOrg) {
+            self.lookup_fingerprint(
+                candidate.fingerprint.clone(),
+                Vec::new(),
+                vec![KeyDirectory::KeysOpenpgpOrg],
+            )
+            .await;
+        }
+        let this = self.clone();
+        let spread: f64 = rand::Rng::gen_range(&mut rand::thread_rng(), 0.0..1.0);
+        let _ = tokio::task::spawn_blocking(move || {
+            locked_err(this.inner.store.lock()).refreshed(&candidate.fingerprint, now(), spread)
+        })
+        .await;
     }
 }
 
-/// Wert einer Kopfzeile (ohne Faltung, für die Message-ID genügt das).
-fn header_value(raw: &[u8], name: &str) -> Option<String> {
-    let head_end = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .or_else(|| raw.windows(2).position(|w| w == b"\n\n"))
-        .unwrap_or(raw.len());
-    let head = String::from_utf8_lossy(&raw[..head_end]);
-    head.lines().find_map(|line| {
-        let (key, value) = line.split_once(':')?;
-        key.trim()
-            .eq_ignore_ascii_case(name)
-            .then(|| value.trim().to_owned())
-    })
+// ------------------------------------------------------------------------------------------------
+// Eigene Schlüssel pflegen und veröffentlichen (M17 Teil C, ADR 0023 §5, §6)
+
+/// Was eine Mail rund um eigene Schlüssel anbietet (Leiste in der Leseansicht).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyMail {
+    /// Bestätigungsmail eines Schlüsselservers: **Adresse bestätigen** öffnet den Link.
+    Verify {
+        target: PublishTarget,
+        /// Der eigene Schlüssel, den die Mail nennt (Fingerabdruck bzw. Schlüssel-ID).
+        key: KeyRef,
+        email: String,
+        link: String,
+    },
+    /// Bestätigungsanfrage eines Web Key Service: **Veröffentlichung bestätigen**.
+    Wks { key: KeyRef, request: WksRequest },
+    /// Autocrypt Setup Message: **Schlüssel einrichten** mit dem Setup-Code. `known`: der
+    /// Schlüssel liegt schon als eigener vor.
+    Setup {
+        payload: String,
+        begin: Option<String>,
+        known: bool,
+        /// Kein Schlüsselbund: der Schlüssel braucht eine eigene Passphrase.
+        needs_passphrase: bool,
+    },
+}
+
+/// Ergebnis von **Veröffentlichen**.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PublishReport {
+    /// Ziele mit Fehler und Meldung.
+    pub errors: Vec<(PublishTarget, String)>,
+    /// Einreichungen beim Web Key Service: (Adresse, Submission-Adresse, Mail). Verschickt
+    /// werden sie über SMTP der Identität.
+    pub wks_mails: Vec<(String, String, Vec<u8>)>,
+    /// Adressen, deren Anbieter keinen Web Key Service hat.
+    pub no_wks: Vec<String>,
+    /// Adressen, für die eine Bestätigungsmail kommt.
+    pub pending: Vec<String>,
+}
+
+/// Name eines Ziels für die Oberfläche.
+pub fn target_name(target: PublishTarget) -> &'static str {
+    match target {
+        PublishTarget::KeysOpenpgpOrg => "keys.openpgp.org",
+        PublishTarget::Wks => tr("Web Key Directory deines Anbieters"),
+        PublishTarget::Mailvelope => "keys.mailvelope.com",
+        PublishTarget::Hkp => "keyserver.ubuntu.com",
+    }
+}
+
+fn locked_text() -> String {
+    tr("Der private Schlüssel ist gesperrt").to_owned()
+}
+
+impl Crypto {
+    /// Passphrase eines eigenen Schlüssels: eingegeben (`own`, ohne Schlüsselbund) oder aus dem
+    /// Schlüsselbund.
+    fn passphrase_for(
+        &self,
+        key: &KeyRef,
+        own: Option<&Secret>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Option<Secret> {
+        own.cloned()
+            .or_else(|| secrets.and_then(|s| Keyring(s).passphrase(key)))
+    }
+
+    /// Nach einer Änderung am eigenen Schlüssel den entsperrten Stand dieser Sitzung erneuern.
+    fn refresh_unlocked(&self, key: &KeyRef, passphrase: Option<&Secret>) {
+        locked_err(self.inner.unlocked.lock()).retain(|k| k.key_ref() != key);
+        if let Some(p) = passphrase {
+            let _ = self.unlock(key, p, None);
+        }
+    }
+
+    /// **Gültigkeit verlängern …** um `years` Jahre ab heute. Blockierend.
+    pub fn extend(
+        &self,
+        key: &KeyRef,
+        years: u32,
+        own: Option<&Secret>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<KeyInfo, String> {
+        let pass = self
+            .passphrase_for(key, own, secrets)
+            .ok_or_else(locked_text)?;
+        let info = locked_err(self.inner.store.lock())
+            .extend_openpgp(key, &pass, years)
+            .map_err(|e| e.to_string())?;
+        self.refresh_unlocked(key, Some(&pass));
+        Ok(info)
+    }
+
+    /// **Adresse hinzufügen**: neue User-ID. Blockierend.
+    pub fn add_address(
+        &self,
+        key: &KeyRef,
+        name: &str,
+        email: &str,
+        own: Option<&Secret>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<KeyInfo, String> {
+        let pass = self
+            .passphrase_for(key, own, secrets)
+            .ok_or_else(locked_text)?;
+        let info = locked_err(self.inner.store.lock())
+            .add_openpgp_user_id(key, &pass, name, email)
+            .map_err(|e| e.to_string())?;
+        self.refresh_unlocked(key, Some(&pass));
+        Ok(info)
+    }
+
+    /// **Widerrufen …**: mit Passphrase und Grund, sonst mit dem abgelegten
+    /// Widerrufszertifikat. Blockierend.
+    pub fn revoke(
+        &self,
+        key: &KeyRef,
+        reason: RevocationReason,
+        own: Option<&Secret>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<KeyInfo, String> {
+        let pass = self.passphrase_for(key, own, secrets);
+        let info = locked_err(self.inner.store.lock())
+            .revoke_openpgp(key, pass.as_ref(), reason)
+            .map_err(|e| e.to_string())?;
+        self.refresh_unlocked(key, None);
+        Ok(info)
+    }
+
+    /// **Auf anderes Gerät übertragen …**: Setup-Code und die Setup Message (Mail an
+    /// `address`). Blockierend.
+    pub fn transfer(
+        &self,
+        key: &KeyRef,
+        address: &str,
+        prefer_encrypt: bool,
+        own: Option<&Secret>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<(Secret, Vec<u8>), String> {
+        let pass = self
+            .passphrase_for(key, own, secrets)
+            .ok_or_else(locked_text)?;
+        let (code, payload) = locked_err(self.inner.store.lock())
+            .setup_message(key, &pass, prefer_encrypt)
+            .map_err(|e| e.to_string())?;
+        let text = tr(
+            "Diese Mail enthält deinen privaten OpenPGP-Schlüssel, geschützt mit einem Setup-Code. \
+            Öffne sie auf dem anderen Gerät in Franko (oder einem anderen Programm mit Autocrypt) \
+            und gib dort den Setup-Code ein, den Franko dir beim Übertragen gezeigt hat.",
+        );
+        let mail = franko_crypto::wks::setup_mail(address, &payload, text, now());
+        Ok((Secret::new(code.as_str()), mail))
+    }
+
+    /// **Schlüssel einrichten** aus einer Setup Message. Ohne `own` erzeugt Franko eine
+    /// Passphrase und legt sie im Schlüsselbund ab. Blockierend.
+    pub fn setup_import(
+        &self,
+        payload: &str,
+        code: &Secret,
+        own: Option<&Secret>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<KeyInfo, String> {
+        let new = own
+            .cloned()
+            .unwrap_or_else(franko_crypto::generate_passphrase);
+        let info = locked_err(self.inner.store.lock())
+            .import_setup_message(payload, code.expose(), &new)
+            .map_err(|e| match e {
+                CryptoError::WrongPassphrase => tr("Der Setup-Code stimmt nicht.").to_owned(),
+                other => other.to_string(),
+            })?;
+        self.remember_new(&info.key, &new, secrets)?;
+        Ok(info)
+    }
+
+    pub fn publications(&self, key: &KeyRef) -> Vec<Publication> {
+        locked_err(self.inner.store.lock()).publications(key)
+    }
+
+    pub fn publication_targets(&self, key: &KeyRef) -> Vec<PublishTarget> {
+        locked_err(self.inner.store.lock()).publication_targets(key)
+    }
+
+    /// **WKD-Dateien exportieren**. Blockierend.
+    pub fn wkd_files(&self, key: &KeyRef) -> Result<Vec<WkdFile>, String> {
+        locked_err(self.inner.store.lock())
+            .wkd_files(key)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Nach **Adresse bestätigen**: gilt als veröffentlicht. Blockierend.
+    pub fn confirm_publication(
+        &self,
+        target: PublishTarget,
+        key: &KeyRef,
+        email: &str,
+    ) -> Result<(), String> {
+        let mut store = locked_err(self.inner.store.lock());
+        if !store.pending_publications(target, email).contains(key) {
+            return Err(tr("Nichts zu bestätigen.").to_owned());
+        }
+        store
+            .set_publication(key, target, email, PublishState::Published)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Einreichung beim Web Key Service ist im Postausgang. Blockierend.
+    pub fn wks_submitted(&self, key: &KeyRef, email: &str, submission: &str) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .set_wks_submitted(key, email, submission)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Antwort auf die Bestätigungsanfrage ist im Postausgang. Blockierend.
+    pub fn wks_confirmed(&self, key: &KeyRef, email: &str) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .set_publication(key, PublishTarget::Wks, email, PublishState::Published)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Bietet der Anbieter einer der Adressen einen Web Key Service an? (Netz)
+    pub async fn wks_available(&self, emails: Vec<String>) -> bool {
+        let endpoints = locked_err(self.inner.endpoints.lock()).clone();
+        for email in emails {
+            if publish::wks_service(self.key_net(), &endpoints, &email)
+                .await
+                .is_some()
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Veröffentlicht den eigenen Schlüssel bei `targets` (Netz). `locale` für die
+    /// Bestätigungsmails von keys.openpgp.org (`de_DE`, `en_US`). Die Einreichungen beim Web Key
+    /// Service stehen im Ergebnis; die App verschickt sie.
+    pub async fn publish(
+        &self,
+        key: KeyRef,
+        targets: Vec<PublishTarget>,
+        locale: &'static str,
+    ) -> PublishReport {
+        let mut report = PublishReport::default();
+        let endpoints = locked_err(self.inner.endpoints.lock()).clone();
+        let (armored, emails, revoked, known) = {
+            let store = locked_err(self.inner.store.lock());
+            let Some(info) = store.get(&key) else {
+                return report;
+            };
+            match store.publishable_key(&key, &[]) {
+                Ok(a) => (
+                    a,
+                    info.emails.clone(),
+                    info.revoked,
+                    store.publications(&key),
+                ),
+                Err(e) => {
+                    for t in targets {
+                        report.errors.push((t, e.to_string()));
+                    }
+                    return report;
+                }
+            }
+        };
+        let net = self.key_net();
+        let published = |target: PublishTarget, email: &str| {
+            known.iter().any(|p| {
+                p.target == target && p.email == email && p.state == PublishState::Published
+            })
+        };
+        let mut states: Vec<(PublishTarget, String, PublishState)> = Vec::new();
+        for target in targets {
+            match target {
+                PublishTarget::KeysOpenpgpOrg => {
+                    let result = async {
+                        let up = publish::vks_upload(net, &endpoints, &armored).await?;
+                        let unverified: Vec<String> = up
+                            .status
+                            .iter()
+                            .filter(|(e, s)| *s == VksStatus::Unpublished && emails.contains(e))
+                            .map(|(e, _)| e.clone())
+                            .collect();
+                        if unverified.is_empty() || revoked {
+                            return Ok(up);
+                        }
+                        let verify = publish::vks_request_verify(
+                            net,
+                            &endpoints,
+                            &up.token,
+                            &unverified,
+                            locale,
+                        )
+                        .await?;
+                        let mut status = up.status;
+                        for (e, s) in verify.status {
+                            status.retain(|(x, _)| *x != e);
+                            status.push((e, s));
+                        }
+                        Ok(publish::VksUpload {
+                            token: up.token,
+                            status,
+                        })
+                    }
+                    .await;
+                    match result {
+                        Ok(up) => {
+                            for (email, s) in up.status {
+                                let state = match s {
+                                    VksStatus::Published | VksStatus::Revoked => {
+                                        PublishState::Published
+                                    }
+                                    VksStatus::Pending | VksStatus::Unpublished => {
+                                        if !report.pending.contains(&email) {
+                                            report.pending.push(email.clone());
+                                        }
+                                        PublishState::Pending
+                                    }
+                                };
+                                states.push((target, email, state));
+                            }
+                        }
+                        Err(e) => report.errors.push((target, publish_error(&e))),
+                    }
+                }
+                PublishTarget::Mailvelope => {
+                    match publish::mailvelope_upload(net, &endpoints, &armored, &emails).await {
+                        // Bestätigte Adressen bleiben bestätigt; ein Widerruf braucht keine
+                        // Bestätigung.
+                        Ok(()) if revoked => {}
+                        Ok(()) => {
+                            for email in emails.iter().filter(|e| !published(target, e)) {
+                                states.push((target, email.clone(), PublishState::Pending));
+                                if !report.pending.contains(email) {
+                                    report.pending.push(email.clone());
+                                }
+                            }
+                        }
+                        Err(e) => report.errors.push((target, publish_error(&e))),
+                    }
+                }
+                PublishTarget::Hkp => match publish::hkp_upload(net, &endpoints, &armored).await {
+                    Ok(()) => states.push((target, String::new(), PublishState::Published)),
+                    Err(e) => report.errors.push((target, publish_error(&e))),
+                },
+                PublishTarget::Wks => {
+                    for email in &emails {
+                        let Some(service) = publish::wks_service(net, &endpoints, email).await
+                        else {
+                            report.no_wks.push(email.clone());
+                            continue;
+                        };
+                        let built = {
+                            let store = locked_err(self.inner.store.lock());
+                            store
+                                .publishable_key(&key, std::slice::from_ref(email))
+                                .and_then(|k| {
+                                    franko_crypto::wks::wks_submission(
+                                        email,
+                                        &service.submission,
+                                        &k,
+                                        &service.key,
+                                        now(),
+                                    )
+                                })
+                        };
+                        match built {
+                            Ok(mail) => {
+                                report
+                                    .wks_mails
+                                    .push((email.clone(), service.submission, mail));
+                            }
+                            Err(e) => report.errors.push((target, e.to_string())),
+                        }
+                    }
+                }
+            }
+        }
+        let this = self.clone();
+        let key2 = key.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let mut store = locked_err(this.inner.store.lock());
+            for (target, email, state) in states {
+                if let Err(e) = store.set_publication(&key2, target, &email, state) {
+                    tracing::warn!("Veröffentlichung nicht vermerkt: {e}");
+                }
+            }
+        })
+        .await;
+        tracing::info!(
+            key = %key_label(&key),
+            errors = report.errors.len(),
+            wks = report.wks_mails.len(),
+            "Schlüssel veröffentlicht"
+        );
+        report
+    }
+
+    /// Antwort auf eine Bestätigungsanfrage des Web Key Service bauen (Netz: Schlüssel der
+    /// Submission-Adresse aus dem WKD).
+    pub async fn wks_response(&self, request: WksRequest) -> Result<Vec<u8>, String> {
+        let endpoints = locked_err(self.inner.endpoints.lock()).clone();
+        let hit = directory::by_address(
+            self.key_net(),
+            &endpoints,
+            &request.sender,
+            &[KeyDirectory::Wkd],
+        )
+        .await
+        .ok_or_else(|| tr("Der Schlüssel des Anbieters ist nicht zu finden.").to_owned())?;
+        franko_crypto::wks::wks_response(&request.address, &request, &hit.data, now())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Erkennt Mails rund um eigene Schlüssel: Bestätigungslinks der Schlüsselserver (nur bei
+    /// offener Veröffentlichung für die Empfängeradresse), Bestätigungsanfragen des Web Key
+    /// Service (nur zu einer eigenen Einreichung) und Setup Messages (nur von und an eine
+    /// eigene Adresse). `plain`: entschlüsselter Inhalt, falls verschlüsselt. Blockierend.
+    pub fn key_mail(
+        &self,
+        raw: &[u8],
+        plain: Option<&[u8]>,
+        mail: &franko_mime::ParsedMail,
+        own_addresses: &[String],
+        secrets: Option<&dyn SecretStore>,
+    ) -> Option<KeyMail> {
+        let from = mail.from.first()?.email.as_deref()?.to_ascii_lowercase();
+        let to: Vec<String> = mail
+            .to
+            .iter()
+            .filter_map(|m| m.email.as_deref().map(str::to_ascii_lowercase))
+            .collect();
+        let own = |a: &str| own_addresses.iter().any(|o| o == a);
+        let content = plain.unwrap_or(raw);
+        if let Some((payload, begin)) = franko_crypto::wks::setup_payload(raw) {
+            if !own(&from) || !to.contains(&from) {
+                return None;
+            }
+            let known = locked_err(self.inner.store.lock())
+                .own_keys()
+                .into_iter()
+                .any(|k| k.key.method == Method::OpenPgp && k.has_email(&from));
+            let needs_passphrase =
+                !secrets.is_some_and(|s| s.kind() == franko_secrets::StoreKind::Keyring);
+            return Some(KeyMail::Setup {
+                payload,
+                begin,
+                known,
+                needs_passphrase,
+            });
+        }
+        let endpoints = locked_err(self.inner.endpoints.lock()).clone();
+        let prefixes = [
+            (
+                PublishTarget::KeysOpenpgpOrg,
+                format!("{}/verify/", endpoints.keys_openpgp_org),
+            ),
+            (
+                PublishTarget::Mailvelope,
+                format!("{}/api/v1/key?op=verify", endpoints.mailvelope),
+            ),
+        ];
+        for (target, prefix) in prefixes {
+            let Some(link) = franko_crypto::confirmation_link(content, &[prefix]) else {
+                continue;
+            };
+            // Nur, wenn die Mail den Schlüssel nennt, der auf die Bestätigung wartet: Für einen
+            // fremden Schlüssel mit deiner Adresse gibt es keine Leiste.
+            let store = locked_err(self.inner.store.lock());
+            let (email, key) = to.iter().find_map(|t| {
+                store
+                    .pending_publications(target, t)
+                    .into_iter()
+                    .find(|k| {
+                        franko_crypto::confirmation_names_key(
+                            content,
+                            target,
+                            &link,
+                            &k.fingerprint,
+                        )
+                    })
+                    .map(|k| (t.clone(), k))
+            })?;
+            return Some(KeyMail::Verify {
+                target,
+                key,
+                email,
+                link,
+            });
+        }
+        if content
+            .windows(25)
+            .any(|w| w.eq_ignore_ascii_case(b"application/vnd.gnupg.wks"))
+        {
+            // Der innere Teil ist an den eingereichten Schlüssel verschlüsselt.
+            let store = locked_err(self.inner.store.lock());
+            let own_keys: Vec<KeyRef> = store
+                .own_keys()
+                .into_iter()
+                .filter(|k| k.key.method == Method::OpenPgp && to.iter().any(|t| k.has_email(t)))
+                .map(|k| k.key)
+                .collect();
+            drop(store);
+            let unlocked: Vec<Arc<UnlockedKey>> = own_keys
+                .iter()
+                .filter_map(|k| self.unlock_from_keyring(k, secrets))
+                .collect();
+            let refs: Vec<&UnlockedKey> = unlocked.iter().map(|k| k.as_ref()).collect();
+            let request = franko_crypto::wks::wks_request(content, &refs)?;
+            let key = locked_err(self.inner.store.lock()).pending_wks(&request)?;
+            return Some(KeyMail::Wks { key, request });
+        }
+        None
+    }
+}
+
+fn publish_error(e: &publish::PublishError) -> String {
+    match e {
+        publish::PublishError::Unreachable => tr("Server nicht erreichbar").to_owned(),
+        publish::PublishError::Rejected(status, text) if text.trim().is_empty() => {
+            trf("Abgelehnt (Status {status})", &[("status", status)])
+        }
+        publish::PublishError::Rejected(_, text) => trf("Abgelehnt: {reason}", &[("reason", text)]),
+        publish::PublishError::Invalid => tr("Unerwartete Antwort des Servers").to_owned(),
+    }
 }
 
 fn looks_like_openpgp_binary(data: &[u8]) -> bool {
@@ -654,11 +1474,42 @@ impl ImportError {
     }
 }
 
+/// Wie [`Crypto::protect_with`] eine Mail schützt.
+#[derive(Debug, Clone, Copy)]
+pub struct ProtectRequest<'a> {
+    pub method: Method,
+    pub sign: Option<&'a KeyRef>,
+    pub encrypt_to: Option<&'a [String]>,
+    pub own: Option<&'a KeyRef>,
+    /// Kopfzeilen schützen (RFC 9788), außen Betreff „[...]“ – nur beim Verschlüsseln.
+    pub protect_headers: bool,
+    /// `Autocrypt-Gossip:` beim OpenPGP-Verschlüsseln an mehrere.
+    pub gossip: bool,
+}
+
+/// Was eine ausgehende Mail über den eigenen OpenPGP-Schlüssel mitbringt, siehe
+/// [`Crypto::announce`].
+#[derive(Debug, Clone)]
+pub struct Announced {
+    /// Wert der `Autocrypt:`-Kopfzeile.
+    pub autocrypt: String,
+    /// Wert der `OpenPGP:`-Kopfzeile.
+    pub openpgp: String,
+    /// Dateiname des angehängten Schlüssels.
+    pub key_name: String,
+    /// Öffentlicher Schlüssel (ASCII-Armor).
+    pub key: Vec<u8>,
+}
+
 /// Was die Leseansicht zum Öffnen braucht (in den Hintergrund-Task mitgegeben).
 #[derive(Clone)]
 pub struct Opener {
     pub crypto: Crypto,
     pub secrets: Option<Arc<dyn SecretStore>>,
+    /// Einstellung **Schlüssel aus Mails** (ADR 0023).
+    pub offers: KeyOffers,
+    /// Adressen der eigenen Identitäten (klein): Setup Messages zählen nur von und an diese.
+    pub own_addresses: Vec<String>,
 }
 
 impl std::fmt::Debug for Opener {
@@ -713,11 +1564,11 @@ pub fn open_raw(raw: &[u8], opener: Option<&Opener>) -> (Option<Zeroizing<Vec<u8
             },
         );
     };
-    o.crypto.take_autocrypt(raw);
+    o.crypto.take_keys(raw, o.offers);
     if kind == CryptoKind::None {
         return (None, Crypt::None);
     }
-    match o.crypto.open_message(raw, o.secrets.as_deref()) {
+    match o.crypto.open_message(raw, o.secrets.as_deref(), o.offers) {
         Ok(opened) => (Some(opened.message), Crypt::Opened(opened.status)),
         Err(OpenError::Locked(keys)) => (None, Crypt::Locked(keys)),
         Err(OpenError::NoKey) => (None, Crypt::NoKey),
@@ -797,6 +1648,8 @@ Content-Type: text/plain; charset=utf-8\r\n\r\nUnveraendert bleibt das hier.\r\n
         let opener = Opener {
             crypto,
             secrets: Some(secrets),
+            offers: KeyOffers::Ask,
+            own_addresses: Vec::new(),
         };
         let back = crate::compose::parse_draft(&json, Some(&opener)).unwrap();
         assert_eq!(back, draft);
@@ -834,6 +1687,8 @@ Content-Type: text/plain; charset=utf-8\r\n\r\nUnveraendert bleibt das hier.\r\n
         let opener = Opener {
             crypto: tim,
             secrets: None,
+            offers: KeyOffers::Ask,
+            own_addresses: Vec::new(),
         };
         let loaded = crate::reader::Loaded::open(tampered, Some(&opener));
         let Crypt::Opened(status) = &loaded.crypt else {
@@ -907,6 +1762,8 @@ Content-Type: text/plain; charset=utf-8\r\n\r\nUnveraendert bleibt das hier.\r\n
         let opener = Opener {
             crypto: tim.clone(),
             secrets: None,
+            offers: KeyOffers::Ask,
+            own_addresses: Vec::new(),
         };
         let (_, crypt) = open_raw(&encrypted, Some(&opener));
         assert!(matches!(crypt, Crypt::Locked(ref keys) if keys[0].key == tim_key.key));

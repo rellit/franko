@@ -83,8 +83,9 @@ pub const NO_SUGGESTIONS: &str = "Keine Vorschläge";
 pub const LOADING_SUGGESTIONS: &str = "Vorschläge werden gesucht …";
 pub const SIGN: &str = "Signieren";
 pub const ENCRYPT: &str = "Verschlüsseln";
-pub const WKD_BUTTON: &str = "Schlüssel suchen (WKD)";
-pub const WKD_BUSY: &str = "Suche läuft …";
+pub const LOOKUP_BUTTON: &str = "Schlüssel suchen";
+pub const LOOKUP_BUSY: &str = "Suche läuft …";
+pub const OFFER_ACCEPT: &str = "Schlüssel übernehmen";
 pub const SIGN_ONLY: &str = "Nur signieren";
 pub const NOT_NOW: &str = "Nicht jetzt";
 pub const UNLOCK: &str = "Entsperren";
@@ -1104,6 +1105,8 @@ fn address_row<'a>(
         // Mit „Verschlüsseln“: Schloss bei vorhandenem Schlüssel, Hinweis bei fehlendem (M12).
         let lacks_key =
             c.draft.encrypt && valid && compose::chip_address(chip).is_some_and(|a| plan.lacks(&a));
+        let offered = lacks_key
+            && compose::chip_address(chip).is_some_and(|a| plan.offered_for(&a).is_some());
         if c.draft.encrypt && valid {
             inner = inner.push(if lacks_key {
                 ui.icon(Icon::Info, t.size.icon_small, p.warning_text)
@@ -1128,6 +1131,11 @@ fn address_row<'a>(
             .into();
         chips = chips.push(if !valid {
             ui.tip(chip, tr("Keine gültige Adresse"))
+        } else if offered {
+            ui.tip(
+                chip,
+                tr("Schlüssel angeboten – übernimm ihn, um zu verschlüsseln"),
+            )
         } else if lacks_key {
             ui.tip(
                 chip,
@@ -1209,7 +1217,7 @@ fn suggestions<'a>(
 }
 
 /// Hinweis vor dem Senden mit „Trotzdem senden“.
-/// Hinweise zu Verschlüsseln: fehlende Schlüssel (mit WKD-Suche und „Nur signieren“) oder der
+/// Hinweise zu Verschlüsseln: fehlende Schlüssel (mit Schlüsselsuche und „Nur signieren“) oder der
 /// Vorschlag, zu verschlüsseln, wenn alle Schlüssel vorliegen.
 fn crypto_banner<'a>(
     ui: Ui<'a>,
@@ -1276,17 +1284,52 @@ fn crypto_banner<'a>(
         );
         let mut row_ = line(Icon::Info, p.warning_text, text);
         if method == franko_crypto::Method::OpenPgp {
-            row_ = row_.push(if c.wkd_busy {
-                action(tr(WKD_BUSY), None, true)
+            row_ = row_.push(if c.lookup_busy {
+                action(tr(LOOKUP_BUSY), None, true)
             } else {
-                action(tr(WKD_BUTTON), Some(ComposeMsg::Wkd), true)
+                action(tr(LOOKUP_BUTTON), Some(ComposeMsg::LookupKeys), true)
             });
         }
         if plan.can_sign() {
             row_ = row_.push(action(tr(SIGN_ONLY), Some(ComposeMsg::SignOnly), false));
         }
         let mut col = column![row_].spacing(ui.gap(1));
-        if let Some(note) = &c.wkd_note {
+        // Mitgeschickte Schlüssel gleich hier übernehmen (ADR 0023).
+        for (email, fpr) in &plan.offered {
+            let name = c
+                .draft
+                .recipients
+                .iter()
+                .flatten()
+                .find(|chip| compose::chip_address(chip).as_deref() == Some(email.as_str()))
+                .map(|chip| compose::chip_parts(chip).0)
+                .unwrap_or_else(|| email.clone());
+            col = col.push(
+                row![
+                    ui.icon(Icon::KeyRound, t.size.icon_small, p.text_secondary),
+                    container(ui.text(
+                        franko_core::i18n::trf(
+                            "{name} hat einen Schlüssel mitgeschickt: {fingerprint}",
+                            &[
+                                ("name", &name),
+                                ("fingerprint", &franko_crypto::grouped_fingerprint(fpr)),
+                            ],
+                        ),
+                        scale.meta,
+                        p.text,
+                    ))
+                    .width(Length::Fill),
+                    action(
+                        tr(OFFER_ACCEPT),
+                        Some(ComposeMsg::AcceptOffer(email.clone(), fpr.clone())),
+                        true,
+                    ),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            );
+        }
+        if let Some(note) = &c.lookup_note {
             col = col.push(ui.text(note.as_str(), scale.meta, p.text_secondary));
         }
         return Some(card(col, p.warning_background));
@@ -1309,7 +1352,44 @@ fn crypto_banner<'a>(
         ));
         return Some(card(column![row_], p.selection));
     }
-    if let Some(note) = &c.wkd_note {
+    // Eigener OpenPGP-Schlüssel läuft bald ab (30 Tage vorher, M17 Teil C); ein Ergebnis der
+    // Schlüsselsuche steht darunter, statt den Hinweis zu verdrängen.
+    if let Some(own) = &plan.own
+        && own.key.method == franko_crypto::Method::OpenPgp
+        && (c.draft.sign || c.draft.encrypt)
+        && let Some(expires) = own.expires
+        && own.expires_soon_at(jiff::Timestamp::now().as_second())
+    {
+        let date = crate::dates::day_month_year(
+            franko_core::i18n::current(),
+            &crate::dates::fixed(expires),
+        );
+        let row_ = line(
+            Icon::Clock,
+            p.warning_text,
+            franko_core::i18n::trf(
+                "Dein Schlüssel läuft am {date} ab. Verlängere ihn, damit andere dir weiter \
+                verschlüsselt schreiben können.",
+                &[("date", &date)],
+            ),
+        )
+        .push(
+            button(ui.text(
+                tr(crate::ui::keys_page::EXTEND).to_owned(),
+                scale.list_unread,
+                p.warning_text,
+            ))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press(Message::OpenKeysPage)
+            .style(style::secondary_button(p, t.radius.medium)),
+        );
+        let mut col = column![row_].spacing(ui.gap(2));
+        if let Some(note) = &c.lookup_note {
+            col = col.push(ui.text(note.as_str(), scale.meta, p.text_secondary));
+        }
+        return Some(card(col, p.warning_background));
+    }
+    if let Some(note) = &c.lookup_note {
         return Some(ui.text(note.as_str(), scale.meta, p.text_secondary).into());
     }
     None

@@ -11,8 +11,10 @@
 //! Das Ergebnis ist ein Vorschlag; der Assistent zeigt ihn immer an und lässt ihn ändern.
 
 pub mod autoconfig;
+pub mod keys;
 pub mod net;
 pub mod oauth;
+pub mod publish;
 pub mod srv;
 pub mod tokens;
 

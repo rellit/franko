@@ -6,9 +6,36 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- OpenPGP: Franko schickt deinen öffentlichen Schlüssel mit jeder Mail im Mailkopf mit (Autocrypt), signierte Mails tragen zusätzlich `OpenPGP:`; an der Identität abschaltbar (**Meinen Schlüssel mitschicken (Autocrypt)**), auf Wunsch auch als Anhang (**Öffentlichen Schlüssel anhängen**) (M17).
+- Mitgeschickte Schlüssel anderer (Autocrypt, Anhang, Gossip) übernimmt Franko nur nach Bestätigung: Leiste im Mailkopf mit **Schlüssel übernehmen** / **Nicht übernehmen** (mit **Rückgängig**), Gruppe **ANGEBOTENE SCHLÜSSEL** unter **Schlüssel & Zertifikate**, **Schlüssel übernehmen** auch im Verfassen-Fenster (M17).
+- Einstellung **Schlüssel aus Mails**: *Nachfragen*, *Automatisch übernehmen* oder *Nie* (M17).
+- **Betreff verschlüsseln** (Vorgabe an): Verschlüsselte Mails tragen außen nur „[...]“ als Betreff, der echte steht im verschlüsselten Teil (RFC 9788, OpenPGP und S/MIME) (M17).
+- Verschlüsselt an mehrere Empfänger legt Franko deren Schlüssel mit in die Mail (Autocrypt-Gossip), damit alle einander verschlüsselt antworten können (M17).
+- An der Identität **Verschlüsselung bevorzugen** und **Verschlüsseln, wenn möglich**: Franko schaltet **Verschlüsseln** selbst ein, wenn für alle Empfänger Schlüssel vorliegen (M17).
+- Schlüsselverzeichnisse: Franko sucht OpenPGP-Schlüssel im Web Key Directory, im DNS (DANE, nur mit geprüfter DNSSEC-Signatur), bei keys.openpgp.org und auf Wunsch bei keys.mailvelope.com und keyserver.ubuntu.com (dort nur nach Fingerabdruck); Auswahl in der Gruppe **SCHLÜSSELVERZEICHNISSE** unter **Schlüssel & Zertifikate** (M17).
+- **Automatisch suchen** (Vorgabe an): Beim Verfassen sucht Franko Schlüssel für Empfänger ohne Schlüssel, ebenso für neue und importierte Kontakte; Treffer nach Adresse gelten sofort, Treffer nach Fingerabdruck sind Angebote (M17).
+- **Schlüssel suchen** im Siegel, wenn der Schlüssel einer Signatur fehlt (M17).
+- **Schlüssel regelmäßig aktualisieren** (Vorgabe an): Ablaufdaten und Widerrufe übernommener Schlüssel etwa einmal pro Woche, einzeln und zu zufälligen Zeiten (M17).
+- Kontakte zeigen ihre OpenPGP-Schlüssel (Abschnitt **OPENPGP-SCHLÜSSEL** mit **Suchen**, **Importieren …**, **Entfernen**, **Als überprüft markieren**); `contacts.vcf` verweist per `KEY:openpgp4fpr:` darauf, **Mit Schlüsseln exportieren …** bettet sie ein, der Import übernimmt eingebettete Schlüssel (M17).
+- **Veröffentlichen …** auf der Karte des eigenen OpenPGP-Schlüssels: bei keys.openpgp.org und im Web Key Directory des Mailanbieters (Web Key Service), auf Wunsch bei keys.mailvelope.com und keyserver.ubuntu.com; Bestätigungsmails zeigen **Adresse bestätigen** bzw. **Veröffentlichung bestätigen**, die Karte den Stand je Ziel, `OpenPGP:` nennt die Fundstelle (M17).
+- **WKD-Dateien exportieren** legt die Dateien für das Web Key Directory der eigenen Domain ab, für die erweiterte und die direkte Methode (M17).
+- Neue OpenPGP-Schlüssel gelten drei Jahre; **Gültigkeit verlängern …** (1, 2 oder 3 Jahre), Hinweis 30 Tage vor dem Ablauf auf der Karte und im Verfassen-Fenster (M17).
+- Widerrufszertifikat beim Erzeugen und Importieren; **Widerrufen …** mit Grund, der Widerruf geht an alle Ziele der Veröffentlichung, ein widerrufener Schlüssel signiert nicht mehr und kommt nicht mehr mit (M17).
+- **Adresse hinzufügen**, wenn die Adresse einer Identität im eigenen Schlüssel fehlt; nach Verlängern, Widerrufen und neuer Adresse lädt Franko den Schlüssel von selbst neu hoch (M17).
+- **Auf anderes Gerät übertragen …** legt eine Autocrypt Setup Message mit dem privaten Schlüssel in den eigenen Posteingang und zeigt den Setup-Code einmal; auf dem anderen Gerät richtet **Schlüssel einrichten** ihn ein (M17).
+
+### Geändert
+
+- Autocrypt-Schlüssel aus Mails gelten nicht mehr sofort, sondern erst nach **Schlüssel übernehmen** (oder mit *Automatisch übernehmen*); bisher übernommene Schlüssel bleiben gültig (M17).
+- Neue Fassungen eines bekannten Schlüssels (verlängert, widerrufen) führt Franko ohne Nachfrage zusammen; Beglaubigungen Dritter und Fotos entfernt es aus fremden Schlüsseln (M17).
+- **Schlüssel suchen (WKD)** im Verfassen-Fenster heißt jetzt **Schlüssel suchen** und fragt alle gewählten Schlüsselverzeichnisse (M17).
+
 ### Behoben
 
 - HTML-Mails, die breiter sind als die Vorschau (Tabellen mit fester Breite, sehr lange Wörter), werden nicht mehr rechts abgeschnitten: Sie lassen sich waagerecht scrollen – Griff ziehen, **Shift+Mausrad** oder seitlich wischen.
+- OpenPGP-Schlüssel, die von anderen beglaubigt sind (etwa von Schlüsselservern), ließen sich nicht importieren (M17).
 - Newsletter, die sich für schmale Bildschirme umstellen wollen, zerfielen in einer schmalen Vorschau zu einem leeren Streifen; Franko erkennt das und zeigt sie in ihrer üblichen Breite mit Bildlaufleiste (B7, teilweise).
 - Zwei schnell hintereinander ausgelöste Aktionen kamen selten in falscher Reihenfolge im Cache an: Wer eine Mail markierte und gleich danach löschte, fand sie wieder im Ordner; ein sofortiges **Rückgängig** konnte vor der Aktion ankommen, die es aufheben sollte. Aktionen werden jetzt in der Reihenfolge gespeichert, in der sie ausgelöst wurden.
 

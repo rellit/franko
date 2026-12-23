@@ -7,14 +7,16 @@
 use zeroize::Zeroizing;
 
 use crate::detect::{self, CryptoKind, find_inline, line_start};
-use crate::discovery::short;
+use crate::discovery::{self, Autocrypt, short};
 use crate::error::{CryptoError, Result};
 use crate::mime;
 use crate::openpgp::{self, Issuer, Outcome, PgpCheck};
 use crate::smime::{self, Cert, SmimeCheck};
+use crate::store::Received;
 use crate::store::{KeySource, KeyStore, Unlocked, UnlockedKey, now_unix};
 use crate::trust::{self, TrustAnchors};
 use crate::types::{KeyRef, Method, Notes, Seal, SignatureReport, Verdict};
+use franko_core::settings::KeyOffers;
 
 /// Wie tief Schichten verschachtelt sein dürfen (signiert in verschlüsselt in signiert …).
 const MAX_LAYERS: usize = 4;
@@ -27,6 +29,9 @@ pub struct OpenContext<'a> {
     pub anchors: &'a TrustAnchors,
     /// Prüfzeitpunkt (Unix-Sekunden) für Ablauf und „läuft bald ab“.
     pub now: i64,
+    /// Was mit Schlüsseln geschieht, die in der Mail mitkommen (Gossip, Anhang im
+    /// verschlüsselten Teil) und mit Schlüsseln, die nur angeboten sind (ADR 0023).
+    pub offers: KeyOffers,
 }
 
 impl<'a> OpenContext<'a> {
@@ -36,6 +41,7 @@ impl<'a> OpenContext<'a> {
             keys,
             anchors,
             now: now_unix(),
+            offers: KeyOffers::Ask,
         }
     }
 }
@@ -115,6 +121,122 @@ impl Opened {
 /// eigener Schlüssel passt; [`CryptoError::Bzip2`], [`CryptoError::Unsupported`],
 /// [`CryptoError::Malformed`], [`CryptoError::Decrypt`].
 pub fn open_message(raw: &[u8], store: &mut KeyStore, ctx: &OpenContext<'_>) -> Result<Opened> {
+    let (opened, gossip) = open_once(raw, store, ctx)?;
+    if opened.encryption.is_none() {
+        return Ok(opened);
+    }
+    // Schlüssel aus dem verschlüsselten Teil: Gossip für die Empfänger, Anhang des Absenders.
+    let data = mime::normalize_crlf(raw);
+    let (head, _) = mime::split_head(&data);
+    let fields = mime::fields(head);
+    let sender = mime::field(&fields, "from").and_then(mime::address_of);
+    let message_id = mime::field(&fields, "message-id").map(|m| m.trim().to_owned());
+    let mut recipients = mime::visible_recipients(&data);
+    for r in mime::visible_recipients(&opened.message) {
+        if !recipients.contains(&r) {
+            recipients.push(r);
+        }
+    }
+    let receive_gossip = |store: &mut KeyStore, gossip: &[Autocrypt]| {
+        for g in gossip {
+            if !recipients.contains(&g.addr) || sender.as_deref() == Some(g.addr.as_str()) {
+                continue;
+            }
+            if let Err(e) = store.receive_key(
+                &g.addr,
+                &g.keydata,
+                KeySource::Gossip,
+                message_id.as_deref(),
+                ctx.offers,
+            ) {
+                tracing::debug!(error = %e, "Gossip-Schlüssel nicht übernommen");
+            }
+        }
+    };
+    receive_gossip(store, &gossip);
+    let mut sender_changed = false;
+    if let Some(sender) = &sender {
+        for data in discovery::attached_keys(&opened.message) {
+            match store.receive_key(
+                sender,
+                &data,
+                KeySource::Attachment,
+                message_id.as_deref(),
+                ctx.offers,
+            ) {
+                Ok(Received::Nothing) => {}
+                Ok(_) => sender_changed = true,
+                Err(e) => tracing::debug!(error = %e, "Angehängter Schlüssel nicht übernommen"),
+            }
+        }
+    }
+    // Der Schlüssel zur Signatur kam erst mit: noch einmal prüfen. Jetzt stimmt die Signatur
+    // womöglich, dann zählt auch das Gossip der Mail.
+    if sender_changed
+        && opened
+            .signatures
+            .iter()
+            .any(|s| s.verdict == Verdict::NoPublicKey)
+    {
+        let (again, gossip) = open_once(raw, store, ctx)?;
+        receive_gossip(store, &gossip);
+        return Ok(again);
+    }
+    Ok(opened)
+}
+
+/// Schlüssel, die eine Mail offen mitbringt: die `Autocrypt:`-Kopfzeile des Absenders und
+/// angehängte Schlüssel außerhalb verschlüsselter Teile. Vor [`open_message`] aufrufen, dann
+/// prüft die Signatur gleich mit dem neuen Schlüssel. `now`: Unix-Sekunden. Liefert je Adresse,
+/// was aus dem Schlüssel wurde.
+pub fn receive_keys(
+    raw: &[u8],
+    store: &mut KeyStore,
+    policy: KeyOffers,
+    now: i64,
+) -> Vec<(String, Received)> {
+    let data = mime::normalize_crlf(raw);
+    let (head, _) = mime::split_head(&data);
+    let fields = mime::fields(head);
+    let message_id = mime::field(&fields, "message-id").map(|m| m.trim().to_owned());
+    let mut out = Vec::new();
+    if let Some(header) = Autocrypt::from_message(&data) {
+        // Autocrypt Level 1, 2.3: Datum der Mail, höchstens jetzt.
+        let date = mime::field(&fields, "date")
+            .and_then(mime::parse_date)
+            .map_or(now, |d| d.min(now));
+        match store.receive_autocrypt(&header, message_id.as_deref(), date, policy) {
+            Ok(r) => out.push((header.addr.clone(), r)),
+            Err(e) => tracing::debug!(error = %e, "Autocrypt-Schlüssel nicht übernommen"),
+        }
+    }
+    if let Some(sender) = mime::field(&fields, "from").and_then(mime::address_of) {
+        for key in discovery::attached_keys(&data) {
+            match store.receive_key(
+                &sender,
+                &key,
+                KeySource::Attachment,
+                message_id.as_deref(),
+                policy,
+            ) {
+                Ok(r) => out.push((sender.clone(), r)),
+                Err(e) => tracing::debug!(error = %e, "Angehängter Schlüssel nicht übernommen"),
+            }
+        }
+    }
+    out
+}
+
+/// Darf Gossip aus einer Entität mit dieser Signatur zählen: gültig und vom Absender?
+fn trusted_for_gossip(s: &SignatureReport) -> bool {
+    matches!(s.verdict, Verdict::Valid | Verdict::ValidUnknown) && !s.notes.sender_mismatch
+}
+
+fn open_once(
+    raw: &[u8],
+    store: &mut KeyStore,
+    ctx: &OpenContext<'_>,
+) -> Result<(Opened, Vec<Autocrypt>)> {
     let data = mime::normalize_crlf(raw);
     let kind = detect::detect(&data);
     let (head, _) = mime::split_head(&data);
@@ -127,6 +249,7 @@ pub fn open_message(raw: &[u8], store: &mut KeyStore, ctx: &OpenContext<'_>) -> 
         signatures: Vec::new(),
         encryption: None,
         signed_entity: None,
+        gossip: Vec::new(),
     };
     let message = match kind {
         CryptoKind::None => Zeroizing::new(data.clone()),
@@ -143,13 +266,17 @@ pub fn open_message(raw: &[u8], store: &mut KeyStore, ctx: &OpenContext<'_>) -> 
         encrypted = walk.encryption.is_some(),
         "Mail geöffnet"
     );
-    Ok(Opened {
-        kind,
-        message,
-        signed_entity: walk.signed_entity,
-        encryption: walk.encryption,
-        signatures: walk.signatures,
-    })
+    let gossip = std::mem::take(&mut walk.gossip);
+    Ok((
+        Opened {
+            kind,
+            message,
+            signed_entity: walk.signed_entity,
+            encryption: walk.encryption,
+            signatures: walk.signatures,
+        },
+        gossip,
+    ))
 }
 
 /// Eigene Schlüssel, die eine verschlüsselte Mail entschlüsseln könnten (zum Nachfragen nach
@@ -251,6 +378,8 @@ struct Walk<'s, 'c> {
     signatures: Vec<SignatureReport>,
     encryption: Option<Encryption>,
     signed_entity: Option<Zeroizing<Vec<u8>>>,
+    /// `Autocrypt-Gossip:` aus einer verschlüsselten und gültig signierten Schicht.
+    gossip: Vec<Autocrypt>,
 }
 
 impl Walk<'_, '_> {
@@ -290,9 +419,19 @@ impl Walk<'_, '_> {
                     let lookup = |i: &Issuer| store.pgp_by_issuer(i);
                     openpgp::verify_detached(&sig, &signed, &lookup)?
                 };
+                let before = self.signatures.len();
                 for c in checks {
                     let r = self.eval_pgp(c)?;
                     self.signatures.push(r);
+                }
+                // Signiert innerhalb der Verschlüsselung (RFC 3156, 6.1): Gossip aus der
+                // signierten Entität, wenn die Signatur stimmt. Kopfzeilen außerhalb der
+                // Signatur (am `multipart/signed`) zählen nicht.
+                if self.encryption.is_some()
+                    && self.gossip.is_empty()
+                    && self.signatures[before..].iter().any(trusted_for_gossip)
+                {
+                    self.gossip = Autocrypt::gossip_of(&signed);
                 }
                 self.signed_entity = Some(Zeroizing::new(signed.clone()));
                 self.unwrap(&signed, depth + 1)
@@ -320,6 +459,11 @@ impl Walk<'_, '_> {
                 let (plain, signed) = self.pgp_decrypt(&armored)?;
                 if signed {
                     self.signed_entity = Some(plain.clone());
+                    // Gossip nur, wenn die Signatur stimmt und zum Absender gehört.
+                    let trusted = self.signatures.last().is_some_and(trusted_for_gossip);
+                    if trusted {
+                        self.gossip = Autocrypt::gossip_of(&plain);
+                    }
                 }
                 self.unwrap(&plain, depth + 1)
             }
@@ -531,16 +675,21 @@ impl Walk<'_, '_> {
         }
         match &self.sender {
             Some(sender) if info.has_email(sender) => match self.store.tofu(sender).cloned() {
-                None => {
-                    self.store.remember(
-                        sender,
-                        &fpr,
-                        self.message_id.as_deref(),
-                        KeySource::Signature,
-                        now,
-                    )?;
+                // Nur angeboten bzw. ohne Eintrag: Bei „Automatisch übernehmen“ gilt der erste
+                // Schlüssel (Trust on first use), sonst bleibt er ein Angebot.
+                None if self.ctx.offers == KeyOffers::Accept
+                    && !self.store.is_rejected(sender, &fpr) =>
+                {
+                    let source = self
+                        .store
+                        .offer_for(sender)
+                        .filter(|o| o.fingerprint == fpr)
+                        .map_or(KeySource::Signature, |o| o.source);
+                    self.store
+                        .remember(sender, &fpr, self.message_id.as_deref(), source, now)?;
                     report.notes.first_seen = true;
                 }
+                None => report.notes.not_accepted = true,
                 Some(r) if r.fingerprint == fpr => {
                     report.notes.verified = r.verified;
                     report.notes.first_seen = r.first_message.is_some()
@@ -554,12 +703,17 @@ impl Walk<'_, '_> {
             _ => report.notes.sender_mismatch = true,
         }
         let n = &report.notes;
-        report.verdict =
-            if n.first_seen || n.key_changed || n.expired || n.revoked || n.sender_mismatch {
-                Verdict::ValidUnknown
-            } else {
-                Verdict::Valid
-            };
+        report.verdict = if n.first_seen
+            || n.not_accepted
+            || n.key_changed
+            || n.expired
+            || n.revoked
+            || n.sender_mismatch
+        {
+            Verdict::ValidUnknown
+        } else {
+            Verdict::Valid
+        };
         report.signer = Some(info);
         Ok(report)
     }

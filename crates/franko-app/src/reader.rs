@@ -823,6 +823,13 @@ pub struct Loaded {
     /// sie am Server liegt.
     pub crypt: Crypt,
     pub crypto_kind: CryptoKind,
+    /// Der Absender hat einen OpenPGP-Schlüssel mitgeschickt, der noch nicht übernommen ist
+    /// (ADR 0023; Angebote aus Gossip stehen nicht hier).
+    pub offer: Option<franko_crypto::Offer>,
+    /// Für den Absender gibt es schon einen anderen angenommenen Schlüssel.
+    pub offer_changes: bool,
+    /// Bestätigungsmail, WKS-Anfrage oder Setup Message zu eigenen Schlüsseln (ADR 0023 §5, §6).
+    pub key_mail: Option<crate::crypto::KeyMail>,
 }
 
 impl Loaded {
@@ -844,6 +851,9 @@ impl Loaded {
             source_truncated,
             crypt,
             crypto_kind,
+            offer: None,
+            offer_changes: false,
+            key_mail: None,
         }
     }
 
@@ -855,7 +865,31 @@ impl Loaded {
             Some(plain) => franko_mime::parse(plain),
             None => franko_mime::parse(&raw),
         };
-        Self::with_mail(raw, mail, crypt, kind)
+        let offer = opener.and_then(|o| {
+            let sender = mail.from.first()?.email.as_deref()?;
+            o.crypto
+                .offer_for(sender)
+                .filter(|offer| offer.source != franko_crypto::KeySource::Gossip)
+        });
+        let offer_changes = match (&offer, opener) {
+            (Some(offer), Some(o)) => o.crypto.has_accepted(&offer.email),
+            _ => false,
+        };
+        let key_mail = opener.and_then(|o| {
+            o.crypto.key_mail(
+                &raw,
+                plain.as_deref().map(|p| p.as_slice()),
+                &mail,
+                &o.own_addresses,
+                o.secrets.as_deref(),
+            )
+        });
+        Self {
+            offer,
+            offer_changes,
+            key_mail,
+            ..Self::with_mail(raw, mail, crypt, kind)
+        }
     }
 
     /// Verschlüsselt und nicht entschlüsselt: Inhalt nicht zeigen.
@@ -1151,6 +1185,21 @@ pub struct SealState {
     pub remember: bool,
     pub busy: bool,
     pub error: Option<String>,
+    /// Gerade mit **Nicht übernehmen** abgelehnt (Adresse, Fingerabdruck): Hinweis mit
+    /// **Rückgängig**.
+    pub rejected: Option<(String, String)>,
+    /// **Schlüssel suchen** läuft.
+    pub lookup_busy: bool,
+    /// Ergebnis von **Schlüssel suchen**.
+    pub lookup_note: Option<String>,
+    /// Setup-Code und (ohne Schlüsselbund) Passphrase für **Schlüssel einrichten**.
+    pub setup_code: zeroize::Zeroizing<String>,
+    pub setup_passphrase: zeroize::Zeroizing<String>,
+    /// **Adresse bestätigen**, **Veröffentlichung bestätigen** bzw. **Schlüssel einrichten**
+    /// läuft; Ergebnis bzw. Fehler.
+    pub key_busy: bool,
+    pub key_note: Option<String>,
+    pub key_error: Option<String>,
 }
 
 impl std::fmt::Debug for SealState {

@@ -19,7 +19,7 @@ Franko checks signatures automatically and shows the result as a seal in the ema
 | Seal | Meaning |
 | --- | --- |
 | Green – **Valid signature** | The email is unchanged and comes from the owner of a key you trust |
-| Yellow – **Valid, key unknown or new** | The email is unchanged, but Franko does not know the key yet, the key has changed, the certificate is not from a trusted authority, or the sender address does not match it. Compare the fingerprint if it matters |
+| Yellow – **Valid, key unknown or new** | The email is unchanged, but Franko does not know the key yet, the key came with an email and is not accepted yet, the key has changed, the certificate is not from a trusted authority, or the sender address does not match it. Compare the fingerprint if it matters |
 | Yellow – **Cannot verify – key missing** | Franko does not have the sender's public key |
 | Yellow – **Cannot verify** | Franko does not support the signature method |
 | Red – **Invalid or modified** | The email was changed after signing or the signature is broken. Franko still shows the content, with a red warning above it. Be careful |
@@ -45,18 +45,27 @@ Franko can also read emails with an OpenPGP block in the middle of the text (`--
 The compose window has two toggles: **Sign** and **Encrypt**. Next to them is the method of the identity (OpenPGP or S/MIME).
 
 - **Sign** works if your identity has a key of its own. Whether new emails are signed by default is set in the [identity](../../schreiben/identitaeten-und-signaturen/).
-- **Encrypt** only works if Franko has a key for **every** recipient – and for you, so you can still read the email later. Recipients with a key show a lock in their chip; if one is missing, that chip is highlighted. A notice below offers **Find keys (WKD)**, which looks the key up with the recipient's mail provider (Web Key Directory), or **Sign only**.
+- **Encrypt** only works if Franko has a key for **every** recipient – and for you, so you can still read the email later. Recipients with a key show a lock in their chip; if one is missing, that chip is highlighted. With **Search automatically**, Franko asks the [key directories](../schluessel-verwalten/#key-directories) for such recipients as soon as you type them; a key found counts right away, and the lock appears. A notice below offers **Find keys**, which asks every chosen directory again, or **Sign only**. If such a recipient has sent their key along before, it says "‹Name› sent a key: ‹fingerprint›" with **Accept key** (see [Keys sent along](../schluessel-verwalten/#keys-sent-along)).
 - If keys are available for every recipient, Franko suggests encrypting by itself: **Encrypt** or **Not now**.
+- With **Encrypt when possible** in the identity, Franko turns **Encrypt** on by itself as soon as keys are available for every recipient. The same happens if you chose **Prefer encryption** and all recipients also ask for encrypted email via Autocrypt. If you turn **Encrypt** off by hand, it stays off for that email.
 - When you reply to or forward an encrypted email, **Encrypt** is already on.
 
 If **Encrypt** is on and a key is missing, Franko does not send – never unencrypted. If your signing key is locked, the compose window asks for its passphrase (**Unlock**) and sends afterwards.
 
 The copy in **Sent** is encrypted too – with your own key, so you can still read it later.
 
+With OpenPGP, Franko sends your public key along so others can reply to you encrypted; you set this in the [identity](../../schreiben/identitaeten-und-signaturen/). Signed emails also carry the header `OpenPGP:` with your key's fingerprint. When you encrypt to several recipients, Franko puts their keys into the encrypted part as well (Autocrypt gossip), so everybody can reply to everybody encrypted.
+
+## Encrypting the subject
+
+With **Encrypt subject** (on by default, under **Settings → Keys & Certificates**), the real subject of an encrypted email is only in the encrypted part; on the outside it shows "[...]". Franko and other current mail programs show the real subject when you open the email. This applies to OpenPGP and S/MIME.
+
+In the message list such emails show "[...]" – in **Sent**, in the outbox and for drafts on the server too – because Franko does not store decrypted content. You see the real subject as soon as you open the email.
+
 Drafts of encrypted emails and replies to encrypted emails are only stored encrypted, to your own key – including in the **Drafts** folder on the server. Other mail programs see an encrypted email to you there.
 
 :::note[What is not encrypted]
-Subject, sender, recipients and date stay readable with both methods, because mail servers need them for delivery. So don't put anything confidential in the subject.
+Sender, recipients and date stay readable with both methods, because mail servers need them for delivery. Franko only hides the subject while **Encrypt subject** is on; signed but unencrypted emails always show it.
 
 Bcc recipients get the same encrypted email as everybody else. Looking closely, anyone can see the key IDs of all recipients in it – including those of Bcc recipients. If Bcc recipients really must stay hidden, send them the email separately.
 :::

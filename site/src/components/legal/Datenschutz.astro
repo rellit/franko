@@ -155,10 +155,36 @@ const githubPrivacy = 'https://docs.github.com/site-policy/privacy-policies/gith
 		Beim Einrichten eines Kontos sucht Franko die passenden Servereinstellungen: über DNS-Abfragen, beim
 		Anbieter deiner E-Mail-Adresse, der dabei die Adresse erfährt, und in der öffentlichen Datenbank des
 		Thunderbird-Projekts (<code>autoconfig.thunderbird.net</code>), die nur den Teil hinter dem @ erfährt. Meldest
-		du dich per OAuth2 an, öffnet Franko die Anmeldeseite deines Anbieters in deinem Browser. Wählst du beim
-		Verfassen <em>Schlüssel suchen (WKD)</em>, fragt Franko beim Mailanbieter jedes Empfängers ohne Schlüssel nach
-		dessen öffentlichem Schlüssel (Web Key Directory); dieser Anbieter erfährt dabei die gesuchte Adresse und
-		deine IP-Adresse. Ist <em>Nach Updates suchen</em> eingeschaltet (Voreinstellung), fragt Franko beim Start
+		du dich per OAuth2 an, öffnet Franko die Anmeldeseite deines Anbieters in deinem Browser.
+	</p>
+	<p>
+		<strong>Schlüsselverzeichnisse.</strong> Für verschlüsselte Mails sucht Franko öffentliche OpenPGP-Schlüssel in
+		den Verzeichnissen, die du unter Einstellungen → Schlüssel &amp; Zertifikate gewählt hast: beim Mailanbieter
+		der gesuchten Adresse (Web Key Directory, <code>openpgpkey.&lt;domain&gt;</code> bzw. <code>&lt;domain&gt;</code>),
+		per DNS-Abfrage an deinen DNS-Server (DANE), bei <code>keys.openpgp.org</code> und – nur wenn du sie einschaltest –
+		bei <code>keys.mailvelope.com</code> und <code>keyserver.ubuntu.com</code>. Das geschieht beim Verfassen für
+		Empfänger ohne Schlüssel und für neue Kontakte (<em>Automatisch suchen</em>, Voreinstellung), auf Klick auf
+		<em>Schlüssel suchen</em> bzw. <em>Suchen</em> und etwa einmal pro Woche je übernommenem Schlüssel, um
+		Ablaufdaten und Widerrufe zu aktualisieren (<em>Schlüssel regelmäßig aktualisieren</em>, Voreinstellung). Das
+		jeweilige Verzeichnis erfährt dabei die gesuchte Adresse oder den Fingerabdruck des Schlüssels und deine
+		IP-Adresse; Franko sendet keine Cookies und keinen Referrer. <code>keyserver.ubuntu.com</code> fragt Franko nur
+		nach Fingerabdrücken, nie nach Adressen. Beide Automatiken und jedes Verzeichnis lassen sich dort abschalten.
+	</p>
+	<p>
+		<strong>Eigenen Schlüssel veröffentlichen.</strong> Nur wenn du auf der Karte deines Schlüssels
+		<em>Veröffentlichen</em> wählst, lädt Franko deinen öffentlichen Schlüssel mit seinen Adressen zu den dort
+		angekreuzten Diensten hoch: <code>keys.openpgp.org</code>, <code>keys.mailvelope.com</code> und
+		<code>keyserver.ubuntu.com</code> per HTTPS; dein Mailanbieter (Web Key Service) bekommt ihn verschlüsselt per
+		Mail über deinen eigenen Postausgang. Die Dienste sehen dabei deine IP-Adresse; <code>keys.openpgp.org</code>,
+		<code>keys.mailvelope.com</code> und dein Mailanbieter schicken dir zur Bestätigung eine Mail, deren Link Franko
+		erst auf deinen Klick im Browser öffnet. Was auf <code>keyserver.ubuntu.com</code> liegt, lässt sich nicht mehr
+		löschen. Verlängerst oder widerrufst du einen veröffentlichten Schlüssel oder ergänzt eine Adresse, lädt
+		Franko den neuen Stand an dieselben Dienste hoch. <em>Auf anderes Gerät übertragen</em> legt deinen privaten
+		Schlüssel, mit dem angezeigten Setup-Code verschlüsselt, als Mail in deinen eigenen Posteingang; den Code
+		speichert Franko nicht.
+	</p>
+	<p>
+		Ist <em>Nach Updates suchen</em> eingeschaltet (Voreinstellung), fragt Franko beim Start
 		einmal bei GitHub (<code>api.github.com</code>) nach der neuesten Version; GitHub sieht dabei deine IP-Adresse
 		und die Versionsnummer von Franko. Abschalten kannst du das unter Einstellungen → Allgemein. Bilder und andere
 		Inhalte aus dem Internet lädt Franko nur nach deiner Freigabe oder wenn du es so eingestellt hast; dann

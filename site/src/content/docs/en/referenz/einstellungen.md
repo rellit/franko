@@ -86,7 +86,7 @@ Page **Signatures**: the list of your signatures and the separator line `-- `. S
 
 ## Keys & Certificates
 
-Page **Keys & Certificates**: your own and other people's OpenPGP keys and S/MIME certificates – **Create key**, **Import …**, export, **Mark as verified**, **Trust certificate** and **Delete**. Without a keyring, a **Passphrase** field protects new own keys. See [Managing keys](../../sicherheit/schluessel-verwalten/).
+Page **Keys & Certificates**: your own and other people's OpenPGP keys and S/MIME certificates – **Create key**, **Import …**, export, **Mark as verified**, **Trust certificate** and **Delete**. Without a keyring, a **Passphrase** field protects new own keys. Below are the **OFFERED KEYS** with **Accept key** and **Don't accept**, the choice **Keys from emails** (*Ask*, *Accept automatically*, *Never*), the **KEY DIRECTORIES** (a checkbox per directory, plus **Search automatically** and **Refresh keys regularly**) and **Encrypt subject**. See [Managing keys](../../sicherheit/schluessel-verwalten/), [Key directories](../../sicherheit/schluessel-verwalten/#key-directories) and [Encryption and signatures](../../sicherheit/verschluesselung/#encrypting-the-subject).
 
 ## Keyboard shortcuts
 

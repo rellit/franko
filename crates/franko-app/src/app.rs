@@ -44,6 +44,7 @@ pub mod identities;
 pub mod keys;
 pub mod layout;
 mod outbox;
+pub mod own_keys;
 mod roles;
 mod search;
 pub mod signatures;
@@ -125,8 +126,20 @@ pub enum ReaderMsg {
     Trust(franko_crypto::KeyRef, bool),
     /// Nach einem Schlüsselwechsel den neuen Schlüssel für die Adresse annehmen.
     AcceptKey(String, franko_crypto::KeyRef),
+    /// Mitgeschickten Schlüssel übernehmen, ablehnen bzw. das Ablehnen zurücknehmen
+    /// (Adresse, Fingerabdruck; ADR 0023).
+    AcceptOffer(String, String),
+    RejectOffer(String, String),
+    RestoreOffer(String, String),
+    OfferRejected(Result<(String, String), String>),
     /// Vertrauen geändert; die Mail wird neu geprüft.
     TrustChanged(Result<(), String>),
+    /// **Schlüssel suchen** für einen fehlenden Signaturschlüssel (Fingerabdruck oder Key-ID aus
+    /// der Signatur, Absenderadresse).
+    LookupSigner(String, Option<String>),
+    SignerLooked(bool),
+    /// Leisten zu eigenen Schlüsseln (Bestätigungen, Setup Message; M17 Teil C).
+    KeyMail(own_keys::KeyMailMsg),
 }
 
 /// Was gespeichert wird.
@@ -152,9 +165,17 @@ pub struct SecretsReady {
 pub enum Message {
     /// Das System meldet hell oder dunkel (beim Start und bei jeder Umschaltung).
     SystemTheme(iced::theme::Mode),
+    /// Zeit, nach fälligen Schlüsseln zum Aktualisieren zu sehen (ADR 0023).
+    KeyRefresh,
+    KeyRefreshPlan(Vec<franko_core::keyrefresh::Candidate>),
+    /// Ein Schlüssel ist aktualisiert (Fingerprint).
+    KeyRefreshed(String),
     WindowOpened(window::Id, WindowKind),
     WindowClosed(window::Id),
     OpenSettings,
+    /// Einstellungen auf der Seite **Schlüssel & Zertifikate** öffnen (etwa vom Hinweis auf den
+    /// Ablauf im Verfassen-Fenster).
+    OpenKeysPage,
     /// Einstellungen und Desktop-Integration aus M14.
     System(SystemMsg),
     /// Fenster „Über Franko“.
@@ -367,6 +388,8 @@ pub struct Franko {
     pub update: Option<crate::updates::Release>,
     /// Einstellungsseite „Schlüssel & Zertifikate“.
     pub keys: keys::KeysPage,
+    /// Regelmäßiges Aktualisieren fremder Schlüssel: höchstens ein Abruf gleichzeitig.
+    pub key_refresher: franko_core::keyrefresh::Refresher,
     /// Hinweis in der Ordnerleiste, wenn kein Schlüsselbund verfügbar ist (deutsch, übersetzt
     /// beim Zeichnen).
     secrets_note: Option<&'static str>,
@@ -559,6 +582,7 @@ impl Franko {
             update_check: false,
             update: None,
             keys: keys::KeysPage::default(),
+            key_refresher: franko_core::keyrefresh::Refresher::default(),
             secrets_note: None,
             wizard: None,
             passwords: None,
@@ -732,6 +756,14 @@ impl Franko {
         self.crypto.clone().map(|crypto| crate::crypto::Opener {
             crypto,
             secrets: self.secrets.clone(),
+            offers: self.settings.crypto.key_offers,
+            own_addresses: self
+                .settings
+                .accounts
+                .iter()
+                .flat_map(|a| a.identities.iter())
+                .map(|i| i.address.trim().to_ascii_lowercase())
+                .collect(),
         })
     }
 
@@ -961,6 +993,40 @@ impl Franko {
                 Task::none()
             }
             Message::Keys(msg) => self.keys_update(msg),
+            Message::KeyRefresh => {
+                let Some(crypto) = self.crypto.clone() else {
+                    return Task::none();
+                };
+                if !self.settings.crypto.refresh || self.key_refresher.running().is_some() {
+                    return Task::none();
+                }
+                Task::perform(
+                    crate::sync::blocking(move || Ok(crypto.refresh_candidates())),
+                    |r| Message::KeyRefreshPlan(r.unwrap_or_default()),
+                )
+            }
+            Message::KeyRefreshPlan(candidates) => {
+                let Some(crypto) = self.crypto.clone() else {
+                    return Task::none();
+                };
+                let Some(next) = self.key_refresher.start(&candidates, unix_now()) else {
+                    return Task::none();
+                };
+                let dirs = self.settings.crypto.directories_in_order();
+                Task::perform(
+                    async move {
+                        let fpr = next.fingerprint.clone();
+                        crypto.refresh(next, dirs).await;
+                        fpr
+                    },
+                    Message::KeyRefreshed,
+                )
+            }
+            Message::KeyRefreshed(fpr) => {
+                self.key_refresher.finish(&fpr);
+                self.contacts_sync_keys();
+                Task::none()
+            }
             Message::OpenAccountWizard => self.open_account_wizard(),
             Message::Wizard(msg) => self.wizard_update(msg),
             Message::PasswordEdited(index, value) => {
@@ -1289,6 +1355,11 @@ impl Franko {
                 self.settings_page = page;
                 self.rename = None;
                 Task::none()
+            }
+            Message::OpenKeysPage => {
+                self.settings_page = ui::settings_window::Page::Keys;
+                self.rename = None;
+                self.update(Message::OpenSettings)
             }
             Message::Key(window, key, modifiers) => {
                 self.text_menu = None;
@@ -2214,8 +2285,29 @@ impl Franko {
                     move |r| Message::Reader(pane, ReaderMsg::TrustChanged(r)),
                 )
             }
-            ReaderMsg::TrustChanged(result) => match result {
-                Ok(()) => {
+            ReaderMsg::AcceptOffer(email, fpr) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                Task::perform(
+                    engines::blocking(move || crypto.accept_offer(&email, &fpr)),
+                    move |r| Message::Reader(pane, ReaderMsg::TrustChanged(r)),
+                )
+            }
+            ReaderMsg::RejectOffer(email, fpr) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                Task::perform(
+                    engines::blocking(move || {
+                        crypto.reject_offer(&email, &fpr).map(|()| (email, fpr))
+                    }),
+                    move |r| Message::Reader(pane, ReaderMsg::OfferRejected(r)),
+                )
+            }
+            ReaderMsg::OfferRejected(result) => match result {
+                Ok(rejected) => {
+                    r.seal.rejected = Some(rejected);
                     let id = r.id;
                     self.load_reader(pane, id)
                 }
@@ -2224,6 +2316,62 @@ impl Franko {
                     Task::none()
                 }
             },
+            ReaderMsg::RestoreOffer(email, fpr) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                r.seal.rejected = None;
+                Task::perform(
+                    engines::blocking(move || crypto.restore_offer(&email, &fpr)),
+                    move |r| Message::Reader(pane, ReaderMsg::TrustChanged(r)),
+                )
+            }
+            ReaderMsg::LookupSigner(signer, sender) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                if r.seal.lookup_busy {
+                    return Task::none();
+                }
+                r.seal.lookup_busy = true;
+                r.seal.lookup_note = None;
+                let dirs = self.settings.crypto.directories_in_order();
+                Task::perform(
+                    async move {
+                        // Erst nach Adresse (bestätigt, wird angenommen), dann nach Fingerabdruck
+                        // (nur Angebot). Eine kurze Key-ID reicht dafür nicht. Der Treffer nach
+                        // Adresse genügt nur, wenn er die Signatur prüfen kann – nach einem
+                        // Schlüsselwechsel liefert das Verzeichnis dort den neuen Schlüssel.
+                        let emails: Vec<String> = sender.into_iter().collect();
+                        let found = crypto.lookup(emails.clone(), dirs.clone(), true).await;
+                        let by_address = !found.found.is_empty() || !found.offered.is_empty();
+                        if by_address && crypto.knows_signer(&signer) {
+                            return true;
+                        }
+                        crypto.lookup_fingerprint(signer, emails, dirs).await || by_address
+                    },
+                    move |found| Message::Reader(pane, ReaderMsg::SignerLooked(found)),
+                )
+            }
+            ReaderMsg::SignerLooked(found) => {
+                r.seal.lookup_busy = false;
+                let id = r.id;
+                r.seal.lookup_note = (!found).then(|| tr("Kein Schlüssel gefunden.").to_owned());
+                self.contacts_sync_keys();
+                self.load_reader(pane, id)
+            }
+            ReaderMsg::TrustChanged(result) => match result {
+                Ok(()) => {
+                    let id = r.id;
+                    self.contacts_sync_keys();
+                    self.load_reader(pane, id)
+                }
+                Err(e) => {
+                    r.note = Some(e);
+                    Task::none()
+                }
+            },
+            ReaderMsg::KeyMail(m) => self.key_mail_update(pane, m),
             ReaderMsg::Previous | ReaderMsg::Next => {
                 let Pane::Window(window) = pane else {
                     return Task::none();
@@ -2482,6 +2630,8 @@ impl Franko {
                 return Task::none();
             }
         }
+        // Verweise im Adressbuch nachziehen (Schlüssel aus Mails, Aktualisierungen).
+        self.contacts_sync_keys();
         let mut panes = Vec::new();
         if let Some(r) = self.reader(Pane::Preview) {
             panes.push((Pane::Preview, r));
@@ -3281,6 +3431,17 @@ impl Franko {
         }
         if self.drag.pressed().is_some() {
             subs.push(iced::event::listen_with(pointer_event));
+        }
+        // Fremde Schlüssel aktualisieren: alle zehn Minuten nach Fälligem sehen; abgerufen wird
+        // einzeln, jeder Schlüssel etwa einmal pro Woche (Termine in der Schlüsselablage).
+        if self.desktop
+            && self.crypto.is_some()
+            && self.settings.crypto.refresh
+            && !self.settings.crypto.directories.is_empty()
+        {
+            subs.push(
+                iced::time::every(std::time::Duration::from_secs(600)).map(|_| Message::KeyRefresh),
+            );
         }
         Subscription::batch(subs)
     }

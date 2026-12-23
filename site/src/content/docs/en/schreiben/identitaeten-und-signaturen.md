@@ -20,6 +20,12 @@ An **identity** is a sender address with a name. Every account has at least one.
 | **Editor mode** | Starts new emails in **Plain text** or **Formatted** |
 | **Spelling** | Default language for the spell checker; **Same as system** uses the system language |
 | **Encryption** | Method (**OpenPGP** or **S/MIME**) and **Sign new emails by default** |
+| **Send my key along (Autocrypt)** | Puts your public OpenPGP key invisibly into the header of every email, so others can write to you encrypted (default: on) |
+| **Prefer encryption** | Tells others via Autocrypt that you'd like encrypted email. If all recipients want the same, Franko turns **Encrypt** on by itself |
+| **Encrypt when possible** | Turns **Encrypt** on as soon as keys are available for every recipient |
+| **Attach public key** | Also attaches your public key as a file `OpenPGP_0x….asc`, for recipients whose program doesn't know Autocrypt |
+
+The four OpenPGP switches take effect as soon as there is an own OpenPGP key for the identity's address – even if the identity signs with S/MIME. How Franko handles keys that others send along is described under [Managing keys](../../sicherheit/schluessel-verwalten/#keys-sent-along).
 
 When you reply, Franko automatically picks the identity the email was addressed to.
 

@@ -288,10 +288,34 @@ fn english_crypto(server: &MockServer) -> (franko_app::crypto::Crypto, franko_cr
         )
         .unwrap();
     let tim_dir = root.join("tim");
+    // Vor fast drei Jahren erzeugt, läuft in zehn Tagen ab (Hinweise, M17 Teil C); bei
+    // keys.openpgp.org wartet die Adresse auf Bestätigung, keyserver.ubuntu.com hat ihn.
+    let tim_key = {
+        use franko_crypto::{PublishState, PublishTarget};
+        let mut store =
+            franko_crypto::KeyStore::open_with(&tim_dir, franko_crypto::KdfStrength::Weak).unwrap();
+        let info = store
+            .generate_openpgp_at(
+                "Tim",
+                "tim@example.org",
+                &Secret::new("pw"),
+                Some(now() - 3 * 365 * 86_400 + 10 * 86_400),
+            )
+            .unwrap();
+        store
+            .set_publication(
+                &info.key,
+                PublishTarget::KeysOpenpgpOrg,
+                "tim@example.org",
+                PublishState::Pending,
+            )
+            .unwrap();
+        store
+            .set_publication(&info.key, PublishTarget::Hkp, "", PublishState::Published)
+            .unwrap();
+        info
+    };
     let tim = Crypto::open_for_tests(tim_dir.clone(), TrustAnchors::empty()).unwrap();
-    let tim_key = tim
-        .generate("Tim", "tim@example.org", Some(&Secret::new("pw")), None)
-        .unwrap();
     tim.import(
         anna.export_public(&anna_key.key).unwrap().as_bytes(),
         None,
@@ -337,6 +361,61 @@ fn english_crypto(server: &MockServer) -> (franko_app::crypto::Crypto, franko_cr
         .into_bytes();
     server.append("INBOX", &tampered, &[], t);
     server.append("INBOX", &protect(&mail("Secret plan"), true), &[], t);
+    // Bernd (unbekannt) schickt seinen Schlüssel per Autocrypt mit (M17).
+    let bernd = Crypto::open_for_tests(root.join("bernd"), TrustAnchors::empty()).unwrap();
+    let bernd_key = bernd
+        .generate(
+            "Bernd Miller",
+            "bernd@example.org",
+            Some(&Secret::new("pw")),
+            Some(&anna_secrets),
+        )
+        .unwrap();
+    let along = "From: Bernd Miller <bernd@example.org>\r\nTo: Tim <tim@example.org>\r\n\
+         Subject: Key along\r\nDate: Tue, 15 Dec 2026 09:00:00 +0100\r\n\
+         Message-ID: <key-along@example.org>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\nHello Tim, my key comes along.\r\n";
+    let signed = bernd
+        .protect(
+            along.as_bytes(),
+            Method::OpenPgp,
+            Some(&bernd_key.key),
+            None,
+            Some(&bernd_key.key),
+            Some(&anna_secrets),
+        )
+        .unwrap();
+    let announced = bernd
+        .announce(&bernd_key.key, "bernd@example.org", true)
+        .unwrap();
+    let mut with_key = format!("Autocrypt: {}\r\n", announced.autocrypt).into_bytes();
+    with_key.extend_from_slice(&signed);
+    server.append("INBOX", &with_key, &[], t);
+    // Carol (unbekannt) signiert ohne mitgeschickten Schlüssel: Siegel mit **Schlüssel suchen**.
+    let carol = Crypto::open_for_tests(root.join("carol"), TrustAnchors::empty()).unwrap();
+    let carol_key = carol
+        .generate(
+            "Carol Jones",
+            "carol@example.org",
+            Some(&Secret::new("pw")),
+            Some(&anna_secrets),
+        )
+        .unwrap();
+    let unknown = "From: Carol Jones <carol@example.org>\r\nTo: Tim <tim@example.org>\r\n\
+         Subject: Unknown signer\r\nDate: Tue, 15 Dec 2026 09:00:00 +0100\r\n\
+         Message-ID: <unknown-signer@example.org>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\nHello Tim.\r\n";
+    let signed = carol
+        .protect(
+            unknown.as_bytes(),
+            Method::OpenPgp,
+            Some(&carol_key.key),
+            None,
+            Some(&carol_key.key),
+            Some(&anna_secrets),
+        )
+        .unwrap();
+    server.append("INBOX", &signed, &[], t);
     // Neu geöffnet: Tims Schlüssel ist gesperrt.
     drop(tim);
     let tim = Crypto::open_for_tests(tim_dir, TrustAnchors::empty()).unwrap();
@@ -535,6 +614,143 @@ fn every_window_speaks_english() {
         });
         h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
         check.screen("Entschlüsselt", &h.app, main, (1440.0, 1200.0));
+
+        // Leisten zu eigenen Schlüsseln (M17 Teil C), auf einer beliebigen Mail.
+        {
+            use franko_app::app::own_keys::KeyMailMsg;
+            use franko_app::crypto::KeyMail;
+            use franko_app::reader::MailState;
+            use franko_crypto::PublishTarget;
+            use franko_crypto::wks::WksRequest;
+            let set = |h: &mut Harness, km: Option<KeyMail>| {
+                let r = h.app.preview.as_mut().unwrap();
+                let MailState::Ready(l) = &mut r.state else {
+                    panic!("Mail geladen")
+                };
+                Arc::get_mut(l).expect("einzige Referenz").key_mail = km;
+            };
+            let show = |h: &mut Harness, km: KeyMail| set(h, Some(km));
+            show(
+                &mut h,
+                KeyMail::Verify {
+                    target: PublishTarget::KeysOpenpgpOrg,
+                    key: own_key.key.clone(),
+                    email: "tim@example.org".into(),
+                    link: "https://keys.openpgp.org/verify/abc".into(),
+                },
+            );
+            check.screen("Adresse bestätigen", &h.app, main, (1440.0, 900.0));
+            show(
+                &mut h,
+                KeyMail::Wks {
+                    key: own_key.key.clone(),
+                    request: WksRequest {
+                        sender: "key-submission@example.org".into(),
+                        address: "tim@example.org".into(),
+                        fingerprint: own_key.key.fingerprint.clone(),
+                        nonce: "n0nce".into(),
+                    },
+                },
+            );
+            check.screen("Veröffentlichung bestätigen", &h.app, main, (1440.0, 900.0));
+            h.app.preview.as_mut().unwrap().seal.key_note = Some(
+                i18n::tr(
+                    "Bestätigung gesendet. Dein Anbieter veröffentlicht den Schlüssel gleich.",
+                )
+                .into(),
+            );
+            check.screen("Veröffentlichung bestätigt", &h.app, main, (1440.0, 900.0));
+            h.app.preview.as_mut().unwrap().seal.key_note = None;
+            show(
+                &mut h,
+                KeyMail::Setup {
+                    payload: String::new(),
+                    begin: Some("12".into()),
+                    known: false,
+                    needs_passphrase: true,
+                },
+            );
+            check.screen("Schlüssel einrichten", &h.app, main, (1440.0, 900.0));
+            h.send(Message::Reader(
+                Pane::Preview,
+                ReaderMsg::KeyMail(KeyMailMsg::SetupCode("1".repeat(36))),
+            ));
+            h.app.preview.as_mut().unwrap().seal.key_error =
+                Some(i18n::tr("Der Setup-Code stimmt nicht.").into());
+            check.screen("Setup-Code falsch", &h.app, main, (1440.0, 900.0));
+            h.app.preview.as_mut().unwrap().seal.key_error = None;
+            show(
+                &mut h,
+                KeyMail::Setup {
+                    payload: String::new(),
+                    begin: None,
+                    known: true,
+                    needs_passphrase: true,
+                },
+            );
+            check.screen("Schlüssel schon da", &h.app, main, (1440.0, 900.0));
+            set(&mut h, None);
+        }
+
+        // Mitgeschickter Schlüssel (M17): Leiste, Details, abgelehnt mit Rückgängig.
+        pick(&mut h, "Key along");
+        check.screen("Schlüssel angeboten", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
+        check.screen("Angebot, Details", &h.app, main, (1440.0, 1200.0));
+        let offer = h
+            .app
+            .reader(Pane::Preview)
+            .and_then(|r| r.loaded())
+            .and_then(|l| l.offer.clone())
+            .expect("Angebot");
+        h.send(Message::Reader(
+            Pane::Preview,
+            ReaderMsg::RejectOffer(offer.email.clone(), offer.fingerprint.clone()),
+        ));
+        h.until("abgelehnt", |app| {
+            app.reader(Pane::Preview).is_some_and(|r| {
+                r.seal.rejected.is_some() && r.loaded().is_some_and(|l| l.offer.is_none())
+            })
+        });
+        check.screen("Schlüssel abgelehnt", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Reader(
+            Pane::Preview,
+            ReaderMsg::RestoreOffer(offer.email, offer.fingerprint),
+        ));
+        h.until("wieder angeboten", |app| {
+            app.reader(Pane::Preview)
+                .and_then(|r| r.loaded())
+                .is_some_and(|l| l.offer.is_some())
+        });
+
+        // Schlüssel des Unterzeichners fehlt (M17): **Schlüssel suchen**, dann das Ergebnis.
+        pick(&mut h, "Unknown signer");
+        h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
+        check.screen("Schlüssel suchen (Siegel)", &h.app, main, (1440.0, 1200.0));
+        let signer = h
+            .app
+            .reader(Pane::Preview)
+            .and_then(|r| r.loaded())
+            .and_then(|l| match &l.crypt {
+                Crypt::Opened(s) => Some(s.signatures[0].signer_id.clone()),
+                _ => None,
+            })
+            .expect("Signatur");
+        h.send(Message::Reader(
+            Pane::Preview,
+            ReaderMsg::LookupSigner(signer, Some("carol@example.org".into())),
+        ));
+        h.until("Suche fertig", |app| {
+            app.reader(Pane::Preview)
+                .is_some_and(|r| !r.seal.lookup_busy && r.seal.lookup_note.is_some())
+        });
+        check.screen(
+            "Kein Schlüssel gefunden (Siegel)",
+            &h.app,
+            main,
+            (1440.0, 1200.0),
+        );
+
         h.send(Message::SelectMessage(first));
         h.until("Vorschau geladen", |app| {
             app.reader(Pane::Preview)
@@ -584,10 +800,30 @@ fn every_window_speaks_english() {
                 )));
             }
             Page::Contacts => {
+                use franko_app::app::contacts::ContactsMsg;
                 check.screen("Kontakte leer", &h.app, settings, (900.0, 900.0));
-                h.send(Message::Contacts(
-                    franko_app::app::contacts::ContactsMsg::Add,
-                ));
+                // Kontakt mit Schlüssel (M17): angenommen, fehlt in der Ablage, entfernt.
+                let mut anna =
+                    franko_core::contacts::Contact::new("Anna Smith", "anna@example.org");
+                anna.keys = vec!["AB".repeat(20)];
+                let uid = anna.uid.clone();
+                h.app.contacts.book.contacts.push(anna);
+                h.send(Message::Contacts(ContactsMsg::Edit(Some(uid))));
+                h.app.contacts_sync_keys();
+                check.screen("Kontakt mit Schlüssel", &h.app, settings, (900.0, 1400.0));
+                let fpr = h.app.contacts.book.contacts[0].keys[0].clone();
+                h.send(Message::Contacts(ContactsMsg::RemoveKey(fpr)));
+                h.until("entfernt", |app| app.contacts.unlinked.is_some());
+                check.screen(
+                    "Kontaktschlüssel entfernt",
+                    &h.app,
+                    settings,
+                    (900.0, 1400.0),
+                );
+                h.send(Message::Contacts(ContactsMsg::RestoreKey));
+                h.send(Message::Contacts(ContactsMsg::Edit(None)));
+                h.app.contacts.book.contacts.clear();
+                h.send(Message::Contacts(ContactsMsg::Add));
             }
             Page::Account(0) => {
                 // Name ändern: Feld mit Platzhalter (F6).
@@ -616,6 +852,69 @@ fn every_window_speaks_english() {
                 check.screen("Schlüssel importieren", &h.app, settings, (900.0, 1400.0));
                 h.send(Message::Keys(KeysMsg::ImportCancel));
                 h.app.keys.error = None;
+                // Schlüssel aus Mails (M17): jede Wahl mit ihrem Hinweis.
+                use franko_core::settings::KeyOffers;
+                for (name, value) in [
+                    ("Schlüssel aus Mails: automatisch", KeyOffers::Accept),
+                    ("Schlüssel aus Mails: nie", KeyOffers::Never),
+                ] {
+                    h.send(Message::Keys(KeysMsg::KeyOffers(value)));
+                    check.screen(name, &h.app, settings, (900.0, 1600.0));
+                }
+                h.send(Message::Keys(KeysMsg::KeyOffers(KeyOffers::Ask)));
+
+                // Eigener Schlüssel (M17 Teil C): Stand der Veröffentlichung, Ablauf in zehn
+                // Tagen, fehlende Adresse einer zweiten Identität, Panels.
+                use franko_app::app::own_keys::{OwnKeyMsg, PublishPanel};
+                use franko_crypto::{PublishTarget, RevocationReason};
+                let own = |m: OwnKeyMsg| Message::Keys(KeysMsg::Own(m));
+                let k = own_key.key.clone();
+                h.app.settings.accounts[0]
+                    .identities
+                    .push(franko_core::account::Identity {
+                        name: "Tim".into(),
+                        address: "tim@work.example".into(),
+                        ..Default::default()
+                    });
+                h.app.keys.note = Some(i18n::trf(
+                    "Schlüssel erzeugt: {key}",
+                    &[("key", &k.to_string())],
+                ));
+                h.app.keys.own.suggest_publish = Some(k.clone());
+                check.screen("Eigener Schlüssel", &h.app, settings, (900.0, 1600.0));
+                h.app.keys.note = None;
+                h.app.keys.own.suggest_publish = None;
+                for (name, wks) in [
+                    ("Veröffentlichen, WKS wird geprüft", None),
+                    ("Veröffentlichen ohne WKS", Some(false)),
+                    ("Veröffentlichen mit WKS", Some(true)),
+                ] {
+                    h.app.keys.own.publish = Some(PublishPanel {
+                        key: k.clone(),
+                        targets: vec![PublishTarget::KeysOpenpgpOrg],
+                        wks,
+                    });
+                    check.screen(name, &h.app, settings, (900.0, 1800.0));
+                }
+                h.send(own(OwnKeyMsg::PublishCancel));
+                h.send(own(OwnKeyMsg::Extend(k.clone())));
+                check.screen("Gültigkeit verlängern", &h.app, settings, (900.0, 1600.0));
+                h.send(own(OwnKeyMsg::ExtendCancel));
+                h.send(own(OwnKeyMsg::Revoke(k.clone())));
+                h.send(own(OwnKeyMsg::RevokeReason(RevocationReason::Compromised)));
+                check.screen("Widerrufen", &h.app, settings, (900.0, 1600.0));
+                h.send(own(OwnKeyMsg::RevokeCancel));
+                h.app.keys.own.setup_code = Some((
+                    k.clone(),
+                    franko_core::secret::Secret::new(
+                        "1234-5678-9012-3456-7890-1234-5678-9012-3456",
+                    ),
+                ));
+                h.app.keys.own.busy = Some(k.clone());
+                check.screen("Setup-Code", &h.app, settings, (900.0, 1600.0));
+                h.send(own(OwnKeyMsg::TransferDone));
+                h.app.keys.own.busy = None;
+                h.app.settings.accounts[0].identities.pop();
             }
             Page::Writing => {
                 // Rechtschreibung: Befehl für ein bekanntes System, Hilfe-Verweis für ein
@@ -848,11 +1147,32 @@ fn every_window_speaks_english() {
         h.send(Message::Compose(compose, ComposeMsg::SuggestEncrypt(true)));
         h.send(Message::Compose(compose, ComposeMsg::ToggleSign));
         check.screen("Verschlüsselt", &h.app, compose, (1100.0, 800.0));
+        // Tims Schlüssel läuft in zehn Tagen ab; ein Ergebnis der Schlüsselsuche verdrängt den
+        // Hinweis nicht.
+        let note = "Key found for bob@example.org.";
+        h.app.composers.get_mut(&compose).unwrap().lookup_note = Some(note.into());
+        let shown = texts(&h.app, compose, (1100.0, 800.0));
+        assert!(
+            shown.iter().any(|t| t.starts_with("Your key expires on")),
+            "{shown:?}"
+        );
+        assert!(shown.iter().any(|t| t == note), "{shown:?}");
+        h.app.composers.get_mut(&compose).unwrap().lookup_note = None;
         h.send(Message::Compose(
             compose,
             ComposeMsg::Input(Field::To, "bob@example.org,".into()),
         ));
         check.screen("Schlüssel fehlt", &h.app, compose, (1100.0, 800.0));
+        h.send(Message::Compose(
+            compose,
+            ComposeMsg::Input(Field::To, "Bernd Miller <bernd@example.org>,".into()),
+        ));
+        check.screen(
+            "Schlüssel angeboten (Verfassen)",
+            &h.app,
+            compose,
+            (1100.0, 800.0),
+        );
         h.send(Message::Compose(compose, ComposeMsg::Send));
         h.send(Message::Compose(
             compose,

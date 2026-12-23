@@ -22,6 +22,21 @@ pub enum IdentityMsg {
     Crypto(AccountId, usize, franko_core::account::CryptoMethod),
     /// Neue Mails standardmäßig signieren.
     Sign(AccountId, usize, bool),
+    /// Den eigenen OpenPGP-Schlüssel mitschicken und Verschlüsseln (ADR 0023).
+    OpenPgp(AccountId, usize, PgpOption, bool),
+}
+
+/// Schalter für den eigenen OpenPGP-Schlüssel an einer Identität (ADR 0023).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PgpOption {
+    /// **Meinen Schlüssel mitschicken (Autocrypt)**
+    Autocrypt,
+    /// **Verschlüsselung bevorzugen**
+    PreferEncrypt,
+    /// **Verschlüsseln, wenn möglich**
+    EncryptWhenPossible,
+    /// **Öffentlichen Schlüssel anhängen**
+    AttachKey,
 }
 
 impl Franko {
@@ -107,6 +122,16 @@ impl Franko {
             IdentityMsg::Sign(a, n, v) => {
                 if let Some(i) = self.identity_mut(&a, n) {
                     i.sign = v;
+                }
+            }
+            IdentityMsg::OpenPgp(a, n, option, v) => {
+                if let Some(i) = self.identity_mut(&a, n) {
+                    match option {
+                        PgpOption::Autocrypt => i.autocrypt = v,
+                        PgpOption::PreferEncrypt => i.prefer_encrypt = v,
+                        PgpOption::EncryptWhenPossible => i.encrypt_when_possible = v,
+                        PgpOption::AttachKey => i.attach_key = v,
+                    }
                 }
             }
         }

@@ -259,7 +259,12 @@ pub fn view<'a>(
         Page::Advanced => super::system_pages::advanced(ui, settings, system),
         Page::Folders(i) => super::roles_page::view(ui, settings, i, folders),
         Page::Keys => match folders.keys {
-            Some(keys) => column![super::keys_page::view(ui, &settings.accounts, keys)],
+            Some(keys) => column![super::keys_page::view(
+                ui,
+                &settings.accounts,
+                &settings.crypto,
+                keys
+            )],
             None => column![],
         },
         Page::Signatures => match folders.signatures {
@@ -274,7 +279,8 @@ pub fn view<'a>(
             Some(contacts) => column![super::contacts_page::view(
                 ui,
                 contacts,
-                settings.contacts.system_address_books
+                settings.contacts.system_address_books,
+                folders.keys.and_then(|k| k.crypto),
             )],
             None => column![],
         },

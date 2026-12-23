@@ -32,6 +32,10 @@ pub struct KeysPage {
     pub busy: bool,
     pub note: Option<String>,
     pub error: Option<String>,
+    /// Gerade mit **Nicht übernehmen** abgelehnt (Adresse, Fingerabdruck): **Rückgängig**.
+    pub rejected: Option<(String, String)>,
+    /// Pflege eigener Schlüssel (M17 Teil C).
+    pub own: super::own_keys::OwnKeyState,
 }
 
 impl std::fmt::Debug for KeysPage {
@@ -69,6 +73,23 @@ pub enum KeysMsg {
     DeleteConfirm,
     DeleteCancel,
     Changed(Result<(), String>),
+    /// Angebotene Schlüssel (ADR 0023): übernehmen, ablehnen, Ablehnen zurücknehmen.
+    AcceptOffer(String, String),
+    RejectOffer(String, String),
+    RestoreOffer(String, String),
+    OfferRejected(Result<(String, String), String>),
+    /// Einstellung **Schlüssel aus Mails**.
+    KeyOffers(franko_core::settings::KeyOffers),
+    /// Einstellung **Betreff verschlüsseln**.
+    EncryptSubject(bool),
+    /// Ein Schlüsselverzeichnis wählen oder abwählen.
+    Directory(franko_core::settings::KeyDirectory, bool),
+    /// **Automatisch suchen**.
+    AutoLookup(bool),
+    /// **Schlüssel regelmäßig aktualisieren**.
+    Refresh(bool),
+    /// Eigene Schlüssel pflegen und veröffentlichen.
+    Own(super::own_keys::OwnKeyMsg),
 }
 
 /// Dateiname für einen exportierten Schlüssel.
@@ -97,7 +118,7 @@ impl Franko {
             .is_some_and(|s| s.kind() == franko_secrets::StoreKind::Keyring)
     }
 
-    fn own_passphrase(&self) -> Result<Option<Secret>, String> {
+    pub(super) fn own_passphrase(&self) -> Result<Option<Secret>, String> {
         if self.has_keyring() {
             return Ok(None);
         }
@@ -111,6 +132,41 @@ impl Franko {
     }
 
     pub fn keys_update(&mut self, m: KeysMsg) -> Task<Message> {
+        match m {
+            KeysMsg::KeyOffers(v) => {
+                self.settings.crypto.key_offers = v;
+                self.save_settings();
+                return Task::none();
+            }
+            KeysMsg::EncryptSubject(v) => {
+                self.settings.crypto.encrypt_subject = v;
+                self.save_settings();
+                return Task::none();
+            }
+            KeysMsg::Directory(d, on) => {
+                let dirs = &mut self.settings.crypto.directories;
+                dirs.retain(|x| *x != d);
+                if on {
+                    dirs.push(d);
+                }
+                // In der Reihenfolge der Suche speichern.
+                self.settings.crypto.directories = self.settings.crypto.directories_in_order();
+                self.save_settings();
+                return Task::none();
+            }
+            KeysMsg::AutoLookup(v) => {
+                self.settings.crypto.auto_lookup = v;
+                self.save_settings();
+                return Task::none();
+            }
+            KeysMsg::Refresh(v) => {
+                self.settings.crypto.refresh = v;
+                self.save_settings();
+                return Task::none();
+            }
+            KeysMsg::Own(m) => return self.own_key_update(m),
+            _ => {}
+        }
         let Some(crypto) = self.crypto.clone() else {
             return Task::none();
         };
@@ -168,6 +224,7 @@ impl Franko {
                             "Schlüssel erzeugt: {key}",
                             &[("key", &info.key.to_string())],
                         ));
+                        page.own.suggest_publish = Some(info.key);
                     }
                     Err(e) => page.error = Some(e),
                 }
@@ -228,6 +285,9 @@ impl Franko {
                 page.busy = false;
                 match r {
                     Ok(list) => {
+                        // Zuerst die Kontakte nachziehen (die Seite wird danach neu geliehen).
+                        self.contacts_sync_keys();
+                        let page = &mut self.keys;
                         page.pending = None;
                         page.error = None;
                         page.note = Some(match list.len() {
@@ -363,11 +423,44 @@ impl Franko {
                 )
             }
             KeysMsg::Changed(r) => {
-                if let Err(e) = r {
-                    page.error = Some(e);
+                match r {
+                    Ok(()) => self.contacts_sync_keys(),
+                    Err(e) => page.error = Some(e),
                 }
                 Task::none()
             }
+            KeysMsg::AcceptOffer(email, fpr) => {
+                page.rejected = None;
+                Task::perform(
+                    engines::blocking(move || crypto.accept_offer(&email, &fpr)),
+                    |r| Message::Keys(KeysMsg::Changed(r)),
+                )
+            }
+            KeysMsg::RejectOffer(email, fpr) => Task::perform(
+                engines::blocking(move || crypto.reject_offer(&email, &fpr).map(|()| (email, fpr))),
+                |r| Message::Keys(KeysMsg::OfferRejected(r)),
+            ),
+            KeysMsg::OfferRejected(r) => {
+                match r {
+                    Ok(rejected) => page.rejected = Some(rejected),
+                    Err(e) => page.error = Some(e),
+                }
+                Task::none()
+            }
+            KeysMsg::RestoreOffer(email, fpr) => {
+                page.rejected = None;
+                Task::perform(
+                    engines::blocking(move || crypto.restore_offer(&email, &fpr)),
+                    |r| Message::Keys(KeysMsg::Changed(r)),
+                )
+            }
+            // Oben behandelt.
+            KeysMsg::KeyOffers(_)
+            | KeysMsg::EncryptSubject(_)
+            | KeysMsg::Directory(..)
+            | KeysMsg::AutoLookup(_)
+            | KeysMsg::Refresh(_)
+            | KeysMsg::Own(_) => Task::none(),
         }
     }
 

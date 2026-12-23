@@ -577,22 +577,32 @@ fn typing_in_a_long_mail_stays_fast() {
     let width = W - 2.0 * PAD;
     st.lay_out(&app.input(), width, usize::MAX);
     let m = Metrics::new(SIZE);
-    let mut worst = Duration::ZERO;
-    for c in "Tastendruck".chars() {
-        let start = Instant::now();
-        apply(&mut app.editor, Action::Type(c.to_string()));
-        st.lay_out(&app.input(), width, BUDGET);
-        st.reveal(app.editor.doc(), &m, app.editor.head());
-        worst = worst.max(start.elapsed());
-    }
     // Ohne Optimierung (Testprofil, langsame CI-Rechner) mit Reserve; gemessen lokal ~2 ms.
     let limit = if cfg!(debug_assertions) {
         Duration::from_millis(15)
     } else {
         Duration::from_millis(5)
     };
-    eprintln!("Tastendruck bei 2000 Absätzen: höchstens {worst:?}");
-    assert!(worst < limit, "{worst:?}");
+    // Ein einzelner Ausreißer (Planer, parallele Tests auf dem CI-Rechner) zählt nicht: Von bis
+    // zu drei Runden zählt die beste. Legte der Editor alle Blöcke neu aus, wäre jede Runde zu
+    // langsam.
+    let mut best = Duration::MAX;
+    for _ in 0..3 {
+        let mut worst = Duration::ZERO;
+        for c in "Tastendruck".chars() {
+            let start = Instant::now();
+            apply(&mut app.editor, Action::Type(c.to_string()));
+            st.lay_out(&app.input(), width, BUDGET);
+            st.reveal(app.editor.doc(), &m, app.editor.head());
+            worst = worst.max(start.elapsed());
+        }
+        best = best.min(worst);
+        if best < limit {
+            break;
+        }
+    }
+    eprintln!("Tastendruck bei 2000 Absätzen: höchstens {best:?}");
+    assert!(best < limit, "{best:?}");
 }
 
 #[test]

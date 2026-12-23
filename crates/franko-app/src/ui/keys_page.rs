@@ -2,14 +2,17 @@
 
 use franko_core::account::Account;
 use franko_core::i18n::{current, tr, trf};
-use franko_crypto::{KeyInfo, Method, TofuRecord};
+use franko_core::settings::{CryptoSettings, KeyDirectory, KeyOffers};
+use franko_crypto::{KeyInfo, Method, PublishState, PublishTarget, RevocationReason, TofuRecord};
+use franko_crypto::{KeySource, Offer};
 use iced::widget::{Space, button, column, container, pick_list, row, text_input};
 use iced::{Alignment, Element, Length};
 
-use super::{Ui, style};
+use super::{Ui, controls, style};
 use crate::app::Message;
 use crate::app::keys::{KeysMsg, KeysPage};
-use crate::crypto::{Crypto, method_name};
+use crate::app::own_keys::{OwnKeyMsg, missing_addresses};
+use crate::crypto::{Crypto, method_name, target_name};
 use crate::dates;
 use crate::icons::Icon;
 
@@ -27,6 +30,68 @@ pub const MARK_VERIFIED: &str = "Als überprüft markieren";
 pub const UNMARK_VERIFIED: &str = "Überprüfung zurücknehmen";
 pub const TRUST: &str = "Zertifikat vertrauen";
 pub const UNTRUST: &str = "Nicht mehr vertrauen";
+pub const OFFERED: &str = "ANGEBOTENE SCHLÜSSEL";
+pub const OFFER_ACCEPT: &str = "Schlüssel übernehmen";
+pub const OFFER_REJECT: &str = "Nicht übernehmen";
+pub const OFFER_REJECTED: &str = "Schlüssel nicht übernommen.";
+pub const UNDO: &str = "Rückgängig";
+pub const KEY_OFFERS: &str = "Schlüssel aus Mails";
+pub const OFFERS_ASK: &str = "Nachfragen";
+pub const OFFERS_ACCEPT: &str = "Automatisch übernehmen";
+pub const OFFERS_NEVER: &str = "Nie";
+pub const ENCRYPTING: &str = "VERSCHLÜSSELN";
+pub const ENCRYPT_SUBJECT: &str = "Betreff verschlüsseln";
+pub const DIRECTORIES: &str = "SCHLÜSSELVERZEICHNISSE";
+pub const AUTO_LOOKUP: &str = "Automatisch suchen";
+pub const REFRESH: &str = "Schlüssel regelmäßig aktualisieren";
+pub const PUBLISH: &str = "Veröffentlichen …";
+pub const PUBLISH_NOW: &str = "Veröffentlichen";
+pub const EXTEND: &str = "Gültigkeit verlängern …";
+pub const ADD_ADDRESS: &str = "Adresse hinzufügen";
+pub const REVOKE: &str = "Widerrufen …";
+pub const REVOKE_CONFIRM: &str = "Endgültig widerrufen";
+pub const TRANSFER: &str = "Auf anderes Gerät übertragen …";
+pub const EXPORT_WKD: &str = "WKD-Dateien exportieren";
+pub const DONE: &str = "Fertig";
+
+/// Erklärung je Ziel im Panel **Veröffentlichen …**.
+pub fn target_hint(t: PublishTarget) -> &'static str {
+    match t {
+        PublishTarget::KeysOpenpgpOrg => tr(
+            "Andere finden deinen Schlüssel über deine Adresse, sobald du sie per Mail bestätigst.",
+        ),
+        PublishTarget::Wks => tr(
+            "Dein Mailanbieter veröffentlicht den Schlüssel unter deiner Domain. Franko schickt die \
+            Anfrage per Mail, du bestätigst sie in Franko.",
+        ),
+        PublishTarget::Mailvelope => tr("Ebenfalls mit Bestätigung per Mail."),
+        PublishTarget::Hkp => tr("Von diesem Server lässt sich der Schlüssel nie mehr löschen."),
+    }
+}
+
+/// Gründe im Panel **Widerrufen …**.
+pub fn reason_name(r: RevocationReason) -> &'static str {
+    match r {
+        RevocationReason::Compromised => tr("Kompromittiert"),
+        RevocationReason::Superseded => tr("Ersetzt"),
+        RevocationReason::Retired | RevocationReason::Unspecified => tr("Nicht mehr genutzt"),
+    }
+}
+
+/// Erklärung je Verzeichnis.
+pub fn directory_hint(d: KeyDirectory) -> &'static str {
+    match d {
+        KeyDirectory::Wkd => tr("Beim Mailanbieter der Adresse – bestätigt die Adresse."),
+        KeyDirectory::Dane => {
+            tr("Im DNS der Domain, nur mit geprüfter DNSSEC-Signatur – bestätigt die Adresse.")
+        }
+        KeyDirectory::KeysOpenpgpOrg => tr("Zeigt nur per Mail bestätigte Adressen."),
+        KeyDirectory::Mailvelope => tr("Zeigt nur per Mail bestätigte Adressen."),
+        KeyDirectory::Hkp => tr(
+            "Prüft keine Adressen; Franko fragt dort nur nach Fingerabdrücken, Treffer sind Angebote.",
+        ),
+    }
+}
 
 /// Was die Seite braucht.
 #[derive(Debug, Clone, Copy)]
@@ -87,7 +152,12 @@ fn verified(key: &KeyInfo, tofu: &[TofuRecord]) -> bool {
     }
 }
 
-pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Element<'a, Message> {
+pub fn view<'a>(
+    ui: Ui<'a>,
+    accounts: &'a [Account],
+    settings: &'a CryptoSettings,
+    ctx: Context<'a>,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -145,6 +215,17 @@ pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Elemen
         ));
     }
     for key in own {
+        let extra = (key.key.method == Method::OpenPgp).then(|| {
+            own_pgp(
+                ui,
+                key,
+                page,
+                crypto,
+                missing_addresses(accounts, crypto, key),
+                now,
+                &small_button,
+            )
+        });
         col = col.push(key_card(
             ui,
             key,
@@ -154,6 +235,7 @@ pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Elemen
             true,
             badge(key.key.method).into(),
             &small_button,
+            extra,
         ));
     }
 
@@ -263,7 +345,16 @@ pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Elemen
         );
     }
     if let Some(note) = &page.note {
-        col = col.push(ui.text(note.as_str(), scale.meta, p.success));
+        let mut line = row![ui.text(note.as_str(), scale.meta, p.success)]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center);
+        if let Some(key) = &page.own.suggest_publish {
+            line = line.push(small_button(
+                tr(PUBLISH),
+                Some(KeysMsg::Own(OwnKeyMsg::Publish(key.clone()))),
+            ));
+        }
+        col = col.push(line);
     }
     if let Some(e) = &page.error {
         col = col.push(ui.text(e.as_str(), scale.meta, p.danger));
@@ -274,12 +365,13 @@ pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Elemen
     let others: Vec<&KeyInfo> = all
         .iter()
         .filter(|k| !k.has_secret && !k.cert.as_ref().is_some_and(|c| c.ca))
+        .filter(|k| !crypto.is_offered_only(&k.key))
         .collect();
     if others.is_empty() {
         col = col.push(ui.text(
             tr(
-                "Noch keine. Franko übernimmt Schlüssel aus signierten Mails und Autocrypt, sucht \
-                sie beim Verfassen im Web Key Directory, oder du importierst sie.",
+                "Noch keine. Schlüssel kommen mit Mails (siehe unten), aus dem Web Key Directory \
+                beim Verfassen oder durch Importieren.",
             ),
             scale.list,
             p.text_secondary,
@@ -295,9 +387,221 @@ pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Elemen
             false,
             badge(key.key.method).into(),
             &small_button,
+            None,
         ));
     }
+
+    // Angebotene Schlüssel (ADR 0023).
+    col = col.push(section(tr(OFFERED)));
+    let offers = crypto.offers();
+    if offers.is_empty() && page.rejected.is_none() {
+        col = col.push(ui.text(
+            tr("Keine. Hier landen Schlüssel, die andere mit ihren Mails mitschicken."),
+            scale.list,
+            p.text_secondary,
+        ));
+    }
+    for offer in &offers {
+        let info = all.iter().find(|k| k.key.fingerprint == offer.fingerprint);
+        col = col.push(offer_card(ui, offer, info, &small_button));
+    }
+    if let Some((email, fpr)) = &page.rejected {
+        col = col.push(
+            row![
+                ui.text(tr(OFFER_REJECTED), scale.list, p.text_secondary),
+                small_button(
+                    tr(UNDO),
+                    Some(KeysMsg::RestoreOffer(email.clone(), fpr.clone()))
+                ),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+        );
+    }
+    let choice = move |label: &'static str, value: KeyOffers| {
+        controls::option(
+            ui,
+            tr(label),
+            settings.key_offers == value,
+            msg(KeysMsg::KeyOffers(value)),
+        )
+    };
+    col = col.push(
+        column![
+            row![
+                ui.text(tr(KEY_OFFERS), scale.list, p.text),
+                choice(OFFERS_ASK, KeyOffers::Ask),
+                choice(OFFERS_ACCEPT, KeyOffers::Accept),
+                choice(OFFERS_NEVER, KeyOffers::Never),
+            ]
+            .spacing(ui.gap(3))
+            .align_y(Alignment::Center),
+            ui.text(
+                match settings.key_offers {
+                    KeyOffers::Ask => tr(
+                        "Franko merkt sich mitgeschickte Schlüssel und fragt im Mailkopf. Bis du \
+                        einen übernimmst, prüft er nur Signaturen.",
+                    ),
+                    KeyOffers::Accept => tr(
+                        "Der erste Schlüssel einer Adresse gilt sofort. Ein anderer Schlüssel für \
+                        eine bekannte Adresse wird nur angeboten.",
+                    ),
+                    KeyOffers::Never => {
+                        tr("Franko übernimmt keine Schlüssel aus Mails und merkt sich keine.")
+                    }
+                },
+                scale.meta,
+                p.text_tertiary,
+            ),
+        ]
+        .spacing(ui.gap(1)),
+    );
+
+    // Schlüsselverzeichnisse (ADR 0023 §4).
+    col = col.push(section(tr(DIRECTORIES)));
+    let mut dirs = column![].spacing(ui.gap(1));
+    for d in KeyDirectory::ALL {
+        let on = settings.uses(d);
+        let label: &'a str = match d {
+            KeyDirectory::Wkd => tr("Web Key Directory"),
+            KeyDirectory::Dane => tr("DNS (DANE)"),
+            other => other.name(),
+        };
+        dirs = dirs.push(
+            column![
+                controls::check(ui, label, on, msg(KeysMsg::Directory(d, !on))),
+                container(ui.text(directory_hint(d), scale.meta, p.text_tertiary))
+                    .padding(iced::Padding::ZERO.left(ui.gap(4) + 4.0)),
+            ]
+            .spacing(2),
+        );
+    }
+    col = col.push(dirs);
+    col = col.push(
+        column![
+            controls::check(
+                ui,
+                tr(AUTO_LOOKUP),
+                settings.auto_lookup,
+                msg(KeysMsg::AutoLookup(!settings.auto_lookup)),
+            ),
+            ui.text(
+                tr(
+                    "Sucht beim Verfassen Schlüssel für Empfänger ohne Schlüssel und für neue Kontakte. Die Verzeichnisse erfahren dabei die Adresse.",
+                ),
+                scale.meta,
+                p.text_tertiary,
+            ),
+            controls::check(
+                ui,
+                tr(REFRESH),
+                settings.refresh,
+                msg(KeysMsg::Refresh(!settings.refresh)),
+            ),
+            ui.text(
+                tr(
+                    "Holt etwa einmal pro Woche neue Ablaufdaten und Widerrufe der Schlüssel anderer – einzeln, zu zufälligen Zeiten.",
+                ),
+                scale.meta,
+                p.text_tertiary,
+            ),
+        ]
+        .spacing(ui.gap(1)),
+    );
+
+    // Verschlüsseln.
+    col = col.push(section(tr(ENCRYPTING)));
+    col = col.push(
+        column![
+            controls::check(
+                ui,
+                tr(ENCRYPT_SUBJECT),
+                settings.encrypt_subject,
+                msg(KeysMsg::EncryptSubject(!settings.encrypt_subject)),
+            ),
+            ui.text(
+                tr(
+                    "Verschlüsselte Mails tragen außen nur „[...]“ als Betreff; den echten Betreff \
+                    sieht nur, wer die Mail entschlüsseln kann.",
+                ),
+                scale.meta,
+                p.text_tertiary,
+            ),
+        ]
+        .spacing(ui.gap(1)),
+    );
     col.into()
+}
+
+/// Woher ein fremder OpenPGP-Schlüssel stammt, für Karten und Kontakte.
+pub fn source_text(source: KeySource) -> &'static str {
+    match source {
+        KeySource::Autocrypt => tr("Mit einer Mail mitgeschickt (Autocrypt)"),
+        KeySource::Gossip => tr("Von einer Mail an mehrere Empfänger (Gossip)"),
+        KeySource::Attachment => tr("Als Anhang mitgeschickt"),
+        KeySource::Signature => tr("Aus einer signierten Mail"),
+        KeySource::Import => tr("Von dir importiert"),
+        KeySource::Own => tr("Eigener Schlüssel"),
+        KeySource::Wkd => tr("Web Key Directory"),
+        KeySource::Dane => tr("DNS (DANE)"),
+        KeySource::KeysOpenpgpOrg => "keys.openpgp.org",
+        KeySource::Mailvelope => "keys.mailvelope.com",
+        KeySource::Hkp => "keyserver.ubuntu.com",
+    }
+}
+
+/// Ein angebotener Schlüssel mit **Schlüssel übernehmen** und **Nicht übernehmen**.
+fn offer_card<'a, B>(
+    ui: Ui<'a>,
+    offer: &Offer,
+    info: Option<&KeyInfo>,
+    small_button: &B,
+) -> Element<'a, Message>
+where
+    B: Fn(&str, Option<KeysMsg>) -> iced::widget::Button<'a, Message>,
+{
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let who = info
+        .and_then(|k| k.user_ids.first().cloned())
+        .unwrap_or_else(|| offer.email.clone());
+    let source = source_text(offer.source);
+    let mut status = vec![source.to_owned(), date(offer.seen)];
+    if let Some(k) = info {
+        status.insert(0, k.algorithm.clone());
+    }
+    let (email, fpr) = (offer.email.clone(), offer.fingerprint.clone());
+    container(
+        column![
+            row![
+                ui.icon(Icon::Key, t.size.icon_regular, p.text_secondary),
+                ui.text(who, scale.list_unread, p.text),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+            ui.text(
+                franko_crypto::grouped_fingerprint(&offer.fingerprint),
+                scale.meta,
+                p.text_secondary
+            )
+            .font(iced::Font::MONOSPACE),
+            ui.text(status.join(" · "), scale.meta, p.text_tertiary),
+            row![
+                small_button(
+                    tr(OFFER_ACCEPT),
+                    Some(KeysMsg::AcceptOffer(email.clone(), fpr.clone()))
+                ),
+                small_button(tr(OFFER_REJECT), Some(KeysMsg::RejectOffer(email, fpr))),
+            ]
+            .spacing(ui.gap(1)),
+        ]
+        .spacing(ui.gap(1)),
+    )
+    .padding([ui.gap(2), ui.gap(3)])
+    .width(Length::Fill)
+    .style(style::card(p.background, p.border, t.radius.medium))
+    .into()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -310,6 +614,7 @@ fn key_card<'a, B>(
     own: bool,
     badge: Element<'a, Message>,
     small_button: &B,
+    extra: Option<Element<'a, Message>>,
 ) -> Element<'a, Message>
 where
     B: Fn(&str, Option<KeysMsg>) -> iced::widget::Button<'a, Message>,
@@ -407,6 +712,9 @@ where
             .style(style::flat_button(p, t.radius.small)),
     );
     col = col.push(actions);
+    if let Some(extra) = extra {
+        col = col.push(extra);
+    }
 
     if page.export.as_ref().is_some_and(|(e, _)| *e == key.key)
         && let Some((_, pass)) = &page.export
@@ -473,4 +781,313 @@ where
         .width(Length::Fill)
         .style(style::card(p.background, p.border, t.radius.medium))
         .into()
+}
+
+/// Pflege eines eigenen OpenPGP-Schlüssels (M17 Teil C): Stand der Veröffentlichung, Hinweis
+/// vor dem Ablauf, fehlende Adressen, Knöpfe und die Panels dazu.
+fn own_pgp<'a, B>(
+    ui: Ui<'a>,
+    key: &KeyInfo,
+    page: &'a KeysPage,
+    crypto: &Crypto,
+    missing: Vec<(String, String)>,
+    now: i64,
+    small_button: &B,
+) -> Element<'a, Message>
+where
+    B: Fn(&str, Option<KeysMsg>) -> iced::widget::Button<'a, Message>,
+{
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let msg = |m: OwnKeyMsg| Message::Keys(KeysMsg::Own(m));
+    let own = |m: OwnKeyMsg| Some(KeysMsg::Own(m));
+    let state = &page.own;
+    let k = key.key.clone();
+    let busy = state.busy.as_ref() == Some(&key.key);
+    let mut col = column![].spacing(ui.gap(1));
+
+    // Wo der Schlüssel steht.
+    let pubs = crypto.publications(&key.key);
+    if pubs.is_empty() {
+        col = col.push(ui.text(
+            tr("Noch nicht veröffentlicht."),
+            scale.meta,
+            p.text_tertiary,
+        ));
+    }
+    for target in PublishTarget::ALL {
+        let entries: Vec<String> = pubs
+            .iter()
+            .filter(|x| x.target == target)
+            .map(|x| {
+                let what = match x.state {
+                    PublishState::Published => tr("veröffentlicht"),
+                    PublishState::Pending => tr("Bestätigung ausstehend"),
+                };
+                if x.email.is_empty() {
+                    what.to_owned()
+                } else {
+                    format!("{}: {what}", x.email)
+                }
+            })
+            .collect();
+        if !entries.is_empty() {
+            col = col.push(ui.text(
+                format!("{} · {}", target_name(target), entries.join(" · ")),
+                scale.meta,
+                p.text_secondary,
+            ));
+        }
+    }
+
+    // Hinweis vor dem Ablauf.
+    if !key.revoked
+        && let Some(e) = key.expires
+        && (key.expired_at(now) || key.expires_soon_at(now))
+    {
+        let text = if key.expired_at(now) {
+            trf(
+                "Dein Schlüssel ist am {date} abgelaufen. Verlängere ihn, um ihn weiter zu nutzen.",
+                &[("date", &date(e))],
+            )
+        } else {
+            trf(
+                "Dein Schlüssel läuft am {date} ab. Verlängere ihn, damit andere dir weiter \
+                verschlüsselt schreiben können.",
+                &[("date", &date(e))],
+            )
+        };
+        col = col.push(
+            container(
+                row![
+                    ui.icon(Icon::Clock, t.size.icon_regular, p.warning_text),
+                    ui.text(text, scale.meta, p.text).width(Length::Fill),
+                    small_button(tr(EXTEND), own(OwnKeyMsg::Extend(k.clone()))),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            )
+            .padding([ui.gap(1), ui.gap(2)])
+            .style(style::card(p.warning_background, p.warning, t.radius.small)),
+        );
+    }
+
+    // Adressen der Identitäten, die im Schlüssel fehlen.
+    for (name, address) in missing {
+        let text = trf("Im Schlüssel fehlt {address}.", &[("address", &address)]);
+        col = col.push(
+            row![
+                ui.text(text, scale.meta, p.text_secondary)
+                    .width(Length::Fill),
+                small_button(
+                    tr(ADD_ADDRESS),
+                    (!busy).then(|| KeysMsg::Own(OwnKeyMsg::AddAddress(k.clone(), name, address))),
+                ),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+        );
+    }
+
+    // Knöpfe; bricht um, wenn die Karte schmal ist (deutsche Beschriftungen sind lang).
+    let enabled = |m: OwnKeyMsg| (!busy).then_some(KeysMsg::Own(m));
+    let mut actions = row![small_button(
+        tr(PUBLISH),
+        enabled(OwnKeyMsg::Publish(k.clone()))
+    )]
+    .spacing(ui.gap(1))
+    .align_y(Alignment::Center);
+    if !key.revoked {
+        actions = actions
+            .push(small_button(
+                tr(EXTEND),
+                enabled(OwnKeyMsg::Extend(k.clone())),
+            ))
+            .push(small_button(
+                tr(TRANSFER),
+                enabled(OwnKeyMsg::Transfer(k.clone())),
+            ));
+    }
+    actions = actions.push(small_button(
+        tr(EXPORT_WKD),
+        enabled(OwnKeyMsg::ExportWkd(k.clone())),
+    ));
+    if !key.revoked {
+        actions = actions.push(
+            button(ui.text(tr(REVOKE), scale.meta, p.danger))
+                .padding([ui.gap(0) + 2.0, ui.gap(2)])
+                .on_press_maybe((!busy).then(|| msg(OwnKeyMsg::Revoke(k.clone()))))
+                .style(style::flat_button(p, t.radius.small)),
+        );
+    }
+    if busy {
+        actions = actions.push(ui.text(tr("Bitte warten …"), scale.meta, p.text_secondary));
+    }
+    let actions = actions.wrap().vertical_spacing(ui.gap(1));
+    col = col.push(actions);
+
+    // Panel **Veröffentlichen …**
+    if let Some(panel) = state.publish.as_ref().filter(|x| x.key == key.key) {
+        let mut targets = column![ui.text(
+            tr("Wo soll dein öffentlicher Schlüssel stehen?"),
+            scale.meta,
+            p.text_secondary
+        )]
+        .spacing(ui.gap(1));
+        for target in PublishTarget::ALL {
+            let on = panel.targets.contains(&target);
+            let available = target != PublishTarget::Wks || panel.wks == Some(true);
+            let check: Element<'a, Message> = if available {
+                controls::check(
+                    ui,
+                    target_name(target),
+                    on,
+                    msg(OwnKeyMsg::Target(target, !on)),
+                )
+            } else {
+                controls::check_disabled(ui, target_name(target))
+            };
+            let hint = match (target, panel.wks) {
+                (PublishTarget::Wks, None) => tr("Wird geprüft …"),
+                (PublishTarget::Wks, Some(false)) => {
+                    tr("Dein Anbieter bietet keinen Web Key Service an.")
+                }
+                _ => target_hint(target),
+            };
+            let hint_color = if target == PublishTarget::Hkp {
+                p.warning_text
+            } else {
+                p.text_tertiary
+            };
+            targets = targets.push(
+                column![
+                    check,
+                    container(ui.text(hint, scale.meta, hint_color))
+                        .padding(iced::Padding::ZERO.left(ui.gap(4) + 4.0)),
+                ]
+                .spacing(2),
+            );
+        }
+        targets = targets.push(
+            row![
+                button(ui.text(tr(PUBLISH_NOW), scale.meta, p.on_accent))
+                    .padding([ui.gap(0) + 2.0, ui.gap(2)])
+                    .on_press_maybe(
+                        (!panel.targets.is_empty() && !busy).then(|| msg(OwnKeyMsg::PublishSubmit))
+                    )
+                    .style(style::primary_button(p, t.radius.small)),
+                small_button(tr(CANCEL), own(OwnKeyMsg::PublishCancel)),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+        );
+        col = col.push(
+            container(targets)
+                .padding([ui.gap(1), ui.gap(2)])
+                .width(Length::Fill)
+                .style(style::card(p.sidebar, p.border_soft, t.radius.small)),
+        );
+    }
+
+    // Panel **Gültigkeit verlängern …**
+    if state.extend.as_ref() == Some(&key.key) {
+        col = col.push(
+            container(
+                row![
+                    ui.text(
+                        tr("Wie lange soll der Schlüssel ab heute gelten?"),
+                        scale.meta,
+                        p.text
+                    )
+                    .width(Length::Fill),
+                    small_button(tr("1 Jahr"), own(OwnKeyMsg::ExtendBy(1))),
+                    small_button(tr("2 Jahre"), own(OwnKeyMsg::ExtendBy(2))),
+                    small_button(tr("3 Jahre"), own(OwnKeyMsg::ExtendBy(3))),
+                    small_button(tr(CANCEL), own(OwnKeyMsg::ExtendCancel)),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            )
+            .padding([ui.gap(1), ui.gap(2)])
+            .width(Length::Fill)
+            .style(style::card(p.sidebar, p.border_soft, t.radius.small)),
+        );
+    }
+
+    // Panel **Widerrufen …** (unumkehrbar: Bestätigung in der Karte).
+    if let Some((_, reason)) = state.revoke.as_ref().filter(|(r, _)| *r == key.key) {
+        let mut reasons = row![ui.text(tr("Grund:"), scale.meta, p.text)]
+            .spacing(ui.gap(3))
+            .align_y(Alignment::Center);
+        for r in [
+            RevocationReason::Compromised,
+            RevocationReason::Superseded,
+            RevocationReason::Retired,
+        ] {
+            reasons = reasons.push(controls::option(
+                ui,
+                reason_name(r),
+                *reason == Some(r),
+                msg(OwnKeyMsg::RevokeReason(r)),
+            ));
+        }
+        col = col.push(
+            container(
+                column![
+                    ui.text(
+                        tr(
+                            "Ein widerrufener Schlüssel signiert nicht mehr und wird nicht mehr \
+                            mitgeschickt. Franko veröffentlicht den Widerruf überall, wo der \
+                            Schlüssel steht. Das lässt sich nicht rückgängig machen."
+                        ),
+                        scale.meta,
+                        p.text
+                    ),
+                    reasons,
+                    row![
+                        button(ui.text(tr(REVOKE_CONFIRM), scale.meta, p.on_accent))
+                            .padding([ui.gap(0) + 2.0, ui.gap(2)])
+                            .on_press_maybe(reason.map(|_| msg(OwnKeyMsg::RevokeConfirm)))
+                            .style(style::danger_button(p, t.radius.small)),
+                        small_button(tr(CANCEL), own(OwnKeyMsg::RevokeCancel)),
+                    ]
+                    .spacing(ui.gap(2))
+                    .align_y(Alignment::Center),
+                ]
+                .spacing(ui.gap(1)),
+            )
+            .padding([ui.gap(1), ui.gap(2)])
+            .width(Length::Fill)
+            .style(style::card(p.warning_background, p.warning, t.radius.small)),
+        );
+    }
+
+    // Nach **Auf anderes Gerät übertragen …**: der Setup-Code, nur jetzt.
+    if let Some((_, code)) = state.setup_code.as_ref().filter(|(r, _)| *r == key.key) {
+        let groups: Vec<&str> = code.expose().split('-').collect();
+        let lines: Vec<String> = groups.chunks(3).map(|c| c.join(" - ")).collect();
+        col =
+            col.push(
+                container(
+                    column![
+                    ui.text(tr("Setup-Code – nur jetzt sichtbar:"), scale.meta, p.text),
+                    ui.text(lines.join("\n"), scale.list, p.text)
+                        .font(iced::Font::MONOSPACE),
+                    ui.text(
+                        tr("Die Setup Message liegt gleich in deinem Posteingang. Öffne sie auf \
+                            dem anderen Gerät und gib dort diesen Code ein."),
+                        scale.meta,
+                        p.text_secondary
+                    ),
+                    small_button(tr(DONE), own(OwnKeyMsg::TransferDone)),
+                ]
+                    .spacing(ui.gap(1)),
+                )
+                .padding([ui.gap(1), ui.gap(2)])
+                .width(Length::Fill)
+                .style(style::card(p.sidebar, p.border_soft, t.radius.small)),
+            );
+    }
+    col.into()
 }

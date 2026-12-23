@@ -7,8 +7,9 @@ use iced::widget::{Space, button, column, container, row, text_input};
 use iced::{Alignment, Background, Color, Element, Length, Theme};
 
 use super::{Ui, style};
+use crate::app::own_keys::{KeyMailMsg, key_mail_text, setup_code_hint};
 use crate::app::{Message, Pane, ReaderMsg};
-use crate::crypto::{Crypt, key_label, method_name};
+use crate::crypto::{Crypt, KeyMail, key_label, method_name};
 use crate::dates;
 use crate::icons::Icon;
 use crate::reader::{Loaded, Reader};
@@ -16,6 +17,8 @@ use crate::reader::{Loaded, Reader};
 pub const SEAL_VALID: &str = "Signatur gültig";
 pub const SEAL_UNKNOWN: &str = "Gültig, Schlüssel unbekannt oder neu";
 pub const SEAL_NO_KEY: &str = "Nicht prüfbar – Schlüssel fehlt";
+pub const LOOKUP_SIGNER: &str = "Schlüssel suchen";
+pub const LOOKUP_SIGNER_BUSY: &str = "Suche läuft …";
 pub const SEAL_UNSUPPORTED: &str = "Nicht prüfbar";
 pub const SEAL_INVALID: &str = "Ungültig oder verändert";
 pub const ENCRYPTED: &str = "Verschlüsselt";
@@ -28,7 +31,17 @@ pub const UNMARK_VERIFIED: &str = "Überprüfung zurücknehmen";
 pub const TRUST_CERT: &str = "Zertifikat vertrauen";
 pub const UNTRUST_CERT: &str = "Nicht mehr vertrauen";
 pub const ACCEPT_KEY: &str = "Neuen Schlüssel annehmen";
+pub const OFFER: &str = "{name} hat einen OpenPGP-Schlüssel mitgeschickt.";
+pub const OFFER_CHANGED: &str =
+    "{name} hat einen anderen OpenPGP-Schlüssel mitgeschickt als den bisher bekannten.";
+pub const OFFER_ACCEPT: &str = "Schlüssel übernehmen";
+pub const OFFER_REJECT: &str = "Nicht übernehmen";
+pub const OFFER_REJECTED: &str = "Schlüssel nicht übernommen.";
+pub const UNDO: &str = "Rückgängig";
 pub const LOCKED_SNIPPET: &str = "Verschlüsselte Mail";
+pub const CONFIRM_ADDRESS: &str = "Adresse bestätigen";
+pub const CONFIRM_PUBLICATION: &str = "Veröffentlichung bestätigen";
+pub const SETUP_KEY: &str = "Schlüssel einrichten";
 
 /// Id des Passphrase-Felds (Tests).
 pub fn passphrase_id(pane: Pane) -> String {
@@ -178,9 +191,24 @@ pub fn panel<'a>(
             any = true;
         }
         if reader.seal.open {
-            out = out.push(details(ui, status, pane));
+            let sender = loaded.mail.from.first().and_then(|m| m.email.as_deref());
+            out = out.push(details(ui, status, reader, sender, pane));
             any = true;
         }
+    }
+    if let Some(km) = &loaded.key_mail {
+        out = out.push(key_mail_bar(ui, reader, km, pane));
+        any = true;
+    } else if let Some(note) = &reader.seal.key_note {
+        out = out.push(banner(ui, Icon::KeyRound, note.clone(), p.success));
+        any = true;
+    }
+    if let Some(offer) = &loaded.offer {
+        out = out.push(offer_bar(ui, loaded, offer, pane));
+        any = true;
+    } else if let Some((email, fpr)) = &reader.seal.rejected {
+        out = out.push(rejected_bar(ui, email, fpr, pane));
+        any = true;
     }
     match &loaded.crypt {
         Crypt::Locked(keys) => {
@@ -227,6 +255,225 @@ pub fn panel<'a>(
     }
     let _ = scale;
     any.then(|| out.into())
+}
+
+/// „<Name> hat einen OpenPGP-Schlüssel mitgeschickt.“ mit Fingerabdruck und den Knöpfen
+/// **Schlüssel übernehmen** und **Nicht übernehmen** (ADR 0023) – kein Dialog.
+fn offer_bar<'a>(
+    ui: Ui<'a>,
+    loaded: &'a Loaded,
+    offer: &'a franko_crypto::Offer,
+    pane: Pane,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let from = loaded.mail.from.first();
+    let name = from
+        .and_then(|f| f.name.clone().filter(|n| !n.trim().is_empty()))
+        .or_else(|| from.and_then(|f| f.email.clone()))
+        .unwrap_or_else(|| offer.email.clone());
+    let text = if loaded.offer_changes {
+        trf(OFFER_CHANGED, &[("name", &name)])
+    } else {
+        trf(OFFER, &[("name", &name)])
+    };
+    let msg = move |m: ReaderMsg| Message::Reader(pane, m);
+    let (email, fpr) = (offer.email.clone(), offer.fingerprint.clone());
+    let color = p.accent_text;
+    container(
+        row![
+            ui.icon(Icon::KeyRound, t.size.icon_regular, color),
+            column![
+                ui.text(text, scale.list, p.text),
+                ui.text(
+                    format!(
+                        "{}: {}",
+                        tr("Fingerabdruck"),
+                        franko_crypto::grouped_fingerprint(&offer.fingerprint)
+                    ),
+                    scale.meta,
+                    p.text_secondary
+                ),
+            ]
+            .spacing(ui.gap(0))
+            .width(Length::Fill),
+            button(ui.text(tr(OFFER_ACCEPT), scale.list, p.on_accent))
+                .padding([ui.gap(1), ui.gap(3)])
+                .on_press(msg(ReaderMsg::AcceptOffer(email.clone(), fpr.clone())))
+                .style(style::primary_button(p, t.radius.small)),
+            button(ui.text(tr(OFFER_REJECT), scale.list, p.text))
+                .padding([ui.gap(1), ui.gap(3)])
+                .on_press(msg(ReaderMsg::RejectOffer(email, fpr)))
+                .style(style::secondary_button(p, t.radius.small)),
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+    )
+    .padding([ui.gap(2), ui.gap(3)])
+    .width(Length::Fill)
+    .style(style::card(
+        Color { a: 0.10, ..color },
+        Color { a: 0.35, ..color },
+        t.radius.medium,
+    ))
+    .into()
+}
+
+/// Leiste zu eigenen Schlüsseln (M17 Teil C): **Adresse bestätigen**,
+/// **Veröffentlichung bestätigen**, **Schlüssel einrichten**.
+fn key_mail_bar<'a>(
+    ui: Ui<'a>,
+    reader: &'a Reader,
+    km: &'a KeyMail,
+    pane: Pane,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let msg = move |m: KeyMailMsg| Message::Reader(pane, ReaderMsg::KeyMail(m));
+    let seal = &reader.seal;
+    let color = p.accent_text;
+    let primary = |label: &'static str, m: Option<KeyMailMsg>| {
+        button(ui.text(tr(label), scale.list, p.on_accent))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press_maybe(m.filter(|_| !seal.key_busy).map(msg))
+            .style(style::primary_button(p, t.radius.small))
+    };
+    let mut first = row![
+        ui.icon(Icon::KeyRound, t.size.icon_regular, color),
+        ui.text(key_mail_text(km), scale.list, p.text)
+            .width(Length::Fill),
+    ]
+    .spacing(ui.gap(2))
+    .align_y(Alignment::Center);
+    let mut col = column![].spacing(ui.gap(2));
+    match km {
+        KeyMail::Verify {
+            target,
+            key,
+            email,
+            link,
+        } => {
+            first = first.push(primary(
+                CONFIRM_ADDRESS,
+                Some(KeyMailMsg::ConfirmAddress(
+                    *target,
+                    key.clone(),
+                    email.clone(),
+                    link.clone(),
+                )),
+            ));
+            col = col.push(first);
+        }
+        KeyMail::Wks { key, request } => {
+            first = first.push(primary(
+                CONFIRM_PUBLICATION,
+                Some(KeyMailMsg::ConfirmWks(key.clone(), request.clone())),
+            ));
+            col = col.push(first);
+        }
+        KeyMail::Setup { known: true, .. } => col = col.push(first),
+        KeyMail::Setup {
+            payload,
+            begin,
+            needs_passphrase,
+            ..
+        } => {
+            col = col.push(first);
+            let placeholder = match begin {
+                Some(b) => format!("{b}…"),
+                None => setup_code_hint().to_owned(),
+            };
+            let ready = franko_crypto::wks::normalize_setup_code(&seal.setup_code).is_some()
+                && (!needs_passphrase || !seal.setup_passphrase.is_empty());
+            // Untereinander: passt auch in eine schmale Vorschau.
+            let mut fields = column![
+                text_input(&placeholder, seal.setup_code.as_str())
+                    .id(setup_code_id(pane))
+                    .on_input(move |v| msg(KeyMailMsg::SetupCode(v)))
+                    .padding([ui.gap(1) + 2.0, ui.gap(2)])
+                    .size(scale.mail_body.size)
+                    .font(iced::Font::MONOSPACE)
+                    .width(Length::Fill)
+                    .style(style::input(p, t.radius.medium)),
+            ]
+            .spacing(ui.gap(2))
+            .max_width(460.0);
+            if *needs_passphrase {
+                fields = fields.push(
+                    text_input(
+                        tr("Passphrase für den Schlüssel"),
+                        seal.setup_passphrase.as_str(),
+                    )
+                    .secure(true)
+                    .on_input(move |v| msg(KeyMailMsg::SetupPassphrase(v)))
+                    .padding([ui.gap(1) + 2.0, ui.gap(2)])
+                    .size(scale.mail_body.size)
+                    .width(Length::Fill)
+                    .style(style::input(p, t.radius.medium)),
+                );
+            }
+            fields = fields.push(primary(
+                SETUP_KEY,
+                ready.then(|| KeyMailMsg::Setup(payload.clone())),
+            ));
+            col = col.push(fields);
+        }
+    }
+    if seal.key_busy {
+        col = col.push(ui.text(tr("Bitte warten …"), scale.meta, p.text_secondary));
+    }
+    if let Some(note) = &seal.key_note {
+        col = col.push(ui.text(note.as_str(), scale.meta, p.success));
+    }
+    if let Some(e) = &seal.key_error {
+        col = col.push(ui.text(e.as_str(), scale.meta, p.danger));
+    }
+    container(col)
+        .padding([ui.gap(2), ui.gap(3)])
+        .width(Length::Fill)
+        .style(style::card(
+            Color { a: 0.10, ..color },
+            Color { a: 0.35, ..color },
+            t.radius.medium,
+        ))
+        .into()
+}
+
+/// Id des Felds für den Setup-Code (Tests).
+pub fn setup_code_id(pane: Pane) -> String {
+    match pane {
+        Pane::Preview => "vorschau-setup-code".to_owned(),
+        Pane::Window(id) => format!("fenster-setup-code-{id:?}"),
+    }
+}
+
+/// Nach **Nicht übernehmen**: Hinweis mit **Rückgängig**.
+fn rejected_bar<'a>(ui: Ui<'a>, email: &'a str, fpr: &'a str, pane: Pane) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    container(
+        row![
+            ui.icon(Icon::KeyRound, t.size.icon_regular, p.text_secondary),
+            ui.text(tr(OFFER_REJECTED), scale.list, p.text)
+                .width(Length::Fill),
+            button(ui.text(tr(UNDO), scale.list, p.text))
+                .padding([ui.gap(1), ui.gap(3)])
+                .on_press(Message::Reader(
+                    pane,
+                    ReaderMsg::RestoreOffer(email.to_owned(), fpr.to_owned())
+                ))
+                .style(style::secondary_button(p, t.radius.small)),
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+    )
+    .padding([ui.gap(2), ui.gap(3)])
+    .width(Length::Fill)
+    .style(style::card(p.background, p.border, t.radius.medium))
+    .into()
 }
 
 fn banner<'a>(
@@ -295,6 +542,15 @@ pub fn notes(report: &SignatureReport) -> Vec<String> {
     if n.key_changed {
         out.push(tr("Für diese Adresse war bisher ein anderer Schlüssel bekannt.").to_owned());
     }
+    if n.not_accepted {
+        out.push(
+            tr(
+                "Schlüssel nicht übernommen: Er kam mit einer Mail und gilt erst, wenn du ihn \
+                übernimmst.",
+            )
+            .to_owned(),
+        );
+    }
     if n.untrusted_chain {
         out.push(
             tr("Das Zertifikat stammt nicht von einer vertrauenswürdigen Zertifizierungsstelle.")
@@ -321,7 +577,13 @@ pub fn notes(report: &SignatureReport) -> Vec<String> {
     out
 }
 
-fn details<'a>(ui: Ui<'a>, status: &'a crate::crypto::Status, pane: Pane) -> Element<'a, Message> {
+fn details<'a>(
+    ui: Ui<'a>,
+    status: &'a crate::crypto::Status,
+    reader: &'a Reader,
+    sender: Option<&'a str>,
+    pane: Pane,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -386,6 +648,21 @@ fn details<'a>(ui: Ui<'a>, status: &'a crate::crypto::Status, pane: Pane) -> Ele
         }
         let mut actions = row![].spacing(ui.gap(2));
         let mut has_action = false;
+        // Schlüssel fehlt: in den Verzeichnissen suchen (nur auf Klick, ADR 0023).
+        if report.verdict == Verdict::NoPublicKey && report.method == Method::OpenPgp {
+            let b = if reader.seal.lookup_busy {
+                button(ui.text(tr(LOOKUP_SIGNER_BUSY), scale.list, p.text_secondary))
+            } else {
+                button(ui.text(tr(LOOKUP_SIGNER), scale.list, p.text)).on_press(msg(
+                    ReaderMsg::LookupSigner(report.signer_id.clone(), sender.map(str::to_owned)),
+                ))
+            };
+            actions = actions.push(
+                b.padding([ui.gap(1), ui.gap(3)])
+                    .style(style::secondary_button(p, t.radius.small)),
+            );
+            has_action = true;
+        }
         if let Some(signer) = &report.signer {
             let key = signer.key.clone();
             let (label, on) = match (report.method, report.notes.verified) {
@@ -421,6 +698,9 @@ fn details<'a>(ui: Ui<'a>, status: &'a crate::crypto::Status, pane: Pane) -> Ele
         }
         if has_action {
             col = col.push(actions);
+        }
+        if let Some(note) = &reader.seal.lookup_note {
+            col = col.push(ui.text(note.as_str(), scale.meta, p.text_secondary));
         }
     }
     if let Some(key) = &status.encrypted {

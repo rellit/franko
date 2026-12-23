@@ -17,7 +17,7 @@
 
 ## Nicht im Umfang
 
-Smartcards/Hardware-Token (nach V1), Autocrypt-Schreiben (nach V1, als Option prüfen).
+Smartcards/Hardware-Token (nach V1), Autocrypt-Schreiben (kommt mit [M17](M17-openpgp-vollstaendig.md), ADR 0023).
 
 ## Abnahmekriterien
 

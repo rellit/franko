@@ -6,7 +6,6 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::*;
@@ -51,6 +50,7 @@ fn ctx<'a>(keys: &'a [&'a UnlockedKey], anchors: &'a TrustAnchors) -> OpenContex
         keys,
         anchors,
         now: NOW,
+        offers: franko_core::settings::KeyOffers::Ask,
     }
 }
 
@@ -60,6 +60,8 @@ fn sign_only<'a>(method: Method, key: &'a UnlockedKey) -> Protection<'a> {
         sign: Some(key),
         encrypt_to: None,
         own: None,
+        protect_headers: false,
+        gossip: false,
     }
 }
 
@@ -144,6 +146,8 @@ fn pgp_encrypted_roundtrip_with_sent_copy() {
         sign: Some(&key),
         encrypt_to: Some(&rcpts),
         own: None,
+        protect_headers: false,
+        gossip: false,
     };
     let sent = protect_message(&build(&mail, Purpose::Send).unwrap(), &store, &protection).unwrap();
     assert_eq!(franko_crypto::detect(&sent), CryptoKind::PgpEncrypted);
@@ -199,14 +203,18 @@ fn pgp_encrypted_roundtrip_with_sent_copy() {
             .unwrap();
         let mail = outgoing(("Anna", "anna@example.org"), "gpg@example.org", None);
         let rcpts = vec!["gpg@example.org".to_owned()];
+        // Mit geschütztem Betreff (RFC 9788, ADR 0023): außen „[...]“, innen der echte.
         let protection = Protection {
             method: Method::OpenPgp,
             sign: Some(&key),
             encrypt_to: Some(&rcpts),
             own: None,
+            protect_headers: true,
+            gossip: false,
         };
         let sent =
             protect_message(&build(&mail, Purpose::Send).unwrap(), &store, &protection).unwrap();
+        assert_eq!(subject(&sent).as_deref(), Some(mime::OBSCURED_SUBJECT));
         gpg.import(store.export_openpgp_public(&info.key).unwrap().as_bytes());
         let enc = gpg.write("enc.asc", armor(&sent, "PGP MESSAGE").as_bytes());
         let plain = gpg.dir.path().join("plain");
@@ -216,6 +224,34 @@ fn pgp_encrypted_roundtrip_with_sent_copy() {
         let plain = std::fs::read(plain).unwrap();
         assert!(contains(&plain, "multipart/mixed"));
         assert!(contains(&plain, "Hallo,"));
+        assert!(contains(&plain, "hp=\"cipher\""));
+        assert!(contains(&plain, "protected-headers=\"v1\""));
+        assert_eq!(
+            subject(&plain).as_deref(),
+            Some("Geheimer Plan für Freitag")
+        );
+    }
+}
+
+/// Autocrypt-`keydata` (verkleinert, ADR 0023) liest GnuPG ein: eine User-ID, ein
+/// Unterschlüssel zum Verschlüsseln.
+#[test]
+fn autocrypt_keydata_imports_into_gnupg() {
+    let dir = TempDir::new("rt-autocrypt");
+    let (store, info) = anna(&dir);
+    let header = store
+        .autocrypt_for(&info.key, "anna@example.org", true)
+        .unwrap();
+    let parsed = franko_crypto::Autocrypt::parse(&header.to_value()).unwrap();
+    assert_eq!(parsed.keydata, header.keydata);
+    if let Some(gpg) = Gpg::new() {
+        gpg.import(&header.keydata);
+        let listed = gpg.stdout(&["--with-colons", "--list-keys", "anna@example.org"]);
+        let count = |kind: &str| listed.lines().filter(|l| l.starts_with(kind)).count();
+        assert_eq!(count("pub:"), 1, "{listed}");
+        assert_eq!(count("uid:"), 1, "{listed}");
+        assert_eq!(count("sub:"), 1, "{listed}");
+        assert!(listed.contains(&info.key.fingerprint), "{listed}");
     }
 }
 
@@ -238,6 +274,8 @@ fn pgp_encryption_needs_all_keys_and_an_own_key() {
             sign: Some(&key),
             encrypt_to: Some(&rcpts),
             own: None,
+            protect_headers: false,
+            gossip: false,
         },
     )
     .unwrap_err();
@@ -261,6 +299,8 @@ fn pgp_encryption_needs_all_keys_and_an_own_key() {
                 sign: None,
                 encrypt_to: Some(&own_only),
                 own: None,
+                protect_headers: false,
+                gossip: false,
             },
         )
         .unwrap_err(),
@@ -275,6 +315,8 @@ fn pgp_encryption_needs_all_keys_and_an_own_key() {
             sign: None,
             encrypt_to: Some(&own_only),
             own: Some(&info.key),
+            protect_headers: false,
+            gossip: false,
         },
     )
     .unwrap();
@@ -340,14 +382,18 @@ fn smime_encrypted_roundtrip_with_sent_copy() {
     let key = unlock(&store, &alice);
     let mail = outgoing(("Alice", "alice@example.org"), "bob@example.org", None);
     let rcpts = vec!["bob@example.org".to_owned()];
+    // Mit geschütztem Betreff (RFC 9788, ADR 0023).
     let protection = Protection {
         method: Method::Smime,
         sign: Some(&key),
         encrypt_to: Some(&rcpts),
         own: None,
+        protect_headers: true,
+        gossip: false,
     };
     let sent = protect_message(&build(&mail, Purpose::Send).unwrap(), &store, &protection).unwrap();
     assert_eq!(franko_crypto::detect(&sent), CryptoKind::SmimeEncrypted);
+    assert_eq!(subject(&sent).as_deref(), Some(mime::OBSCURED_SUBJECT));
     assert!(contains(&sent, "smime-type=enveloped-data"));
     assert!(!contains(&sent, "Hallo"));
     let copy = mime::with_entity_of(&build(&mail, Purpose::Copy).unwrap(), &sent);
@@ -374,6 +420,10 @@ fn smime_encrypted_roundtrip_with_sent_copy() {
     let opened = open_message(&sent, &mut bob_store, &ctx(&keys, &anchors)).unwrap();
     assert_eq!(opened.verdict(), Some(Verdict::Valid));
     assert!(contains(&opened.message, "Hallo,"));
+    assert_eq!(
+        subject(&opened.message).as_deref(),
+        Some("Geheimer Plan für Freitag")
+    );
 
     // Ohne Bobs Zertifikat in der Ablage: klarer Fehler.
     let unknown = vec!["carol@example.org".to_owned()];
@@ -418,7 +468,13 @@ fn smime_encrypted_roundtrip_with_sent_copy() {
             "-out",
             path(&content),
         ]);
-        assert!(contains(&std::fs::read(content).unwrap(), "Hallo,"));
+        let content = std::fs::read(content).unwrap();
+        assert!(contains(&content, "Hallo,"));
+        assert!(contains(&content, "hp=\"cipher\""));
+        assert_eq!(
+            subject(&content).as_deref(),
+            Some("Geheimer Plan für Freitag")
+        );
     }
 }
 
@@ -454,89 +510,9 @@ fn smime_store_persists_and_exports() {
 // ------------------------------------------------------------------------------------------------
 // Werkzeuge
 
-fn path(p: &Path) -> &str {
-    p.to_str().unwrap()
-}
-
-fn write(dir: &TempDir, name: &str, data: &[u8]) -> PathBuf {
-    let p = dir.path().join(name);
-    std::fs::write(&p, data).unwrap();
-    p
-}
-
-/// Der erste ASCII-Armor-Block mit diesem Namen.
-fn armor(data: &[u8], label: &str) -> String {
-    let text = String::from_utf8_lossy(data);
-    let begin = format!("-----BEGIN {label}-----");
-    let end = format!("-----END {label}-----");
-    let start = text.find(&begin).unwrap();
-    let stop = text[start..].find(&end).unwrap() + start + end.len();
-    format!("{}\n", &text[start..stop])
-}
-
-/// GnuPG mit eigenem, temporärem Schlüsselbund.
-struct Gpg {
-    dir: TempDir,
-}
-
-impl Gpg {
-    fn new() -> Option<Self> {
-        // Das gpg von Git for Windows ist ein MSYS-Programm und versteht `GNUPGHOME=C:\…` nicht;
-        // die Gegenprobe mit GnuPG läuft unter Linux (in der CI Pflicht) und macOS.
-        if cfg!(windows) || !tool("gpg", "--version") {
-            return None;
-        }
-        let dir = TempDir::short("gpg");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700));
-        }
-        Some(Self { dir })
-    }
-
-    fn write(&self, name: &str, data: &[u8]) -> PathBuf {
-        write(&self.dir, name, data)
-    }
-
-    /// Führt gpg aus; liefert die Statuszeilen (`[GNUPG:] …`) und Meldungen.
-    fn run(&self, args: &[&str]) -> String {
-        let out = Command::new("gpg")
-            .env("GNUPGHOME", self.dir.path())
-            .env("LC_ALL", "C")
-            .args([
-                "--batch",
-                "--yes",
-                "--no-tty",
-                "--trust-model",
-                "always",
-                "--pinentry-mode",
-                "loopback",
-                "--passphrase",
-                PW,
-                "--status-fd",
-                "2",
-            ])
-            .args(args)
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&out.stderr).into_owned()
-    }
-
-    fn import(&self, data: &[u8]) {
-        let p = self.write("import.asc", data);
-        let out = self.run(&["--import", path(&p)]);
-        assert!(out.contains("IMPORT_OK"), "{out}");
-    }
-}
-
-impl Drop for Gpg {
-    fn drop(&mut self) {
-        let _ = Command::new("gpgconf")
-            .env("GNUPGHOME", self.dir.path())
-            .args(["--kill", "all"])
-            .output();
-    }
+/// Betreff einer Mail bzw. Entität (dekodiert).
+fn subject(raw: &[u8]) -> Option<String> {
+    franko_mime::parse(raw).subject
 }
 
 fn openssl() -> bool {
