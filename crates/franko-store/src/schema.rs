@@ -158,7 +158,23 @@ const MIGRATIONS: &[&str] = &[
         data BLOB NOT NULL
     );
     ",
+    // 7 – vor 1.0: Konversationen beim Schreiben zuordnen (`threads.rs`); ältere Zeilen füllt
+    // `threads::fill` in derselben Transaktion. Der Index enthält alles, was eine Ansicht zum
+    // Zusammenfassen braucht, damit sie die breiten Zeilen nicht liest.
+    r"
+    ALTER TABLE messages ADD COLUMN thread INTEGER;
+    ALTER TABLE messages ADD COLUMN thread_subject INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE messages ADD COLUMN thread_kind INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE thread_refs (ref INTEGER PRIMARY KEY, thread INTEGER NOT NULL);
+    CREATE INDEX thread_refs_by_thread ON thread_refs (thread);
+    CREATE INDEX messages_by_thread ON messages (thread) WHERE thread IS NOT NULL;
+    CREATE INDEX messages_threads ON messages (folder, moving_to, deleted, internal_date, seen,
+        flagged, has_attachments, thread, thread_subject, thread_kind);
+    ",
 ];
+
+/// Schema, ab dem Mails ihre Konversation kennen.
+const THREADS: usize = 7;
 
 /// Neueste Schema-Version.
 pub(crate) const VERSION: i64 = MIGRATIONS.len() as i64;
@@ -174,6 +190,9 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     for (i, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
+        if i + 1 == THREADS {
+            crate::threads::fill(&tx)?;
+        }
         tx.pragma_update(None, "user_version", i as i64 + 1)?;
         tx.commit()?;
         tracing::info!(version = i + 1, "Cache-Schema aktualisiert");

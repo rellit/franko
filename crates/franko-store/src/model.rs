@@ -189,7 +189,19 @@ impl MessageSummary {
     }
 }
 
-/// Was Konversationen brauchen: Verweise, Betreff, Absender und Zustand einer Mail.
+/// Eine Mail beim Zusammenfassen einer Ansicht zu Konversationen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThreadMark {
+    pub mail: franko_core::thread::Mail,
+    /// Ordner, in dem die Mail erscheint.
+    pub folder: FolderId,
+    pub internal_date: Option<i64>,
+    pub seen: bool,
+    pub flagged: bool,
+    pub has_attachments: bool,
+}
+
+/// Verweise im Klartext: Betreff, Absender und Zustand einer Mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadRow {
     pub id: i64,

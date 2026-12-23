@@ -85,6 +85,9 @@ Speichern unter …
 Alle speichern
 = Save all
 
+{n} Anhänge
+= {n} attachments
+
 # --- Eingebettete Mails
 Weitergeleitete Nachricht: {subject} · {from}
 = Forwarded message: {subject} · {from}

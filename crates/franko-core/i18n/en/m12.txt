@@ -6,8 +6,8 @@ Die geschützte Nachricht ist beschädigt: {error}
 Nicht unterstützt: {what}
 = Not supported: {what}
 
-Die Nachricht ist mit bzip2 komprimiert; das unterstützt Franko nicht
-= The message is compressed with bzip2, which Franko does not support
+Die Nachricht ist entpackt zu groß (mehr als 256 MB)
+= The message is too large when unpacked (more than 256 MB)
 
 Für diese Nachricht gibt es keinen passenden privaten Schlüssel
 = There is no matching private key for this message
