@@ -12,6 +12,10 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 - Newsletter, die sich für schmale Bildschirme umstellen wollen, zerfielen in einer schmalen Vorschau zu einem leeren Streifen; Franko erkennt das und zeigt sie in ihrer üblichen Breite mit Bildlaufleiste (B7, teilweise).
 - Zwei schnell hintereinander ausgelöste Aktionen kamen selten in falscher Reihenfolge im Cache an: Wer eine Mail markierte und gleich danach löschte, fand sie wieder im Ordner; ein sofortiges **Rückgängig** konnte vor der Aktion ankommen, die es aufheben sollte. Aktionen werden jetzt in der Reihenfolge gespeichert, in der sie ausgelöst wurden.
 
+### Sicherheit
+
+- Abhängigkeit `ammonia` auf 4.2.7 angehoben wegen RUSTSEC-2026-0716 (XSS über `<set href>` in MathML); Franko war nicht betroffen, weil es weder `math` noch `set` erlaubt.
+
 ### In Arbeit
 
 - **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
