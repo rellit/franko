@@ -214,7 +214,7 @@ async fn set_special_use(
     // Das Attribut ist eine feste Konstante; im Quoted-String wird der Backslash verdoppelt.
     let value = role.attribute().replace('\\', "\\\\");
     let cmd = Command::new("SETMETADATA")
-        .astring(folder)
+        .mailbox(folder)
         .raw(&format!("(/private/specialuse \"{value}\")"));
     let done = s.run(cmd).await?;
     if done.status.status != Status::Ok {
@@ -237,7 +237,7 @@ async fn select(
 ) -> Result<Option<Outcome>, ImapError> {
     let mut info = SelectInfo::default();
     let status = s
-        .run_each(Command::new("SELECT").astring(folder), |r| {
+        .run_each(Command::new("SELECT").mailbox(folder), |r| {
             info.note(&r);
         })
         .await?;
@@ -287,7 +287,7 @@ async fn move_mail(
         s.run_each(
             Command::new("UID MOVE")
                 .raw(&uid.to_string())
-                .astring(target),
+                .mailbox(target),
             |r| {
                 if let Some(st) = r.status() {
                     new_uid = new_uid.or(copyuid(st.code.as_ref()));
@@ -299,7 +299,7 @@ async fn move_mail(
         s.run(
             Command::new("UID COPY")
                 .raw(&uid.to_string())
-                .astring(target),
+                .mailbox(target),
         )
         .await?
         .status
@@ -365,7 +365,7 @@ async fn copy_mail(
         .run(
             Command::new("UID COPY")
                 .raw(&uid.to_string())
-                .astring(target),
+                .mailbox(target),
         )
         .await?;
     if done.status.status != Status::Ok {
@@ -401,7 +401,7 @@ async fn remove_draft(
     folder: &str,
     message_id: &str,
 ) -> Result<Outcome, ImapError> {
-    let status = s.run(Command::new("SELECT").astring(folder)).await?;
+    let status = s.run(Command::new("SELECT").mailbox(folder)).await?;
     if status.status.status != Status::Ok {
         return Ok(Outcome::Discard("Ordner fehlt"));
     }
@@ -461,7 +461,7 @@ async fn append(
     raw: &[u8],
 ) -> Result<Outcome, ImapError> {
     let flags: Vec<&String> = flags.iter().filter(|f| valid_flag(f)).collect();
-    let mut cmd = Command::new("APPEND").astring(folder).raw(&format!(
+    let mut cmd = Command::new("APPEND").mailbox(folder).raw(&format!(
         "({})",
         flags
             .iter()
@@ -506,7 +506,7 @@ fn imap_date_time(t: i64) -> String {
 }
 
 async fn create_folder(s: &mut Session, name: &str) -> Result<Outcome, ImapError> {
-    let done = s.run(Command::new("CREATE").astring(name)).await?;
+    let done = s.run(Command::new("CREATE").mailbox(name)).await?;
     if done.status.status != Status::Ok && !done.status.code_is("ALREADYEXISTS") {
         return Ok(Outcome::Discard("Anlegen abgelehnt"));
     }
@@ -516,7 +516,7 @@ async fn create_folder(s: &mut Session, name: &str) -> Result<Outcome, ImapError
 
 async fn rename_folder(s: &mut Session, from: &str, to: &str) -> Result<Outcome, ImapError> {
     let done = s
-        .run(Command::new("RENAME").astring(from).astring(to))
+        .run(Command::new("RENAME").mailbox(from).mailbox(to))
         .await?;
     if done.status.status != Status::Ok {
         return Ok(Outcome::Discard("Umbenennen abgelehnt"));
@@ -529,7 +529,7 @@ async fn rename_folder(s: &mut Session, from: &str, to: &str) -> Result<Outcome,
 async fn delete_folder(s: &mut Session, name: &str) -> Result<Outcome, ImapError> {
     // Ein gewählter Ordner lässt sich bei manchen Servern nicht löschen.
     let _ = s.run(Command::new("UNSELECT")).await;
-    let done = s.run(Command::new("DELETE").astring(name)).await?;
+    let done = s.run(Command::new("DELETE").mailbox(name)).await?;
     if done.status.status != Status::Ok {
         return Ok(Outcome::Discard("Löschen abgelehnt"));
     }
@@ -540,7 +540,7 @@ async fn delete_folder(s: &mut Session, name: &str) -> Result<Outcome, ImapError
 /// Abonnieren bzw. abbestellen; eine Ablehnung (schon abonniert) ist kein Fehler.
 async fn subscribe(s: &mut Session, name: &str, on: bool) -> Result<(), ImapError> {
     let cmd = if on { "SUBSCRIBE" } else { "UNSUBSCRIBE" };
-    let _ = s.run(Command::new(cmd).astring(name)).await?;
+    let _ = s.run(Command::new(cmd).mailbox(name)).await?;
     Ok(())
 }
 
@@ -557,7 +557,7 @@ async fn set_flags(
     }
     let mut info = SelectInfo::default();
     let status = s
-        .run_each(Command::new("SELECT").astring(folder), |r| {
+        .run_each(Command::new("SELECT").mailbox(folder), |r| {
             info.note(&r);
         })
         .await?;

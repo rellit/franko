@@ -91,6 +91,31 @@ pub fn preview(data: &[u8], max_width: u32) -> Option<Preview> {
     })
 }
 
+/// Größte Fläche eines Bildes, das Franko für eine kleine Vorschau dekodiert. Anhänge kommen von
+/// Fremden: Ein paar Kilobyte können Milliarden Pixel ankündigen.
+const THUMBNAIL_PIXELS: u64 = 50_000_000;
+
+/// Kleine Vorschau eines empfangenen Bildes: passt in `width` × `height`, wird nie vergrößert.
+/// `None`: kein lesbares Bild oder zu groß.
+pub fn thumbnail(data: &[u8], width: u32, height: u32) -> Option<Preview> {
+    let (_, (w, h)) = probe(data)?;
+    if u64::from(w) * u64::from(h) > THUMBNAIL_PIXELS {
+        return None;
+    }
+    let img = preview(data, w)?;
+    let mut img = image::RgbaImage::from_raw(img.width, img.height, img.rgba)
+        .map(DynamicImage::ImageRgba8)?;
+    if w > width || h > height {
+        img = img.thumbnail(width.max(1), height.max(1));
+    }
+    let rgba = img.into_rgba8();
+    Some(Preview {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}
+
 /// RGBA-Pixel (etwa aus der Zwischenablage) als PNG.
 pub fn png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let img = image::RgbaImage::from_raw(width, height, rgba.to_vec())?;

@@ -30,7 +30,7 @@ Unit (Fixtures für Threading), Integration, Benchmark.
 
 ## Offene Punkte
 
-- **Ordnerwechsel mit Konversationen:** Bei 100.000 Mails dauert das Laden als Konversationen ca. 290 ms (IDs 36 ms, Thread-Zeilen 73 ms, JWZ und Gruppieren 145 ms), flach weiterhin ca. 40 ms. Das M04-Ziel „Ordnerwechsel < 100 ms“ gilt damit nur für die flache Liste. Weg dorthin: Thread-Zuordnung beim Abgleich im Cache vorberechnen (Union-Find über Message-IDs, Betreff-Fallback nur für Antworten ohne Verweise). Zu prüfen spätestens mit den Zielwerten in M15.
+- **Ordnerwechsel mit Konversationen – erledigt (23.12.2026):** Bei 100.000 Mails 90–95 ms statt rund 310 ms. Der Cache führt die Konversationsnummer jeder Mail (`mails.thread`, Migration 7, `franko-store/src/threads.rs`) und pflegt sie beim Schreiben; die Ansicht gruppiert nur noch (`thread::group`). `stored_threads_match_the_full_algorithm` vergleicht das Ergebnis über 20 Zufallsreihen mit dem vollen Algorithmus. Dabei vereinheitlicht: Eine Antwort ohne Verweise schließt sich bei gleichem Betreff auch einer Konversation an, deren Ausgangsmail fehlt; vorher blieb sie allein.
 - **Vorhandene Caches:** Mails, die vor M06 im Cache lagen, haben keine `References` (Migration 3 fügt nur die Spalte hinzu). Sie werden über `In-Reply-To` und den Betreff zugeordnet, bis der Cache neu aufgebaut wird. Vor 1.0 ohne Folgen.
 - **Aktionen:** Auf einer zugeklappten Konversation gibt es bisher nur **Gelesen** (Knopf, **M**). Archivieren, Verschieben, Spam und Löschen folgen mit M08 und nutzen `ThreadEntry::targets()` (ohne eigene Antworten).
 - **Ungelesen-Zahl:** Das Mockup zeigt sie nicht ausdrücklich; die Zeile zeigt den Punkt und, wenn nur ein Teil ungelesen ist, „N neu“ neben der Anzahl.

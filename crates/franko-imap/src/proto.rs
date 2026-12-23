@@ -61,7 +61,7 @@ pub(crate) fn list_entry(r: &Response) -> Option<FolderInfo> {
         }
     }
     Some(FolderInfo {
-        name: data.name.into_owned(),
+        name: r.mailbox_name(&data.name),
         delimiter: data.delimiter.as_deref().and_then(|d| d.chars().next()),
         attributes,
         special_use,
@@ -97,7 +97,7 @@ pub(crate) fn status(r: &Response) -> Option<(String, StatusInfo)> {
             _ => {}
         }
     }
-    Some((mailbox.into_owned(), info))
+    Some((r.mailbox_name(&mailbox), info))
 }
 
 /// `* SEARCH …`

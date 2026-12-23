@@ -8,6 +8,8 @@ use std::fmt;
 #[derive(Clone, PartialEq, Eq)]
 pub struct Response {
     bytes: Vec<u8>,
+    /// Ordnernamen kommen als UTF-8 (nach `ENABLE UTF8=ACCEPT`).
+    utf8: bool,
 }
 
 impl fmt::Debug for Response {
@@ -62,7 +64,21 @@ impl StatusLine {
 
 impl Response {
     pub fn new(bytes: Vec<u8>) -> Self {
-        Self { bytes }
+        Self { bytes, utf8: false }
+    }
+
+    /// Antwort einer Sitzung, in der `UTF8=ACCEPT` gilt (oder nicht).
+    pub(crate) fn with_utf8(bytes: Vec<u8>, utf8: bool) -> Self {
+        Self { bytes, utf8 }
+    }
+
+    /// Ordnername aus dieser Antwort, wie ihn Franko überall führt: in modifiziertem UTF-7.
+    pub(crate) fn mailbox_name(&self, name: &str) -> String {
+        if self.utf8 {
+            franko_core::mailbox::encode_mutf7(name)
+        } else {
+            name.to_owned()
+        }
     }
 
     pub fn bytes(&self) -> &[u8] {

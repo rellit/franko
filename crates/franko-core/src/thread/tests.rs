@@ -181,6 +181,41 @@ fn subjects_and_ids() {
     assert!(message_ids("kaputt").is_empty());
 }
 
+/// Fehlt die Ausgangsmail, sucht eine lose Antwort zuerst eine Konversation mit Verweisen – auch
+/// wenn sie selbst älter ist. Für den Cache gilt dieselbe Regel.
+#[test]
+fn a_loose_reply_joins_linked_replies_without_their_root() {
+    let reply = |id: i64, refs: &[&str]| ThreadInput {
+        id,
+        message_id: Some(format!("<{id}@x>")),
+        references: refs.iter().map(|r| (*r).to_owned()).collect(),
+        subject: "Re: Thema".into(),
+        date: id,
+        ..ThreadInput::default()
+    };
+    let trees = build(&[
+        reply(1, &[]),
+        reply(2, &["fehlt@x"]),
+        reply(3, &["fehlt@x"]),
+    ]);
+    assert_eq!(trees.len(), 1);
+    let trees = build(&[reply(1, &[]), reply(2, &["fehlt@x"])]);
+    assert_eq!(trees.len(), 1, "auch bei nur einer Antwort");
+    let mail = |id: i64, thread: i64, kind: ReplyKind| Mail {
+        id,
+        date: id,
+        thread: Some(thread),
+        subject: 7,
+        kind,
+    };
+    let of = group(&[
+        mail(1, 10, ReplyKind::Loose),
+        mail(2, 20, ReplyKind::Linked),
+        mail(3, 20, ReplyKind::Linked),
+    ]);
+    assert!(of.iter().all(|n| *n == of[0]));
+}
+
 /// Benchmark (Release): 100 000 Mails in Konversationen < 1 s.
 /// `cargo test --release -p franko-core -- --ignored --nocapture threading_100k`
 #[test]

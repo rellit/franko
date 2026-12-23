@@ -12,7 +12,7 @@ Nur für die Tests von `franko-crypto` (M12). Schlüssel, Zertifikate und Mails 
 | `pgp-signed-ed-tampered.eml` | wie oben, ein Wort im signierten Teil geändert → „ungültig“ |
 | `pgp-encrypted-{ed,rsa}.eml` | PGP/MIME verschlüsselt an Ed bzw. RSA |
 | `pgp-signed-encrypted.eml` | von RSA signiert und an Ed verschlüsselt (eine OpenPGP-Nachricht) |
-| `pgp-bzip2.eml` | an Ed verschlüsselt, bzip2-komprimiert → klare Fehlermeldung (ADR 0009) |
+| `pgp-bzip2.eml` | an Ed verschlüsselt, bzip2-komprimiert (ADR 0009) |
 | `pgp-inline-{signed,encrypted}.eml` | Inline-PGP (Klarsignatur bzw. `BEGIN PGP MESSAGE` im Text) |
 | `smime-ca.crt` | „Franko S-MIME Test CA“ (selbstsigniert, 50 Jahre) |
 | `smime-{alice,bob}.{crt,key}` | RSA-2048-Zertifikate der Test-CA mit E-Mail-Schutz; Schlüssel unverschlüsselt (PKCS#8) |

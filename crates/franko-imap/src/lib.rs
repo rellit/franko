@@ -8,6 +8,7 @@
 //! Logs enthalten nur Befehlsnamen und Antwort-Arten, nie Argumente, Inhalte oder Zugangsdaten.
 
 pub mod command;
+mod deflate;
 pub mod error;
 pub mod framing;
 mod proto;
@@ -37,7 +38,7 @@ pub struct ConnectionReport {
 }
 
 /// Fähigkeiten, die der Verbindungstest nennt.
-const NOTABLE: [&str; 8] = [
+const NOTABLE: [&str; 12] = [
     "IMAP4REV2",
     "IDLE",
     "CONDSTORE",
@@ -46,6 +47,10 @@ const NOTABLE: [&str; 8] = [
     "MOVE",
     "SPECIAL-USE",
     "UIDPLUS",
+    "LIST-STATUS",
+    "COMPRESS=DEFLATE",
+    "UTF8=ACCEPT",
+    "ID",
 ];
 
 /// Verbindet, meldet an, liest die Fähigkeiten und meldet ab.

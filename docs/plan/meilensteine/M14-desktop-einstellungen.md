@@ -37,7 +37,7 @@ Snapshot-Tests, Unit (Einstellungen-Schema, Migration), Link-Check Hilfe ↔ App
 - **Konten:** Servereinstellungen ändern, „Verbindung testen“ und „Konto entfernen“ auf der Kontoseite kommen mit M13 (Einrichten-Komfort), weil sie dieselben Formulare wie der Assistent mit OAuth2 und Client-Zertifikaten nutzen.
 - **Schlüssel & Zertifikate:** die Einstellungsseite kommt mit M12.
 - **Nach Updates suchen** (Allgemein): kommt mit M15, wenn es Releases gibt, die Franko abfragen kann.
-- **Tastatur in Menüs:** Kontextmenüs und das Menü „…“ lassen sich noch nicht per Tastatur öffnen und bedienen (Shift+F10/Menütaste, Pfeile, Enter). Die Aktionen des Zeilenmenüs haben alle ein Kürzel; ohne Tastaturweg sind: Ordnermenü (Ordner anlegen/umbenennen/löschen, „Als Konversationen anzeigen“), Spaltenmenü der einzeiligen Liste, Mailkopf-Menü (Text/HTML, Details, Kontakt hinzufügen) und im Menü „…“ die Einträge **Tastenkürzel** und **Über Franko** (Hilfe geht per F1). Vorschlag: eigener kleiner Schritt vor M15.
-- **Manuelle Prüfung je Plattform:** Infobereich und Benachrichtigungen sind auf keinem System von Hand ausprobiert; Windows/macOS (`desktop/native.rs`) sind nur in CI gebaut. Zum Prüfen das lokale Release `releases/franko-M14` nehmen.
+- **Tastatur in Menüs – erledigt (23.12.2026):** Menütaste bzw. Shift+F10 öffnet das Kontextmenü des Bereichs, F10 das Menü **…** der Aktionsleiste; ↑/↓, Enter, Esc. Ohne Tastaturweg bleiben Knöpfe in Einstellungen und Dialogen (Iced 0.14, siehe [Checkliste](../checklisten/tastatur-m14.md)).
+- **Manuelle Prüfung je Plattform:** Infobereich und Benachrichtigungen unter Windows und Linux von Tim im Alltag bestätigt (23.12.2026); macOS steht aus ([Checkliste](../checklisten/installation-m15.md)). Der dabei gemeldete Fehler – die Zahl in der Taskleiste zählte dauerhaft hoch – ist behoben.
 
-- `mailto:`-Handler (Franko als Standard-Mailprogramm registrieren) steht nicht im Konzept. Vorschlag: in M14 aufnehmen, nur auf Nutzerwunsch registrieren – Entscheidung des Maintainers.
+- `mailto:`-Handler: entschieden und für Linux und Windows umgesetzt (23.12.2026, [ADR 0024](../../adr/0024-mailto-links.md)).

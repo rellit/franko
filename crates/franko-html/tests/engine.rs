@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use franko_html::{
     BlitzEngine, HtmlRenderer, MAX_WIDTH, Measured, NoResources, Page, Renderer, Resources, Select,
-    TILE_HEIGHT, WIDE,
+    TILE_HEIGHT,
 };
 
 const REGULAR: &[u8] = include_bytes!("../../franko-app/assets/fonts/Inter-Regular.ttf");
@@ -347,8 +347,8 @@ fn renderer_thread_serves_layout_tiles_and_links() {
 // Breiter als die Anzeige
 
 /// Newsletter-Muster: zwei Spalten als `<th>` einer 600 px breiten Tabelle, die auf schmalen
-/// Bildschirmen per `display: block` untereinander rutschen sollen. Blitz lässt solche Zellen
-/// samt Inhalt weg; übrig bliebe ein leerer Streifen.
+/// Bildschirmen per `display: block` untereinander rutschen sollen. Blitz ließe solche Zellen
+/// samt Inhalt weg (`tables.rs`).
 const STACKING: &str = "<style>@media (max-width: 600px) {\
     .outer { width: 100% !important }\
     .col { display: block !important; width: 100% !important } }</style>\
@@ -360,36 +360,106 @@ const STACKING: &str = "<style>@media (max-width: 600px) {\
     <p>Rechte Spalte mit noch mehr Text darin.</p></th>\
     </tr></table></body>";
 
-#[test]
-fn mail_that_falls_apart_when_narrow_is_laid_out_wide() {
-    let mut engine = engine();
-    let page = |width: f32| Page {
-        html: STACKING.into(),
+/// Text und Höhe einer Mail in dieser Breite.
+fn laid_out(engine: &mut BlitzEngine, html: &str, width: f32) -> (Measured, String) {
+    let (mut doc, measured) = engine.load(&Page {
+        html: html.into(),
         width,
-        scale: 2.0,
+        scale: 1.0,
         resources: Arc::new(NoResources),
-    };
-    let (_, wide) = engine.load(&page(700.0));
-    assert_eq!(wide.width, 700.0, "breit genug: wie angefragt");
-    assert!(wide.height > 30.0, "{wide:?}");
-
-    let (mut doc, narrow) = engine.load(&page(380.0));
-    assert_eq!(narrow.width, WIDE, "schmal zerfallen: in der Ersatzbreite");
-    assert_eq!(narrow.height, wide.height, "{narrow:?}");
-    let tile = engine.tile(&mut doc, 0).unwrap();
-    assert_eq!(
-        tile.width,
-        (WIDE * 2.0) as u32,
-        "Kacheln so breit wie der Inhalt"
-    );
-    let all = engine
+    });
+    let text = engine
         .select(&mut doc, Select::All)
         .text
         .unwrap_or_default();
+    (measured, text)
+}
+
+#[test]
+fn block_cells_stack_when_narrow() {
+    let mut engine = engine();
+    let (wide, _) = laid_out(&mut engine, STACKING, 700.0);
+    let (narrow, text) = laid_out(&mut engine, STACKING, 380.0);
+    assert_eq!(narrow.width, 380.0, "passt schmal, ohne Bildlaufleiste");
     assert!(
-        all.contains("Linke Spalte") && all.contains("Rechte Spalte"),
-        "{all}"
+        narrow.height > wide.height + 30.0,
+        "Spalten untereinander: {narrow:?}, breit {wide:?}"
     );
+    assert!(
+        text.contains("Linke Spalte") && text.contains("Rechte Spalte"),
+        "{text}"
+    );
+}
+
+/// Kinder von Tabellenteilen, die keine sind, gehen in keiner Breite verloren.
+#[test]
+fn table_children_with_other_display_keep_their_content() {
+    let mut engine = engine();
+    for (what, html) in [
+        (
+            "GitHub-Muster",
+            "<table><tr><td class=\"d-block\" style=\"display: block !important\">\
+             <p>Verborgen</p></td></tr></table>",
+        ),
+        (
+            "Regel mit Kind-Selektor",
+            "<style>tr > td { display: block }</style>\
+             <table><tr><td>Verborgen</td></tr></table>",
+        ),
+        (
+            "inline-block",
+            "<table><tr><td style=\"display:inline-block\">Verborgen</td><td>B</td></tr></table>",
+        ),
+        (
+            "Zeile als Block",
+            "<table><tbody><tr style=\"display:block\"><td>Verborgen</td></tr></tbody></table>",
+        ),
+        (
+            "Zelle als Tabelle",
+            "<table><tr><td style=\"display:table\">Verborgen</td></tr></table>",
+        ),
+        (
+            "verschachtelt",
+            "<table><tr><td style=\"display:block\"><table><tr><td style=\"display:block\">\
+             Verborgen</td></tr></table></td></tr></table>",
+        ),
+    ] {
+        for width in [380.0, 900.0] {
+            let html = format!("<body><p>Davor</p>{html}<p>Danach</p></body>");
+            let (_, text) = laid_out(&mut engine, &html, width);
+            let at = |t: &str| {
+                text.find(t)
+                    .unwrap_or_else(|| panic!("{what}: {t} fehlt: {text}"))
+            };
+            assert!(
+                at("Davor") < at("Verborgen") && at("Verborgen") < at("Danach"),
+                "{what}"
+            );
+        }
+    }
+}
+
+/// „Really Simple Responsive HTML Email“: zentrierter Block in einer Zeile, höchstens 580 px.
+#[test]
+fn centered_container_cell_keeps_its_width() {
+    let mut engine = engine();
+    let html = "<style>.container { display: block; margin: 0 auto !important; \
+        max-width: 580px; width: 580px }</style><body style=\"margin:0\">\
+        <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"width:100%\"><tr><td></td>\
+        <td class=\"container\" style=\"background:#dc1414;height:40px\">Text</td><td></td></tr></table>";
+    let picture = render(&mut engine, html, Arc::new(NoResources));
+    assert!(picture.has_color(RED));
+    assert_eq!(picture.measured.width, WIDTH);
+    let red = (0..picture.width)
+        .filter(|x| {
+            let at = ((20 * picture.width + x) * 4) as usize;
+            picture.rgba[at..at + 3]
+                .iter()
+                .zip(RED)
+                .all(|(a, b)| a.abs_diff(b) <= 6)
+        })
+        .count();
+    assert!((540..=584).contains(&red), "{red}");
 }
 
 /// Blendet eine Mail schmal selbst etwas aus, bleibt sie schmal.

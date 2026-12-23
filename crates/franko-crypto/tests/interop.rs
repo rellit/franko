@@ -330,7 +330,7 @@ fn signed_and_encrypted_by_gnupg() {
 }
 
 #[test]
-fn wrong_key_and_bzip2_give_clear_errors() {
+fn wrong_key_gives_a_clear_error_and_bzip2_opens() {
     let dir = TempDir::new("pgp-wrong");
     let mut store = store(&dir);
     let rsa = import_pgp_secret(&mut store, "pgp-rsa.sec.asc");
@@ -348,10 +348,10 @@ fn wrong_key_and_bzip2_give_clear_errors() {
     let ed = import_pgp_secret(&mut store, "pgp-ed.sec.asc");
     let ed_unlocked = unlock(&store, &ed);
     let keys = [&ed_unlocked];
-    assert_eq!(
-        open_message(&fixture("pgp-bzip2.eml"), &mut store, &ctx(&keys, &anchors)).unwrap_err(),
-        CryptoError::Bzip2
-    );
+    let opened =
+        open_message(&fixture("pgp-bzip2.eml"), &mut store, &ctx(&keys, &anchors)).unwrap();
+    assert_eq!(opened.kind, CryptoKind::PgpEncrypted);
+    assert!(contains(&opened.message, "Hallo Franko,"));
 }
 
 #[test]

@@ -1694,6 +1694,15 @@ impl<M> Widget<M, Theme, Renderer> for RichEditor<'_, M> {
                     return;
                 }
                 st.modifiers = *modifiers;
+                if crate::app::is_menu_key(key, *modifiers) {
+                    // Kontextmenü am Cursor, soweit er zu sehen ist.
+                    let c = st.caret(doc, &m, self.editor.head());
+                    let y = self.padding.top - st.offset + c.y + c.height / 2.0;
+                    let at = Point::new(left + c.x, y.clamp(0.0, bounds.height));
+                    shell.capture_event();
+                    self.publish(shell, Action::Context(self.editor.head(), at));
+                    return;
+                }
                 let actions = self.keys(st, key, *physical_key, *modifiers, text.as_deref());
                 if actions.is_empty() {
                     return;

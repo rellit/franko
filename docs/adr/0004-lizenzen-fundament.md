@@ -1,6 +1,6 @@
 # 0004 – Lizenzfunde im Fundament: Plattformpfade und CC0 in wgpu
 
-- **Status:** vorgeschlagen – umgesetzt, Bestätigung durch den Maintainer offen (CC0-Ausnahme)
+- **Status:** angenommen; CC0-Ausnahme bestätigt (Entscheidung Tim, 23.12.2026)
 - **Datum:** 2026-12-15
 - **Meilenstein:** M00
 
@@ -28,8 +28,8 @@ Lizenz-Policy (CLAUDE.md, „Harte Regeln“; Konzept, „Lizenz-Policy“) ber�
 ## Entscheidung
 
 Plattformpfade über **`etcetera`** mit eigener Zuordnung (A2); **CC0-1.0 als Einzelausnahme nur für
-`hexf-parse`** in `deny.toml` und `about.toml` (B1). B1 braucht die Bestätigung des Maintainers; bis
-dahin ist es so umgesetzt, damit CI und `cargo deny check` grün sind.
+`hexf-parse`** in `deny.toml` und `about.toml` (B1). Tim hat B1 am
+23.12.2026 bestätigt.
 
 ## Folgen
 

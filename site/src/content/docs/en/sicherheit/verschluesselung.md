@@ -40,6 +40,8 @@ If the email is not encrypted to any of your keys, Franko tells you – then onl
 
 Franko can also read emails with an OpenPGP block in the middle of the text (`-----BEGIN PGP MESSAGE-----`).
 
+Franko does not open OpenPGP messages that unpack to more than 256 MB. This protects you from crafted emails meant to fill up the memory.
+
 ## Sending signed and encrypted email
 
 The compose window has two toggles: **Sign** and **Encrypt**. Next to them is the method of the identity (OpenPGP or S/MIME).

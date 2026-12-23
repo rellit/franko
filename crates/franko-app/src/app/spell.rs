@@ -330,7 +330,10 @@ impl Franko {
                 }
                 Task::none()
             }
-            SpellMsg::Context(window) => self.spell_context(window),
+            SpellMsg::Context(window) => {
+                let at = self.composers.get(&window).map(|c| c.spell.pointer);
+                self.spell_context(window, at)
+            }
             SpellMsg::Suggestions(window, word, list) => {
                 if let Some(menu) = self
                     .composers
@@ -445,13 +448,30 @@ impl Franko {
         }
     }
 
-    /// Rechtsklick: Wort unter dem Zeiger wählen; ist es ein Fehler, Menü mit Vorschlägen.
-    fn spell_context(&mut self, window: window::Id) -> Task<Message> {
+    /// Rechtsklick (`pointer`): Wort unter dem Zeiger wählen, mit der Menütaste das am Cursor;
+    /// ist es ein Fehler, Menü mit Vorschlägen.
+    pub(super) fn spell_context(
+        &mut self,
+        window: window::Id,
+        pointer: Option<Point>,
+    ) -> Task<Message> {
         let Some(c) = self.composers.get_mut(&window) else {
             return Task::none();
         };
-        let at = c.spell.pointer;
-        c.editor.perform(text_editor::Action::Click(at));
+        let at = match pointer {
+            Some(at) => {
+                c.editor.perform(text_editor::Action::Click(at));
+                at
+            }
+            // Iced verrät die Lage des Cursors nicht: Zeile × Zeilenhöhe, höchstens der Rand.
+            None => {
+                let line = c.editor.cursor().position.line as f32;
+                Point::new(
+                    0.0,
+                    line * self.tokens.typography.scale.mail_body.size * 1.3,
+                )
+            }
+        };
         c.editor.perform(text_editor::Action::SelectWord);
         let word = c.editor.selection().unwrap_or_default();
         if !c.spell.misspelled.contains(&word) {

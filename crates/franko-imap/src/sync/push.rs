@@ -70,7 +70,7 @@ async fn watch(
         }
     }
     let mut info = SelectInfo::default();
-    s.run_each_ok(Command::new("EXAMINE").astring("INBOX"), |r| {
+    s.run_each_ok(Command::new("EXAMINE").mailbox("INBOX"), |r| {
         info.note(&r);
     })
     .await?;

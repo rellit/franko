@@ -20,6 +20,10 @@ ignore-dev-dependencies = true
 [hexf-parse]
 accepted = ["CC0-1.0"]
 
+# bzip2-1.0.6 nur für diese Crate (kommt über rPGP), siehe ADR 0009 und deny.toml.
+[libbz2-rs-sys]
+accepted = ["bzip2-1.0.6"]
+
 # MPL-2.0 nur für die Stylo-Familie über Blitz (HTML-Engine), siehe ADR 0002 und deny.toml.
 [stylo]
 accepted = ["MPL-2.0"]

@@ -86,11 +86,32 @@ fn help_opens_the_current_page_and_about_the_about_window() {
     );
 }
 
+/// Der längste Eintrag der Navigation bleibt einzeilig in seiner Zeile, auch gewählt (fett).
+#[test]
+fn navigation_labels_stay_inside_their_row() {
+    let app = franko();
+    for page in [Page::Appearance, Page::Keys] {
+        let mut ui = simulator(&app, page);
+        common::save_snapshot(&app, &mut ui, &format!("einstellungen-{page:?}"));
+        let one_line = ui.find("Lesen").expect("Lesen").bounds().height;
+        let label = ui
+            .find("Schlüssel & Zertifikate")
+            .expect("Eintrag")
+            .bounds();
+        assert_eq!(label.height, one_line, "{page:?}: einzeilig");
+        // Rechts: Rand der Navigation und Innenabstand der Zeile.
+        assert!(
+            label.x + label.width <= settings_window::NAV_WIDTH - 16.0,
+            "{page:?}: {label:?}"
+        );
+    }
+}
+
 #[test]
 fn every_page_uses_the_full_width() {
     let app = franko();
-    // Navigation 220 px und die Trennlinie.
-    let width = SETTINGS_WINDOW_SIZE.width - 221.0;
+    // Navigation und die Trennlinie.
+    let width = SETTINGS_WINDOW_SIZE.width - settings_window::NAV_WIDTH - 1.0;
     for page in Page::FIXED
         .into_iter()
         .chain([Page::Account(0), Page::Folders(0)])
@@ -218,4 +239,63 @@ fn account_name_is_renamed_with_the_pencil() {
     ));
     assert_eq!(name(&app), "Familie");
     assert!(!field_open(&app));
+}
+
+/// Größe, Lage und „maximiert“ des Hauptfensters landen in `settings.toml`; maximiert bleiben
+/// die Maße des normalen Fensters stehen.
+#[test]
+fn main_window_geometry_is_remembered() {
+    use franko_core::settings::MainWindow;
+    use iced::{Point, Size};
+    let dir = std::env::temp_dir().join(format!("franko-fenster-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.toml");
+    let mut app = Franko::new(BootConfig {
+        tokens: Tokens::bundled().unwrap(),
+        settings: Settings::default(),
+        settings_path: Some(path.clone()),
+        started: Instant::now(),
+        startup_probe: false,
+        locale: Some("de-DE".into()),
+        secrets: None,
+        cache: franko_app::sync::CacheLocation::Off,
+    })
+    .unwrap();
+    let main = window::Id::unique();
+    let other = window::Id::unique();
+    let _ = app.update(Message::WindowOpened(main, WindowKind::Main));
+    let _ = app.update(Message::WindowOpened(other, WindowKind::Settings));
+
+    // Größe und Lage; die Einstellungen zählen nicht, ebenso wenig ein minimiertes Fenster.
+    let _ = app.update(Message::Resized(main, Size::new(1200.0, 800.0)));
+    let _ = app.update(Message::Moved(main, Point::new(-300.0, 40.0)));
+    let _ = app.update(Message::Moved(main, Point::new(-32000.0, -32000.0)));
+    let _ = app.update(Message::Moved(other, Point::new(5.0, 5.0)));
+    let _ = app.update(Message::Resized(other, Size::new(700.0, 600.0)));
+    let _ = app.update(Message::WindowMaximized(other, false));
+    let _ = app.update(Message::WindowMaximized(main, false));
+    let normal = MainWindow {
+        width: 1200,
+        height: 800,
+        x: Some(-300),
+        y: Some(40),
+        maximized: false,
+    };
+    assert_eq!(app.settings.window, Some(normal));
+
+    // Maximiert: nur der Zustand ändert sich.
+    let _ = app.update(Message::Moved(main, Point::new(0.0, 0.0)));
+    let _ = app.update(Message::Resized(main, Size::new(2560.0, 1440.0)));
+    let _ = app.update(Message::WindowMaximized(main, true));
+    let _ = app.update(Message::WindowClosed(main));
+    let saved = franko_app::settings_file::load(&path).settings.window;
+    assert_eq!(
+        saved,
+        Some(MainWindow {
+            maximized: true,
+            ..normal
+        })
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }

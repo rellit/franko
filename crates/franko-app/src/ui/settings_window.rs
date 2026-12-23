@@ -56,6 +56,9 @@ impl Page {
     ];
 }
 
+/// Breite der Navigation: „Schlüssel & Zertifikate“ passt auch fett in eine Zeile.
+pub const NAV_WIDTH: f32 = 256.0;
+
 /// Id des Inhalts der gewählten Seite (Tests messen seine Breite).
 pub const PAGE: &str = "einstellungen-seite";
 
@@ -130,11 +133,14 @@ pub fn view<'a>(
                             scale.list
                         },
                         color
-                    ),
+                    )
+                    // Nie zweizeilig: Die Zeile ist fest hoch, der Text ragte sonst heraus.
+                    .wrapping(iced::widget::text::Wrapping::None),
                 ]
                 .spacing(ui.gap(2))
                 .align_y(Alignment::Center),
             )
+            .clip(true)
             .center_y(Length::Fill),
         )
         .width(Length::Fill)
@@ -644,7 +650,7 @@ pub fn view<'a>(
 
     row![
         container(sidebar)
-            .width(220)
+            .width(NAV_WIDTH)
             .height(Length::Fill)
             .style(style::surface(p.sidebar, p.text)),
         ui.vline(),

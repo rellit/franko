@@ -13,6 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use zeroize::Zeroizing;
 
 use crate::command::{Command, LiteralMode};
+use crate::deflate::Deflate;
 use crate::error::ImapError;
 use crate::framing::Framer;
 use crate::response::{Capabilities, Kind, Response, Status, StatusLine};
@@ -74,6 +75,12 @@ pub struct Session {
     timeouts: Timeouts,
     authenticated: bool,
     bye: Option<String>,
+    /// `UTF8=ACCEPT` ist eingeschaltet (RFC 6855): Ordnernamen gehen und kommen als UTF-8.
+    utf8: bool,
+    /// Seit `COMPRESS DEFLATE` läuft alles hier durch (RFC 4978).
+    deflate: Option<Deflate>,
+    /// Zuletzt geöffneter Ordner.
+    selected: Option<String>,
 }
 
 impl Session {
@@ -100,6 +107,9 @@ impl Session {
             timeouts: cfg.timeouts,
             authenticated: false,
             bye: None,
+            utf8: false,
+            deflate: None,
+            selected: None,
         };
         let greeting = s.read().await?;
         let status = match (greeting.kind(), greeting.status()) {
@@ -186,6 +196,84 @@ impl Session {
         self.authenticated
     }
 
+    /// Gelten Ordnernamen und Suchbegriffe als UTF-8 (`UTF8=ACCEPT`)?
+    pub fn is_utf8(&self) -> bool {
+        self.utf8
+    }
+
+    pub fn is_compressed(&self) -> bool {
+        self.deflate.is_some()
+    }
+
+    /// Zuletzt geöffneter Ordner (Name wie im Cache).
+    pub fn selected(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Erweiterungen nach der Anmeldung
+
+    /// Nennt dem Server Programm und Version (RFC 2971), sonst nichts: keine Angaben zu Nutzer,
+    /// Rechner oder System. Einige Anbieter lassen ohne `ID` keinen Ordner öffnen.
+    pub async fn identify(&mut self) -> Result<(), ImapError> {
+        if self.caps.has("ID") {
+            let id = format!(
+                "(\"name\" \"Franko\" \"version\" \"{}\")",
+                env!("CARGO_PKG_VERSION")
+            );
+            // Lehnt der Server ab, ist nichts verloren.
+            self.run(Command::new("ID").raw(&id)).await?;
+        }
+        Ok(())
+    }
+
+    /// Schaltet `QRESYNC` und `UTF8=ACCEPT` ein, soweit angeboten. Liefert, ob QRESYNC gilt.
+    pub async fn enable(&mut self) -> Result<bool, ImapError> {
+        if !self.caps.has("ENABLE") {
+            return Ok(false);
+        }
+        let mut wanted = Vec::new();
+        if self.caps.has("QRESYNC") {
+            wanted.push("QRESYNC");
+        }
+        if self.caps.has("UTF8=ACCEPT") || self.caps.has("UTF8=ONLY") {
+            wanted.push("UTF8=ACCEPT");
+        }
+        if wanted.is_empty() {
+            return Ok(false);
+        }
+        let done = self
+            .run(Command::new("ENABLE").raw(&wanted.join(" ")))
+            .await?;
+        let enabled = |what: &str| {
+            done.untagged.iter().any(|r| {
+                let line = String::from_utf8_lossy(r.bytes()).to_ascii_uppercase();
+                line.strip_prefix("* ENABLED")
+                    .is_some_and(|rest| rest.split_whitespace().any(|w| w == what))
+            })
+        };
+        self.utf8 = enabled("UTF8=ACCEPT");
+        Ok(enabled("QRESYNC"))
+    }
+
+    /// Packt die Verbindung ab jetzt (RFC 4978), wenn der Server das anbietet und annimmt.
+    /// Erst nach der Anmeldung: Zugangsdaten laufen nie durch die Kompression.
+    pub async fn compress(&mut self) -> Result<(), ImapError> {
+        if !self.caps.has("COMPRESS=DEFLATE") || self.deflate.is_some() || !self.authenticated {
+            return Ok(());
+        }
+        let done = self.run(Command::new("COMPRESS").raw("DEFLATE")).await?;
+        if done.status.status != Status::Ok {
+            return Ok(());
+        }
+        // Was hinter dem OK schon da ist, ist bereits gepackt.
+        let rest = self.framer.take_rest();
+        self.deflate
+            .get_or_insert_default()
+            .unpack(&rest, |plain| self.framer.push(plain))
+            .map_err(|e| ImapError::Net(NetError::io(&e)))
+    }
+
     // --------------------------------------------------------------------------------------------
     // Lesen und Schreiben
 
@@ -216,7 +304,7 @@ impl Session {
     ) -> Result<Response, ImapError> {
         loop {
             if let Some(frame) = self.framer.next_frame()? {
-                let r = Response::new(frame);
+                let r = Response::with_utf8(frame, self.utf8);
                 tracing::trace!(response = %r.label(), "←");
                 return Ok(r);
             }
@@ -237,13 +325,26 @@ impl Session {
                     None => ImapError::Closed,
                 });
             }
-            self.framer.push(&self.buf[..n]);
+            match &mut self.deflate {
+                None => self.framer.push(&self.buf[..n]),
+                Some(d) => d
+                    .unpack(&self.buf[..n], |plain| self.framer.push(plain))
+                    .map_err(|e| ImapError::Net(NetError::io(&e)))?,
+            }
         }
     }
 
     /// Schreibt Rohdaten (Befehlsstücke, SASL-Antworten).
     pub(crate) async fn write(&mut self, bytes: &[u8]) -> Result<(), ImapError> {
         let limit = self.timeouts.response;
+        let packed = match &mut self.deflate {
+            None => None,
+            Some(d) => Some(
+                d.pack(bytes)
+                    .map_err(|e| ImapError::Net(NetError::io(&e)))?,
+            ),
+        };
+        let bytes = packed.as_deref().unwrap_or(bytes);
         let stream = self.stream.as_mut().ok_or(ImapError::Closed)?;
         let io = async {
             stream.write_all(bytes).await?;
@@ -296,8 +397,10 @@ impl Session {
     ) -> Result<StatusLine, ImapError> {
         let tag = self.next_tag();
         tracing::debug!(%tag, command = cmd.log_line(), "→");
-        let segments = cmd.encode(&tag, self.literal_mode());
-        drop(cmd);
+        if let Some(folder) = cmd.opens() {
+            self.selected = Some(folder.to_owned());
+        }
+        let segments = cmd.encode(&tag, self.literal_mode(), self.utf8);
         for seg in segments {
             let bytes = Zeroizing::new(seg.bytes);
             self.write(&bytes).await?;

@@ -8,7 +8,35 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ### In Arbeit
 
-- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
+- **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
+
+## [0.12.0] - 2026-12-23
+
+Bedienung und Tempo: E-Mail-Links öffnen in Franko, Menüs gehen mit der Tastatur, viele Anhänge stehen in einer Liste, das Fenster kommt zurück, wie es war, und Konversationen öffnen dreimal so schnell. Viele HTML-Mails, die bisher Inhalt verloren, erscheinen jetzt vollständig.
+
+### Hinzugefügt
+
+- Franko nimmt E-Mail-Links (`mailto:`) an: Linux und Windows (MSI) bieten es als Standardprogramm an, ein Klick im Browser öffnet ein ausgefülltes Verfassen-Fenster im laufenden Franko (ADR 0024).
+- Kontextmenüs und die Menüs **…** lassen sich mit der Tastatur bedienen: Menütaste oder **Shift+F10**, **F10** für das Menü der Aktionsleiste, dann Pfeiltasten, **Enter** und **Esc**.
+- Bilder in der Anhangleiste erscheinen als kleine Vorschau.
+- Franko merkt sich Größe, Lage und Zustand (maximiert) des Hauptfensters und stellt sie beim nächsten Start wieder her. Unter Wayland legt das System die Lage selbst fest.
+- Ab drei Anhängen fasst die Anhangleiste sie zu einem Knopf zusammen, der sie zum Öffnen und Speichern aufklappt.
+- OpenPGP: Franko liest auch mit bzip2 komprimierte Nachrichten.
+- IMAP: Franko überträgt komprimiert (`COMPRESS=DEFLATE`), fragt den Stand aller Ordner in einem Schritt ab (`LIST-STATUS`) und nutzt `UTF8=ACCEPT` und `ID`, wenn der Server es anbietet. Mit `ID` nennt es dem Mailserver nur Name und Version.
+
+### Geändert
+
+- Ordner als Konversationen öffnen rund dreimal so schnell: 90–95 ms statt 310 ms bei 100.000 Mails. Beim ersten Start rechnet Franko die Zuordnung für den vorhandenen Cache einmal aus.
+- Eine Antwort ohne Verweise schließt sich bei gleichem Betreff auch einer Konversation an, deren erste Mail fehlt.
+- OpenPGP-Nachrichten, die sich auf mehr als 256 MB entpacken, öffnet Franko nicht mehr; so kann eine präparierte Mail nicht den Speicher füllen.
+- Das Einstellungsfenster ist größer (1180 × 820 statt 1000 × 700).
+- Ein Klick auf eine E-Mail-Adresse in einer Mail öffnet ein Verfassen-Fenster in Franko statt des Standard-Mailprogramms.
+
+### Behoben
+
+- Einstellungen: **Schlüssel & Zertifikate** ragte in der Navigation aus seiner Zeile.
+- HTML-Mails verloren Inhalt, wenn sie Tabellenzellen als Block darstellen (etwa GitHub-Benachrichtigungen und viele Newsletter); sie erscheinen jetzt vollständig, auch in schmaler Vorschau (B7).
+- Linux: Die Zahl am Symbol in der Taskleiste zählte mit jeder Mail hoch, auch wenn alles gelesen war (B13).
 
 ## [0.11.0] - 2026-12-23
 

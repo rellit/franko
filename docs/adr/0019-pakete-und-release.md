@@ -1,6 +1,6 @@
 # 0019 – Pakete und Release: WiX 5 ohne WixUI, appimagetool, hdiutil; Namen und Kennungen
 
-- **Status:** angenommen (17.12.2026: AppImage-Laufzeit freigegeben, AUR und winget automatisch; mailto-Handler weiter offen)
+- **Status:** angenommen (17.12.2026: AppImage-Laufzeit freigegeben, AUR und winget automatisch; 23.12.2026: mailto-Handler entschieden, siehe [0024](0024-mailto-links.md))
 - **Datum:** 2026-12-17
 - **Meilenstein:** M15
 
@@ -45,7 +45,7 @@ Pakete werden mit eigenen Skripten unter `packaging/<System>/package.sh` gebaut,
 - **Dateinamen** einheitlich `franko-<Version>-<System>-<Architektur>.<Endung>` (`windows-x86_64.msi`, `linux-aarch64.AppImage`, `macos-universal.dmg`, …) und `SHA256SUMS`. Architekturen heißen wie bei Rust `x86_64`/`aarch64`.
 - **Kennungen:** winget `rellit.Franko`, AUR `franko-bin`, AppStream `org.franko_mail.Franko` (Domain, Bindestrich → Unterstrich), macOS `org.franko-mail.Franko` (dort sind Unterstriche nicht erlaubt), MSI-Hersteller „rellit“, fester MSI-UpgradeCode `E52E6786-8BE1-431A-9A13-2EA31DEC2EA2` für x64 und arm64.
 - **macOS ad hoc signiert:** keine Developer ID, keine Notarisierung (bleibt „unsigniert“ im Sinne des Konzepts). Ohne Ad-hoc-Signatur startet auf Apple Silicon nichts, und macOS meldet das Bundle als „beschädigt“ statt als „nicht verifiziert“.
-- **Kein mailto-Handler** in Starter, MSI und Info.plist, bis entschieden ist, ob Franko sich als Mailprogramm anbietet.
+- **mailto-Handler:** in Starter und MSI angemeldet (23.12.2026, [ADR 0024](0024-mailto-links.md)); in der Info.plist noch nicht.
 - **Tag = Version:** Der Workflow bricht ab, wenn der Tag nicht `v` + Version aus `Cargo.toml` ist.
 - **AUR und winget automatisch** (geändert am 17.12.2026, Auftrag Tim: „orientiere dich an Strax“): Nach dem Release ruft `release.yml` den Workflow `publish.yml` auf. `packaging/aur/publish.sh` (von Strax) baut `franko-bin` in einem Arch-Container und pusht ins AUR; `packaging/winget/submit.sh` öffnet den Pull Request bei `microsoft/winget-pkgs` selbst – auch für das erste Release, das `vedantmgoyal9/winget-releaser` (Strax) nicht kann, weil es nur schon aufgenommene Pakete aktualisiert. Beides schalten Repository-Variablen ein (`AUR_PUBLISH`, `WINGET_PUBLISH`); Secrets und Ablauf in `docs/plan/RELEASE.md`. Die gefüllten Manifeste liegen weiter als Artefakt am Lauf.
 - **Probelauf von selbst:** Ein Push auf `main`, der `packaging/` oder die Release-Workflows ändert, startet `release.yml` ohne Tag (nur Artefakte).

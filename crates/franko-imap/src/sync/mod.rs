@@ -225,6 +225,9 @@ pub(crate) struct Caps {
     pub uidplus: bool,
     /// ESEARCH (RFC 4731): Treffer als Bereich statt als lange Liste.
     pub esearch: bool,
+    /// LIST-STATUS (RFC 5819) mit HIGHESTMODSEQ: Die Ordnerliste zeigt schon, wo sich nichts
+    /// geändert hat.
+    pub list_status: bool,
 }
 
 /// Was der Server kann und die Oberfläche anbieten darf.
@@ -234,7 +237,8 @@ pub struct Features {
     pub mark_special_use: bool,
 }
 
-/// Verbindet, meldet an und schaltet QRESYNC ein, wenn möglich.
+/// Verbindet, meldet an und schaltet ein, was der Server zusätzlich kann (QRESYNC, UTF-8,
+/// Kompression).
 pub(crate) async fn connect(
     cfg: &ImapConfig,
     password: &Secret,
@@ -242,10 +246,14 @@ pub(crate) async fn connect(
     let mut s = Session::connect(cfg).await?;
     s.login(&cfg.username, password, cfg.auth, cfg.plaintext_confirmed)
         .await?;
-    let c = s.capabilities().clone();
-    let mut caps = Caps {
-        condstore: c.has("CONDSTORE") || c.has("QRESYNC"),
-        qresync: false,
+    s.identify().await?;
+    let qresync = s.enable().await?;
+    s.compress().await?;
+    let c = s.capabilities();
+    let condstore = c.has("CONDSTORE") || c.has("QRESYNC");
+    let caps = Caps {
+        condstore,
+        qresync,
         idle: c.has("IDLE"),
         notify: c.has("NOTIFY"),
         list_extended: c.has("LIST-EXTENDED"),
@@ -254,14 +262,8 @@ pub(crate) async fn connect(
         move_: c.has("MOVE") || c.has("IMAP4rev2"),
         uidplus: c.has("UIDPLUS") || c.has("IMAP4rev2"),
         esearch: c.has("ESEARCH") || c.has("IMAP4rev2"),
+        list_status: condstore && c.has("LIST-STATUS") && c.has("LIST-EXTENDED"),
     };
-    if c.has("QRESYNC") && c.has("ENABLE") {
-        let done = s.run(Command::new("ENABLE").raw("QRESYNC")).await?;
-        caps.qresync = done.untagged.iter().any(|r| {
-            let line = String::from_utf8_lossy(r.bytes()).to_ascii_uppercase();
-            line.starts_with("* ENABLED") && line.contains("QRESYNC")
-        });
-    }
     Ok((s, caps))
 }
 
@@ -453,6 +455,8 @@ async fn online(
         condstore = caps.condstore,
         idle = caps.idle,
         notify = caps.notify,
+        gepackt = work.is_compressed(),
+        utf8 = work.is_utf8(),
         "verbunden"
     );
 
@@ -685,14 +689,37 @@ async fn full_sync(
     events: &UnboundedSender<Event>,
     pending: &mut Pending<'_>,
 ) -> Result<(), SyncError> {
-    if folder::sync_list(s, store, &cfg.account, caps).await? {
+    let (changed, stand) = folder::sync_list_status(s, store, &cfg.account, caps).await?;
+    if changed {
         let _ = events.send(Event::FoldersChanged);
     }
     for f in folder::synced_folders(store, &cfg.account)? {
         serve_wanted(s, store, cfg, events, pending).await?;
-        sync_one(s, store, caps, events, &f).await?;
+        sync_listed(s, store, caps, events, &f, &stand).await?;
     }
     Ok(())
+}
+
+/// Wie [`sync_one`], öffnet den Ordner aber nur, wenn sein Stand aus der Ordnerliste vom Cache
+/// abweicht.
+async fn sync_listed(
+    s: &mut Session,
+    store: &Store,
+    caps: Caps,
+    events: &UnboundedSender<Event>,
+    f: &franko_store::Folder,
+    stand: &folder::Stand,
+) -> Result<(), SyncError> {
+    // Über den gerade geöffneten Ordner muss STATUS nichts Aktuelles sagen (RFC 3501, 6.3.10).
+    if s.selected() != Some(f.info.name.as_str())
+        && let Some(info) = stand.get(&f.info.name)
+        && folder::unchanged(store, f, info)?
+    {
+        store.set_folder_state(f.id, store.folder_state(f.id)?, now())?;
+        let _ = events.send(Event::FolderSynced(f.id));
+        return Ok(());
+    }
+    sync_one(s, store, caps, events, f).await
 }
 
 async fn sync_one(
@@ -793,7 +820,8 @@ async fn poll_folders(
     pending: &mut Pending<'_>,
     mode: PushMode,
 ) -> Result<(), SyncError> {
-    if folder::sync_list(s, store, &cfg.account, caps).await? {
+    let (changed, stand) = folder::sync_list_status(s, store, &cfg.account, caps).await?;
+    if changed {
         let _ = events.send(Event::FoldersChanged);
     }
     for f in folder::synced_folders(store, &cfg.account)? {
@@ -802,7 +830,7 @@ async fn poll_folders(
             continue;
         }
         serve_wanted(s, store, cfg, events, pending).await?;
-        sync_one(s, store, caps, events, &f).await?;
+        sync_listed(s, store, caps, events, &f, &stand).await?;
     }
     prefetch(s, store, cfg, events, pending).await?;
     Ok(())

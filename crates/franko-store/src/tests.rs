@@ -534,6 +534,121 @@ fn references_are_stored_for_threads() {
     assert!(s.thread_rows(&[]).unwrap().is_empty());
 }
 
+/// Die beim Schreiben berechneten Konversationen gleichen denen des vollständigen Verfahrens
+/// (JWZ, `thread::build`) – in jeder Reihenfolge des Eintreffens und nach der Migration.
+#[test]
+fn stored_threads_match_the_full_algorithm() {
+    for seed in 1..=20 {
+        threads_match(seed);
+    }
+}
+
+fn threads_match(seed: u64) {
+    use franko_core::thread::{ThreadInput, build, group};
+    let s = Store::open_in_memory().unwrap();
+    let a = account();
+    s.sync_folder_list(&a, &[folder("INBOX")]).unwrap();
+    let f = s.folder_id(&a, "INBOX").unwrap().unwrap();
+    let mut x = seed;
+    let mut random = |n: u64| {
+        x = x
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (x >> 33) % n
+    };
+    // Bäume aus Antworten: Jede Mail kennt die Kette ihrer Vorgänger, manche nur den letzten,
+    // manche gar keinen (dann zählt der Betreff); jede siebte Mail fehlt im Cache.
+    let mut chains: Vec<(u32, Vec<String>, u32)> = Vec::new();
+    let mut mails = Vec::new();
+    for uid in 1..=600u32 {
+        let mut h = header(uid, &[], i64::from(uid) * 10);
+        let parent = (random(3) > 0 && !chains.is_empty())
+            .then(|| chains[random(chains.len() as u64) as usize].clone());
+        let own = format!("{uid}@example.org");
+        let (topic, chain) = match parent {
+            None => (uid, vec![own]),
+            Some((_, mut chain, topic)) => {
+                h.envelope.subject = Some(format!("Re: Betreff {topic}"));
+                let last = chain.last().cloned().unwrap();
+                match random(6) {
+                    0 => {}
+                    1 => h.envelope.in_reply_to = Some(format!("<{last}>")),
+                    _ => {
+                        h.envelope.in_reply_to = Some(format!("<{last}>"));
+                        h.references = chain.clone();
+                    }
+                }
+                // Wer keine Verweise nennt, beginnt für die Nächsten eine neue Kette.
+                if h.envelope.in_reply_to.is_none() {
+                    chain.clear();
+                }
+                chain.push(own);
+                (topic, chain)
+            }
+        };
+        chains.push((uid, chain, topic));
+        if !uid.is_multiple_of(7) {
+            mails.push(h);
+        }
+    }
+    let expected = || {
+        let rows = s.thread_rows(&[f]).unwrap();
+        let inputs: Vec<ThreadInput> = rows
+            .iter()
+            .map(|r| ThreadInput {
+                id: r.id,
+                message_id: r.message_id.clone(),
+                in_reply_to: r.in_reply_to.clone(),
+                references: r.references.clone(),
+                subject: r.subject_text.clone(),
+                date: r.internal_date.unwrap_or(0),
+            })
+            .collect();
+        let mut sets: Vec<Vec<i64>> = build(&inputs).iter().map(|t| t.ids()).collect();
+        sets.iter_mut().for_each(|t| t.sort_unstable());
+        sets.sort();
+        sets
+    };
+    let stored = || {
+        let marks = s.thread_marks(&[f]).unwrap();
+        let mails: Vec<_> = marks.iter().map(|m| m.mail).collect();
+        let mut sets: std::collections::BTreeMap<usize, Vec<i64>> = Default::default();
+        for (m, n) in mails.iter().zip(group(&mails)) {
+            sets.entry(n).or_default().push(m.id);
+        }
+        let mut sets: Vec<Vec<i64>> = sets.into_values().collect();
+        sets.iter_mut().for_each(|t| t.sort_unstable());
+        sets.sort();
+        sets
+    };
+    // Neueste zuerst (erster Abgleich), dann alles noch einmal in anderer Reihenfolge.
+    mails.reverse();
+    s.upsert_headers(f, &mails).unwrap();
+    assert_eq!(stored(), expected(), "Zufallsreihe {seed}");
+    assert!(expected().len() > 100 && expected().iter().any(|t| t.len() > 5));
+    s.reset_folder(f, 9).unwrap();
+    mails.sort_by_key(|h| h.uid.wrapping_mul(2_654_435_761));
+    s.upsert_headers(f, &mails).unwrap();
+    assert_eq!(stored(), expected(), "Zufallsreihe {seed}");
+    // Älterer Cache: Die Migration rechnet dasselbe aus.
+    s.tx(|tx| {
+        tx.execute_batch(
+            "UPDATE messages SET thread = NULL, thread_subject = 0, thread_kind = 0;
+             DELETE FROM thread_refs;",
+        )?;
+        crate::threads::fill(tx)
+    })
+    .unwrap();
+    assert_eq!(stored(), expected(), "Zufallsreihe {seed}");
+    // Mit dem Konto verschwinden auch die Verweise.
+    s.clear_cache(&a).unwrap();
+    let left: i64 = s
+        .conn()
+        .query_row("SELECT COUNT(*) FROM thread_refs", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
 /// Zwei Ordner mit UIDVALIDITY, drei Mails im Posteingang.
 fn moving_setup() -> (Store, AccountId, FolderId, FolderId, Vec<i64>) {
     let s = Store::open_in_memory().unwrap();

@@ -33,7 +33,7 @@
 - [x] Einfügen von HTML aus der Zwischenablage übernimmt fett, kursiv, Links und Listen und verwirft Skripte, Styles und fremde Schriften (Unit).
 - [x] Tippen in einer Mail mit 2000 Absätzen bleibt unter 5 ms je Tastendruck (Messung im Test).
 - [x] Signatur mit Bild aus den Einstellungen erscheint im Verfassen-Fenster und in der gesendeten Mail (UI- und Unit-Test).
-- [ ] IME (Deutsch mit toten Tasten, Japanisch) und Kandidatenfenster an der Cursorposition auf Windows, macOS und Linux (manuelle Prüfung, dokumentiert).
+- [x] IME (Deutsch mit toten Tasten, Japanisch) und Kandidatenfenster an der Cursorposition auf Windows, macOS und Linux (manuelle Prüfung, dokumentiert). – von Tim im Alltag bestätigt (23.12.2026), ohne eigenes Protokoll je System.
 - [x] `tests/english.rs` zeichnet das Verfassen-Fenster mit dem neuen Editor und das Bildmenü.
 
 ## Tests
@@ -46,7 +46,7 @@ Unit (Modell, Ein-/Ausgabe, Bilder verkleinern), Headless-UI mit `iced_test` (wi
 
 ## Offene Punkte
 
-- **IME (manuelle Prüfung) steht aus:** Deutsch mit toten Tasten und Japanisch mit Kandidatenfenster auf Windows, macOS und Linux. Das Widget meldet die Cursorposition an Iced (`InputMethod::Enabled`), die Komposition steht vorläufig im Text; automatisch geprüft ist nur der Ablauf mit simulierten Ereignissen (`input_method_composes_in_place_and_commits_once`: Komposition ersetzt die Auswahl, Commit einmal, tote Taste, Rückgängig), nicht das Kandidatenfenster der Systeme. Ergebnis hier eintragen, dann das Kriterium abhaken.
+- **IME (manuelle Prüfung) – von Tim bestätigt (23.12.2026).** Geprüft werden sollte: Deutsch mit toten Tasten und Japanisch mit Kandidatenfenster auf Windows, macOS und Linux. Das Widget meldet die Cursorposition an Iced (`InputMethod::Enabled`), die Komposition steht vorläufig im Text; automatisch geprüft ist nur der Ablauf mit simulierten Ereignissen (`input_method_composes_in_place_and_commits_once`: Komposition ersetzt die Auswahl, Commit einmal, tote Taste, Rückgängig), nicht das Kandidatenfenster der Systeme. Ergebnis hier eintragen, dann das Kriterium abhaken.
 - Screenreader: Iced 0.14 hat keine Anbindung (gilt für die ganze App).
 - Nachweise zu den Kriterien: Modell `franko-core/src/richtext/tests.rs`; HTML-Rundlauf `franko-mime/src/rich/tests.rs` (`html_round_trip_is_stable`); Bilder verkleinern, EXIF, GPS `franko-mime/src/pictures/tests.rs`; Versand, Antwort mit Tabelle, Bild per Knopf/Griff/Menü, Wellenlinie, Einfügen, Signatur mit Bild in `franko-app/tests/rich.rs` (gegen Mock-IMAP/-SMTP im Prozess, nicht gegen die Docker-Umgebung); Tastatur und Maus `franko-app/src/ui/rich_editor/tests.rs`; Markdown-Entwurf und Signaturblöcke `franko-app/src/compose/tests.rs`.
 - Leistung: 2000 Absätze lokal etwa 2 ms je Tastendruck (Release), im Testprofil höchstens 15 ms erlaubt (langsame CI).

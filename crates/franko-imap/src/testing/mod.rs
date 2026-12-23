@@ -31,7 +31,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
 
+use crate::deflate::Deflate;
 use crate::framing::Framer;
+use mailstore::mailbox as mbox;
 
 /// Transport des Mock-Servers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +84,14 @@ pub struct MockConfig {
     pub metadata: bool,
     /// MOVE (RFC 6851); ohne verschiebt der Client per COPY + EXPUNGE.
     pub move_: bool,
+    /// LIST-STATUS (RFC 5819).
+    pub list_status: bool,
+    /// COMPRESS=DEFLATE (RFC 4978).
+    pub compress: bool,
+    /// UTF8=ACCEPT (RFC 6855).
+    pub utf8: bool,
+    /// ID (RFC 2971).
+    pub id: bool,
 }
 
 impl Default for MockConfig {
@@ -110,6 +120,10 @@ impl Default for MockConfig {
             list_extended: true,
             metadata: false,
             move_: true,
+            list_status: false,
+            compress: false,
+            utf8: false,
+            id: false,
         }
     }
 }
@@ -431,9 +445,32 @@ struct Conn {
     read_only: bool,
     qresync: bool,
     notify: bool,
+    /// Der Client hat `UTF8=ACCEPT` eingeschaltet.
+    utf8: bool,
+    deflate: Option<Deflate>,
 }
 
 impl Conn {
+    /// Ordnername für den Client; das Postfach führt ihn in modifiziertem UTF-7.
+    fn mbox(&self, name: &str) -> String {
+        if self.utf8 {
+            mbox(&franko_core::mailbox::decode_mutf7(name))
+        } else {
+            mbox(name)
+        }
+    }
+
+    async fn send_bytes(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        match &mut self.deflate {
+            Some(d) => {
+                let packed = d.pack(bytes)?;
+                self.stream.write_all(&packed).await?;
+            }
+            None => self.stream.write_all(bytes).await?,
+        }
+        self.stream.flush().await
+    }
+
     fn is_tls(&self) -> bool {
         self.stream.is_tls()
     }
@@ -462,6 +499,10 @@ impl Conn {
                 (c.notify, "NOTIFY"),
                 (c.metadata, "METADATA"),
                 (c.esearch, "ESEARCH"),
+                (c.list_status, "LIST-STATUS"),
+                (c.compress, "COMPRESS=DEFLATE"),
+                (c.utf8, "UTF8=ACCEPT"),
+                (c.id, "ID"),
                 (true, "NAMESPACE"),
             ] {
                 if on {
@@ -492,8 +533,7 @@ impl Conn {
     }
 
     async fn send(&mut self, text: &str) -> std::io::Result<()> {
-        self.stream.write_all(text.as_bytes()).await?;
-        self.stream.flush().await
+        self.send_bytes(text.as_bytes()).await
     }
 
     async fn finish(&mut self, tag: &str, rest: &str) -> std::io::Result<()> {
@@ -520,7 +560,10 @@ impl Conn {
             if n == 0 {
                 return Ok(None);
             }
-            self.framer.push(&buf[..n]);
+            match &mut self.deflate {
+                Some(d) => d.unpack(&buf[..n], |plain| self.framer.push(plain))?,
+                None => self.framer.push(&buf[..n]),
+            }
         }
     }
 
@@ -550,6 +593,8 @@ async fn serve(tcp: TcpStream, cfg: MockConfig, shared: Arc<Shared>) -> std::io:
         read_only: false,
         qresync: false,
         notify: false,
+        utf8: false,
+        deflate: None,
     };
     let greeting = if c.cfg.capability_in_greeting {
         format!(
@@ -568,6 +613,11 @@ async fn serve(tcp: TcpStream, cfg: MockConfig, shared: Arc<Shared>) -> std::io:
                 String::from_utf8_lossy(args.first().map(Vec::as_slice).unwrap_or_default())
                     .to_ascii_uppercase()
             ),
+            // Mit Angaben: Tests prüfen, dass nichts Persönliches darin steht.
+            "ID" => {
+                let words: Vec<_> = args.iter().map(|a| String::from_utf8_lossy(a)).collect();
+                format!("ID {}", words.join(" "))
+            }
             _ => name.clone(),
         };
         shared.log.lock().unwrap().push(entry);
@@ -615,6 +665,14 @@ async fn serve(tcp: TcpStream, cfg: MockConfig, shared: Arc<Shared>) -> std::io:
                 if !commands::idle(&mut c, &tag, &mut events).await? {
                     return Ok(());
                 }
+            }
+            "COMPRESS" if c.authed && c.cfg.compress && c.deflate.is_none() => {
+                c.finish(&tag, "OK DEFLATE aktiv").await?;
+                c.deflate = Some(Deflate::default());
+            }
+            "ID" if c.authed && c.cfg.id => {
+                c.send("* ID (\"name\" \"Franko-Mock\")\r\n").await?;
+                c.finish(&tag, "OK ID erledigt").await?;
             }
             _ if c.authed => commands::mailbox(&mut c, &tag, &name, &args).await?,
             _ => c.finish(&tag, "BAD Unbekannter Befehl").await?,

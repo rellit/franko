@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use common::{Harness, PASSWORD, account, now, save_snapshot, secrets_with};
 use franko_app::app::compose_rich::RichMsg;
-use franko_app::app::{ComposeMsg, Franko, Message, OutboxMsg, Pane, WindowKind};
+use franko_app::app::{CloseChoice, ComposeMsg, Franko, Message, OutboxMsg, Pane, WindowKind};
 use franko_app::compose::{Field, Kind, Warning};
 use franko_app::folders::Role;
 use franko_app::reader::Source;
@@ -24,6 +24,7 @@ use franko_app::ui::{compose_window, main_window};
 use franko_core::account::{AccountId, EditorMode, Protocol, Security, ServerConfig};
 use franko_core::richtext::{Mark, Pos};
 use franko_core::secret::Secret;
+use franko_core::signature::Signature;
 use franko_imap::sync::{Event, PushMode};
 use franko_imap::testing::{MockConfig as ImapConfig, MockServer as Imap};
 use franko_net::fingerprint;
@@ -572,4 +573,58 @@ fn address_chips_suggestions_checks_and_keys() {
         smtp.messages()[0].rcpts,
         ["anna@example.org", "bernd@example.org"]
     );
+}
+
+/// `mailto:`-Link (vom System übergeben oder in einer Mail angeklickt): füllt die sichtbaren
+/// Felder, die Signatur steht darunter, und nichts geht von selbst hinaus.
+#[test]
+fn mailto_links_open_a_filled_compose_window() {
+    let Setup {
+        mut h, smtp, id, ..
+    } = setup(CacheLocation::Memory, None);
+    h.app.settings.signatures.list.push(Signature {
+        id: "privat".into(),
+        name: "Privat".into(),
+        text: "Tim".into(),
+        formatted: false,
+        html: String::new(),
+    });
+    for (mode, scheme) in [
+        (EditorMode::Formatted, "mailto"),
+        (EditorMode::Plain, "MAILTO"),
+    ] {
+        let account = h.app.settings.account_mut(&id).unwrap();
+        account.identities[0].editor = mode;
+        account.identities[0].signature_new = Some("privat".into());
+        // Die Harness fängt Links für den Browser ab; hier zählt die App.
+        let task = h.app.update(Message::OpenLink(format!(
+            "{scheme}:anna@example.org?cc=bernd@example.org&bcc=chef@example.org\
+             &subject=Gr%C3%BC%C3%9Fe&body=Hallo%0D%0AZeile%202&attach=/etc/passwd"
+        )));
+        h.spawn(task);
+        h.until("Fenster offen", |app| app.composers.len() == 1);
+        let w = composer(&h.app);
+        let d = &h.app.composers[&w].draft;
+        assert_eq!(d.recipients[0], ["anna@example.org"]);
+        assert_eq!(d.recipients[1], ["bernd@example.org"]);
+        assert_eq!(d.recipients[2], ["chef@example.org"]);
+        assert!(d.show_cc, "Cc und Bcc sind zu sehen");
+        assert_eq!(d.subject, "Grüße");
+        assert!(d.files.is_empty(), "kein Anhang aus einem Link");
+        assert_eq!(d.mode, mode);
+        let text = &d.text;
+        assert!(text.starts_with("Hallo\nZeile 2\n"), "{text:?}");
+        assert!(
+            text.trim_end().ends_with("Tim"),
+            "Signatur darunter: {text:?}"
+        );
+        let task = h
+            .app
+            .update(Message::Compose(w, ComposeMsg::Close(CloseChoice::Discard)));
+        h.spawn(task);
+        h.until("Fenster zu", |app| app.composers.is_empty());
+    }
+    settle(&mut h, 200);
+    assert!(smtp.messages().is_empty());
+    assert!(h.opened.is_empty(), "kein Browser");
 }

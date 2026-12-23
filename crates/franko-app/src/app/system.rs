@@ -58,6 +58,8 @@ pub enum SystemMsg {
     Desktop(DesktopEvent),
     /// Ergebnis der Suche nach neuen Mails in einem Posteingang: höchste UID, neue ungelesene.
     NewMail(FolderId, Result<(Option<u32>, Vec<MessageSummary>), String>),
+    /// Diese Mails aus gezeigten Benachrichtigungen sind noch ungelesen.
+    StillUnseen(Vec<i64>, Result<Vec<i64>, String>),
 }
 
 /// Was nach dem Anhalten einer Engine geschieht.
@@ -78,6 +80,12 @@ pub struct Shown {
     pub body: String,
     /// Zeilen-ID der Mail, die ein Klick öffnet.
     pub open: Option<i64>,
+    /// Mails, für die sie steht. Ist keine davon mehr ungelesen, nimmt Franko sie zurück.
+    pub mails: Vec<i64>,
+    /// Kennung beim Desktop.
+    pub key: u64,
+    /// Schon zurückgenommen (alle Mails gelesen, verschoben oder gelöscht).
+    pub closed: bool,
 }
 
 impl Franko {
@@ -251,6 +259,13 @@ impl Franko {
             SystemMsg::AccountRemoved(account, result) => self.account_removed(account, result),
             SystemMsg::Desktop(event) => self.desktop_event(event),
             SystemMsg::NewMail(folder, result) => self.new_mail_found(folder, result),
+            SystemMsg::StillUnseen(asked, result) => {
+                match result {
+                    Ok(unseen) => self.close_read_notices(&asked, &unseen),
+                    Err(e) => tracing::warn!(error = %e, "Benachrichtigungen nicht geprüft"),
+                }
+                Task::none()
+            }
         }
     }
 
@@ -473,6 +488,8 @@ impl Franko {
             .is_some_and(|a| a.notify);
         let fresh = fresh.into_iter().map(|m| (m.uid, m)).collect();
         for notice in self.notify_marks.update(folder, top, fresh, enabled) {
+            self.notice_key += 1;
+            let key = self.notice_key;
             let shown = match notice {
                 Notice::Single(m) => Shown {
                     title: if m.from_text.is_empty() {
@@ -486,15 +503,22 @@ impl Franko {
                         m.subject_text.clone()
                     },
                     open: Some(m.id),
+                    mails: vec![m.id],
+                    key,
+                    closed: false,
                 },
-                Notice::Many(n) => Shown {
+                Notice::Many(mails) => Shown {
                     title: "Franko".to_owned(),
-                    body: trf("{count} neue Mails", &[("count", &n.to_string())]),
+                    body: trf("{count} neue Mails", &[("count", &mails.len().to_string())]),
                     open: None,
+                    mails: mails.iter().map(|m| m.id).collect(),
+                    key,
+                    closed: false,
                 },
             };
             if self.desktop {
                 desktop::notify(
+                    shown.key,
                     shown.title.clone(),
                     shown.body.clone(),
                     shown.open,
@@ -507,6 +531,37 @@ impl Franko {
             self.notices.push(shown);
         }
         Task::none()
+    }
+
+    /// Sind Mails aus gezeigten Benachrichtigungen inzwischen gelesen oder weg? Liegen bleibende
+    /// Meldungen zählen manche Taskleisten sonst weiter mit.
+    pub(super) fn check_open_notices(&self) -> Task<Message> {
+        let mails: Vec<i64> = self
+            .notices
+            .iter()
+            .filter(|n| !n.closed)
+            .flat_map(|n| n.mails.iter().copied())
+            .collect();
+        let Some(store) = self.store.clone().filter(|_| !mails.is_empty()) else {
+            return Task::none();
+        };
+        let asked = mails.clone();
+        Task::perform(
+            engines::blocking(move || store.unseen_of(&mails).map_err(|e| e.to_string())),
+            move |r| Message::System(SystemMsg::StillUnseen(asked.clone(), r)),
+        )
+    }
+
+    fn close_read_notices(&mut self, asked: &[i64], unseen: &[i64]) {
+        for n in self.notices.iter_mut().filter(|n| !n.closed) {
+            let known = n.mails.iter().all(|m| asked.contains(m));
+            if known && !n.mails.iter().any(|m| unseen.contains(m)) {
+                n.closed = true;
+                if self.desktop {
+                    desktop::close_notification(n.key);
+                }
+            }
+        }
     }
 
     // --------------------------------------------------------------------------------------------
@@ -559,6 +614,9 @@ impl Franko {
     /// Zahl im Symbol nachziehen (nach dem Lesen der Ordner).
     pub(super) fn refresh_tray(&mut self) {
         let unread = self.inbox_unread();
+        if self.desktop {
+            desktop::show_badge(unread);
+        }
         let colors = self.icon_colors();
         if let Some(tray) = &mut self.tray {
             tray.show_unread(unread, Self::tray_tooltip(unread), colors);
@@ -569,6 +627,7 @@ impl Franko {
     pub(super) fn close_main(&mut self, id: window::Id) -> Task<Message> {
         if self.settings.general.close_to_tray && self.tray.is_some() && self.tray_available {
             self.main_hidden = true;
+            self.save_geometry();
             return window::set_mode(id, window::Mode::Hidden);
         }
         window::close(id)
@@ -589,7 +648,10 @@ impl Franko {
     fn desktop_event(&mut self, event: DesktopEvent) -> Task<Message> {
         match event {
             DesktopEvent::Show | DesktopEvent::Toggle => self.show_main(),
-            DesktopEvent::Quit => iced::exit(),
+            DesktopEvent::Quit => {
+                self.save_geometry();
+                iced::exit()
+            }
             DesktopEvent::Open(mail) => {
                 Task::batch([self.show_main(), self.open_mail_window(mail)])
             }

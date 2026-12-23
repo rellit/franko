@@ -105,6 +105,21 @@ pub struct Advanced {
     pub log_level: LogLevel,
 }
 
+/// Größe, Lage und Zustand des Hauptfensters beim letzten Mal (in logischen Pixeln).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct MainWindow {
+    /// Größe des nicht maximierten Fensters.
+    pub width: u32,
+    pub height: u32,
+    /// Lage des nicht maximierten Fensters; fehlt, wo das System sie nicht verrät (Wayland).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub x: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub y: Option<i32>,
+    pub maximized: bool,
+}
+
 /// Alle Einstellungen von Franko.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -117,6 +132,9 @@ pub struct Settings {
     pub advanced: Advanced,
     /// Darstellung.
     pub appearance: Appearance,
+    /// Hauptfenster, wie es zuletzt stand; fehlt: Vorgabe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<MainWindow>,
     /// Lesen.
     pub reading: Reading,
     /// Gemeinsame Ansicht über alle Konten.
@@ -147,6 +165,7 @@ impl Default for Settings {
             general: General::default(),
             advanced: Advanced::default(),
             appearance: Appearance::default(),
+            window: None,
             reading: Reading::default(),
             shared: Shared::default(),
             writing: Writing::default(),

@@ -6,13 +6,90 @@
 //! - Zwei Mails mit gleichem Betreff, die beide **keine** Antwort sind (z. B. zweimal
 //!   „Rechnung“), bleiben getrennt.
 //! - Eine Antwort („Re:“, „AW:“, „Fwd:“ …) ohne jeden Verweis hängt sich an die Konversation mit
-//!   demselben Grundbetreff – bevorzugt an eine, deren Wurzel keine Antwort ist, sonst an die
-//!   älteste.
+//!   demselben Grundbetreff – bevorzugt an eine, die nicht mit einer Antwort beginnt, dann an
+//!   eine mit Verweisen (deren Anfang fehlt), sonst an die älteste.
 //! - Mehrfach vorhandene Message-IDs (dieselbe Mail in zwei Ordnern) landen in derselben
 //!   Konversation.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+
+/// Ist der Betreff einer Mail der einer Antwort („Re:“ …), und nennt sie, worauf sie antwortet?
+///
+/// Die Reihenfolge ist zugleich die, in der eine lose Antwort ihre Konversation sucht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum ReplyKind {
+    #[default]
+    None,
+    /// Antwort mit Verweisen.
+    Linked,
+    /// Antwort ohne jeden Verweis: Nur der Betreff ordnet sie zu.
+    Loose,
+}
+
+/// Eine Mail, deren Zusammenhang über Verweise schon bekannt ist (der Cache rechnet ihn beim
+/// Schreiben aus).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Mail {
+    pub id: i64,
+    pub date: i64,
+    /// Gleiche Nummer: über Verweise verbunden. `None`: steht für sich.
+    pub thread: Option<i64>,
+    /// Streuwert des Grundbetreffs, 0 ohne.
+    pub subject: i64,
+    pub kind: ReplyKind,
+}
+
+/// Fasst eine Ansicht zusammen: zu jeder Mail die Nummer ihrer Konversation (ab 0, mit Lücken).
+/// Dieselben Regeln wie [`build`], aber ohne Verweise und Texte noch einmal zu lesen.
+pub fn group(mails: &[Mail]) -> Vec<usize> {
+    let mut number: HashMap<i64, usize> = HashMap::with_capacity(mails.len());
+    // Älteste Mail je Konversation; sie steht für deren Betreff.
+    let mut first: Vec<usize> = Vec::new();
+    let mut of = Vec::with_capacity(mails.len());
+    for (i, m) in mails.iter().enumerate() {
+        let next = first.len();
+        let n = m
+            .thread
+            .map_or(next, |thread| *number.entry(thread).or_insert(next));
+        if n == next {
+            first.push(i);
+        } else if (m.date, m.id) < (mails[first[n]].date, mails[first[n]].id) {
+            first[n] = i;
+        }
+        of.push(n);
+    }
+    let loose = |n: usize| {
+        let m = &mails[first[n]];
+        m.kind == ReplyKind::Loose && m.subject != 0
+    };
+    if !(0..first.len()).any(loose) {
+        return of;
+    }
+    // Ziel je Betreff: nach Art der ersten Mail, dann die älteste.
+    let rank = |n: usize| {
+        let m = &mails[first[n]];
+        (m.kind, m.date, m.id)
+    };
+    let mut by_subject: HashMap<i64, usize> = HashMap::new();
+    for n in (0..first.len()).filter(|n| mails[first[*n]].subject != 0) {
+        by_subject
+            .entry(mails[first[n]].subject)
+            .and_modify(|best| {
+                if rank(n) < rank(*best) {
+                    *best = n;
+                }
+            })
+            .or_insert(n);
+    }
+    let target: Vec<usize> = (0..first.len())
+        .map(|n| match by_subject.get(&mails[first[n]].subject) {
+            Some(best) if loose(n) => *best,
+            _ => n,
+        })
+        .collect();
+    of.into_iter().map(|n| target[n]).collect()
+}
 
 /// Was zum Einordnen einer Mail gebraucht wird.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -194,6 +271,8 @@ impl Arena {
     }
 }
 
+/// Das vollständige Verfahren aus den Kopfzeilen; Maßstab für [`group`] und den Cache.
+///
 /// Ordnet Mails zu Konversationen; jede Mail steht in genau einem Baum. Die Bäume sind nach dem
 /// Datum ihrer neuesten Mail sortiert (neueste zuerst).
 pub fn build(items: &[ThreadInput]) -> Vec<Node> {
@@ -294,43 +373,44 @@ pub fn build(items: &[ThreadInput]) -> Vec<Node> {
     // 5. Antworten ohne Verweise über den Betreff zuordnen.
     let index_of: HashMap<i64, usize> =
         items.iter().enumerate().map(|(i, it)| (it.id, i)).collect();
-    let info = |node: &Node| -> Option<(String, bool, bool)> {
+    let info = |node: &Node| -> Option<(String, ReplyKind)> {
         let i = *index_of.get(&node.id?)?;
         let (base, reply) = base_subject(&items[i].subject);
         let refs = !items[i].references.is_empty() || items[i].in_reply_to.is_some();
-        Some((base, reply, refs))
+        let kind = match (reply, refs) {
+            (false, _) => ReplyKind::None,
+            (true, true) => ReplyKind::Linked,
+            (true, false) => ReplyKind::Loose,
+        };
+        Some((base, kind))
     };
     // Grundbetreff → Ziel-Konversation (Index in `trees`).
-    let mut by_subject: HashMap<String, (usize, bool, i64)> = HashMap::new();
+    let mut by_subject: HashMap<String, (usize, ReplyKind, i64)> = HashMap::new();
     for (t, tree) in trees.iter().enumerate() {
-        let (base, reply) = match info(tree) {
-            Some((base, reply, _)) => (base, reply),
-            // Platzhalter als Wurzel: Betreff der ältesten Mail darunter.
-            None => match tree.children.first().and_then(&info) {
-                Some((base, _, _)) => (base, false),
-                None => continue,
-            },
+        // Platzhalter als Wurzel: die älteste Mail darunter steht für die Konversation.
+        let Some((base, kind)) = info(tree).or_else(|| tree.children.first().and_then(&info))
+        else {
+            continue;
         };
         if base.is_empty() {
             continue;
         }
         let date = oldest(tree, items, &index_of);
-        let better = |(_, best_reply, best_date): &(usize, bool, i64)| {
-            (*best_reply && !reply) || (*best_reply == reply && date < *best_date)
-        };
+        let better =
+            |(_, best, best_date): &(usize, ReplyKind, i64)| (kind, date) < (*best, *best_date);
         match by_subject.get(&base) {
             Some(current) if !better(current) => {}
             _ => {
-                by_subject.insert(base, (t, reply, date));
+                by_subject.insert(base, (t, kind, date));
             }
         }
     }
     let mut moves: Vec<(usize, usize)> = Vec::new();
     for (t, tree) in trees.iter().enumerate() {
-        let Some((base, reply, refs)) = info(tree) else {
+        let Some((base, kind)) = info(tree) else {
             continue;
         };
-        if !reply || refs || base.is_empty() {
+        if kind != ReplyKind::Loose || base.is_empty() {
             continue;
         }
         if let Some((target, _, _)) = by_subject.get(&base)

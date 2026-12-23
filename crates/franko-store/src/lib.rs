@@ -11,6 +11,7 @@ mod moves;
 mod outbox;
 mod schema;
 pub mod search;
+mod threads;
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -256,22 +257,30 @@ impl Store {
                 "INSERT INTO messages (folder, uid, modseq, flags, seen, flagged, answered, \
                  deleted, draft, internal_date, size, date, subject, from_, sender, reply_to, \
                  to_, cc, bcc, in_reply_to, message_id, structure, has_attachments, \
-                 subject_text, from_text, subject_sort, from_sort, references_) \
+                 subject_text, from_text, subject_sort, from_sort, references_, \
+                 thread, thread_subject, thread_kind) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-                 ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28) \
+                 ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31) \
                  ON CONFLICT(folder, uid) DO UPDATE SET modseq = ?3, flags = ?4, seen = ?5, \
                  flagged = ?6, answered = ?7, deleted = ?8, draft = ?9, internal_date = ?10, \
                  size = ?11, date = ?12, subject = ?13, from_ = ?14, sender = ?15, \
                  reply_to = ?16, to_ = ?17, cc = ?18, bcc = ?19, in_reply_to = ?20, \
                  message_id = ?21, structure = ?22, has_attachments = ?23, \
                  subject_text = ?24, from_text = ?25, subject_sort = ?26, from_sort = ?27, \
-                 references_ = ?28",
+                 references_ = ?28, thread = ?29, thread_subject = ?30, thread_kind = ?31",
             )?;
             for h in headers {
                 let e = &h.envelope;
                 let t = Texts::of(e.subject.as_deref(), &e.from);
                 let structure = h.structure.as_ref().map(json);
                 let flags = &h.flags;
+                let thread = threads::assign(
+                    tx,
+                    e.message_id.as_deref(),
+                    e.in_reply_to.as_deref(),
+                    &h.references,
+                    &t.subject,
+                )?;
                 q.execute(params![
                     folder.0,
                     h.uid,
@@ -301,6 +310,9 @@ impl Store {
                     t.subject_sort,
                     t.from_sort,
                     (!h.references.is_empty()).then(|| h.references.join(" ")),
+                    thread.thread,
+                    thread.subject,
+                    threads::kind_number(thread.kind),
                 ])?;
             }
             Ok(())
@@ -553,7 +565,69 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Alle Mails dieser Ordner mit den Angaben für Konversationen (ohne gelöschte).
+    /// Alle Mails dieser Ordner mit ihrer Konversation (ohne gelöschte), nur Zahlen: genug, um
+    /// eine Ansicht zusammenzufassen.
+    pub fn thread_marks(&self, folders: &[FolderId]) -> Result<Vec<ThreadMark>> {
+        let conn = self.conn();
+        const COLUMNS: &str = "id, internal_date, seen, flagged, has_attachments, thread, \
+                               thread_subject, thread_kind";
+        let mut out = Vec::new();
+        for folder in folders {
+            // Zwei Abfragen statt `OR`: So genügt der ersten der Index.
+            for shown in [
+                "INDEXED BY messages_threads WHERE folder = ?1 AND moving_to IS NULL",
+                "WHERE moving_to = ?1",
+            ] {
+                let mut q = conn.prepare_cached(&format!(
+                    "SELECT {COLUMNS} FROM messages {shown} AND deleted = 0"
+                ))?;
+                let rows = q.query_map([folder.0], |r| {
+                    Ok(ThreadMark {
+                        folder: *folder,
+                        seen: r.get(2)?,
+                        flagged: r.get(3)?,
+                        has_attachments: r.get(4)?,
+                        internal_date: r.get(1)?,
+                        mail: franko_core::thread::Mail {
+                            id: r.get(0)?,
+                            date: r.get::<_, Option<i64>>(1)?.unwrap_or(0),
+                            thread: r.get(5)?,
+                            subject: r.get(6)?,
+                            kind: threads::kind_of(r.get(7)?),
+                        },
+                    })
+                })?;
+                for row in rows {
+                    out.push(row?);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Betreff und Absender dieser Mails (Beschriftung sichtbarer Konversationen).
+    pub fn titles(&self, ids: &[i64]) -> Result<Vec<(i64, String, String)>> {
+        let conn = self.conn();
+        let mut q =
+            conn.prepare_cached("SELECT subject_text, from_text FROM messages WHERE id = ?1")?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            let row = q
+                .query_row([id], |r| {
+                    Ok((
+                        *id,
+                        r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                        r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    ))
+                })
+                .optional()?;
+            out.extend(row);
+        }
+        Ok(out)
+    }
+
+    /// Alle Mails dieser Ordner mit ihren Verweisen im Klartext (ohne gelöschte), etwa um die
+    /// Zuordnung nachzurechnen. Ansichten nehmen [`Store::thread_marks`].
     pub fn thread_rows(&self, folders: &[FolderId]) -> Result<Vec<ThreadRow>> {
         if folders.is_empty() {
             return Ok(Vec::new());
@@ -610,6 +684,22 @@ impl Store {
             rows.collect::<rusqlite::Result<_>>()?
         };
         self.summaries(&ids)
+    }
+
+    /// Welche dieser Mails sind noch da und ungelesen? Mails, die gerade weggeschoben werden,
+    /// zählen nicht (Benachrichtigungen zurücknehmen).
+    pub fn unseen_of(&self, ids: &[i64]) -> Result<Vec<i64>> {
+        let conn = self.conn();
+        let mut q = conn.prepare_cached(
+            "SELECT 1 FROM messages WHERE id = ?1 AND seen = 0 AND moving_to IS NULL",
+        )?;
+        let mut unseen = Vec::new();
+        for id in ids {
+            if q.exists([id])? {
+                unseen.push(*id);
+            }
+        }
+        Ok(unseen)
     }
 
     /// Zeilen zu IDs, in derselben Reihenfolge; unbekannte IDs fallen weg.
@@ -797,6 +887,7 @@ impl Store {
                 [account.as_str()],
             )?;
             tx.execute("DELETE FROM folders WHERE account = ?1", [account.as_str()])?;
+            threads::forget_unused(tx)?;
             tx.execute("DELETE FROM queue WHERE account = ?1", [account.as_str()])?;
             Ok(bodies)
         })?;
@@ -821,6 +912,7 @@ impl Store {
                 [account.as_str()],
             )?;
             tx.execute("DELETE FROM folders WHERE account = ?1", [account.as_str()])?;
+            threads::forget_unused(tx)?;
             Ok(bodies)
         })?;
         self.collect_garbage(&bodies)

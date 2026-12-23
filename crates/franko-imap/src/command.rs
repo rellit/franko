@@ -15,6 +15,8 @@ pub enum LiteralMode {
 enum Piece {
     Text(Vec<u8>),
     Literal(Vec<u8>),
+    /// Ordnername in modifiziertem UTF-7; wie er hinausgeht, hängt von der Sitzung ab.
+    Mailbox(String),
 }
 
 /// Ein IMAP-Befehl ohne Tag.
@@ -60,15 +62,33 @@ impl Command {
         self
     }
 
+    /// Ordnername, wie ihn der Cache führt (modifiziertes UTF-7). Gilt in der Sitzung
+    /// `UTF8=ACCEPT`, geht er als UTF-8 hinaus.
+    pub fn mailbox(mut self, name: &str) -> Self {
+        self.push_text(b" ");
+        self.pieces.push(Piece::Mailbox(name.to_owned()));
+        if !self.sensitive {
+            self.log.push_str(" …");
+        }
+        self
+    }
+
+    /// Der Ordner, den dieser Befehl öffnet (`SELECT`, `EXAMINE`).
+    pub(crate) fn opens(&self) -> Option<&str> {
+        match self.pieces.as_slice() {
+            [Piece::Text(name), Piece::Mailbox(folder), ..]
+                if name == b"SELECT " || name == b"EXAMINE " =>
+            {
+                Some(folder)
+            }
+            _ => None,
+        }
+    }
+
     /// `astring`: Atom, wenn möglich, sonst Quoted-String oder Literal.
     pub fn astring(mut self, value: &str) -> Self {
         self.push_text(b" ");
-        let bytes = value.as_bytes();
-        if !bytes.is_empty() && bytes.iter().all(|b| is_astring_char(*b)) {
-            self.push_text(bytes);
-        } else {
-            self.push_string(bytes);
-        }
+        self.push_astring(value.as_bytes());
         if !self.sensitive {
             self.log.push_str(" …");
         }
@@ -105,6 +125,34 @@ impl Command {
         }
     }
 
+    fn push_astring(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() && bytes.iter().all(|b| is_astring_char(*b)) {
+            self.push_text(bytes);
+        } else {
+            self.push_string(bytes);
+        }
+    }
+
+    /// Setzt die Ordnernamen ein: als UTF-8 oder wie sie sind.
+    fn resolve(self, utf8: bool) -> Vec<Piece> {
+        let mut out = Command {
+            pieces: Vec::with_capacity(self.pieces.len()),
+            log: String::new(),
+            sensitive: true,
+        };
+        for piece in self.pieces {
+            match piece {
+                Piece::Text(t) => out.push_text(&t),
+                Piece::Literal(_) => out.pieces.push(piece),
+                Piece::Mailbox(name) if utf8 => {
+                    out.push_astring(franko_core::mailbox::decode_mutf7(&name).as_bytes());
+                }
+                Piece::Mailbox(name) => out.push_astring(name.as_bytes()),
+            }
+        }
+        out.pieces
+    }
+
     fn push_string(&mut self, bytes: &[u8]) {
         if bytes.iter().all(|b| is_quotable(*b)) {
             let mut q = Vec::with_capacity(bytes.len() + 2);
@@ -124,12 +172,13 @@ impl Command {
 
     /// Zerlegt den Befehl mit Tag in Stücke; nach jedem Stück mit `wait_for_continuation`
     /// wartet der Schreiber auf `+`.
-    pub(crate) fn encode(&self, tag: &str, mode: LiteralMode) -> Vec<Segment> {
+    pub(crate) fn encode(self, tag: &str, mode: LiteralMode, utf8: bool) -> Vec<Segment> {
         let mut segments = Vec::new();
         let mut current = format!("{tag} ").into_bytes();
-        for piece in &self.pieces {
+        for piece in self.resolve(utf8) {
             match piece {
-                Piece::Text(t) => current.extend_from_slice(t),
+                Piece::Mailbox(_) => {} // hat `resolve` ersetzt
+                Piece::Text(t) => current.extend_from_slice(&t),
                 Piece::Literal(data) => {
                     let non_sync = match mode {
                         LiteralMode::Plus => true,
@@ -139,13 +188,13 @@ impl Command {
                     let plus = if non_sync { "+" } else { "" };
                     current.extend_from_slice(format!("{{{}{plus}}}\r\n", data.len()).as_bytes());
                     if non_sync {
-                        current.extend_from_slice(data);
+                        current.extend_from_slice(&data);
                     } else {
                         segments.push(Segment {
                             bytes: std::mem::take(&mut current),
                             wait_for_continuation: true,
                         });
-                        current.extend_from_slice(data);
+                        current.extend_from_slice(&data);
                     }
                 }
             }
@@ -175,7 +224,8 @@ mod tests {
     use super::*;
 
     fn wire(cmd: &Command, mode: LiteralMode) -> Vec<(String, bool)> {
-        cmd.encode("A1", mode)
+        cmd.clone()
+            .encode("A1", mode, false)
             .into_iter()
             .map(|s| {
                 (
@@ -205,6 +255,26 @@ mod tests {
             wire(&c, LiteralMode::Plus),
             vec![("A1 LOGIN \"\" {9+}\r\npässwort\r\n".into(), false)]
         );
+    }
+
+    #[test]
+    fn folder_names_follow_the_session() {
+        let c = Command::new("EXAMINE")
+            .mailbox("Entw&APw-rfe")
+            .raw("(CONDSTORE)");
+        assert_eq!(c.opens(), Some("Entw&APw-rfe"));
+        assert_eq!(c.log_line(), "EXAMINE … (CONDSTORE)");
+        let line = |utf8| {
+            let mut s = c.clone().encode("A1", LiteralMode::Plus, utf8);
+            String::from_utf8(s.remove(0).bytes).unwrap()
+        };
+        assert_eq!(line(false), "A1 EXAMINE Entw&APw-rfe (CONDSTORE)\r\n");
+        assert_eq!(
+            line(true),
+            "A1 EXAMINE {9+}\r\nEntwürfe (CONDSTORE)\r\n",
+            "UTF-8 als Literal"
+        );
+        assert_eq!(Command::new("DELETE").mailbox("Alt").opens(), None);
     }
 
     #[test]

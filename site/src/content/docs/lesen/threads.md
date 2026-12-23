@@ -36,4 +36,4 @@ In **Gesendet** und **Entwürfe** zeigt Franko keine eigenen Antworten zusätzli
 
 ## Wie Franko Konversationen erkennt
 
-Mailprogramme schreiben in jede Antwort unsichtbare Verweise auf die vorherigen Mails (`In-Reply-To`, `References`). Daran erkennt Franko, was zusammengehört. Fehlen diese Angaben bei einer Antwort, ordnet Franko sie über den Betreff ohne „Re:“, „AW:“, „Fwd:“ oder „WG:“ zu. Selten landet eine Antwort dadurch in der falschen Konversation. Zwei Mails mit gleichem Betreff, die beide keine Antwort sind – etwa monatliche Rechnungen –, bleiben getrennt.
+Mailprogramme schreiben in jede Antwort unsichtbare Verweise auf die vorherigen Mails (`In-Reply-To`, `References`). Daran erkennt Franko, was zusammengehört. Fehlen diese Angaben bei einer Antwort, ordnet Franko sie über den Betreff ohne „Re:“, „AW:“, „Fwd:“ oder „WG:“ zu – auch dann, wenn die erste Mail der Konversation nicht mehr da ist. Selten landet eine Antwort dadurch in der falschen Konversation. Zwei Mails mit gleichem Betreff, die beide keine Antwort sind – etwa monatliche Rechnungen –, bleiben getrennt.

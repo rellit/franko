@@ -14,12 +14,9 @@ pub enum CryptoError {
     /// Verfahren, Algorithmus oder Format, das Franko nicht kann.
     #[error("{}", trf("Nicht unterstützt: {what}", &[("what", .0)]))]
     Unsupported(String),
-    /// OpenPGP-Nachricht mit bzip2-Kompression (ADR 0009: ohne das Feature `bzip2`).
-    #[error(
-        "{}",
-        tr("Die Nachricht ist mit bzip2 komprimiert; das unterstützt Franko nicht")
-    )]
-    Bzip2,
+    /// Der entpackte Inhalt überschreitet die Obergrenze (Schutz vor Entpackungsbomben).
+    #[error("{}", tr("Die Nachricht ist entpackt zu groß (mehr als 256 MB)"))]
+    TooLarge,
     /// Die Nachricht ist an keinen eigenen Schlüssel verschlüsselt.
     #[error(
         "{}",

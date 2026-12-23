@@ -6,7 +6,8 @@ all-features = true
 
 [advisories]
 # Ausnahmen für die Krypto-Crates (M12), Begründung und Risiko-Einschätzung in ADR 0009.
-# Vor dem Release müssen sie weg (Wechsel auf `rsa` 0.10, sobald `pgp` und `cms` 0.3 stabil sind).
+# Sie dürfen auch in 1.0 bleiben (Entscheidung vom 23.12.2026); weg können sie, sobald `cms` 0.3
+# stabil ist und `pgp` wie `cms` auf `rsa` 0.10 stehen.
 ignore = [
     # Marvin-Angriff (Zeit-Seitenkanal) in `rsa` 0.9, das `pgp` 0.22 und `cms` 0.2 zwingend
     # mitbringen; behoben erst in `rsa` 0.10. Franko entschlüsselt lokal und nur auf Aktion des
@@ -43,8 +44,12 @@ confidence-threshold = 0.93
 #
 # CC0-1.0 (Gemeinfreiheits-Widmung, kein Copyleft) gezielt für eine Crate, die Iceds
 # GPU-Renderer (wgpu → naga) zwingend mitbringt. Begründung und Freigabe: ADR 0004.
+#
+# bzip2-1.0.6 (permissiv, BSD-artig) nur für die Rust-Fassung von libbz2, die `pgp` zum Lesen
+# bzip2-komprimierter OpenPGP-Nachrichten braucht. Freigabe vom 23.12.2026: ADR 0009.
 exceptions = [
     { allow = ["CC0-1.0"], crate = "hexf-parse" },
+    { allow = ["bzip2-1.0.6"], crate = "libbz2-rs-sys" },
     # MPL-2.0, Stylo-Familie über Blitz (ADR 0002)
     { allow = ["MPL-2.0"], crate = "stylo" },
     { allow = ["MPL-2.0"], crate = "stylo_atoms" },

@@ -39,6 +39,6 @@ Startseite: Hinweis „in Entwicklung“ bleibt. Keine weiteren Änderungen.
 ## Offene Punkte
 
 - GitHub-Repo `rellit/franko` mit Pages (GitHub Actions) eingerichtet (2026-12-15). Offen ist nur noch ein grüner CI-Lauf auf Windows und macOS.
-- **ADR 0004:** CC0-1.0 als Einzelausnahme für `hexf-parse` (über Iced → wgpu → naga) bitte bestätigen; `directories` wurde wegen MPL-2.0 (`option-ext`) durch `etcetera` ersetzt.
+- **ADR 0004:** CC0-1.0 als Einzelausnahme für `hexf-parse` (über Iced → wgpu → naga) ist bestätigt (Tim, 23.12.2026); `directories` wurde wegen MPL-2.0 (`option-ext`) durch `etcetera` ersetzt.
 - Iceds `radio` gibt seine Beschriftung nicht an Widget-Operationen weiter (für Tests und Barrierefreiheit unsichtbar); die Einstellungen nutzen deshalb eigene Optionszeilen.
 - Die Knöpfe der Aktionsleiste sind Platzhalter ohne Funktion (M08/M10); „Konto hinzufügen“ folgt in M02.

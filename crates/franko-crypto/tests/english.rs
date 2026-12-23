@@ -13,7 +13,7 @@ fn every_error_is_translated() {
     let all = [
         CryptoError::Malformed("x".into()),
         CryptoError::Unsupported("x".into()),
-        CryptoError::Bzip2,
+        CryptoError::TooLarge,
         CryptoError::NoSecretKey,
         CryptoError::Locked(vec![KeyRef::openpgp("AB")]),
         CryptoError::WrongPassphrase,

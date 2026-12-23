@@ -1407,3 +1407,138 @@ async fn revoked_oauth2_grant_asks_the_user() {
     engine.synced().await;
     engine.stop().await;
 }
+
+/// Alles, was neuere Server zusätzlich können.
+fn modern() -> MockConfig {
+    MockConfig {
+        list_status: true,
+        compress: true,
+        utf8: true,
+        id: true,
+        esearch: true,
+        ..MockConfig::default()
+    }
+}
+
+/// Mit `COMPRESS`, `UTF8=ACCEPT` und `ID` verhält sich der Abgleich wie ohne – auch in Ordnern
+/// mit Umlauten, beim Verschieben, Anlegen und Suchen.
+#[tokio::test]
+async fn compressed_utf8_session_behaves_the_same() {
+    let server = MockServer::start(modern()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(2, 3600));
+    engine.synced().await;
+    eventually(5, || server.commands().contains(&"IDLE".to_string())).await;
+    let cmds = server.commands();
+    let count = |what: &str| cmds.iter().filter(|c| *c == what).count();
+    assert_eq!(count("COMPRESS"), 2, "beide Verbindungen");
+    // Nur Name und Version, nichts über Nutzer oder Rechner.
+    let ids: Vec<String> = cmds
+        .iter()
+        .filter(|c| c.starts_with("ID "))
+        .map(|c| c.replace(['"', '(', ')'], "").trim().to_owned())
+        .collect();
+    let expected = format!("ID name Franko version {}", env!("CARGO_PKG_VERSION"));
+    assert_eq!(ids, [expected.clone(), expected]);
+    // Im Cache heißt der Ordner wie immer.
+    assert_eq!(folder(&store, "Entw&APw-rfe").display_name(), "Entwürfe");
+    assert_eq!(subjects(&store, "INBOX"), vec!["Alt", "Hallo", "Rechnung"]);
+
+    // In den Ordner mit Umlaut verschieben und einen neuen anlegen.
+    let inbox = folder(&store, "INBOX").id;
+    let drafts = folder(&store, "Entw&APw-rfe").id;
+    let mail = store
+        .messages(inbox, 0, 10)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.subject.as_deref() == Some("Rechnung"))
+        .unwrap();
+    store
+        .queue_move(&account(), mail.id, drafts, &[], &[], now())
+        .unwrap();
+    store
+        .enqueue(
+            &account(),
+            &Action::CreateFolder {
+                name: "B&APw-cher".into(),
+            },
+            now(),
+        )
+        .unwrap();
+    engine.handle.send(EngineCommand::QueueChanged);
+    eventually(5, || {
+        server.subjects("Entw&APw-rfe") == ["Rechnung"]
+            && server.folder_state("B&APw-cher").is_some()
+            && find_folder(&store, "B&APw-cher").is_some()
+    })
+    .await;
+
+    // Suche mit Umlaut: in der UTF-8-Sitzung ohne CHARSET (der Mock lehnte es ab).
+    server.append(
+        "INBOX",
+        &sample_mail("Maße", "m@example.org", "Größe 42"),
+        &[],
+        now(),
+    );
+    eventually(5, || subjects(&store, "INBOX").contains(&"Maße".into())).await;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    engine.handle.send(EngineCommand::Search {
+        folder: "INBOX".into(),
+        criteria: franko_store::search::Query::parse("größe").imap(),
+        reply: tx,
+    });
+    assert_eq!(rx.await.unwrap().unwrap().len(), 1);
+    engine.stop().await;
+}
+
+/// Mit LIST-STATUS öffnet der Abgleich nur Ordner, in denen sich etwas geändert hat – und
+/// übersieht dabei weder neue Mails noch Flags noch Löschungen.
+#[tokio::test]
+async fn list_status_opens_only_changed_folders() {
+    let server = MockServer::start(modern()).await;
+    seed(&server);
+    server.append(
+        "Archiv/2025",
+        &sample_mail("Bleibt", "a@example.org", "x"),
+        &[],
+        now(),
+    );
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(1, 3600));
+    engine.synced().await;
+    let opened = || server.commands().iter().filter(|c| *c == "EXAMINE").count();
+    let all = opened();
+    assert!(all >= 6, "erster Abgleich öffnet alle Ordner: {all}");
+
+    server.clear_commands();
+    engine.handle.send(EngineCommand::SyncNow);
+    engine.synced().await;
+    assert!(
+        opened() <= 1,
+        "höchstens den zuletzt geöffneten: {}",
+        opened()
+    );
+
+    let archive = folder(&store, "Archiv").id;
+    let uid = server.uids("Archiv")[0];
+    server.set_flags("Archiv", uid, &["\\Flagged"]);
+    server.append(
+        "INBOX",
+        &sample_mail("Neu", "a@example.org", "x"),
+        &[],
+        now(),
+    );
+    server.expunge("Archiv/2025", server.uids("Archiv/2025")[0]);
+    server.clear_commands();
+    engine.handle.send(EngineCommand::SyncNow);
+    engine.synced().await;
+    assert_eq!(
+        store.flags(archive, uid).unwrap().unwrap(),
+        ["\\Flagged".to_owned()]
+    );
+    assert!(subjects(&store, "INBOX").contains(&"Neu".into()));
+    assert!(subjects(&store, "Archiv/2025").is_empty());
+    assert!(opened() < all, "{} von {all}", opened());
+    engine.stop().await;
+}

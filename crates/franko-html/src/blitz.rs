@@ -16,7 +16,7 @@ use franko_core::selection::{paragraph_at, word_at};
 
 use crate::{
     HtmlRenderer, MAX_HEIGHT, MAX_WIDTH, Measured, Page, Resources, Select, Selected, TILE_HEIGHT,
-    Tile, WIDE, percent_decode, sanitize,
+    Tile, WIDE, percent_decode, sanitize, tables,
 };
 
 /// Blitz mit eigener Schriftverwaltung (einmal angelegt, je Dokument geklont).
@@ -102,6 +102,17 @@ impl BlitzEngine {
             if provider.answered.load(Ordering::Relaxed) == before {
                 break;
             }
+        }
+        // Erst jetzt gelten alle Stylesheets. Die Hüllen können Regeln wie `tr > td` anders
+        // greifen lassen, deshalb höchstens dreimal nachsehen.
+        for _ in 0..3 {
+            if !tables::add_anonymous_boxes(&mut doc) {
+                break;
+            }
+            // Was Blitz beim ersten Mal weggelassen hat, gilt dort als fertig: alles neu aufbauen.
+            doc.set_incremental_layout(false);
+            doc.resolve_at_frame_time();
+            doc.set_incremental_layout(true);
         }
         Built { doc, provider }
     }

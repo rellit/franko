@@ -6,7 +6,7 @@ members = ["crates/*", "xtask"]
 exclude = ["spikes", "vendor"]
 
 [workspace.package]
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -56,6 +56,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 rustls-platform-verifier = "0.7"
 x509-cert = { version = "0.2", default-features = false, features = ["std"] }
 imap-proto = "0.17"
+# IMAP COMPRESS=DEFLATE (MIT/Apache-2.0); über Bild- und Schriftbibliotheken ohnehin schon dabei
+flate2 = "1"
 # Client-Zertifikate (M13, ADR 0017): PKCS#12 lesen und schreiben (MIT/Apache-2.0), verschlüsselte
 # PKCS#8-Schlüssel aus PEM (RustCrypto, Apache-2.0/MIT)
 p12-keystore = "0.4"
@@ -77,6 +79,9 @@ blitz-dom = { version = "=0.3.0-beta.7", default-features = false, features = ["
 blitz-html = "=0.3.0-beta.7"
 blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg"] }
 blitz-traits = "=0.3.0-beta.7"
+# Dieselbe Version wie in Blitz: nur, um `display` zu lesen (anonyme Tabellenboxen, Backlog B7).
+# MPL-2.0, für die Stylo-Familie freigegeben (ADR 0002).
+stylo = "=0.25.0"
 anyrender = "0.16"
 anyrender_vello_cpu = "0.20"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
@@ -104,11 +109,12 @@ pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 md-5 = "0.10"
 stringprep = "0.1"
 
-# Krypto (M12, ADR 0009): OpenPGP mit rPGP ohne das Feature `bzip2` (Lizenz `bzip2-1.0.6`),
-# S/MIME mit RustCrypto `cms` 0.2 und eigener MIME-/Prüfschicht. Alles MIT/Apache-2.0.
+# Krypto (M12, ADR 0009): OpenPGP mit rPGP, S/MIME mit RustCrypto `cms` 0.2 und eigener
+# MIME-/Prüfschicht. Alles MIT/Apache-2.0, bis auf `libbz2-rs-sys` (über das Feature `bzip2`),
+# für das eine Einzelausnahme gilt (Lizenz `bzip2-1.0.6`, deny.toml).
 # `cms` 0.3 (mit `rsa` 0.10) ist noch Release-Kandidat, `pgp` hängt weiter an `rsa` 0.9 –
 # beide bleiben auf der Generation der 0.10-Digests, die auch der Rest des Workspace nutzt.
-pgp = { version = "0.22.1", default-features = false }
+pgp = { version = "0.22.1", default-features = false, features = ["bzip2"] }
 cms = { version = "0.2.3", default-features = false, features = ["builder", "pem"] }
 der = { version = "0.7", features = ["alloc", "derive", "oid", "pem", "std"] }
 spki = { version = "0.7", features = ["alloc"] }

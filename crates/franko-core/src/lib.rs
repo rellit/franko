@@ -14,6 +14,7 @@ pub mod keyrefresh;
 pub mod keys;
 pub mod layout;
 pub mod mailbox;
+pub mod mailto;
 pub mod notify;
 pub mod richtext;
 pub mod roles;

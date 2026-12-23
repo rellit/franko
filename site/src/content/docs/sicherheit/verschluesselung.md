@@ -40,6 +40,8 @@ Ist die Mail an keinen deiner Schlüssel verschlüsselt, sagt Franko das – les
 
 Mails mit OpenPGP-Block mitten im Text (`-----BEGIN PGP MESSAGE-----`) kann Franko ebenfalls lesen.
 
+OpenPGP-Nachrichten, die sich auf mehr als 256 MB entpacken, öffnet Franko nicht. Das schützt vor präparierten Mails, die den Speicher füllen sollen.
+
 ## Signiert und verschlüsselt senden
 
 Im Verfassen-Fenster stehen zwei Schalter: **Signieren** und **Verschlüsseln**. Daneben steht das Verfahren der Identität (OpenPGP oder S/MIME).

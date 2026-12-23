@@ -36,4 +36,4 @@ In **Sent** and **Drafts**, Franko doesn't add your own replies — they're alre
 
 ## How Franko detects conversations
 
-Mail programs add hidden references to the previous emails to every reply (`In-Reply-To`, `References`). That's how Franko recognizes what belongs together. If a reply lacks this information, Franko matches it by the subject without “Re:”, “AW:”, “Fwd:” or “WG:”. In rare cases a reply ends up in the wrong conversation this way. Two emails with the same subject that are both not replies — monthly invoices, for example — stay separate.
+Mail programs add hidden references to the previous emails to every reply (`In-Reply-To`, `References`). That's how Franko recognizes what belongs together. If a reply lacks this information, Franko matches it by the subject without “Re:”, “AW:”, “Fwd:” or “WG:” — even if the first email of the conversation is gone. In rare cases a reply ends up in the wrong conversation this way. Two emails with the same subject that are both not replies — monthly invoices, for example — stay separate.

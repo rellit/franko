@@ -1,6 +1,6 @@
 # 0008 – Rechtschreibprüfung: System-APIs und Hunspell unter Linux
 
-- **Status:** umgesetzt mit Weg L2 (ohne MPL-Freigabe, M11); die MPL-2.0-Freigabe für `spellbook` (L1) liegt weiter beim Maintainer
+- **Status:** umgesetzt mit Weg L2 (ohne MPL-Freigabe, M11); `spellbook` (L1) bleibt damit ungenutzt, eine MPL-2.0-Freigabe ist nicht nötig
 - **Datum:** 2026-12-15
 - **Meilenstein:** M01
 

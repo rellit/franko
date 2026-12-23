@@ -9,8 +9,9 @@ use crate::error::ImapError;
 use crate::proto;
 use crate::session::Session;
 
-/// Baut den Suchbefehl.
-fn command(criteria: &[Criterion], esearch: bool) -> Command {
+/// Baut den Suchbefehl. In einer UTF-8-Sitzung (`UTF8=ACCEPT`) gilt UTF-8 ohnehin, und
+/// `CHARSET` ist verboten (RFC 6855, 3).
+fn command(criteria: &[Criterion], esearch: bool, session_utf8: bool) -> Command {
     let mut cmd = Command::new("UID SEARCH");
     if esearch {
         cmd = cmd.raw("RETURN (ALL)");
@@ -21,7 +22,7 @@ fn command(criteria: &[Criterion], esearch: bool) -> Command {
         }
         Criterion::Unseen => false,
     });
-    if utf8 {
+    if utf8 && !session_utf8 {
         cmd = cmd.raw("CHARSET UTF-8");
     }
     if criteria.is_empty() {
@@ -50,9 +51,10 @@ pub(crate) async fn search(
     criteria: &[Criterion],
     caps: Caps,
 ) -> Result<Vec<u32>, ImapError> {
-    s.run_ok(Command::new("EXAMINE").astring(folder)).await?;
+    s.run_ok(Command::new("EXAMINE").mailbox(folder)).await?;
     let mut uids = Vec::new();
-    s.run_each_ok(command(criteria, caps.esearch), |r| {
+    let cmd = command(criteria, caps.esearch, s.is_utf8());
+    s.run_each_ok(cmd, |r| {
         if let Some(ids) = proto::search(&r).or_else(|| proto::esearch(&r)) {
             uids.extend(ids);
         }
@@ -78,16 +80,22 @@ mod tests {
                 Criterion::Unseen,
             ],
             true,
+            false,
         );
         assert_eq!(
             cmd.log_line(),
             "UID SEARCH RETURN (ALL) CHARSET UTF-8 FROM … OR TO … CC … SUBJECT … TEXT … UNSEEN"
         );
-        assert_eq!(command(&[], false).log_line(), "UID SEARCH ALL");
+        assert_eq!(command(&[], false, false).log_line(), "UID SEARCH ALL");
         assert_eq!(
-            command(&[Criterion::Text("rechnung".into())], false).log_line(),
+            command(&[Criterion::Text("rechnung".into())], false, false).log_line(),
             "UID SEARCH TEXT …",
             "ASCII ohne CHARSET"
+        );
+        assert_eq!(
+            command(&[Criterion::Text("Größe".into())], false, true).log_line(),
+            "UID SEARCH TEXT …",
+            "UTF-8-Sitzung ohne CHARSET"
         );
     }
 }
