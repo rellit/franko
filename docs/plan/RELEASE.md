@@ -112,4 +112,4 @@ Bewusst erst nach V1 (Konzept). Ohne Signatur warnen Windows (SmartScreen) und m
 - Workflow vor 0.9.0 nie gelaufen; der erste Probelauf und 0.9.0 sind der Test (Stand in der Meilenstein-Datei M15). Besonders unsicher: der Querbau für Windows ARM64 (ring braucht clang), das ARM64-MSI und die AppImage auf `ubuntu-22.04-arm`.
 - Ungeprüft ohne Windows-Rechner: Symbol in Explorer und Taskleiste, Benachrichtigungen als „Franko“ (AppUserModelID am Startmenü-Eintrag), MSI-Installation von Hand und über winget.
 - Flatpak-Manifest: nicht angelegt. Braucht Kennung `org.franko_mail.Franko` als Starter-Namen, Rust-Abhängigkeiten offline (`flatpak-cargo-generator`), Secret Service und Benachrichtigungen über Portale; als eigener Schritt nach 1.0.
-- mailto-Handler (ADR 0024): Starter und MSI melden Franko an. Nach dem nächsten Release auf Windows prüfen, ob es unter „Standard-Apps“ erscheint und ein Klick im Browser das Fenster öffnet. macOS: noch nicht angemeldet.
+- mailto-Handler (ADR 0024): Starter und MSI melden Franko an. Mit 0.12.0 auf Windows prüfen, ob es unter „Standard-Apps“ erscheint und ein Klick im Browser das Fenster öffnet. macOS: noch nicht angemeldet.

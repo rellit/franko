@@ -2,7 +2,7 @@
 
 Sammelliste für die nächste kleine Version. Tim sagt an, Claude trägt ein: der Wunsch in Tims Worten, was der Code heute tut (mit Fundstelle) und wie die Umsetzung aussehen könnte. **Umgesetzt wird erst, wenn Tim „jetzt umsetzen“ sagt**; bis dahin nur ergänzen. Beim Umsetzen gelten die Regeln aus `CLAUDE.md` (Tests zuerst für Logik, Hilfe de/en, Changelog, englischer Katalog), erledigte Punkte werden abgehakt.
 
-Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), F5 und F6 umgesetzt (0.10.1), B7 und B13 umgesetzt (nach 0.11.0).
+Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), F5 und F6 umgesetzt (0.10.1), B7 und B13 umgesetzt (0.12.0).
 
 ## Übersicht
 
@@ -18,7 +18,7 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 | F3 | Wunsch | Version und Build im Reiter „Info“ von „Über Franko“ | erledigt (0.9.2) |
 | B6 | Bug | HTML-Mails gehen kaputt, wenn die Einstellungen darüber liegen | erledigt (0.9.2) |
 | F4 | Wunsch | Echtes WYSIWYG-Schreiben mit Bildern und Bildgröße, vor 1.0 | erledigt (0.10.0, M16) |
-| B7 | Bug | HTML-Mails verlieren Inhalt: Blitz verwirft Tabellenzellen mit `display:block` (37 % der Mails bei 480 px, 16 % bei 800 px) | erledigt (nach 0.11.0) |
+| B7 | Bug | HTML-Mails verlieren Inhalt: Blitz verwirft Tabellenzellen mit `display:block` (37 % der Mails bei 480 px, 16 % bei 800 px) | erledigt (0.12.0) |
 | B8 | Bug | Zielordner beim Verschieben per Drag & Drop hat keinen sichtbaren Akzentrahmen (B1 wird vom Hover übermalt); Ordnerzeilen laufen unter der Bildlaufleiste durch | erledigt (0.10.0) |
 | B9 | Bug | Mail-Fenster ohne eigene Verschiebe-Knöpfe („Sonderaktionsleiste“), Alt+1…9 wirkungslos | erledigt (0.10.0) |
 | B10 | Wunsch | Linux: „Kein Wörterbuch installiert“ ohne Hinweis, was zu installieren ist; Sprache im Verfassen-Fenster nicht umstellbar | erledigt (0.10.0) |
@@ -26,7 +26,7 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 | B12 | Bug | Formatiert schreiben: fett, kursiv, unterstrichen wirken nicht, wenn nur ein Teil eines Worts markiert ist | erledigt (0.10.0) |
 | F5 | Wunsch | Gemeinsame Ansicht unter **Allgemein** ein- und ausschalten und ihre Ordner wählen; je Konto nur noch, ob es dazugehört | erledigt (0.10.1) |
 | F6 | Wunsch | Kontoname in den Einstellungen nachträglich ändern (Stift neben dem Namen) | erledigt (0.10.1) |
-| B13 | Bug | Zahl am Symbol in der Taskleiste zählt dauerhaft hoch | erledigt (nach 0.11.0) |
+| B13 | Bug | Zahl am Symbol in der Taskleiste zählt dauerhaft hoch | erledigt (0.12.0) |
 
 ## B1 – Drop-Ziel mit Akzentfarbe umranden
 
