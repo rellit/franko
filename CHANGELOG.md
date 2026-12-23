@@ -6,6 +6,14 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### In Arbeit
+
+- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
+
+## [0.11.0] - 2026-12-23
+
+OpenPGP vollständig: Dein Schlüssel geht per Autocrypt mit jeder Mail mit, Schlüssel anderer übernimmst du nach Bestätigung und findest sie in Schlüsselverzeichnissen, den eigenen veröffentlichst, verlängerst, widerrufst und überträgst du direkt in Franko.
+
 ### Hinzugefügt
 
 - OpenPGP: Franko schickt deinen öffentlichen Schlüssel mit jeder Mail im Mailkopf mit (Autocrypt), signierte Mails tragen zusätzlich `OpenPGP:`; an der Identität abschaltbar (**Meinen Schlüssel mitschicken (Autocrypt)**), auf Wunsch auch als Anhang (**Öffentlichen Schlüssel anhängen**) (M17).
@@ -42,10 +50,6 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 ### Sicherheit
 
 - Abhängigkeit `ammonia` auf 4.2.7 angehoben wegen RUSTSEC-2026-0716 (XSS über `<set href>` in MathML); Franko war nicht betroffen, weil es weder `math` noch `set` erlaubt.
-
-### In Arbeit
-
-- **Bis 1.0:** Prüfung auf frischen Systemen, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang, Markenrecherche.
 
 ## [0.10.2] - 2026-12-21
 

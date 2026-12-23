@@ -1,6 +1,6 @@
 # 0023 – OpenPGP vollständig: Schlüssel mitschicken, nach Bestätigung übernehmen, suchen und veröffentlichen
 
-- **Status:** angenommen
+- **Status:** angenommen (Tim, 22.12.2026: „Wie vorgeschlagen“; umgesetzt in M17, in 0.11.0)
 - **Datum:** 2026-12-22
 - **Meilenstein:** M17
 
