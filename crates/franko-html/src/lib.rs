@@ -14,6 +14,7 @@
 
 mod blitz;
 pub mod sanitize;
+mod tables;
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};

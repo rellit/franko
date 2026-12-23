@@ -23,6 +23,7 @@ image.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 parley.workspace = true
+stylo.workspace = true
 
 [dev-dependencies]
 png = "0.18"

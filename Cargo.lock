@@ -2427,6 +2427,7 @@ dependencies = [
  "image",
  "parley",
  "png 0.18.1",
+ "stylo",
  "thiserror 2.0.21",
  "tracing",
 ]

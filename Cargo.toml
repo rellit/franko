@@ -77,6 +77,9 @@ blitz-dom = { version = "=0.3.0-beta.7", default-features = false, features = ["
 blitz-html = "=0.3.0-beta.7"
 blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg"] }
 blitz-traits = "=0.3.0-beta.7"
+# Dieselbe Version wie in Blitz: nur, um `display` zu lesen (anonyme Tabellenboxen, Backlog B7).
+# MPL-2.0, für die Stylo-Familie freigegeben (ADR 0002).
+stylo = "=0.25.0"
 anyrender = "0.16"
 anyrender_vello_cpu = "0.20"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
