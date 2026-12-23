@@ -512,6 +512,8 @@ pub struct Franko {
     notify_marks: franko_core::notify::Watermarks<FolderId>,
     /// Gezeigte Benachrichtigungen dieser Sitzung (zuletzt höchstens 50).
     pub notices: Vec<Shown>,
+    /// Zuletzt vergebene Kennung einer Benachrichtigung.
+    notice_key: u64,
     /// Befehl, dessen Kürzel gerade aufgenommen wird (Einstellungen → Tastenkürzel).
     capture: Option<franko_core::keys::Command>,
     /// Konten, deren Cache gerade geleert wird.
@@ -655,6 +657,7 @@ impl Franko {
             main_hidden: false,
             notify_marks: franko_core::notify::Watermarks::default(),
             notices: Vec::new(),
+            notice_key: 0,
             capture: None,
             clearing: Vec::new(),
             removing: None,
@@ -1085,7 +1088,7 @@ impl Franko {
                     }
                     Err(e) => tracing::error!(error = %e, "Ordner nicht gelesen"),
                 }
-                let mut tasks = Vec::new();
+                let mut tasks = vec![self.check_open_notices()];
                 // Die Ansicht umfasst andere Ordner als zuletzt geladen (neues Konto, erster
                 // Abgleich): neu laden.
                 let own = if self.threads_on(self.list.source) {

@@ -77,7 +77,7 @@ fn new_mail_in_the_inbox_notifies_once() {
     );
 
     // Neue ungelesene Mail: genau ein Hinweis mit Absender und Betreff, Klick öffnet sie.
-    server.append(
+    let uid = server.append(
         "INBOX",
         &sample_mail("Neu", "Bob Example <bob@example.org>", "x"),
         &[],
@@ -89,6 +89,13 @@ fn new_mail_in_the_inbox_notifies_once() {
     assert!(shown.title.contains("Bob"), "{}", shown.title);
     assert!(shown.open.is_some());
     h.until("Zähler 2", |app| app.inbox_unread() == 2);
+
+    // Gelesen: Der Hinweis verschwindet wieder, sonst zählt ihn die Taskleiste weiter mit.
+    assert!(!h.app.notices[0].closed);
+    server.set_flags("INBOX", uid, &["\\Seen"]);
+    h.until("Hinweis zurückgenommen", |app| app.notices[0].closed);
+    server.set_flags("INBOX", uid, &[]);
+    h.until("wieder ungelesen", |app| app.inbox_unread() == 2);
 
     // Schon gelesene neue Mail: kein Hinweis.
     server.append(

@@ -16,8 +16,8 @@ pub const SINGLE_MAX: usize = 3;
 pub enum Notice<T> {
     /// Eine Mail (Absender, Betreff); Klick öffnet sie.
     Single(T),
-    /// Mehrere Mails auf einmal: Anzahl.
-    Many(usize),
+    /// Mehrere Mails auf einmal.
+    Many(Vec<T>),
 }
 
 /// Wasserlinien je Ordner.
@@ -68,7 +68,7 @@ impl<K: Eq + Hash> Watermarks<K> {
             .map(|(_, t)| t)
             .collect();
         if fresh.len() > SINGLE_MAX {
-            vec![Notice::Many(fresh.len())]
+            vec![Notice::Many(fresh)]
         } else {
             fresh.into_iter().map(Notice::Single).collect()
         }
@@ -132,7 +132,7 @@ mod tests {
         w.update(1, Some(0), mails(&[]), true);
         assert_eq!(
             w.update(1, Some(5), mails(&[1, 2, 3, 4, 5]), true),
-            [Notice::Many(5)]
+            [Notice::Many(vec![1, 2, 3, 4, 5])]
         );
     }
 

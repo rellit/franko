@@ -612,6 +612,22 @@ impl Store {
         self.summaries(&ids)
     }
 
+    /// Welche dieser Mails sind noch da und ungelesen? Mails, die gerade weggeschoben werden,
+    /// zählen nicht (Benachrichtigungen zurücknehmen).
+    pub fn unseen_of(&self, ids: &[i64]) -> Result<Vec<i64>> {
+        let conn = self.conn();
+        let mut q = conn.prepare_cached(
+            "SELECT 1 FROM messages WHERE id = ?1 AND seen = 0 AND moving_to IS NULL",
+        )?;
+        let mut unseen = Vec::new();
+        for id in ids {
+            if q.exists([id])? {
+                unseen.push(*id);
+            }
+        }
+        Ok(unseen)
+    }
+
     /// Zeilen zu IDs, in derselben Reihenfolge; unbekannte IDs fallen weg.
     pub fn summaries(&self, ids: &[i64]) -> Result<Vec<MessageSummary>> {
         if ids.is_empty() {

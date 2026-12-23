@@ -34,7 +34,20 @@ mod platform {
         pub fn update(&self, _icon: Rgba, _tooltip: String, _unread: u32) {}
     }
 
-    pub fn notify(_title: String, _body: String, _open: Option<i64>, _open_label: String) {}
+    pub fn notify(
+        _key: u64,
+        _title: String,
+        _body: String,
+        _open: Option<i64>,
+        _open_label: String,
+    ) {
+    }
+
+    pub fn close_notification(_key: u64) {}
+
+    pub fn show_badge(_unread: u32) {}
+
+    pub fn clear_badge() {}
 }
 
 use std::sync::{Mutex, OnceLock};
@@ -137,7 +150,24 @@ pub const ICON_SIZE: u32 = 64;
 /// Benachrichtigungen.
 pub const APP_ID: &str = "franko";
 
-/// Benachrichtigung zeigen. `open`: Klick öffnet diese Mail (wo das System Klicks meldet).
-pub fn notify(title: String, body: String, open: Option<i64>, open_label: String) {
-    platform::notify(title, body, open, open_label);
+/// Benachrichtigung zeigen. `key`: Kennung für [`close_notification`]; `open`: Klick öffnet
+/// diese Mail (wo das System Klicks meldet).
+pub fn notify(key: u64, title: String, body: String, open: Option<i64>, open_label: String) {
+    platform::notify(key, title, body, open, open_label);
+}
+
+/// Benachrichtigung zurücknehmen, wo das System es kann (Linux).
+pub fn close_notification(key: u64) {
+    platform::close_notification(key);
+}
+
+/// Zahl ungelesener Mails am Eintrag in der Taskleiste (Linux: Dash to Panel, Dash to Dock,
+/// KDE Plasma).
+pub fn show_badge(unread: u32) {
+    platform::show_badge(unread);
+}
+
+/// Beim Beenden: die Zahl am Eintrag in der Taskleiste wegnehmen.
+pub fn clear_badge() {
+    platform::clear_badge();
 }

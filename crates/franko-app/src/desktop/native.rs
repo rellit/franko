@@ -95,7 +95,16 @@ impl Tray {
 static WAITING: AtomicUsize = AtomicUsize::new(0);
 const MAX_WAITING: usize = 16;
 
-pub fn notify(title: String, body: String, open: Option<i64>, _open_label: String) {
+/// Windows und macOS lassen gezeigte Meldungen im Mitteilungszentrum; sie zählen dort nicht am
+/// Eintrag in der Taskleiste.
+pub fn close_notification(_key: u64) {}
+
+/// Die Zahl steht im Symbol des Infobereichs bzw. der Menüleiste.
+pub fn show_badge(_unread: u32) {}
+
+pub fn clear_badge() {}
+
+pub fn notify(_key: u64, title: String, body: String, open: Option<i64>, _open_label: String) {
     let mut n = notify_rust::Notification::new();
     n.summary(&title).body(&body).appname("Franko");
     #[cfg(windows)]

@@ -321,7 +321,13 @@ fn apply(conn: &Connection, update: Update) -> zbus::Result<()> {
 // ------------------------------------------------------------------------------------------------
 // Benachrichtigungen
 
-struct Request {
+enum Request {
+    Show(Note),
+    Close(u64),
+}
+
+struct Note {
+    key: u64,
     title: String,
     body: String,
     open: Option<i64>,
@@ -375,7 +381,27 @@ fn start_notifier() -> zbus::Result<mpsc::Sender<Request>> {
     std::thread::Builder::new()
         .name("franko-notify".to_owned())
         .spawn(move || {
+            // Kennung der App → Nummer beim Benachrichtigungs-Dienst.
+            let mut shown: HashMap<u64, u32> = HashMap::new();
             for r in rx {
+                let r = match r {
+                    Request::Show(note) => note,
+                    Request::Close(key) => {
+                        if let Some(id) = shown.remove(&key)
+                            && let Err(e) = conn.call_method(
+                                Some(NOTIFY_DEST),
+                                NOTIFY_PATH,
+                                Some(NOTIFY_DEST),
+                                "CloseNotification",
+                                &(id,),
+                            )
+                        {
+                            // Der Nutzer hat sie meist schon selbst geschlossen.
+                            tracing::debug!(error = %e, "Benachrichtigung nicht zurückgenommen");
+                        }
+                        continue;
+                    }
+                };
                 let actions: Vec<&str> = match r.open {
                     Some(_) => vec!["default", r.open_label.as_str()],
                     None => Vec::new(),
@@ -402,6 +428,7 @@ fn start_notifier() -> zbus::Result<mpsc::Sender<Request>> {
                 );
                 match reply.and_then(|m| m.body().deserialize::<u32>()) {
                     Ok(id) => {
+                        shown.insert(r.key, id);
                         if let (Some(mail), Ok(mut p)) = (r.open, pending.lock()) {
                             // Alte Einträge nicht ewig halten.
                             if p.len() > 200 {
@@ -425,17 +452,76 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-pub fn notify(title: String, body: String, open: Option<i64>, open_label: String) {
+pub fn notify(key: u64, title: String, body: String, open: Option<i64>, open_label: String) {
     if let Some(tx) = notifier()
         && let Ok(tx) = tx.lock()
     {
-        let _ = tx.send(Request {
+        let _ = tx.send(Request::Show(Note {
+            key,
             title,
             body,
             open,
             open_label,
-        });
+        }));
     }
+}
+
+pub fn close_notification(key: u64) {
+    if let Some(tx) = notifier()
+        && let Ok(tx) = tx.lock()
+    {
+        let _ = tx.send(Request::Close(key));
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Zahl am Eintrag in der Taskleiste (`com.canonical.Unity.LauncherEntry`)
+
+/// Verbindung und zuletzt gemeldete Zahl. Meldungen gehen als Signal hinaus, niemand antwortet.
+type Badge = Option<(Connection, u32)>;
+
+fn badge() -> &'static Mutex<Badge> {
+    static BADGE: std::sync::OnceLock<Mutex<Badge>> = std::sync::OnceLock::new();
+    BADGE.get_or_init(|| {
+        let conn = Connection::session()
+            .inspect_err(|e| tracing::info!(error = %e, "Keine Zahl in der Taskleiste"))
+            .ok();
+        // Eine Zahl, die nie vorkommt: Die erste Meldung geht immer hinaus.
+        Mutex::new(conn.map(|c| (c, u32::MAX)))
+    })
+}
+
+pub fn show_badge(unread: u32) {
+    let Ok(mut badge) = badge().lock() else {
+        return;
+    };
+    let Some((conn, last)) = badge.as_mut().filter(|(_, last)| *last != unread) else {
+        return;
+    };
+    match conn.emit_signal(
+        None::<&str>,
+        "/com/canonical/Unity/LauncherEntry",
+        "com.canonical.Unity.LauncherEntry",
+        "Update",
+        &launcher_entry(unread),
+    ) {
+        Ok(()) => *last = unread,
+        Err(e) => tracing::debug!(error = %e, "Zahl in der Taskleiste nicht gemeldet"),
+    }
+}
+
+pub fn clear_badge() {
+    show_badge(0);
+}
+
+fn launcher_entry(unread: u32) -> (String, HashMap<&'static str, Value<'static>>) {
+    (
+        format!("application://{}.desktop", super::APP_ID),
+        HashMap::from([
+            ("count", Value::from(i64::from(unread))),
+            ("count-visible", Value::from(unread > 0)),
+        ]),
+    )
 }
 
 #[cfg(test)]
@@ -445,5 +531,14 @@ mod tests {
     #[test]
     fn markup_is_escaped() {
         assert_eq!(escape("a < b & c > d"), "a &lt; b &amp; c &gt; d");
+    }
+
+    #[test]
+    fn taskbar_count_is_hidden_without_unread_mail() {
+        let (app, props) = launcher_entry(3);
+        assert_eq!(app, "application://franko.desktop");
+        assert_eq!(props["count"], Value::from(3i64));
+        assert_eq!(props["count-visible"], Value::from(true));
+        assert_eq!(launcher_entry(0).1["count-visible"], Value::from(false));
     }
 }

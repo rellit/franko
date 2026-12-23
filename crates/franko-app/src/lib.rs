@@ -104,5 +104,6 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
     .settings(iced_settings(&tokens))
     .run()
     .context("Oberfläche")?;
+    desktop::clear_badge();
     Ok(())
 }
