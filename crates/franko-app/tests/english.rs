@@ -634,6 +634,7 @@ fn every_window_speaks_english() {
                 &mut h,
                 KeyMail::Verify {
                     target: PublishTarget::KeysOpenpgpOrg,
+                    key: own_key.key.clone(),
                     email: "tim@example.org".into(),
                     link: "https://keys.openpgp.org/verify/abc".into(),
                 },
@@ -1146,6 +1147,17 @@ fn every_window_speaks_english() {
         h.send(Message::Compose(compose, ComposeMsg::SuggestEncrypt(true)));
         h.send(Message::Compose(compose, ComposeMsg::ToggleSign));
         check.screen("Verschlüsselt", &h.app, compose, (1100.0, 800.0));
+        // Tims Schlüssel läuft in zehn Tagen ab; ein Ergebnis der Schlüsselsuche verdrängt den
+        // Hinweis nicht.
+        let note = "Key found for bob@example.org.";
+        h.app.composers.get_mut(&compose).unwrap().lookup_note = Some(note.into());
+        let shown = texts(&h.app, compose, (1100.0, 800.0));
+        assert!(
+            shown.iter().any(|t| t.starts_with("Your key expires on")),
+            "{shown:?}"
+        );
+        assert!(shown.iter().any(|t| t == note), "{shown:?}");
+        h.app.composers.get_mut(&compose).unwrap().lookup_note = None;
         h.send(Message::Compose(
             compose,
             ComposeMsg::Input(Field::To, "bob@example.org,".into()),

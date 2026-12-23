@@ -10,7 +10,7 @@ use franko_core::settings::KeyOffers;
 use franko_crypto::{
     Autocrypt, KdfStrength, KeyInfo, KeySource, KeyStore, MAX_HEADER_KEY_SIZE, MAX_KEY_SIZE,
     Method, OpenContext, Protection, Received, TrustAnchors, UnlockedKey, Verdict, mime,
-    open_message, protect_message, receive_keys,
+    open_message, protect_entity, protect_message, receive_keys,
 };
 
 struct Person {
@@ -388,6 +388,117 @@ fn attached_key_of_the_sender_is_offered() {
         vec![("anna@example.org".to_owned(), Received::Nothing)]
     );
     assert!(dave.store.offers().is_empty());
+}
+
+#[test]
+fn gossip_counts_once_the_attached_sender_key_verifies_the_signature() {
+    let mut anna = person("anna@example.org");
+    let mut bob = person("bob@example.org");
+    let carol = person("carol@example.org");
+    anna.knows(&bob);
+    anna.knows(&carol);
+    // Bob kennt Anna noch nicht; ihr Schlüssel liegt verschlüsselt als Anhang bei.
+    let armored = String::from_utf8(anna.public()).unwrap();
+    let raw = format!(
+        "From: Anna <anna@example.org>\r\nTo: bob@example.org, carol@example.org\r\n\
+         Subject: Mit Schluessel\r\nMessage-ID: <ga1@example.org>\r\n\
+         Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n\
+         Anbei\r\n--b\r\nContent-Type: application/pgp-keys; name=\"anna.asc\"\r\n\r\n\
+         {armored}\r\n--b--\r\n"
+    );
+    let key = anna.unlocked();
+    let rcpts = vec!["bob@example.org".to_owned(), "carol@example.org".to_owned()];
+    let p = Protection {
+        gossip: true,
+        ..Protection::new(Method::OpenPgp, Some(&key), Some(&rcpts), None)
+    };
+    let sent = protect_message(raw.as_bytes(), &anna.store, &p).unwrap();
+    let bob_key = bob.unlocked();
+    let keys = [&bob_key];
+    let anchors = TrustAnchors::empty();
+    let opened =
+        open_message(&sent, &mut bob.store, &ctx(&keys, &anchors, KeyOffers::Ask)).unwrap();
+    assert_ne!(
+        opened.verdict(),
+        Some(Verdict::NoPublicKey),
+        "zweiter Durchgang prüft"
+    );
+    assert_eq!(
+        bob.store.offer_for(anna.email).unwrap().source,
+        KeySource::Attachment
+    );
+    let offer = bob.store.offer_for(carol.email).expect("Gossip angeboten");
+    assert_eq!(offer.source, KeySource::Gossip);
+    assert_eq!(offer.fingerprint, carol.info.key.fingerprint);
+}
+
+/// Signiert und dann verschlüsselt als zwei Schichten (RFC 3156, 6.1): `multipart/signed` im
+/// verschlüsselten Teil.
+#[test]
+fn gossip_inside_a_signed_part_within_encryption_counts() {
+    let mut anna = person("anna@example.org");
+    let mut bob = person("bob@example.org");
+    let carol = person("carol@example.org");
+    anna.knows(&bob);
+    anna.knows(&carol);
+    bob.knows(&anna);
+    let gossip = anna
+        .store
+        .gossip_for(carol.email)
+        .unwrap()
+        .to_gossip_value();
+    let key = anna.unlocked();
+    let rcpts = vec!["bob@example.org".to_owned(), "carol@example.org".to_owned()];
+    let outer = b"From: Anna <anna@example.org>\r\nTo: bob@example.org, carol@example.org\r\n\
+        Subject: Zwei Schichten\r\nMessage-ID: <gs1@example.org>\r\n";
+    let build = |entity: &[u8], gossip_outside: bool| {
+        let signed = protect_entity(
+            entity,
+            &anna.store,
+            &Protection::new(Method::OpenPgp, Some(&key), None, None),
+        )
+        .unwrap();
+        let signed = if gossip_outside {
+            [
+                format!("Autocrypt-Gossip: {gossip}\r\n").into_bytes(),
+                signed,
+            ]
+            .concat()
+        } else {
+            signed
+        };
+        let encrypted = protect_entity(
+            &signed,
+            &anna.store,
+            &Protection::new(Method::OpenPgp, None, Some(&rcpts), Some(&anna.info.key)),
+        )
+        .unwrap();
+        mime::join_message(outer, &encrypted)
+    };
+    let bob_key = bob.unlocked();
+    let keys = [&bob_key];
+    let anchors = TrustAnchors::empty();
+
+    // Gossip am `multipart/signed`, außerhalb der Signatur: zählt nicht.
+    let plain = b"Content-Type: text/plain; charset=utf-8\r\n\r\nHallo\r\n";
+    let sent = build(plain, true);
+    let opened =
+        open_message(&sent, &mut bob.store, &ctx(&keys, &anchors, KeyOffers::Ask)).unwrap();
+    assert_eq!(opened.verdict(), Some(Verdict::Valid));
+    assert!(opened.encryption.is_some());
+    assert!(bob.store.offer_for(carol.email).is_none(), "nicht signiert");
+
+    // In der signierten Entität: zählt.
+    let inner = format!(
+        "Content-Type: text/plain; charset=utf-8\r\nAutocrypt-Gossip: {gossip}\r\n\r\nHallo\r\n"
+    );
+    let sent = build(inner.as_bytes(), false);
+    let opened =
+        open_message(&sent, &mut bob.store, &ctx(&keys, &anchors, KeyOffers::Ask)).unwrap();
+    assert_eq!(opened.verdict(), Some(Verdict::Valid));
+    let offer = bob.store.offer_for(carol.email).expect("Gossip angeboten");
+    assert_eq!(offer.source, KeySource::Gossip);
+    assert_eq!(offer.fingerprint, carol.info.key.fingerprint);
 }
 
 #[test]

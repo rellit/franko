@@ -58,7 +58,9 @@ pub use lifecycle::{DEFAULT_VALIDITY_YEARS, RevocationReason, expiry_after};
 pub use open::{Encryption, OpenContext, Opened, decryption_keys, open_message, receive_keys};
 pub use openpgp::KdfStrength;
 pub use protect::{Protection, protect_entity, protect_message};
-pub use publish::{Publication, PublishState, PublishTarget, WkdFile, confirmation_link};
+pub use publish::{
+    Publication, PublishState, PublishTarget, WkdFile, confirmation_link, confirmation_names_key,
+};
 pub use store::{
     KeySource, KeyStore, MAX_HEADER_KEY_SIZE, MAX_KEY_SIZE, Offer, PassphraseSource, Peer,
     Received, TofuRecord, UnlockedKey, generate_passphrase,

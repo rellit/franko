@@ -129,6 +129,65 @@ pub fn confirmation_link(raw: &[u8], prefixes: &[String]) -> Option<String> {
     None
 }
 
+/// Gilt eine Bestätigungsmail mit `link` dem Schlüssel `fingerprint`? Ein Fremder kann für
+/// seinen eigenen Schlüssel mit deiner Adresse eine Bestätigung anfordern; deren Link darf nicht
+/// als Bestätigung deines Schlüssels erscheinen.
+///
+/// - keys.openpgp.org nennt den Fingerabdruck im Text („OpenPGP key: …“).
+/// - keys.mailvelope.com setzt die lange Schlüssel-ID in den Link (`keyId=`, 16 Hex-Zeichen).
+///
+/// Andere Ziele bestätigen nicht per Link.
+pub fn confirmation_names_key(
+    raw: &[u8],
+    target: PublishTarget,
+    link: &str,
+    fingerprint: &str,
+) -> bool {
+    let fpr: String = fingerprint
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if fpr.len() < 32 || !fpr.chars().all(|c| c.is_ascii_hexdigit()) {
+        return false;
+    }
+    match target {
+        PublishTarget::KeysOpenpgpOrg => {
+            if raw.len() > 512 * 1024 {
+                return false;
+            }
+            let data = mime::normalize_crlf(raw);
+            let mut texts = Vec::new();
+            collect_texts(&data, 0, &mut texts);
+            texts.iter().any(|(_, body)| {
+                let text: String = String::from_utf8_lossy(body)
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect::<String>()
+                    .to_ascii_uppercase();
+                text.contains(&fpr)
+            })
+        }
+        PublishTarget::Mailvelope => {
+            // v4: die ID ist das Ende des Fingerabdrucks, v6: der Anfang.
+            let id = if fpr.len() == 40 {
+                &fpr[24..]
+            } else {
+                &fpr[..16]
+            };
+            let query = link.split_once('?').map_or("", |(_, q)| q);
+            query
+                .split('&')
+                .filter_map(|kv| kv.split_once('='))
+                .any(|(k, v)| {
+                    k.eq_ignore_ascii_case("keyId")
+                        && (v.eq_ignore_ascii_case(id) || v.eq_ignore_ascii_case(&fpr))
+                })
+        }
+        PublishTarget::Wks | PublishTarget::Hkp => false,
+    }
+}
+
 fn collect_texts(data: &[u8], depth: usize, out: &mut Vec<(bool, Vec<u8>)>) {
     if depth > 8 || out.len() > 8 {
         return;
@@ -155,6 +214,62 @@ fn collect_texts(data: &[u8], depth: usize, out: &mut Vec<(bool, Vec<u8>)>) {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
+
+    #[test]
+    fn confirmations_must_name_the_own_key() {
+        const FPR: &str = "0123456789ABCDEF0123456789ABCDEFB8E4105C";
+        let hagrid = |fpr: &str| {
+            format!(
+                "From: keyserver@keys.openpgp.org\r\nContent-Type: text/plain; charset=utf-8\r\n\
+                 Content-Transfer-Encoding: quoted-printable\r\n\r\n\
+                 Hi,\r\n\r\nOpenPGP key: {fpr}\r\n\r\n\
+                 To let others find this key, please follow the link below:\r\n\r\n\
+                 \x20   https://keys.openpgp.org/verify/abc\r\n"
+            )
+            .into_bytes()
+        };
+        let link = "https://keys.openpgp.org/verify/abc";
+        let kt = PublishTarget::KeysOpenpgpOrg;
+        assert!(confirmation_names_key(&hagrid(FPR), kt, link, FPR));
+        // Mit Leerzeichen oder klein geschrieben.
+        let spaced = "0123 4567 89ab cdef 0123  4567 89AB CDEF B8E4 105C";
+        assert!(confirmation_names_key(&hagrid(spaced), kt, link, FPR));
+        assert!(confirmation_names_key(
+            &hagrid(FPR),
+            kt,
+            link,
+            &FPR.to_lowercase()
+        ));
+        // Ein anderer Schlüssel mit derselben Adresse: nicht deine Bestätigung.
+        let other = "FFFF456789ABCDEF0123456789ABCDEFB8E4105C";
+        assert!(!confirmation_names_key(&hagrid(other), kt, link, FPR));
+        assert!(!confirmation_names_key(
+            b"Content-Type: text/plain\r\n\r\nHi",
+            kt,
+            link,
+            FPR
+        ));
+
+        let mv = PublishTarget::Mailvelope;
+        let mail = b"Content-Type: text/plain\r\n\r\nHallo";
+        let ok = "https://keys.mailvelope.com/api/v1/key?op=verify&keyId=0123456789abcdefb8e4105c&nonce=1";
+        assert!(
+            !confirmation_names_key(mail, mv, ok, FPR),
+            "nur die lange ID"
+        );
+        let ok = "https://keys.mailvelope.com/api/v1/key?op=verify&keyId=89abcdefb8e4105c&nonce=1";
+        assert!(confirmation_names_key(mail, mv, ok, FPR));
+        let bad = "https://keys.mailvelope.com/api/v1/key?op=verify&keyId=89abcdefb8e4105d&nonce=1";
+        assert!(!confirmation_names_key(mail, mv, bad, FPR));
+        let none = "https://keys.mailvelope.com/api/v1/key?op=verify&nonce=1";
+        assert!(!confirmation_names_key(mail, mv, none, FPR));
+        assert!(!confirmation_names_key(
+            &hagrid(FPR),
+            PublishTarget::Hkp,
+            link,
+            FPR
+        ));
+    }
 
     #[test]
     fn links_are_found_in_text_and_html() {

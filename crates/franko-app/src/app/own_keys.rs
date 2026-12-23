@@ -78,7 +78,7 @@ pub enum OwnKeyMsg {
 /// Aktionen der Leisten in der Leseansicht.
 #[derive(Debug, Clone)]
 pub enum KeyMailMsg {
-    ConfirmAddress(PublishTarget, String, String),
+    ConfirmAddress(PublishTarget, KeyRef, String, String),
     ConfirmWks(KeyRef, WksRequest),
     SetupCode(String),
     SetupPassphrase(String),
@@ -562,12 +562,12 @@ impl Franko {
         };
         let done = move |r| Message::Reader(pane, ReaderMsg::KeyMail(KeyMailMsg::Done(r)));
         match m {
-            KeyMailMsg::ConfirmAddress(target, email, link) => {
+            KeyMailMsg::ConfirmAddress(target, key, email, link) => {
                 r.seal.key_error = None;
                 let open = Task::done(Message::OpenLink(link));
                 let mark = Task::perform(
                     engines::blocking(move || {
-                        crypto.confirm_publication(target, &email)?;
+                        crypto.confirm_publication(target, &key, &email)?;
                         Ok((
                             trf(
                                 "Bestätigung im Browser geöffnet: {target}",

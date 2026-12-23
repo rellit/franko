@@ -337,9 +337,14 @@ impl Franko {
         composer.forwarded = forwarded;
         composer.server_dirty = true;
         let formatted = composer.draft.mode == EditorMode::Formatted;
-        let save = self.save_draft(&composer, files.clone());
         self.composers.insert(window, composer);
+        // Erst die Vorgaben der Verschlüsselung, dann sichern: Schaltet „Verschlüsseln, wenn
+        // möglich“ ein, liegt schon der erste Entwurf nur versiegelt ab.
         self.crypto_auto_encrypt(window);
+        let save = self
+            .composers
+            .get(&window)
+            .map_or_else(Task::none, |c| self.save_draft(c, files.clone()));
         let rich = self.rich_open(window, &files);
         // Sprache der Rechtschreibprüfung: von Hand gewählt (wieder geöffneter Entwurf) oder
         // Vorgabe der Identität.

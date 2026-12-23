@@ -45,7 +45,7 @@ Mit Autocrypt bekommt jeder deinen Schlüssel, dem du schreibst. Damit dir auch 
 
 **Veröffentlichen** lädt hoch. Die Bestätigungen erledigst du in Franko:
 
-- In der Mail von keys.openpgp.org oder keys.mailvelope.com steht über dem Text eine Leiste mit **Adresse bestätigen**. Der Knopf öffnet den Bestätigungslink im Browser.
+- In der Mail von keys.openpgp.org oder keys.mailvelope.com steht über dem Text eine Leiste mit **Adresse bestätigen**. Der Knopf öffnet den Bestätigungslink im Browser. Die Leiste erscheint nur, wenn die Mail deinen Schlüssel nennt: Fordert jemand mit deiner Adresse eine Bestätigung für einen anderen Schlüssel an, bietet Franko sie nicht an – klick den Link dann auch nicht.
 - In der Bestätigungsanfrage deines Anbieters steht **Veröffentlichung bestätigen**. Franko schickt die Antwort verschlüsselt per Mail zurück; kurz darauf liefert das Web Key Directory deinen Schlüssel aus.
 
 Auf der Karte steht, wo der Schlüssel liegt, etwa „keys.openpgp.org · anna@example.org: Bestätigung ausstehend“ oder „veröffentlicht“. Sobald eine Adresse bei keys.openpgp.org (oder keys.mailvelope.com) bestätigt ist, nennen signierte Mails von dieser Adresse in der Kopfzeile `OpenPGP:` die Fundstelle.

@@ -45,7 +45,7 @@ With Autocrypt, everyone you write to gets your key. So that others can write to
 
 **Publish** uploads. You handle the confirmations in Franko:
 
-- In the email from keys.openpgp.org or keys.mailvelope.com, a bar above the text shows **Confirm address**. The button opens the confirmation link in your browser.
+- In the email from keys.openpgp.org or keys.mailvelope.com, a bar above the text shows **Confirm address**. The button opens the confirmation link in your browser. The bar only appears if the email names your key: if someone requests a confirmation for a different key with your address, Franko doesn't offer it – and you shouldn't click the link either.
 - In your provider's confirmation request, the bar shows **Confirm publication**. Franko sends the reply back encrypted by email; shortly afterwards the Web Key Directory serves your key.
 
 The card shows where the key is listed, for example "keys.openpgp.org · anna@example.org: awaiting confirmation" or "published". Once an address is confirmed at keys.openpgp.org (or keys.mailvelope.com), signed emails from that address name the location in the `OpenPGP:` header.

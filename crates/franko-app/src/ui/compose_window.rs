@@ -1352,10 +1352,8 @@ fn crypto_banner<'a>(
         ));
         return Some(card(column![row_], p.selection));
     }
-    if let Some(note) = &c.lookup_note {
-        return Some(ui.text(note.as_str(), scale.meta, p.text_secondary).into());
-    }
-    // Eigener OpenPGP-Schlüssel läuft bald ab (30 Tage vorher, M17 Teil C).
+    // Eigener OpenPGP-Schlüssel läuft bald ab (30 Tage vorher, M17 Teil C); ein Ergebnis der
+    // Schlüsselsuche steht darunter, statt den Hinweis zu verdrängen.
     if let Some(own) = &plan.own
         && own.key.method == franko_crypto::Method::OpenPgp
         && (c.draft.sign || c.draft.encrypt)
@@ -1385,7 +1383,14 @@ fn crypto_banner<'a>(
             .on_press(Message::OpenKeysPage)
             .style(style::secondary_button(p, t.radius.medium)),
         );
-        return Some(card(column![row_], p.warning_background));
+        let mut col = column![row_].spacing(ui.gap(2));
+        if let Some(note) = &c.lookup_note {
+            col = col.push(ui.text(note.as_str(), scale.meta, p.text_secondary));
+        }
+        return Some(card(col, p.warning_background));
+    }
+    if let Some(note) = &c.lookup_note {
+        return Some(ui.text(note.as_str(), scale.meta, p.text_secondary).into());
     }
     None
 }

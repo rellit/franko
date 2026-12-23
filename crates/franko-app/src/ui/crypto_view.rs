@@ -351,6 +351,7 @@ fn key_mail_bar<'a>(
     match km {
         KeyMail::Verify {
             target,
+            key,
             email,
             link,
         } => {
@@ -358,6 +359,7 @@ fn key_mail_bar<'a>(
                 CONFIRM_ADDRESS,
                 Some(KeyMailMsg::ConfirmAddress(
                     *target,
+                    key.clone(),
                     email.clone(),
                     link.clone(),
                 )),

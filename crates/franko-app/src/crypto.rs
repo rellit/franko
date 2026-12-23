@@ -267,6 +267,12 @@ impl Crypto {
             .cloned()
     }
 
+    /// Kann ein vorliegender Schlüssel Signaturen von `signer` prüfen (Fingerabdruck bzw. Key-ID
+    /// aus der Signatur)?
+    pub fn knows_signer(&self, signer: &str) -> bool {
+        locked_err(self.inner.store.lock()).knows_signer(signer)
+    }
+
     /// Liegt der Schlüssel nur als Angebot vor (nicht unter „Schlüssel anderer“ zeigen)?
     pub fn is_offered_only(&self, key: &KeyRef) -> bool {
         locked_err(self.inner.store.lock()).is_offered_only(key)
@@ -898,6 +904,8 @@ pub enum KeyMail {
     /// Bestätigungsmail eines Schlüsselservers: **Adresse bestätigen** öffnet den Link.
     Verify {
         target: PublishTarget,
+        /// Der eigene Schlüssel, den die Mail nennt (Fingerabdruck bzw. Schlüssel-ID).
+        key: KeyRef,
         email: String,
         link: String,
     },
@@ -1080,13 +1088,18 @@ impl Crypto {
     }
 
     /// Nach **Adresse bestätigen**: gilt als veröffentlicht. Blockierend.
-    pub fn confirm_publication(&self, target: PublishTarget, email: &str) -> Result<(), String> {
+    pub fn confirm_publication(
+        &self,
+        target: PublishTarget,
+        key: &KeyRef,
+        email: &str,
+    ) -> Result<(), String> {
         let mut store = locked_err(self.inner.store.lock());
-        let key = store
-            .pending_publication(target, email)
-            .ok_or_else(|| tr("Nichts zu bestätigen.").to_owned())?;
+        if !store.pending_publications(target, email).contains(key) {
+            return Err(tr("Nichts zu bestätigen.").to_owned());
+        }
         store
-            .set_publication(&key, target, email, PublishState::Published)
+            .set_publication(key, target, email, PublishState::Published)
             .map_err(|e| e.to_string())
     }
 
@@ -1350,13 +1363,26 @@ impl Crypto {
             let Some(link) = franko_crypto::confirmation_link(content, &[prefix]) else {
                 continue;
             };
+            // Nur, wenn die Mail den Schlüssel nennt, der auf die Bestätigung wartet: Für einen
+            // fremden Schlüssel mit deiner Adresse gibt es keine Leiste.
             let store = locked_err(self.inner.store.lock());
-            let email = to
-                .iter()
-                .find(|t| store.pending_publication(target, t).is_some())?
-                .clone();
+            let (email, key) = to.iter().find_map(|t| {
+                store
+                    .pending_publications(target, t)
+                    .into_iter()
+                    .find(|k| {
+                        franko_crypto::confirmation_names_key(
+                            content,
+                            target,
+                            &link,
+                            &k.fingerprint,
+                        )
+                    })
+                    .map(|k| (t.clone(), k))
+            })?;
             return Some(KeyMail::Verify {
                 target,
+                key,
                 email,
                 link,
             });

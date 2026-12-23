@@ -527,6 +527,31 @@ impl KeyStore {
         self.pgp.get(fpr).map(|e| &e.public)
     }
 
+    /// Liegt ein öffentlicher Schlüssel vor, der Signaturen von `signer` prüfen kann
+    /// (Fingerabdruck oder lange Key-ID des Schlüssels oder eines Unterschlüssels)?
+    pub fn knows_signer(&self, signer: &str) -> bool {
+        let id: String = signer
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_ascii_uppercase();
+        if id.is_empty() {
+            return false;
+        }
+        let issuer = if id.len() == 16 {
+            openpgp::Issuer {
+                fingerprints: Vec::new(),
+                key_ids: vec![id],
+            }
+        } else {
+            openpgp::Issuer {
+                fingerprints: vec![id],
+                key_ids: Vec::new(),
+            }
+        };
+        self.pgp_by_issuer(&issuer).is_some()
+    }
+
     /// Öffentlicher Schlüssel zu einer Signatur.
     pub(crate) fn pgp_by_issuer(&self, issuer: &openpgp::Issuer) -> Option<SignedPublicKey> {
         self.pgp
@@ -1163,6 +1188,18 @@ impl KeyStore {
     }
 
     /// Eigener Schlüssel, der für `email` auf eine Bestätigung bei `target` wartet.
+    /// Alle eigenen Schlüssel, deren Veröffentlichung bei `target` für `email` auf die
+    /// Bestätigung wartet.
+    pub fn pending_publications(&self, target: PublishTarget, email: &str) -> Vec<KeyRef> {
+        let email = email.trim().to_ascii_lowercase();
+        self.state
+            .publications
+            .iter()
+            .filter(|p| p.target == target && p.email == email && p.state == PublishState::Pending)
+            .map(|p| KeyRef::openpgp(p.fingerprint.clone()))
+            .collect()
+    }
+
     pub fn pending_publication(&self, target: PublishTarget, email: &str) -> Option<KeyRef> {
         let email = email.trim().to_ascii_lowercase();
         self.state

@@ -2339,13 +2339,16 @@ impl Franko {
                 Task::perform(
                     async move {
                         // Erst nach Adresse (bestätigt, wird angenommen), dann nach Fingerabdruck
-                        // (nur Angebot). Eine kurze Key-ID reicht dafür nicht.
+                        // (nur Angebot). Eine kurze Key-ID reicht dafür nicht. Der Treffer nach
+                        // Adresse genügt nur, wenn er die Signatur prüfen kann – nach einem
+                        // Schlüsselwechsel liefert das Verzeichnis dort den neuen Schlüssel.
                         let emails: Vec<String> = sender.into_iter().collect();
                         let found = crypto.lookup(emails.clone(), dirs.clone(), true).await;
-                        if !found.found.is_empty() || !found.offered.is_empty() {
+                        let by_address = !found.found.is_empty() || !found.offered.is_empty();
+                        if by_address && crypto.knows_signer(&signer) {
                             return true;
                         }
-                        crypto.lookup_fingerprint(signer, emails, dirs).await
+                        crypto.lookup_fingerprint(signer, emails, dirs).await || by_address
                     },
                     move |found| Message::Reader(pane, ReaderMsg::SignerLooked(found)),
                 )

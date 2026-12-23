@@ -137,20 +137,23 @@ pub fn open_message(raw: &[u8], store: &mut KeyStore, ctx: &OpenContext<'_>) -> 
             recipients.push(r);
         }
     }
-    for g in &gossip {
-        if !recipients.contains(&g.addr) || sender.as_deref() == Some(g.addr.as_str()) {
-            continue;
+    let receive_gossip = |store: &mut KeyStore, gossip: &[Autocrypt]| {
+        for g in gossip {
+            if !recipients.contains(&g.addr) || sender.as_deref() == Some(g.addr.as_str()) {
+                continue;
+            }
+            if let Err(e) = store.receive_key(
+                &g.addr,
+                &g.keydata,
+                KeySource::Gossip,
+                message_id.as_deref(),
+                ctx.offers,
+            ) {
+                tracing::debug!(error = %e, "Gossip-Schlüssel nicht übernommen");
+            }
         }
-        if let Err(e) = store.receive_key(
-            &g.addr,
-            &g.keydata,
-            KeySource::Gossip,
-            message_id.as_deref(),
-            ctx.offers,
-        ) {
-            tracing::debug!(error = %e, "Gossip-Schlüssel nicht übernommen");
-        }
-    }
+    };
+    receive_gossip(store, &gossip);
     let mut sender_changed = false;
     if let Some(sender) = &sender {
         for data in discovery::attached_keys(&opened.message) {
@@ -167,14 +170,17 @@ pub fn open_message(raw: &[u8], store: &mut KeyStore, ctx: &OpenContext<'_>) -> 
             }
         }
     }
-    // Der Schlüssel zur Signatur kam erst mit: noch einmal prüfen.
+    // Der Schlüssel zur Signatur kam erst mit: noch einmal prüfen. Jetzt stimmt die Signatur
+    // womöglich, dann zählt auch das Gossip der Mail.
     if sender_changed
         && opened
             .signatures
             .iter()
             .any(|s| s.verdict == Verdict::NoPublicKey)
     {
-        return open_once(raw, store, ctx).map(|(o, _)| o);
+        let (again, gossip) = open_once(raw, store, ctx)?;
+        receive_gossip(store, &gossip);
+        return Ok(again);
     }
     Ok(opened)
 }
@@ -219,6 +225,11 @@ pub fn receive_keys(
         }
     }
     out
+}
+
+/// Darf Gossip aus einer Entität mit dieser Signatur zählen: gültig und vom Absender?
+fn trusted_for_gossip(s: &SignatureReport) -> bool {
+    matches!(s.verdict, Verdict::Valid | Verdict::ValidUnknown) && !s.notes.sender_mismatch
 }
 
 fn open_once(
@@ -408,9 +419,19 @@ impl Walk<'_, '_> {
                     let lookup = |i: &Issuer| store.pgp_by_issuer(i);
                     openpgp::verify_detached(&sig, &signed, &lookup)?
                 };
+                let before = self.signatures.len();
                 for c in checks {
                     let r = self.eval_pgp(c)?;
                     self.signatures.push(r);
+                }
+                // Signiert innerhalb der Verschlüsselung (RFC 3156, 6.1): Gossip aus der
+                // signierten Entität, wenn die Signatur stimmt. Kopfzeilen außerhalb der
+                // Signatur (am `multipart/signed`) zählen nicht.
+                if self.encryption.is_some()
+                    && self.gossip.is_empty()
+                    && self.signatures[before..].iter().any(trusted_for_gossip)
+                {
+                    self.gossip = Autocrypt::gossip_of(&signed);
                 }
                 self.signed_entity = Some(Zeroizing::new(signed.clone()));
                 self.unwrap(&signed, depth + 1)
@@ -439,10 +460,7 @@ impl Walk<'_, '_> {
                 if signed {
                     self.signed_entity = Some(plain.clone());
                     // Gossip nur, wenn die Signatur stimmt und zum Absender gehört.
-                    let trusted = self.signatures.last().is_some_and(|s| {
-                        matches!(s.verdict, Verdict::Valid | Verdict::ValidUnknown)
-                            && !s.notes.sender_mismatch
-                    });
+                    let trusted = self.signatures.last().is_some_and(trusted_for_gossip);
                     if trusted {
                         self.gossip = Autocrypt::gossip_of(&plain);
                     }

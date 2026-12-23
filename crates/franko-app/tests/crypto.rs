@@ -472,6 +472,48 @@ fn encrypted_mail_goes_out_encrypted_and_the_sent_copy_opens_with_the_own_key() 
     assert!(mine.status.encrypted.is_some());
 }
 
+#[test]
+fn the_first_draft_of_a_reply_is_sealed_when_encrypting_switches_on_by_itself() {
+    let _ = log();
+    let Setup { mut h, .. } = setup("antwort-versiegelt", CacheLocation::Memory, |_, _, _| {
+        vec![mail(
+            "Anna <anna@example.org>",
+            "Tim <tim@example.org>",
+            "Offen",
+            &format!("Hallo Tim,\r\n\r\n{SECRET}\r\n"),
+        )]
+    });
+    let account = h.app.settings.accounts[0].id.clone();
+    h.send(Message::Identity(IdentityMsg::OpenPgp(
+        account,
+        0,
+        PgpOption::EncryptWhenPossible,
+        true,
+    )));
+    h.until("Mail in der Liste", |app| id_of(app, "Offen").is_some());
+    let id = id_of(&h.app, "Offen").unwrap();
+    h.send(Message::SelectMessage(id));
+    h.until("geladen", |app| loaded(app).is_some());
+
+    // Die Antwort zitiert den Text; Annas Schlüssel ist da, also schaltet Franko Verschlüsseln
+    // selbst ein – und der sofort gesicherte Entwurf liegt schon versiegelt ab.
+    h.send(Message::Respond(Kind::Reply, Pane::Preview));
+    h.until("Antwort offen", |app| app.composers.len() == 1);
+    let w = *h.app.composers.keys().next().unwrap();
+    let draft_id = {
+        let c = &h.app.composers[&w];
+        assert!(c.draft.text.contains(SECRET), "Zitat");
+        assert!(c.draft.encrypt, "Verschlüsseln von selbst an");
+        c.draft.id.clone()
+    };
+    let store = h.app.store().unwrap().clone();
+    h.until("Entwurf gesichert", |_| {
+        store.draft(&draft_id).unwrap().is_some()
+    });
+    let json = store.draft(&draft_id).unwrap().unwrap();
+    assert!(json.contains("sealed") && !json.contains(SECRET), "{json}");
+}
+
 // ------------------------------------------------------------------------------------------------
 // Mitgeschickte Schlüssel (M17)
 
@@ -861,6 +903,89 @@ fn keys_from_directories_while_composing_and_in_the_seal() {
     }
 }
 
+#[test]
+fn a_new_key_at_the_address_does_not_stop_the_search_for_the_signing_key() {
+    use franko_app::app::ReaderMsg;
+    use franko_discovery::keys::Endpoints;
+    let _ = log();
+    let (dora, old_key, dora_secrets) = stranger("wechsel-dora", "Dora", "dora@example.org");
+    let (dora_new, new_key, _) = stranger("wechsel-dora-neu", "Dora", "dora@example.org");
+    // Eine ältere Mail, signiert mit Doras altem Schlüssel …
+    let signed = dora
+        .protect(
+            &mail(
+                "Dora <dora@example.org>",
+                "Tim <tim@example.org>",
+                "Alt signiert",
+                "Hallo",
+            ),
+            Method::OpenPgp,
+            Some(&old_key.key),
+            None,
+            Some(&old_key.key),
+            Some(&dora_secrets),
+        )
+        .unwrap();
+    let inbox = signed.clone();
+    let Setup { mut h, crypto, .. } = setup(
+        "schluesselwechsel",
+        CacheLocation::Memory,
+        move |_, _, _| vec![inbox],
+    );
+    let signer_id = crypto
+        .open_message(&signed, None, KeyOffers::Ask)
+        .unwrap()
+        .status
+        .signatures[0]
+        .signer_id
+        .clone();
+    // … das Verzeichnis liefert unter der Adresse inzwischen den neuen.
+    let server = h.rt.block_on(franko_net::testing::HttpServer::start());
+    server.put(
+        "/vks/vks/v1/by-email/dora%40example.org",
+        dora_new.export_public(&new_key.key).unwrap().into_bytes(),
+    );
+    server.put(
+        &format!("/vks/vks/v1/by-fingerprint/{signer_id}"),
+        dora.export_public(&old_key.key).unwrap().into_bytes(),
+    );
+    crypto.use_key_servers(Endpoints::local(&server.url("")));
+
+    h.until("Mail in der Liste", |app| {
+        id_of(app, "Alt signiert").is_some()
+    });
+    h.send(Message::SelectMessage(
+        id_of(&h.app, "Alt signiert").unwrap(),
+    ));
+    h.until("geprüft", |app| {
+        loaded(app).is_some_and(|l| matches!(l.crypt, Crypt::Opened(_)))
+    });
+    h.send(Message::Reader(
+        Pane::Preview,
+        ReaderMsg::LookupSigner(signer_id.clone(), Some("dora@example.org".into())),
+    ));
+    // Der neue Schlüssel prüft die alte Signatur nicht: Franko sucht weiter nach dem
+    // Fingerabdruck und findet den alten.
+    h.until("alter Schlüssel gefunden", |app| {
+        loaded(app).is_some_and(|l| {
+            matches!(&l.crypt, Crypt::Opened(s)
+                if s.signatures[0].verdict != franko_crypto::Verdict::NoPublicKey)
+        })
+    });
+    assert!(crypto.knows_signer(&signer_id));
+    assert!(
+        crypto.knows_signer(&new_key.key.fingerprint),
+        "neuer Schlüssel auch da"
+    );
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|r| r.path.contains("by-fingerprint")),
+        "nach Fingerabdruck gesucht"
+    );
+}
+
 // ------------------------------------------------------------------------------------------------
 // Eigene Schlüssel pflegen und veröffentlichen (M17 Teil C)
 
@@ -930,7 +1055,7 @@ fn own_key_is_published_confirmed_extended_and_revoked() {
         imap,
         crypto,
         own,
-        anna: (anna, _, _),
+        anna: (anna, anna_key, _),
         ..
     } = setup("veroeffentlichen", CacheLocation::Memory, |_, _, _| {
         Vec::new()
@@ -1031,7 +1156,52 @@ fn own_key_is_published_confirmed_extended_and_revoked() {
         ui.find("keyserver.ubuntu.com · veröffentlicht").unwrap();
     }
 
-    // Die Bestätigungsmail von keys.openpgp.org: **Adresse bestätigen** öffnet den Link.
+    // Die Bestätigungsmail von keys.openpgp.org nennt den Schlüssel (wie Hagrids Vorlage).
+    let verify_text = |fpr: &str, link: &str| {
+        format!(
+            "Hi,\r\n\r\nThis is an automated message from keys.openpgp.org.\r\n\r\n\
+             OpenPGP key: {fpr}\r\n\r\nTo let others find this key from your email address \
+             \"tim@example.org\",\r\nplease follow the link below:\r\n\r\n    {link}\r\n"
+        )
+    };
+    // Erst eine Bestätigung, die jemand für einen fremden Schlüssel mit Tims Adresse angefordert
+    // hat: keine Leiste, sonst bestätigte Tim die Adresse für den fremden Schlüssel.
+    let foreign = server.url("/vks/verify/fremd");
+    imap.append(
+        "INBOX",
+        &mail(
+            "keys.openpgp.org <keyserver@keys.openpgp.org>",
+            "tim@example.org",
+            "Verify tim@example.org for a foreign key",
+            &verify_text(&anna_key.key.fingerprint, &foreign),
+        ),
+        &[],
+        now(),
+    );
+    let subject = "Verify tim@example.org for a foreign key";
+    h.until("fremde Bestätigung da", |app| {
+        id_of(app, subject).is_some()
+    });
+    let foreign_id = id_of(&h.app, subject).unwrap();
+    h.send(Message::SelectMessage(foreign_id));
+    h.until("geladen", |app| {
+        app.preview.as_ref().is_some_and(|r| r.id == foreign_id) && loaded(app).is_some()
+    });
+    assert!(loaded(&h.app).unwrap().key_mail.is_none(), "keine Leiste");
+    assert!(h.main_ui().find(crypto_view::CONFIRM_ADDRESS).is_err());
+    let own_fpr = own.key.fingerprint.clone();
+    assert!(
+        crypto
+            .confirm_publication(
+                PublishTarget::KeysOpenpgpOrg,
+                &anna_key.key,
+                "tim@example.org"
+            )
+            .is_err(),
+        "nur der wartende eigene Schlüssel"
+    );
+
+    // Die echte: **Adresse bestätigen** öffnet den Link.
     let link = server.url("/vks/verify/b4XyZ");
     imap.append(
         "INBOX",
@@ -1039,7 +1209,7 @@ fn own_key_is_published_confirmed_extended_and_revoked() {
             "keys.openpgp.org <keyserver@keys.openpgp.org>",
             "tim@example.org",
             "Verify tim@example.org for your key on keys.openpgp.org",
-            &format!("Hi,\r\n\r\nplease confirm:\r\n\r\n{link}\r\n\r\nGreetings"),
+            &verify_text(&own_fpr, &link),
         ),
         &[],
         now(),
@@ -1053,8 +1223,8 @@ fn own_key_is_published_confirmed_extended_and_revoked() {
     assert!(
         matches!(
             &loaded(&h.app).unwrap().key_mail,
-            Some(KeyMail::Verify { target: PublishTarget::KeysOpenpgpOrg, email, link: l })
-                if email == "tim@example.org" && *l == link
+            Some(KeyMail::Verify { target: PublishTarget::KeysOpenpgpOrg, key, email, link: l })
+                if email == "tim@example.org" && *l == link && *key == own.key
         ),
         "{:?}",
         loaded(&h.app).unwrap().key_mail
