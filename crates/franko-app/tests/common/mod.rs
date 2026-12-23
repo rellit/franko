@@ -32,13 +32,21 @@ pub struct Harness {
     pub app: Franko,
     tx: mpsc::UnboundedSender<Message>,
     rx: mpsc::UnboundedReceiver<Message>,
+    /// Links, die die App im Browser öffnen wollte (Tests öffnen keinen Browser).
+    pub opened: Vec<String>,
 }
 
 impl Harness {
     pub fn boot(app: Franko, rt: tokio::runtime::Runtime) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let (app, task) = app.boot();
-        let h = Self { rt, app, tx, rx };
+        let h = Self {
+            rt,
+            app,
+            tx,
+            rx,
+            opened: Vec::new(),
+        };
         h.spawn(task);
         h
     }
@@ -58,6 +66,10 @@ impl Harness {
     }
 
     pub fn send(&mut self, message: Message) {
+        if let Message::OpenLink(url) = &message {
+            self.opened.push(url.clone());
+            return;
+        }
         let task = self.app.update(message);
         self.spawn(task);
     }

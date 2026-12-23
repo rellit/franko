@@ -1355,6 +1355,38 @@ fn crypto_banner<'a>(
     if let Some(note) = &c.lookup_note {
         return Some(ui.text(note.as_str(), scale.meta, p.text_secondary).into());
     }
+    // Eigener OpenPGP-Schlüssel läuft bald ab (30 Tage vorher, M17 Teil C).
+    if let Some(own) = &plan.own
+        && own.key.method == franko_crypto::Method::OpenPgp
+        && (c.draft.sign || c.draft.encrypt)
+        && let Some(expires) = own.expires
+        && own.expires_soon_at(jiff::Timestamp::now().as_second())
+    {
+        let date = crate::dates::day_month_year(
+            franko_core::i18n::current(),
+            &crate::dates::fixed(expires),
+        );
+        let row_ = line(
+            Icon::Clock,
+            p.warning_text,
+            franko_core::i18n::trf(
+                "Dein Schlüssel läuft am {date} ab. Verlängere ihn, damit andere dir weiter \
+                verschlüsselt schreiben können.",
+                &[("date", &date)],
+            ),
+        )
+        .push(
+            button(ui.text(
+                tr(crate::ui::keys_page::EXTEND).to_owned(),
+                scale.list_unread,
+                p.warning_text,
+            ))
+            .padding([ui.gap(1), ui.gap(3)])
+            .on_press(Message::OpenKeysPage)
+            .style(style::secondary_button(p, t.radius.medium)),
+        );
+        return Some(card(column![row_], p.warning_background));
+    }
     None
 }
 

@@ -38,6 +38,26 @@ pub fn check<'a, M: Clone + 'a>(
     .into()
 }
 
+/// Ankreuzfeld, das sich gerade nicht wählen lässt (ausgegraut).
+pub fn check_disabled<'a, M: Clone + 'a>(ui: Ui<'a>, label: &'a str) -> Element<'a, M> {
+    let p = ui.p;
+    let t = ui.t;
+    let boxed = container(iced::widget::space())
+        .center(16)
+        .style(style::card(p.field, p.border, 4.0));
+    button(
+        row![
+            boxed,
+            ui.text(label, t.typography.scale.mail_body, p.text_tertiary)
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+    )
+    .padding([ui.gap(0), ui.gap(1)])
+    .style(style::flat_button(p, t.radius.small))
+    .into()
+}
+
 /// Optionszeile (wie ein Radio-Knopf) mit Beschriftung.
 pub fn option<'a, M: Clone + 'a>(
     ui: Ui<'a>,

@@ -181,3 +181,194 @@ Von dir importiert
 
 Eigener Schlüssel
 = Own key
+
+# Eigene Schlüssel pflegen und veröffentlichen (Teil C)
+Veröffentlichen …
+= Publish …
+
+Veröffentlichen
+= Publish
+
+Gültigkeit verlängern …
+= Extend validity …
+
+Adresse hinzufügen
+= Add address
+
+Widerrufen …
+= Revoke …
+
+Endgültig widerrufen
+= Revoke permanently
+
+Auf anderes Gerät übertragen …
+= Transfer to another device …
+
+WKD-Dateien exportieren
+= Export WKD files
+
+Web Key Directory deines Anbieters
+= Your provider's Web Key Directory
+
+Andere finden deinen Schlüssel über deine Adresse, sobald du sie per Mail bestätigst.
+= Others find your key by your address once you confirm it by email.
+
+Dein Mailanbieter veröffentlicht den Schlüssel unter deiner Domain. Franko schickt die Anfrage per Mail, du bestätigst sie in Franko.
+= Your mail provider publishes the key under your domain. Franko sends the request by email; you confirm it in Franko.
+
+Ebenfalls mit Bestätigung per Mail.
+= Also with confirmation by email.
+
+Von diesem Server lässt sich der Schlüssel nie mehr löschen.
+= The key can never be deleted from this server.
+
+Wo soll dein öffentlicher Schlüssel stehen?
+= Where should your public key be listed?
+
+Wird geprüft …
+= Checking …
+
+Dein Anbieter bietet keinen Web Key Service an.
+= Your provider offers no Web Key Service.
+
+Noch nicht veröffentlicht.
+= Not published yet.
+
+veröffentlicht
+= published
+
+Bestätigung ausstehend
+= awaiting confirmation
+
+Veröffentlichung aktualisiert.
+= Publication updated.
+
+Bestätigungsmail an {addresses} unterwegs – öffne sie in Franko und klicke auf „Adresse bestätigen“.
+= Confirmation email to {addresses} on its way – open it in Franko and click "Confirm address".
+
+Anfrage an den Web Key Service gesendet. Dein Anbieter schickt dir eine Bestätigungsanfrage.
+= Request sent to the Web Key Service. Your provider will send you a confirmation request.
+
+Server nicht erreichbar
+= Server unreachable
+
+Abgelehnt (Status {status})
+= Rejected (status {status})
+
+Abgelehnt: {reason}
+= Rejected: {reason}
+
+Unerwartete Antwort des Servers
+= Unexpected answer from the server
+
+Der Schlüssel des Anbieters ist nicht zu finden.
+= The provider's key cannot be found.
+
+Nichts zu bestätigen.
+= Nothing to confirm.
+
+Für diese Adresse gibt es keine Identität in Franko.
+= Franko has no identity for this address.
+
+Dein Schlüssel ist am {date} abgelaufen. Verlängere ihn, um ihn weiter zu nutzen.
+= Your key expired on {date}. Extend it to keep using it.
+
+Dein Schlüssel läuft am {date} ab. Verlängere ihn, damit andere dir weiter verschlüsselt schreiben können.
+= Your key expires on {date}. Extend it to let others keep writing to you encrypted.
+
+Wie lange soll der Schlüssel ab heute gelten?
+= How long should the key be valid from today?
+
+1 Jahr
+= 1 year
+
+2 Jahre
+= 2 years
+
+3 Jahre
+= 3 years
+
+Gültigkeit verlängert.
+= Validity extended.
+
+Im Schlüssel fehlt {address}.
+= {address} is missing from the key.
+
+Adresse hinzugefügt.
+= Address added.
+
+Grund:
+= Reason:
+
+Kompromittiert
+= Compromised
+
+Ersetzt
+= Replaced
+
+Nicht mehr genutzt
+= No longer used
+
+Ein widerrufener Schlüssel signiert nicht mehr und wird nicht mehr mitgeschickt. Franko veröffentlicht den Widerruf überall, wo der Schlüssel steht. Das lässt sich nicht rückgängig machen.
+= A revoked key no longer signs and is no longer sent along. Franko publishes the revocation everywhere the key is listed. This cannot be undone.
+
+Schlüssel widerrufen. Er signiert nicht mehr und wird nicht mehr mitgeschickt.
+= Key revoked. It no longer signs and is no longer sent along.
+
+Setup-Code – nur jetzt sichtbar:
+= Setup code – visible only now:
+
+Die Setup Message liegt gleich in deinem Posteingang. Öffne sie auf dem anderen Gerät und gib dort diesen Code ein.
+= The Setup Message will arrive in your inbox shortly. Open it on the other device and enter this code there.
+
+Diese Mail enthält deinen privaten OpenPGP-Schlüssel, geschützt mit einem Setup-Code. Öffne sie auf dem anderen Gerät in Franko (oder einem anderen Programm mit Autocrypt) und gib dort den Setup-Code ein, den Franko dir beim Übertragen gezeigt hat.
+= This email contains your private OpenPGP key, protected by a setup code. Open it on the other device in Franko (or another program with Autocrypt) and enter the setup code Franko showed you when transferring.
+
+WKD-Dateien gespeichert in {path}. Lege den Inhalt des passenden Ordners ins Wurzelverzeichnis der Website.
+= WKD files saved in {path}. Copy the contents of the matching folder into the root of the website.
+
+Ungültiger Dateipfad
+= Invalid file path
+
+# Leseansicht (Teil C)
+Adresse bestätigen
+= Confirm address
+
+Veröffentlichung bestätigen
+= Confirm publication
+
+Schlüssel einrichten
+= Set up key
+
+{target} bittet dich, {address} für deinen Schlüssel zu bestätigen.
+= {target} asks you to confirm {address} for your key.
+
+Bestätigung im Browser geöffnet: {target}
+= Confirmation opened in the browser: {target}
+
+Dein Anbieter fragt, ob er deinen Schlüssel für {address} im Web Key Directory veröffentlichen soll.
+= Your provider asks whether to publish your key for {address} in its Web Key Directory.
+
+Bestätigung gesendet. Dein Anbieter veröffentlicht den Schlüssel gleich.
+= Confirmation sent. Your provider will publish the key shortly.
+
+Diese Mail überträgt einen Schlüssel, den Franko schon hat.
+= This email transfers a key Franko already has.
+
+Diese Mail überträgt deinen privaten Schlüssel von einem anderen Gerät. Gib den Setup-Code ein, den das andere Gerät angezeigt hat.
+= This email transfers your private key from another device. Enter the setup code the other device showed.
+
+Setup-Code
+= Setup code
+
+Passphrase für den Schlüssel
+= Passphrase for the key
+
+Ohne Schlüsselbund braucht der Schlüssel eine Passphrase.
+= Without a keyring, the key needs a passphrase.
+
+Der Setup-Code stimmt nicht.
+= The setup code is wrong.
+
+Schlüssel eingerichtet: {key}
+= Key set up: {key}

@@ -34,6 +34,8 @@ pub struct KeysPage {
     pub error: Option<String>,
     /// Gerade mit **Nicht übernehmen** abgelehnt (Adresse, Fingerabdruck): **Rückgängig**.
     pub rejected: Option<(String, String)>,
+    /// Pflege eigener Schlüssel (M17 Teil C).
+    pub own: super::own_keys::OwnKeyState,
 }
 
 impl std::fmt::Debug for KeysPage {
@@ -86,6 +88,8 @@ pub enum KeysMsg {
     AutoLookup(bool),
     /// **Schlüssel regelmäßig aktualisieren**.
     Refresh(bool),
+    /// Eigene Schlüssel pflegen und veröffentlichen.
+    Own(super::own_keys::OwnKeyMsg),
 }
 
 /// Dateiname für einen exportierten Schlüssel.
@@ -114,7 +118,7 @@ impl Franko {
             .is_some_and(|s| s.kind() == franko_secrets::StoreKind::Keyring)
     }
 
-    fn own_passphrase(&self) -> Result<Option<Secret>, String> {
+    pub(super) fn own_passphrase(&self) -> Result<Option<Secret>, String> {
         if self.has_keyring() {
             return Ok(None);
         }
@@ -160,6 +164,7 @@ impl Franko {
                 self.save_settings();
                 return Task::none();
             }
+            KeysMsg::Own(m) => return self.own_key_update(m),
             _ => {}
         }
         let Some(crypto) = self.crypto.clone() else {
@@ -219,6 +224,7 @@ impl Franko {
                             "Schlüssel erzeugt: {key}",
                             &[("key", &info.key.to_string())],
                         ));
+                        page.own.suggest_publish = Some(info.key);
                     }
                     Err(e) => page.error = Some(e),
                 }
@@ -453,7 +459,8 @@ impl Franko {
             | KeysMsg::EncryptSubject(_)
             | KeysMsg::Directory(..)
             | KeysMsg::AutoLookup(_)
-            | KeysMsg::Refresh(_) => Task::none(),
+            | KeysMsg::Refresh(_)
+            | KeysMsg::Own(_) => Task::none(),
         }
     }
 

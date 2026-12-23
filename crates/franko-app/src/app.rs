@@ -44,6 +44,7 @@ pub mod identities;
 pub mod keys;
 pub mod layout;
 mod outbox;
+pub mod own_keys;
 mod roles;
 mod search;
 pub mod signatures;
@@ -137,6 +138,8 @@ pub enum ReaderMsg {
     /// der Signatur, Absenderadresse).
     LookupSigner(String, Option<String>),
     SignerLooked(bool),
+    /// Leisten zu eigenen Schlüsseln (Bestätigungen, Setup Message; M17 Teil C).
+    KeyMail(own_keys::KeyMailMsg),
 }
 
 /// Was gespeichert wird.
@@ -170,6 +173,9 @@ pub enum Message {
     WindowOpened(window::Id, WindowKind),
     WindowClosed(window::Id),
     OpenSettings,
+    /// Einstellungen auf der Seite **Schlüssel & Zertifikate** öffnen (etwa vom Hinweis auf den
+    /// Ablauf im Verfassen-Fenster).
+    OpenKeysPage,
     /// Einstellungen und Desktop-Integration aus M14.
     System(SystemMsg),
     /// Fenster „Über Franko“.
@@ -748,6 +754,13 @@ impl Franko {
             crypto,
             secrets: self.secrets.clone(),
             offers: self.settings.crypto.key_offers,
+            own_addresses: self
+                .settings
+                .accounts
+                .iter()
+                .flat_map(|a| a.identities.iter())
+                .map(|i| i.address.trim().to_ascii_lowercase())
+                .collect(),
         })
     }
 
@@ -1339,6 +1352,11 @@ impl Franko {
                 self.settings_page = page;
                 self.rename = None;
                 Task::none()
+            }
+            Message::OpenKeysPage => {
+                self.settings_page = ui::settings_window::Page::Keys;
+                self.rename = None;
+                self.update(Message::OpenSettings)
             }
             Message::Key(window, key, modifiers) => {
                 self.text_menu = None;
@@ -2347,6 +2365,7 @@ impl Franko {
                     Task::none()
                 }
             },
+            ReaderMsg::KeyMail(m) => self.key_mail_update(pane, m),
             ReaderMsg::Previous | ReaderMsg::Next => {
                 let Pane::Window(window) = pane else {
                     return Task::none();

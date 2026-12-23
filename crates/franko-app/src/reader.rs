@@ -828,6 +828,8 @@ pub struct Loaded {
     pub offer: Option<franko_crypto::Offer>,
     /// Für den Absender gibt es schon einen anderen angenommenen Schlüssel.
     pub offer_changes: bool,
+    /// Bestätigungsmail, WKS-Anfrage oder Setup Message zu eigenen Schlüsseln (ADR 0023 §5, §6).
+    pub key_mail: Option<crate::crypto::KeyMail>,
 }
 
 impl Loaded {
@@ -851,6 +853,7 @@ impl Loaded {
             crypto_kind,
             offer: None,
             offer_changes: false,
+            key_mail: None,
         }
     }
 
@@ -872,9 +875,19 @@ impl Loaded {
             (Some(offer), Some(o)) => o.crypto.has_accepted(&offer.email),
             _ => false,
         };
+        let key_mail = opener.and_then(|o| {
+            o.crypto.key_mail(
+                &raw,
+                plain.as_deref().map(|p| p.as_slice()),
+                &mail,
+                &o.own_addresses,
+                o.secrets.as_deref(),
+            )
+        });
         Self {
             offer,
             offer_changes,
+            key_mail,
             ..Self::with_mail(raw, mail, crypt, kind)
         }
     }
@@ -1179,6 +1192,14 @@ pub struct SealState {
     pub lookup_busy: bool,
     /// Ergebnis von **Schlüssel suchen**.
     pub lookup_note: Option<String>,
+    /// Setup-Code und (ohne Schlüsselbund) Passphrase für **Schlüssel einrichten**.
+    pub setup_code: zeroize::Zeroizing<String>,
+    pub setup_passphrase: zeroize::Zeroizing<String>,
+    /// **Adresse bestätigen**, **Veröffentlichung bestätigen** bzw. **Schlüssel einrichten**
+    /// läuft; Ergebnis bzw. Fehler.
+    pub key_busy: bool,
+    pub key_note: Option<String>,
+    pub key_error: Option<String>,
 }
 
 impl std::fmt::Debug for SealState {

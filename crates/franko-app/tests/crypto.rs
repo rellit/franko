@@ -860,3 +860,720 @@ fn keys_from_directories_while_composing_and_in_the_seal() {
         assert_eq!(status.seal(), Some(Seal::Yellow));
     }
 }
+
+// ------------------------------------------------------------------------------------------------
+// Eigene Schlüssel pflegen und veröffentlichen (M17 Teil C)
+
+const YEAR: f64 = 365.0 * 86_400.0;
+
+fn own_msg(m: franko_app::app::own_keys::OwnKeyMsg) -> Message {
+    Message::Keys(franko_app::app::keys::KeysMsg::Own(m))
+}
+
+/// Antwortet wie keys.openpgp.org (`status` für Tims Adresse nach dem Hochladen), Mailvelope
+/// und keyserver.ubuntu.com.
+fn key_servers(h: &common::Harness, crypto: &Crypto) -> franko_net::testing::HttpServer {
+    let server = h.rt.block_on(franko_net::testing::HttpServer::start());
+    vks_upload_status(&server, "unpublished");
+    server.put(
+        "/vks/vks/v1/request-verify",
+        br#"{"key_fpr":"X","status":{"tim@example.org":"pending"},"token":"t0k"}"#.to_vec(),
+    );
+    server.put("/mv/api/v1/key", Vec::new());
+    server.put("/hkp/pks/add", Vec::new());
+    crypto.use_key_servers(franko_discovery::keys::Endpoints::local(&server.url("")));
+    server
+}
+
+fn vks_upload_status(server: &franko_net::testing::HttpServer, status: &str) {
+    server.put(
+        "/vks/vks/v1/upload",
+        format!(r#"{{"key_fpr":"X","status":{{"tim@example.org":"{status}"}},"token":"t0k"}}"#)
+            .into_bytes(),
+    );
+}
+
+/// Inhalte der `POST`-Anfragen an `path`.
+fn posts(server: &franko_net::testing::HttpServer, path: &str) -> Vec<Vec<u8>> {
+    server
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "POST" && r.path == path)
+        .map(|r| r.body)
+        .collect()
+}
+
+fn keytext(body: &[u8]) -> String {
+    let json: serde_json::Value = serde_json::from_slice(body).unwrap();
+    json["keytext"].as_str().unwrap().to_owned()
+}
+
+fn settings_ui(app: &Franko, w: window::Id) -> Simulator<'_, Message> {
+    let tokens = Tokens::bundled().unwrap();
+    Simulator::with_size(
+        franko_app::iced_settings(&tokens),
+        (900.0, 1600.0),
+        app.view(w),
+    )
+}
+
+#[test]
+fn own_key_is_published_confirmed_extended_and_revoked() {
+    use franko_app::app::keys::KeysMsg;
+    use franko_app::app::own_keys::OwnKeyMsg;
+    use franko_app::crypto::KeyMail;
+    use franko_app::ui::keys_page;
+    use franko_crypto::{PublishState, PublishTarget, RevocationReason};
+    let _ = log();
+    let Setup {
+        mut h,
+        imap,
+        crypto,
+        own,
+        anna: (anna, _, _),
+        ..
+    } = setup("veroeffentlichen", CacheLocation::Memory, |_, _, _| {
+        Vec::new()
+    });
+    let server = key_servers(&h, &crypto);
+    // Der Speicher-Schlüsselbund der Tests ist kein dauerhafter: Passphrase eingeben.
+    h.send(Message::Keys(KeysMsg::OwnPassphrase("geheim".into())));
+    let state = |target: PublishTarget| {
+        crypto
+            .publications(&own.key)
+            .into_iter()
+            .find(|p| p.target == target)
+            .map(|p| p.state)
+    };
+
+    // Neue Schlüssel gelten drei Jahre.
+    let years = (own.expires.expect("läuft ab") - now()) as f64 / YEAR;
+    assert!((2.99..3.01).contains(&years), "{years}");
+
+    // Noch nirgends veröffentlicht: `OpenPGP:` ohne `url=`.
+    let announced = crypto.announce(&own.key, "tim@example.org", false).unwrap();
+    assert!(!announced.openpgp.contains("url="), "{}", announced.openpgp);
+
+    // **Veröffentlichen …**: keys.openpgp.org vorgewählt; hier gibt es keinen Web Key Service.
+    h.send(own_msg(OwnKeyMsg::Publish(own.key.clone())));
+    h.until("WKS geprüft", |app| {
+        app.keys
+            .own
+            .publish
+            .as_ref()
+            .is_some_and(|p| p.wks.is_some())
+    });
+    let panel = h.app.keys.own.publish.clone().unwrap();
+    assert_eq!(panel.wks, Some(false));
+    assert_eq!(panel.targets, [PublishTarget::KeysOpenpgpOrg]);
+    let settings = window::Id::unique();
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    h.send(Message::SettingsPage(
+        franko_app::ui::settings_window::Page::Keys,
+    ));
+    settings_ui(&h.app, settings)
+        .find("Von diesem Server lässt sich der Schlüssel nie mehr löschen.")
+        .unwrap();
+    for target in [
+        PublishTarget::Wks,
+        PublishTarget::Mailvelope,
+        PublishTarget::Hkp,
+    ] {
+        h.send(own_msg(OwnKeyMsg::Target(target, true)));
+    }
+    assert_eq!(
+        h.app.keys.own.publish.as_ref().unwrap().targets,
+        [
+            PublishTarget::KeysOpenpgpOrg,
+            PublishTarget::Mailvelope,
+            PublishTarget::Hkp
+        ],
+        "ohne Web Key Service nicht wählbar"
+    );
+    h.send(own_msg(OwnKeyMsg::PublishSubmit));
+    h.until("hochgeladen", |app| app.keys.own.busy.is_none());
+    assert_eq!(h.app.keys.error, None);
+    let note = h.app.keys.note.clone().unwrap();
+    assert!(note.contains("tim@example.org"), "{note}");
+    let first = keytext(&posts(&server, "/vks/vks/v1/upload")[0]);
+    assert!(franko_crypto::has_fingerprint(
+        first.as_bytes(),
+        &own.key.fingerprint
+    ));
+    assert!(!first.contains("PRIVATE"));
+    let verify: serde_json::Value =
+        serde_json::from_slice(&posts(&server, "/vks/vks/v1/request-verify")[0]).unwrap();
+    assert_eq!(verify["token"], "t0k");
+    assert_eq!(verify["addresses"][0], "tim@example.org");
+    assert_eq!(verify["locale"][0], "de_DE");
+    assert_eq!(posts(&server, "/mv/api/v1/key").len(), 1);
+    assert_eq!(posts(&server, "/hkp/pks/add").len(), 1);
+    assert_eq!(
+        state(PublishTarget::KeysOpenpgpOrg),
+        Some(PublishState::Pending)
+    );
+    assert_eq!(
+        state(PublishTarget::Mailvelope),
+        Some(PublishState::Pending)
+    );
+    assert_eq!(state(PublishTarget::Hkp), Some(PublishState::Published));
+    for r in server.requests() {
+        let head = r.head.to_ascii_lowercase();
+        assert!(
+            !head.contains("\r\ncookie:") && !head.contains("\r\nreferer:"),
+            "{head}"
+        );
+    }
+    {
+        let mut ui = settings_ui(&h.app, settings);
+        ui.find("keys.openpgp.org · tim@example.org: Bestätigung ausstehend")
+            .unwrap();
+        ui.find("keyserver.ubuntu.com · veröffentlicht").unwrap();
+    }
+
+    // Die Bestätigungsmail von keys.openpgp.org: **Adresse bestätigen** öffnet den Link.
+    let link = server.url("/vks/verify/b4XyZ");
+    imap.append(
+        "INBOX",
+        &mail(
+            "keys.openpgp.org <keyserver@keys.openpgp.org>",
+            "tim@example.org",
+            "Verify tim@example.org for your key on keys.openpgp.org",
+            &format!("Hi,\r\n\r\nplease confirm:\r\n\r\n{link}\r\n\r\nGreetings"),
+        ),
+        &[],
+        now(),
+    );
+    let subject = "Verify tim@example.org for your key on keys.openpgp.org";
+    h.until("Bestätigungsmail da", |app| id_of(app, subject).is_some());
+    h.send(Message::SelectMessage(id_of(&h.app, subject).unwrap()));
+    h.until("erkannt", |app| {
+        loaded(app).is_some_and(|l| l.key_mail.is_some())
+    });
+    assert!(
+        matches!(
+            &loaded(&h.app).unwrap().key_mail,
+            Some(KeyMail::Verify { target: PublishTarget::KeysOpenpgpOrg, email, link: l })
+                if email == "tim@example.org" && *l == link
+        ),
+        "{:?}",
+        loaded(&h.app).unwrap().key_mail
+    );
+    click_main(&mut h, crypto_view::CONFIRM_ADDRESS);
+    h.until("bestätigt", |app| {
+        app.preview
+            .as_ref()
+            .is_some_and(|r| r.seal.key_note.is_some() && !r.seal.key_busy)
+    });
+    assert_eq!(h.opened, std::slice::from_ref(&link));
+    assert_eq!(
+        state(PublishTarget::KeysOpenpgpOrg),
+        Some(PublishState::Published)
+    );
+    h.until("Leiste weg", |app| {
+        loaded(app).is_some_and(|l| l.key_mail.is_none())
+    });
+    vks_upload_status(&server, "published");
+    // Ab jetzt nennt `OpenPGP:` die Fundstelle.
+    let announced = crypto.announce(&own.key, "tim@example.org", false).unwrap();
+    assert_eq!(
+        announced.openpgp,
+        format!(
+            "id={fpr}; url={}/vks/vks/v1/by-fingerprint/{fpr}; preference=sign",
+            server.url(""),
+            fpr = own.key.fingerprint
+        )
+    );
+
+    // **Gültigkeit verlängern …** um zwei Jahre: Franko lädt überall neu hoch.
+    let verifies = posts(&server, "/vks/vks/v1/request-verify").len();
+    h.send(own_msg(OwnKeyMsg::Extend(own.key.clone())));
+    settings_ui(&h.app, settings).find("2 Jahre").unwrap();
+    h.send(own_msg(OwnKeyMsg::ExtendBy(2)));
+    h.until("verlängert und neu hochgeladen", |app| {
+        app.keys.own.busy.is_none()
+    });
+    assert_eq!(h.app.keys.error, None);
+    let note = h.app.keys.note.clone().unwrap();
+    assert!(
+        note.starts_with("Gültigkeit verlängert. Veröffentlichung aktualisiert."),
+        "{note}"
+    );
+    let info = crypto.openpgp_key(&own.key.fingerprint).unwrap();
+    let years = (info.expires.unwrap() - now()) as f64 / YEAR;
+    assert!((1.99..2.01).contains(&years), "{years}");
+    let uploads = posts(&server, "/vks/vks/v1/upload");
+    assert_eq!(uploads.len(), 2);
+    let second = keytext(&uploads[1]);
+    assert_ne!(second, first);
+    anna.import(second.as_bytes(), None, None, None).unwrap();
+    let seen = anna.openpgp_key(&own.key.fingerprint).unwrap();
+    assert_eq!(seen.expires, info.expires, "neuer Ablauf beim Empfänger");
+    assert_eq!(
+        posts(&server, "/vks/vks/v1/request-verify").len(),
+        verifies,
+        "bestätigte Adresse"
+    );
+    assert_eq!(posts(&server, "/mv/api/v1/key").len(), 2);
+    assert_eq!(posts(&server, "/hkp/pks/add").len(), 2);
+    assert_eq!(
+        state(PublishTarget::KeysOpenpgpOrg),
+        Some(PublishState::Published)
+    );
+
+    // **Widerrufen …** fragt in der Karte nach einem Grund.
+    h.send(own_msg(OwnKeyMsg::Revoke(own.key.clone())));
+    h.send(own_msg(OwnKeyMsg::RevokeConfirm));
+    assert!(h.app.keys.own.revoke.is_some(), "ohne Grund geht es nicht");
+    assert!(!crypto.openpgp_key(&own.key.fingerprint).unwrap().revoked);
+    settings_ui(&h.app, settings)
+        .find(keys_page::REVOKE_CONFIRM)
+        .unwrap();
+    h.send(own_msg(OwnKeyMsg::RevokeReason(
+        RevocationReason::Superseded,
+    )));
+    vks_upload_status(&server, "revoked");
+    h.send(own_msg(OwnKeyMsg::RevokeConfirm));
+    h.until("widerrufen und verteilt", |app| app.keys.own.busy.is_none());
+    assert_eq!(h.app.keys.error, None);
+    assert!(crypto.openpgp_key(&own.key.fingerprint).unwrap().revoked);
+    let uploads = posts(&server, "/vks/vks/v1/upload");
+    assert_eq!(uploads.len(), 3);
+    anna.import(keytext(&uploads[2]).as_bytes(), None, None, None)
+        .unwrap();
+    assert!(anna.openpgp_key(&own.key.fingerprint).unwrap().revoked);
+    assert_eq!(posts(&server, "/mv/api/v1/key").len(), 3);
+    assert_eq!(posts(&server, "/hkp/pks/add").len(), 3);
+    assert_eq!(posts(&server, "/vks/vks/v1/request-verify").len(), verifies);
+    // Signiert nicht mehr, kommt nicht mehr mit.
+    assert!(
+        crypto
+            .own_key_for(Method::OpenPgp, "tim@example.org")
+            .is_none()
+    );
+    assert!(crypto.announce(&own.key, "tim@example.org", true).is_none());
+    let w = new_mail(
+        &mut h,
+        "Anna <anna@example.org>",
+        "Nach dem Widerruf",
+        "Text",
+    );
+    assert!(!h.app.crypto_plan(&h.app.composers[&w].draft).can_sign());
+    {
+        let mut ui = settings_ui(&h.app, settings);
+        assert!(ui.find(keys_page::REVOKE).is_err());
+        assert!(ui.find(keys_page::EXTEND).is_err());
+    }
+}
+
+/// Ein Web Key Service mit `gpg-wks-server` für `example.org`. `None` ohne die Werkzeuge.
+struct WksServer {
+    home: PathBuf,
+    top: PathBuf,
+    dir: PathBuf,
+}
+
+impl WksServer {
+    const SUBMISSION: &str = "key-submission@example.org";
+
+    fn start(name: &str) -> Option<Self> {
+        if cfg!(windows) {
+            return None;
+        }
+        let tool = |name: &str| {
+            let ok = std::process::Command::new(name)
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success());
+            // In CI (Linux) sind die Werkzeuge installiert; fehlen sie dort, ist das ein Fehler.
+            assert!(
+                ok || std::env::var_os("FRANKO_REQUIRE_INTEROP").is_none(),
+                "{name} fehlt, FRANKO_REQUIRE_INTEROP ist gesetzt"
+            );
+            if !ok {
+                eprintln!("{name} nicht gefunden – Web Key Service übersprungen");
+            }
+            ok
+        };
+        if !tool("gpg") || !tool("gpg-wks-server") {
+            return None;
+        }
+        let dir = temp(name);
+        let (home, top) = (dir.join("gnupg"), dir.join("wks"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(top.join("example.org")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+            std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o750)).unwrap();
+        }
+        std::fs::write(top.join("example.org/policy"), b"").unwrap();
+        std::fs::write(
+            top.join("example.org/submission-address"),
+            format!("{}\n", Self::SUBMISSION),
+        )
+        .unwrap();
+        let server = Self { home, top, dir };
+        server.gpg(&[
+            "--quick-gen-key",
+            Self::SUBMISSION,
+            "future-default",
+            "default",
+            "never",
+        ]);
+        // Legt `pending/` und `hu/` an.
+        server.wks(&["--list-domains"], None);
+        Some(server)
+    }
+
+    fn gpg(&self, args: &[&str]) -> Vec<u8> {
+        let out = std::process::Command::new("gpg")
+            .env("GNUPGHOME", &self.home)
+            .env("LC_ALL", "C")
+            .args([
+                "--batch",
+                "--yes",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase",
+                "",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    }
+
+    fn wks(&self, args: &[&str], input: Option<&Path>) {
+        let mut cmd = std::process::Command::new("gpg-wks-server");
+        cmd.env("GNUPGHOME", &self.home)
+            .env("LC_ALL", "C")
+            .arg("-C")
+            .arg(&self.top)
+            .args(args);
+        if let Some(input) = input {
+            cmd.stdin(std::fs::File::open(input).unwrap());
+        }
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "gpg-wks-server: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// Öffentlicher Schlüssel der Submission-Adresse (binär, wie im WKD).
+    fn key(&self) -> Vec<u8> {
+        self.gpg(&["--export", Self::SUBMISSION])
+    }
+
+    /// Verarbeitet eine eingehende Mail; die Antwort des Servers, falls es eine gibt.
+    fn receive(&self, mail: &[u8]) -> Option<Vec<u8>> {
+        let (input, output) = (self.dir.join("in.eml"), self.dir.join("out.eml"));
+        let _ = std::fs::remove_file(&output);
+        std::fs::write(&input, mail).unwrap();
+        let out = output.to_str().unwrap().to_owned();
+        self.wks(
+            &["--from", Self::SUBMISSION, "-o", &out, "--receive"],
+            Some(&input),
+        );
+        std::fs::read(&output).ok()
+    }
+}
+
+impl Drop for WksServer {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("gpgconf")
+            .env("GNUPGHOME", &self.home)
+            .args(["--kill", "all"])
+            .output();
+    }
+}
+
+#[test]
+fn web_key_service_publishes_after_confirming_in_franko() {
+    use franko_app::app::keys::KeysMsg;
+    use franko_app::app::own_keys::OwnKeyMsg;
+    use franko_app::crypto::KeyMail;
+    use franko_crypto::{PublishState, PublishTarget};
+    let Some(wks) = WksServer::start("wks-dienst") else {
+        return;
+    };
+    let _ = log();
+    let Setup {
+        mut h,
+        imap,
+        smtp,
+        crypto,
+        own,
+        ..
+    } = setup("wks", CacheLocation::Memory, |_, _, _| Vec::new());
+    let server = h.rt.block_on(franko_net::testing::HttpServer::start());
+    let base = "/openpgpkey.example.org/.well-known/openpgpkey/example.org";
+    server.put(
+        &format!("{base}/submission-address"),
+        format!("{}\n", WksServer::SUBMISSION).into_bytes(),
+    );
+    server.put(
+        &format!(
+            "{base}/hu/{}?l=key-submission",
+            franko_crypto::wkd_hash("key-submission")
+        ),
+        wks.key(),
+    );
+    crypto.use_key_servers(franko_discovery::keys::Endpoints::local(&server.url("")));
+    h.send(Message::Keys(KeysMsg::OwnPassphrase("geheim".into())));
+    let state = || {
+        crypto
+            .publications(&own.key)
+            .into_iter()
+            .find(|p| p.target == PublishTarget::Wks)
+            .map(|p| p.state)
+    };
+
+    // Der Anbieter hat einen Web Key Service: vorgewählt.
+    h.send(own_msg(OwnKeyMsg::Publish(own.key.clone())));
+    h.until("WKS geprüft", |app| {
+        app.keys
+            .own
+            .publish
+            .as_ref()
+            .is_some_and(|p| p.wks.is_some())
+    });
+    let panel = h.app.keys.own.publish.clone().unwrap();
+    assert_eq!(panel.wks, Some(true));
+    assert_eq!(
+        panel.targets,
+        [PublishTarget::KeysOpenpgpOrg, PublishTarget::Wks]
+    );
+    h.send(own_msg(OwnKeyMsg::Target(
+        PublishTarget::KeysOpenpgpOrg,
+        false,
+    )));
+    h.send(own_msg(OwnKeyMsg::PublishSubmit));
+
+    // Die Einreichung geht verschlüsselt über SMTP an die Submission-Adresse.
+    h.eventually("eingereicht", |_| !smtp.messages().is_empty());
+    let submission = smtp.messages()[0].clone();
+    assert!(
+        submission
+            .rcpts
+            .iter()
+            .any(|r| r.contains(WksServer::SUBMISSION))
+    );
+    let text = String::from_utf8_lossy(&submission.data);
+    assert!(!text.contains("PUBLIC KEY BLOCK"), "verschlüsselt");
+    assert_eq!(state(), Some(PublishState::Pending));
+
+    // Bestätigungsanfrage des Servers: **Veröffentlichung bestätigen**.
+    let request = wks.receive(&submission.data).expect("Bestätigungsanfrage");
+    let subject = String::from_utf8_lossy(&request)
+        .lines()
+        .find_map(|l| l.strip_prefix("Subject: ").map(|s| s.trim().to_owned()))
+        .unwrap();
+    imap.append("INBOX", &request, &[], now());
+    h.until("Anfrage da", |app| id_of(app, &subject).is_some());
+    h.send(Message::SelectMessage(id_of(&h.app, &subject).unwrap()));
+    h.until("erkannt", |app| {
+        loaded(app).is_some_and(|l| l.key_mail.is_some())
+    });
+    assert!(
+        matches!(
+            &loaded(&h.app).unwrap().key_mail,
+            Some(KeyMail::Wks { key, request })
+                if *key == own.key
+                    && request.address == "tim@example.org"
+                    && request.sender == WksServer::SUBMISSION
+        ),
+        "{:?}",
+        loaded(&h.app).unwrap().key_mail
+    );
+    click_main(&mut h, crypto_view::CONFIRM_PUBLICATION);
+    h.eventually("Antwort versendet", |_| smtp.messages().len() >= 2);
+    assert_eq!(state(), Some(PublishState::Published));
+    let response = smtp.messages()[1].data.clone();
+    let published = wks
+        .top
+        .join(format!("example.org/hu/{}", franko_crypto::wkd_hash("tim")));
+    assert!(!published.exists());
+    let _ = wks.receive(&response);
+    let data = std::fs::read(&published).expect("im WKD veröffentlicht");
+    assert!(franko_crypto::has_fingerprint(&data, &own.key.fingerprint));
+    assert!(franko_crypto::has_key_for(&data, "tim@example.org"));
+}
+
+#[test]
+fn setup_message_moves_the_own_key_to_a_second_profile() {
+    use franko_app::app::ReaderMsg;
+    use franko_app::app::keys::KeysMsg;
+    use franko_app::app::own_keys::{KeyMailMsg, OwnKeyMsg};
+    use franko_app::crypto::KeyMail;
+    let log = log();
+    let root = temp("setup-profile");
+    let disk = |n: u8| CacheLocation::Disk {
+        data: root.join(format!("data{n}")),
+        cache: root.join(format!("cache{n}")),
+    };
+    let Setup {
+        mut h,
+        imap,
+        crypto: _crypto,
+        own,
+        ..
+    } = setup("setup", disk(1), |_, _, _| Vec::new());
+    const SUBJECT: &str = "Autocrypt Setup Message";
+
+    // **Auf anderes Gerät übertragen …**: Mail an sich selbst in den Posteingang, Code einmal.
+    h.send(Message::Keys(KeysMsg::OwnPassphrase("geheim".into())));
+    h.send(own_msg(OwnKeyMsg::Transfer(own.key.clone())));
+    h.until("übertragen", |app| {
+        app.keys.own.setup_code.is_some() || app.keys.error.is_some()
+    });
+    assert_eq!(h.app.keys.error, None);
+    let code = h
+        .app
+        .keys
+        .own
+        .setup_code
+        .as_ref()
+        .unwrap()
+        .1
+        .expose()
+        .to_owned();
+    assert_eq!(code.len(), 44, "9 × 4 Ziffern");
+    let settings = window::Id::unique();
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    h.send(Message::SettingsPage(
+        franko_app::ui::settings_window::Page::Keys,
+    ));
+    settings_ui(&h.app, settings)
+        .find("Setup-Code – nur jetzt sichtbar:")
+        .unwrap();
+    h.send(own_msg(OwnKeyMsg::TransferDone));
+    assert!(h.app.keys.own.setup_code.is_none());
+    h.eventually("im Posteingang am Server", |_| {
+        imap.subjects("INBOX").iter().any(|s| s == SUBJECT)
+    });
+    let raw = imap.with_mailstore(|m| m.folder("INBOX").unwrap().messages[0].raw.clone());
+    let text = String::from_utf8_lossy(&raw);
+    assert!(text.contains("Autocrypt-Setup-Message: v1"));
+    assert!(text.contains("application/autocrypt-setup"));
+    assert!(!text.contains("PRIVATE KEY BLOCK"));
+    assert!(!text.contains(&code));
+
+    // Im eigenen Profil ist der Schlüssel schon da.
+    h.until("in der Liste", |app| id_of(app, SUBJECT).is_some());
+    h.send(Message::SelectMessage(id_of(&h.app, SUBJECT).unwrap()));
+    h.until("erkannt", |app| {
+        loaded(app).is_some_and(|l| l.key_mail.is_some())
+    });
+    assert!(matches!(
+        loaded(&h.app).unwrap().key_mail,
+        Some(KeyMail::Setup { known: true, .. })
+    ));
+    assert!(h.main_ui().find(crypto_view::SETUP_KEY).is_err());
+
+    // Zweites Profil mit demselben Konto, ohne Schlüssel.
+    let secrets = Arc::new(MemoryStore::default());
+    let account = h.app.settings.accounts[0].clone();
+    for proto in [Protocol::Imap, Protocol::Smtp] {
+        secrets
+            .set(
+                &SecretKey::new(account.id.clone(), proto),
+                "Privat",
+                &Secret::new(PASSWORD),
+            )
+            .unwrap();
+    }
+    let second = Crypto::open_for_tests(root.join("keys2"), TrustAnchors::empty()).unwrap();
+    let app = common::app(&account, &secrets, disk(2)).with_crypto(second.clone());
+    let mut h2 = Harness::boot(app, tokio::runtime::Runtime::new().unwrap());
+    h2.send(Message::WindowOpened(
+        window::Id::unique(),
+        WindowKind::Main,
+    ));
+    h2.until("in der Liste", |app| id_of(app, SUBJECT).is_some());
+    h2.send(Message::SelectMessage(id_of(&h2.app, SUBJECT).unwrap()));
+    h2.until("erkannt", |app| {
+        loaded(app).is_some_and(|l| l.key_mail.is_some())
+    });
+    assert!(matches!(
+        loaded(&h2.app).unwrap().key_mail,
+        Some(KeyMail::Setup {
+            known: false,
+            needs_passphrase: true,
+            ..
+        })
+    ));
+    let key_mail = |m: KeyMailMsg| Message::Reader(Pane::Preview, ReaderMsg::KeyMail(m));
+    let seal = |app: &Franko| app.preview.as_ref().unwrap().seal.clone();
+
+    // Falscher Code: Fehler, kein Absturz, kein Schlüssel.
+    h2.send(key_mail(KeyMailMsg::SetupCode("1".repeat(36))));
+    h2.send(key_mail(KeyMailMsg::SetupPassphrase("neu-geheim".into())));
+    click_main(&mut h2, crypto_view::SETUP_KEY);
+    h2.until("abgelehnt", |app| {
+        let s = seal(app);
+        s.key_error.is_some() && !s.key_busy
+    });
+    assert_eq!(
+        seal(&h2.app).key_error.as_deref(),
+        Some("Der Setup-Code stimmt nicht.")
+    );
+    assert!(
+        second
+            .own_key_for(Method::OpenPgp, "tim@example.org")
+            .is_none()
+    );
+
+    // Richtiger Code, mit Leerzeichen getippt.
+    h2.send(key_mail(KeyMailMsg::SetupCode(code.replace('-', " "))));
+    click_main(&mut h2, crypto_view::SETUP_KEY);
+    h2.until("eingerichtet", |app| {
+        let s = seal(app);
+        s.key_note.is_some() && !s.key_busy
+    });
+    assert_eq!(seal(&h2.app).key_error, None);
+    assert!(seal(&h2.app).setup_code.is_empty(), "Eingaben geleert");
+    let moved = second
+        .own_key_for(Method::OpenPgp, "tim@example.org")
+        .expect("eigener Schlüssel im zweiten Profil");
+    assert_eq!(moved.key, own.key);
+    h2.until("jetzt bekannt", |app| {
+        loaded(app).is_some_and(|l| matches!(l.key_mail, Some(KeyMail::Setup { known: true, .. })))
+    });
+    // Der übertragene Schlüssel öffnet sich mit der neuen Passphrase.
+    second
+        .unlock(&own.key, &Secret::new("neu-geheim"), None)
+        .expect("neue Passphrase");
+
+    // Weder Code noch Passphrase noch privater Schlüssel in Protokoll oder Cache.
+    let logged = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
+    let digits: String = code.chars().filter(char::is_ascii_digit).collect();
+    for needle in [
+        code.as_str(),
+        digits.as_str(),
+        &code.replace('-', " "),
+        "neu-geheim",
+        "PRIVATE KEY BLOCK",
+    ] {
+        assert!(!logged.contains(needle), "{needle} im Protokoll");
+        for n in [1, 2] {
+            for dir in [
+                root.join(format!("data{n}")),
+                root.join(format!("cache{n}")),
+            ] {
+                assert!(
+                    files_containing(&dir, needle.as_bytes()).is_empty(),
+                    "{needle} in {dir:?}"
+                );
+            }
+        }
+    }
+}
