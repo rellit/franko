@@ -32,6 +32,8 @@ pub struct KeysPage {
     pub busy: bool,
     pub note: Option<String>,
     pub error: Option<String>,
+    /// Gerade mit **Nicht übernehmen** abgelehnt (Adresse, Fingerabdruck): **Rückgängig**.
+    pub rejected: Option<(String, String)>,
 }
 
 impl std::fmt::Debug for KeysPage {
@@ -69,6 +71,15 @@ pub enum KeysMsg {
     DeleteConfirm,
     DeleteCancel,
     Changed(Result<(), String>),
+    /// Angebotene Schlüssel (ADR 0023): übernehmen, ablehnen, Ablehnen zurücknehmen.
+    AcceptOffer(String, String),
+    RejectOffer(String, String),
+    RestoreOffer(String, String),
+    OfferRejected(Result<(String, String), String>),
+    /// Einstellung **Schlüssel aus Mails**.
+    KeyOffers(franko_core::settings::KeyOffers),
+    /// Einstellung **Betreff verschlüsseln**.
+    EncryptSubject(bool),
 }
 
 /// Dateiname für einen exportierten Schlüssel.
@@ -111,6 +122,19 @@ impl Franko {
     }
 
     pub fn keys_update(&mut self, m: KeysMsg) -> Task<Message> {
+        match m {
+            KeysMsg::KeyOffers(v) => {
+                self.settings.crypto.key_offers = v;
+                self.save_settings();
+                return Task::none();
+            }
+            KeysMsg::EncryptSubject(v) => {
+                self.settings.crypto.encrypt_subject = v;
+                self.save_settings();
+                return Task::none();
+            }
+            _ => {}
+        }
         let Some(crypto) = self.crypto.clone() else {
             return Task::none();
         };
@@ -368,6 +392,33 @@ impl Franko {
                 }
                 Task::none()
             }
+            KeysMsg::AcceptOffer(email, fpr) => {
+                page.rejected = None;
+                Task::perform(
+                    engines::blocking(move || crypto.accept_offer(&email, &fpr)),
+                    |r| Message::Keys(KeysMsg::Changed(r)),
+                )
+            }
+            KeysMsg::RejectOffer(email, fpr) => Task::perform(
+                engines::blocking(move || crypto.reject_offer(&email, &fpr).map(|()| (email, fpr))),
+                |r| Message::Keys(KeysMsg::OfferRejected(r)),
+            ),
+            KeysMsg::OfferRejected(r) => {
+                match r {
+                    Ok(rejected) => page.rejected = Some(rejected),
+                    Err(e) => page.error = Some(e),
+                }
+                Task::none()
+            }
+            KeysMsg::RestoreOffer(email, fpr) => {
+                page.rejected = None;
+                Task::perform(
+                    engines::blocking(move || crypto.restore_offer(&email, &fpr)),
+                    |r| Message::Keys(KeysMsg::Changed(r)),
+                )
+            }
+            // Oben behandelt.
+            KeysMsg::KeyOffers(_) | KeysMsg::EncryptSubject(_) => Task::none(),
         }
     }
 

@@ -2,11 +2,13 @@
 
 use franko_core::account::Account;
 use franko_core::i18n::{current, tr, trf};
+use franko_core::settings::{CryptoSettings, KeyOffers};
 use franko_crypto::{KeyInfo, Method, TofuRecord};
+use franko_crypto::{KeySource, Offer};
 use iced::widget::{Space, button, column, container, pick_list, row, text_input};
 use iced::{Alignment, Element, Length};
 
-use super::{Ui, style};
+use super::{Ui, controls, style};
 use crate::app::Message;
 use crate::app::keys::{KeysMsg, KeysPage};
 use crate::crypto::{Crypto, method_name};
@@ -27,6 +29,17 @@ pub const MARK_VERIFIED: &str = "Als überprüft markieren";
 pub const UNMARK_VERIFIED: &str = "Überprüfung zurücknehmen";
 pub const TRUST: &str = "Zertifikat vertrauen";
 pub const UNTRUST: &str = "Nicht mehr vertrauen";
+pub const OFFERED: &str = "ANGEBOTENE SCHLÜSSEL";
+pub const OFFER_ACCEPT: &str = "Schlüssel übernehmen";
+pub const OFFER_REJECT: &str = "Nicht übernehmen";
+pub const OFFER_REJECTED: &str = "Schlüssel nicht übernommen.";
+pub const UNDO: &str = "Rückgängig";
+pub const KEY_OFFERS: &str = "Schlüssel aus Mails";
+pub const OFFERS_ASK: &str = "Nachfragen";
+pub const OFFERS_ACCEPT: &str = "Automatisch übernehmen";
+pub const OFFERS_NEVER: &str = "Nie";
+pub const ENCRYPTING: &str = "VERSCHLÜSSELN";
+pub const ENCRYPT_SUBJECT: &str = "Betreff verschlüsseln";
 
 /// Was die Seite braucht.
 #[derive(Debug, Clone, Copy)]
@@ -87,7 +100,12 @@ fn verified(key: &KeyInfo, tofu: &[TofuRecord]) -> bool {
     }
 }
 
-pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Element<'a, Message> {
+pub fn view<'a>(
+    ui: Ui<'a>,
+    accounts: &'a [Account],
+    settings: &'a CryptoSettings,
+    ctx: Context<'a>,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
@@ -274,12 +292,13 @@ pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Elemen
     let others: Vec<&KeyInfo> = all
         .iter()
         .filter(|k| !k.has_secret && !k.cert.as_ref().is_some_and(|c| c.ca))
+        .filter(|k| !crypto.is_offered_only(&k.key))
         .collect();
     if others.is_empty() {
         col = col.push(ui.text(
             tr(
-                "Noch keine. Franko übernimmt Schlüssel aus signierten Mails und Autocrypt, sucht \
-                sie beim Verfassen im Web Key Directory, oder du importierst sie.",
+                "Noch keine. Schlüssel kommen mit Mails (siehe unten), aus dem Web Key Directory \
+                beim Verfassen oder durch Importieren.",
             ),
             scale.list,
             p.text_secondary,
@@ -297,7 +316,154 @@ pub fn view<'a>(ui: Ui<'a>, accounts: &'a [Account], ctx: Context<'a>) -> Elemen
             &small_button,
         ));
     }
+
+    // Angebotene Schlüssel (ADR 0023).
+    col = col.push(section(tr(OFFERED)));
+    let offers = crypto.offers();
+    if offers.is_empty() && page.rejected.is_none() {
+        col = col.push(ui.text(
+            tr("Keine. Hier landen Schlüssel, die andere mit ihren Mails mitschicken."),
+            scale.list,
+            p.text_secondary,
+        ));
+    }
+    for offer in &offers {
+        let info = all.iter().find(|k| k.key.fingerprint == offer.fingerprint);
+        col = col.push(offer_card(ui, offer, info, &small_button));
+    }
+    if let Some((email, fpr)) = &page.rejected {
+        col = col.push(
+            row![
+                ui.text(tr(OFFER_REJECTED), scale.list, p.text_secondary),
+                small_button(
+                    tr(UNDO),
+                    Some(KeysMsg::RestoreOffer(email.clone(), fpr.clone()))
+                ),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+        );
+    }
+    let choice = move |label: &'static str, value: KeyOffers| {
+        controls::option(
+            ui,
+            tr(label),
+            settings.key_offers == value,
+            msg(KeysMsg::KeyOffers(value)),
+        )
+    };
+    col = col.push(
+        column![
+            row![
+                ui.text(tr(KEY_OFFERS), scale.list, p.text),
+                choice(OFFERS_ASK, KeyOffers::Ask),
+                choice(OFFERS_ACCEPT, KeyOffers::Accept),
+                choice(OFFERS_NEVER, KeyOffers::Never),
+            ]
+            .spacing(ui.gap(3))
+            .align_y(Alignment::Center),
+            ui.text(
+                match settings.key_offers {
+                    KeyOffers::Ask => tr(
+                        "Franko merkt sich mitgeschickte Schlüssel und fragt im Mailkopf. Bis du \
+                        einen übernimmst, prüft er nur Signaturen.",
+                    ),
+                    KeyOffers::Accept => tr(
+                        "Der erste Schlüssel einer Adresse gilt sofort. Ein anderer Schlüssel für \
+                        eine bekannte Adresse wird nur angeboten.",
+                    ),
+                    KeyOffers::Never => {
+                        tr("Franko übernimmt keine Schlüssel aus Mails und merkt sich keine.")
+                    }
+                },
+                scale.meta,
+                p.text_tertiary,
+            ),
+        ]
+        .spacing(ui.gap(1)),
+    );
+
+    // Verschlüsseln.
+    col = col.push(section(tr(ENCRYPTING)));
+    col = col.push(
+        column![
+            controls::check(
+                ui,
+                tr(ENCRYPT_SUBJECT),
+                settings.encrypt_subject,
+                msg(KeysMsg::EncryptSubject(!settings.encrypt_subject)),
+            ),
+            ui.text(
+                tr(
+                    "Verschlüsselte Mails tragen außen nur „[...]“ als Betreff; den echten Betreff \
+                    sieht nur, wer die Mail entschlüsseln kann.",
+                ),
+                scale.meta,
+                p.text_tertiary,
+            ),
+        ]
+        .spacing(ui.gap(1)),
+    );
     col.into()
+}
+
+/// Ein angebotener Schlüssel mit **Schlüssel übernehmen** und **Nicht übernehmen**.
+fn offer_card<'a, B>(
+    ui: Ui<'a>,
+    offer: &Offer,
+    info: Option<&KeyInfo>,
+    small_button: &B,
+) -> Element<'a, Message>
+where
+    B: Fn(&str, Option<KeysMsg>) -> iced::widget::Button<'a, Message>,
+{
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let who = info
+        .and_then(|k| k.user_ids.first().cloned())
+        .unwrap_or_else(|| offer.email.clone());
+    let source = match offer.source {
+        KeySource::Autocrypt => tr("Mit einer Mail mitgeschickt (Autocrypt)"),
+        KeySource::Gossip => tr("Von einer Mail an mehrere Empfänger (Gossip)"),
+        KeySource::Attachment => tr("Als Anhang mitgeschickt"),
+        _ => tr("Aus einer Mail"),
+    };
+    let mut status = vec![source.to_owned(), date(offer.seen)];
+    if let Some(k) = info {
+        status.insert(0, k.algorithm.clone());
+    }
+    let (email, fpr) = (offer.email.clone(), offer.fingerprint.clone());
+    container(
+        column![
+            row![
+                ui.icon(Icon::Key, t.size.icon_regular, p.text_secondary),
+                ui.text(who, scale.list_unread, p.text),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+            ui.text(
+                franko_crypto::grouped_fingerprint(&offer.fingerprint),
+                scale.meta,
+                p.text_secondary
+            )
+            .font(iced::Font::MONOSPACE),
+            ui.text(status.join(" · "), scale.meta, p.text_tertiary),
+            row![
+                small_button(
+                    tr(OFFER_ACCEPT),
+                    Some(KeysMsg::AcceptOffer(email.clone(), fpr.clone()))
+                ),
+                small_button(tr(OFFER_REJECT), Some(KeysMsg::RejectOffer(email, fpr))),
+            ]
+            .spacing(ui.gap(1)),
+        ]
+        .spacing(ui.gap(1)),
+    )
+    .padding([ui.gap(2), ui.gap(3)])
+    .width(Length::Fill)
+    .style(style::card(p.background, p.border, t.radius.medium))
+    .into()
 }
 
 #[allow(clippy::too_many_arguments)]

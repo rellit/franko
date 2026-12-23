@@ -51,6 +51,17 @@ q --quick-add-uid "multi@example.org" "Franko Zweit <zweit@example.org>"
 q --yes -u rsa@example.org --quick-sign-key "$(fpr multi@example.org)"
 gpg --armor --export multi@example.org > "$OUT/pgp-multi.pub.asc"
 
+# Ein Schlüssel in drei Fassungen: mit Ablaufdatum, verlängert, widerrufen (Zusammenführen, ADR 0023).
+q --quick-gen-key "Franko Update <update@example.org>" ed25519 sign 2027-06-01
+q --quick-add-key "$(fpr update@example.org)" cv25519 encr 2027-06-01
+gpg --armor --export update@example.org > "$OUT/pgp-update-v1.pub.asc"
+q --quick-set-expire "$(fpr update@example.org)" 2030-06-01
+q --quick-set-expire "$(fpr update@example.org)" 2030-06-01 '*'
+gpg --armor --export update@example.org > "$OUT/pgp-update-v2.pub.asc"
+sed 's/^:-----BEGIN/-----BEGIN/' "$GNUPGHOME/openpgp-revocs.d/$(fpr update@example.org).rev" > "$WORK/update.rev"
+gpg --batch --quiet --import "$WORK/update.rev"
+gpg --armor --export update@example.org > "$OUT/pgp-update-revoked.pub.asc"
+
 # PGP/MIME signiert (RFC 3156, Kap. 5): Signatur über die Entität, CRLF wie übertragen.
 name_of() { case $1 in ed) echo "Franko Ed <ed@example.org>" ;; *) echo "Franko RSA <rsa@example.org>" ;; esac; }
 pgp_signed() { # $1 Schlüssel, $2 Datei

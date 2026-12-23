@@ -13,8 +13,8 @@ use franko_core::i18n::{tr, trf};
 use franko_core::secret::Secret;
 use franko_core::settings::KeyOffers;
 use franko_crypto::{
-    CryptoError, CryptoKind, KeyInfo, KeyRef, KeyStore, Method, OpenContext, PassphraseSource,
-    Protection, SignatureReport, TofuRecord, TrustAnchors, UnlockedKey,
+    CryptoError, CryptoKind, KeyInfo, KeyRef, KeyStore, Method, Offer, OpenContext,
+    PassphraseSource, Protection, SignatureReport, TofuRecord, TrustAnchors, UnlockedKey,
 };
 use franko_secrets::{SecretKey, SecretStore};
 use zeroize::Zeroizing;
@@ -188,6 +188,76 @@ impl Crypto {
         locked_err(self.inner.store.lock()).missing_for(method, emails)
     }
 
+    /// Will die Adresse per Autocrypt verschlüsselte Mails (mit ihrem angenommenen Schlüssel)?
+    pub fn prefers_encryption(&self, email: &str) -> bool {
+        locked_err(self.inner.store.lock()).prefers_encryption(email)
+    }
+
+    /// Gibt es für die Adresse einen angenommenen OpenPGP-Schlüssel?
+    pub fn has_accepted(&self, email: &str) -> bool {
+        locked_err(self.inner.store.lock()).tofu(email).is_some()
+    }
+
+    /// Angebotene Schlüssel, neueste zuerst (ADR 0023).
+    pub fn offers(&self) -> Vec<Offer> {
+        locked_err(self.inner.store.lock()).offers()
+    }
+
+    /// Das Angebot für eine Adresse.
+    pub fn offer_for(&self, email: &str) -> Option<Offer> {
+        locked_err(self.inner.store.lock())
+            .offer_for(email)
+            .cloned()
+    }
+
+    /// Liegt der Schlüssel nur als Angebot vor (nicht unter „Schlüssel anderer“ zeigen)?
+    pub fn is_offered_only(&self, key: &KeyRef) -> bool {
+        locked_err(self.inner.store.lock()).is_offered_only(key)
+    }
+
+    /// **Schlüssel übernehmen**. Blockierend.
+    pub fn accept_offer(&self, email: &str, fingerprint: &str) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .accept_offer(email, fingerprint)
+            .map_err(|e| e.to_string())
+    }
+
+    /// **Nicht übernehmen**. Blockierend.
+    pub fn reject_offer(&self, email: &str, fingerprint: &str) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .reject_offer(email, fingerprint)
+            .map_err(|e| e.to_string())
+    }
+
+    /// **Rückgängig** nach [`Crypto::reject_offer`]. Blockierend.
+    pub fn restore_offer(&self, email: &str, fingerprint: &str) -> Result<(), String> {
+        locked_err(self.inner.store.lock())
+            .restore_offer(email, fingerprint)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Kopfzeilen und Anhang mit dem eigenen OpenPGP-Schlüssel für eine ausgehende Mail
+    /// (ADR 0023): `Autocrypt:`, `OpenPGP:`, `OpenPGP_0x….asc`.
+    pub fn announce(&self, own: &KeyRef, addr: &str, prefer_encrypt: bool) -> Option<Announced> {
+        let store = locked_err(self.inner.store.lock());
+        let autocrypt = store.autocrypt_for(own, addr, prefer_encrypt).ok()?;
+        Some(Announced {
+            autocrypt: autocrypt.to_value(),
+            openpgp: franko_crypto::OpenPgpHeader {
+                id: Some(own.fingerprint.clone()),
+                url: None,
+                preference: Some(if prefer_encrypt {
+                    franko_crypto::Preference::SignEncrypt
+                } else {
+                    franko_crypto::Preference::Sign
+                }),
+            }
+            .to_value(),
+            key_name: format!("OpenPGP_0x{}.asc", store.openpgp_key_id(own)?),
+            key: store.export_openpgp_public(own).ok()?.into_bytes(),
+        })
+    }
+
     fn cached(&self, key: &KeyRef) -> Option<Arc<UnlockedKey>> {
         locked_err(self.inner.unlocked.lock())
             .iter()
@@ -291,7 +361,7 @@ impl Crypto {
 
     /// Schützt eine fertige Mail. `sign`: eigener Schlüssel zum Signieren; `encrypt_to`:
     /// Empfängeradressen (zusätzlich wird an `own` bzw. den Signaturschlüssel verschlüsselt).
-    /// Blockierend.
+    /// Ohne geschützte Kopfzeilen und Gossip, siehe [`Crypto::protect_with`]. Blockierend.
     pub fn protect(
         &self,
         raw: &[u8],
@@ -301,6 +371,34 @@ impl Crypto {
         own: Option<&KeyRef>,
         secrets: Option<&dyn SecretStore>,
     ) -> Result<Vec<u8>, ProtectError> {
+        self.protect_with(
+            raw,
+            &ProtectRequest {
+                method,
+                sign,
+                encrypt_to,
+                own,
+                protect_headers: false,
+                gossip: false,
+            },
+            secrets,
+        )
+    }
+
+    /// Schützt eine fertige Mail nach `req`. Blockierend.
+    pub fn protect_with(
+        &self,
+        raw: &[u8],
+        req: &ProtectRequest<'_>,
+        secrets: Option<&dyn SecretStore>,
+    ) -> Result<Vec<u8>, ProtectError> {
+        let ProtectRequest {
+            method,
+            sign,
+            encrypt_to,
+            own,
+            ..
+        } = *req;
         let signer = match sign {
             Some(key) => Some(
                 self.unlock_from_keyring(key, secrets)
@@ -309,7 +407,11 @@ impl Crypto {
             None => None,
         };
         let store = locked_err(self.inner.store.lock());
-        let p = Protection::new(method, signer.as_deref(), encrypt_to, own);
+        let p = Protection {
+            protect_headers: req.protect_headers,
+            gossip: req.gossip,
+            ..Protection::new(method, signer.as_deref(), encrypt_to, own)
+        };
         franko_crypto::protect_message(raw, &store, &p).map_err(|e| match e {
             CryptoError::MissingKeys(list) => ProtectError::MissingKeys(list),
             other => ProtectError::Failed(other.to_string()),
@@ -623,6 +725,33 @@ impl ImportError {
             ImportError::Failed(e) => e.clone(),
         }
     }
+}
+
+/// Wie [`Crypto::protect_with`] eine Mail schützt.
+#[derive(Debug, Clone, Copy)]
+pub struct ProtectRequest<'a> {
+    pub method: Method,
+    pub sign: Option<&'a KeyRef>,
+    pub encrypt_to: Option<&'a [String]>,
+    pub own: Option<&'a KeyRef>,
+    /// Kopfzeilen schützen (RFC 9788), außen Betreff „[...]“ – nur beim Verschlüsseln.
+    pub protect_headers: bool,
+    /// `Autocrypt-Gossip:` beim OpenPGP-Verschlüsseln an mehrere.
+    pub gossip: bool,
+}
+
+/// Was eine ausgehende Mail über den eigenen OpenPGP-Schlüssel mitbringt, siehe
+/// [`Crypto::announce`].
+#[derive(Debug, Clone)]
+pub struct Announced {
+    /// Wert der `Autocrypt:`-Kopfzeile.
+    pub autocrypt: String,
+    /// Wert der `OpenPGP:`-Kopfzeile.
+    pub openpgp: String,
+    /// Dateiname des angehängten Schlüssels.
+    pub key_name: String,
+    /// Öffentlicher Schlüssel (ASCII-Armor).
+    pub key: Vec<u8>,
 }
 
 /// Was die Leseansicht zum Öffnen braucht (in den Hintergrund-Task mitgegeben).

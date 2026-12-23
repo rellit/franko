@@ -337,6 +337,36 @@ fn english_crypto(server: &MockServer) -> (franko_app::crypto::Crypto, franko_cr
         .into_bytes();
     server.append("INBOX", &tampered, &[], t);
     server.append("INBOX", &protect(&mail("Secret plan"), true), &[], t);
+    // Bernd (unbekannt) schickt seinen Schlüssel per Autocrypt mit (M17).
+    let bernd = Crypto::open_for_tests(root.join("bernd"), TrustAnchors::empty()).unwrap();
+    let bernd_key = bernd
+        .generate(
+            "Bernd Miller",
+            "bernd@example.org",
+            Some(&Secret::new("pw")),
+            Some(&anna_secrets),
+        )
+        .unwrap();
+    let along = "From: Bernd Miller <bernd@example.org>\r\nTo: Tim <tim@example.org>\r\n\
+         Subject: Key along\r\nDate: Tue, 15 Dec 2026 09:00:00 +0100\r\n\
+         Message-ID: <key-along@example.org>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\nHello Tim, my key comes along.\r\n";
+    let signed = bernd
+        .protect(
+            along.as_bytes(),
+            Method::OpenPgp,
+            Some(&bernd_key.key),
+            None,
+            Some(&bernd_key.key),
+            Some(&anna_secrets),
+        )
+        .unwrap();
+    let announced = bernd
+        .announce(&bernd_key.key, "bernd@example.org", true)
+        .unwrap();
+    let mut with_key = format!("Autocrypt: {}\r\n", announced.autocrypt).into_bytes();
+    with_key.extend_from_slice(&signed);
+    server.append("INBOX", &with_key, &[], t);
     // Neu geöffnet: Tims Schlüssel ist gesperrt.
     drop(tim);
     let tim = Crypto::open_for_tests(tim_dir, TrustAnchors::empty()).unwrap();
@@ -535,6 +565,37 @@ fn every_window_speaks_english() {
         });
         h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
         check.screen("Entschlüsselt", &h.app, main, (1440.0, 1200.0));
+
+        // Mitgeschickter Schlüssel (M17): Leiste, Details, abgelehnt mit Rückgängig.
+        pick(&mut h, "Key along");
+        check.screen("Schlüssel angeboten", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Reader(Pane::Preview, ReaderMsg::Seal));
+        check.screen("Angebot, Details", &h.app, main, (1440.0, 1200.0));
+        let offer = h
+            .app
+            .reader(Pane::Preview)
+            .and_then(|r| r.loaded())
+            .and_then(|l| l.offer.clone())
+            .expect("Angebot");
+        h.send(Message::Reader(
+            Pane::Preview,
+            ReaderMsg::RejectOffer(offer.email.clone(), offer.fingerprint.clone()),
+        ));
+        h.until("abgelehnt", |app| {
+            app.reader(Pane::Preview).is_some_and(|r| {
+                r.seal.rejected.is_some() && r.loaded().is_some_and(|l| l.offer.is_none())
+            })
+        });
+        check.screen("Schlüssel abgelehnt", &h.app, main, (1440.0, 900.0));
+        h.send(Message::Reader(
+            Pane::Preview,
+            ReaderMsg::RestoreOffer(offer.email, offer.fingerprint),
+        ));
+        h.until("wieder angeboten", |app| {
+            app.reader(Pane::Preview)
+                .and_then(|r| r.loaded())
+                .is_some_and(|l| l.offer.is_some())
+        });
         h.send(Message::SelectMessage(first));
         h.until("Vorschau geladen", |app| {
             app.reader(Pane::Preview)
@@ -616,6 +677,16 @@ fn every_window_speaks_english() {
                 check.screen("Schlüssel importieren", &h.app, settings, (900.0, 1400.0));
                 h.send(Message::Keys(KeysMsg::ImportCancel));
                 h.app.keys.error = None;
+                // Schlüssel aus Mails (M17): jede Wahl mit ihrem Hinweis.
+                use franko_core::settings::KeyOffers;
+                for (name, value) in [
+                    ("Schlüssel aus Mails: automatisch", KeyOffers::Accept),
+                    ("Schlüssel aus Mails: nie", KeyOffers::Never),
+                ] {
+                    h.send(Message::Keys(KeysMsg::KeyOffers(value)));
+                    check.screen(name, &h.app, settings, (900.0, 1600.0));
+                }
+                h.send(Message::Keys(KeysMsg::KeyOffers(KeyOffers::Ask)));
             }
             Page::Writing => {
                 // Rechtschreibung: Befehl für ein bekanntes System, Hilfe-Verweis für ein
@@ -853,6 +924,16 @@ fn every_window_speaks_english() {
             ComposeMsg::Input(Field::To, "bob@example.org,".into()),
         ));
         check.screen("Schlüssel fehlt", &h.app, compose, (1100.0, 800.0));
+        h.send(Message::Compose(
+            compose,
+            ComposeMsg::Input(Field::To, "Bernd Miller <bernd@example.org>,".into()),
+        ));
+        check.screen(
+            "Schlüssel angeboten (Verfassen)",
+            &h.app,
+            compose,
+            (1100.0, 800.0),
+        );
         h.send(Message::Compose(compose, ComposeMsg::Send));
         h.send(Message::Compose(
             compose,

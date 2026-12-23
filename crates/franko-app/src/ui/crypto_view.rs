@@ -28,6 +28,13 @@ pub const UNMARK_VERIFIED: &str = "Überprüfung zurücknehmen";
 pub const TRUST_CERT: &str = "Zertifikat vertrauen";
 pub const UNTRUST_CERT: &str = "Nicht mehr vertrauen";
 pub const ACCEPT_KEY: &str = "Neuen Schlüssel annehmen";
+pub const OFFER: &str = "{name} hat einen OpenPGP-Schlüssel mitgeschickt.";
+pub const OFFER_CHANGED: &str =
+    "{name} hat einen anderen OpenPGP-Schlüssel mitgeschickt als den bisher bekannten.";
+pub const OFFER_ACCEPT: &str = "Schlüssel übernehmen";
+pub const OFFER_REJECT: &str = "Nicht übernehmen";
+pub const OFFER_REJECTED: &str = "Schlüssel nicht übernommen.";
+pub const UNDO: &str = "Rückgängig";
 pub const LOCKED_SNIPPET: &str = "Verschlüsselte Mail";
 
 /// Id des Passphrase-Felds (Tests).
@@ -182,6 +189,13 @@ pub fn panel<'a>(
             any = true;
         }
     }
+    if let Some(offer) = &loaded.offer {
+        out = out.push(offer_bar(ui, loaded, offer, pane));
+        any = true;
+    } else if let Some((email, fpr)) = &reader.seal.rejected {
+        out = out.push(rejected_bar(ui, email, fpr, pane));
+        any = true;
+    }
     match &loaded.crypt {
         Crypt::Locked(keys) => {
             out = out.push(unlock(ui, reader, keys, pane));
@@ -227,6 +241,96 @@ pub fn panel<'a>(
     }
     let _ = scale;
     any.then(|| out.into())
+}
+
+/// „<Name> hat einen OpenPGP-Schlüssel mitgeschickt.“ mit Fingerabdruck und den Knöpfen
+/// **Schlüssel übernehmen** und **Nicht übernehmen** (ADR 0023) – kein Dialog.
+fn offer_bar<'a>(
+    ui: Ui<'a>,
+    loaded: &'a Loaded,
+    offer: &'a franko_crypto::Offer,
+    pane: Pane,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let from = loaded.mail.from.first();
+    let name = from
+        .and_then(|f| f.name.clone().filter(|n| !n.trim().is_empty()))
+        .or_else(|| from.and_then(|f| f.email.clone()))
+        .unwrap_or_else(|| offer.email.clone());
+    let text = if loaded.offer_changes {
+        trf(OFFER_CHANGED, &[("name", &name)])
+    } else {
+        trf(OFFER, &[("name", &name)])
+    };
+    let msg = move |m: ReaderMsg| Message::Reader(pane, m);
+    let (email, fpr) = (offer.email.clone(), offer.fingerprint.clone());
+    let color = p.accent_text;
+    container(
+        row![
+            ui.icon(Icon::KeyRound, t.size.icon_regular, color),
+            column![
+                ui.text(text, scale.list, p.text),
+                ui.text(
+                    format!(
+                        "{}: {}",
+                        tr("Fingerabdruck"),
+                        franko_crypto::grouped_fingerprint(&offer.fingerprint)
+                    ),
+                    scale.meta,
+                    p.text_secondary
+                ),
+            ]
+            .spacing(ui.gap(0))
+            .width(Length::Fill),
+            button(ui.text(tr(OFFER_ACCEPT), scale.list, p.on_accent))
+                .padding([ui.gap(1), ui.gap(3)])
+                .on_press(msg(ReaderMsg::AcceptOffer(email.clone(), fpr.clone())))
+                .style(style::primary_button(p, t.radius.small)),
+            button(ui.text(tr(OFFER_REJECT), scale.list, p.text))
+                .padding([ui.gap(1), ui.gap(3)])
+                .on_press(msg(ReaderMsg::RejectOffer(email, fpr)))
+                .style(style::secondary_button(p, t.radius.small)),
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+    )
+    .padding([ui.gap(2), ui.gap(3)])
+    .width(Length::Fill)
+    .style(style::card(
+        Color { a: 0.10, ..color },
+        Color { a: 0.35, ..color },
+        t.radius.medium,
+    ))
+    .into()
+}
+
+/// Nach **Nicht übernehmen**: Hinweis mit **Rückgängig**.
+fn rejected_bar<'a>(ui: Ui<'a>, email: &'a str, fpr: &'a str, pane: Pane) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    container(
+        row![
+            ui.icon(Icon::KeyRound, t.size.icon_regular, p.text_secondary),
+            ui.text(tr(OFFER_REJECTED), scale.list, p.text)
+                .width(Length::Fill),
+            button(ui.text(tr(UNDO), scale.list, p.text))
+                .padding([ui.gap(1), ui.gap(3)])
+                .on_press(Message::Reader(
+                    pane,
+                    ReaderMsg::RestoreOffer(email.to_owned(), fpr.to_owned())
+                ))
+                .style(style::secondary_button(p, t.radius.small)),
+        ]
+        .spacing(ui.gap(2))
+        .align_y(Alignment::Center),
+    )
+    .padding([ui.gap(2), ui.gap(3)])
+    .width(Length::Fill)
+    .style(style::card(p.background, p.border, t.radius.medium))
+    .into()
 }
 
 fn banner<'a>(
@@ -294,6 +398,15 @@ pub fn notes(report: &SignatureReport) -> Vec<String> {
     }
     if n.key_changed {
         out.push(tr("Für diese Adresse war bisher ein anderer Schlüssel bekannt.").to_owned());
+    }
+    if n.not_accepted {
+        out.push(
+            tr(
+                "Schlüssel nicht übernommen: Er kam mit einer Mail und gilt erst, wenn du ihn \
+                übernimmst.",
+            )
+            .to_owned(),
+        );
     }
     if n.untrusted_chain {
         out.push(

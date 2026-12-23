@@ -8,13 +8,17 @@ use iced::{Alignment, Element, Length};
 
 use super::{Ui, controls, style};
 use crate::app::Message;
-use crate::app::identities::IdentityMsg;
+use crate::app::identities::{IdentityMsg, PgpOption};
 use crate::icons::Icon;
 
 pub const ADD: &str = "Identität hinzufügen";
 pub const REMOVE: &str = "Entfernen";
 pub const UNDO: &str = "Rückgängig";
 pub const NONE: &str = "Keine";
+pub const AUTOCRYPT: &str = "Meinen Schlüssel mitschicken (Autocrypt)";
+pub const PREFER_ENCRYPT: &str = "Verschlüsselung bevorzugen";
+pub const ENCRYPT_WHEN_POSSIBLE: &str = "Verschlüsseln, wenn möglich";
+pub const ATTACH_KEY: &str = "Öffentlichen Schlüssel anhängen";
 pub const SYSTEM_LANGUAGE: &str = "Wie das System";
 pub const NO_DICTIONARY: &str = "Kein Wörterbuch installiert – die Rechtschreibprüfung bleibt aus. Was zu installieren ist, steht unter Einstellungen → Schreiben.";
 
@@ -268,6 +272,38 @@ pub fn view<'a>(
         ]
         .spacing(ui.gap(3))
         .align_y(Alignment::Center);
+        // Eigener OpenPGP-Schlüssel (ADR 0023).
+        let pgp = |label: &'a str, option: PgpOption, on: bool| {
+            controls::check(
+                ui,
+                label,
+                on,
+                msg(IdentityMsg::OpenPgp(id.clone(), n, option, !on)),
+            )
+        };
+        let pgp_rows = column![
+            row![
+                pgp(tr(AUTOCRYPT), PgpOption::Autocrypt, identity.autocrypt),
+                pgp(
+                    tr(PREFER_ENCRYPT),
+                    PgpOption::PreferEncrypt,
+                    identity.prefer_encrypt
+                ),
+            ]
+            .spacing(ui.gap(3))
+            .align_y(Alignment::Center),
+            row![
+                pgp(
+                    tr(ENCRYPT_WHEN_POSSIBLE),
+                    PgpOption::EncryptWhenPossible,
+                    identity.encrypt_when_possible
+                ),
+                pgp(tr(ATTACH_KEY), PgpOption::AttachKey, identity.attach_key),
+            ]
+            .spacing(ui.gap(3))
+            .align_y(Alignment::Center),
+        ]
+        .spacing(ui.gap(1));
         let below = identity.reply_below;
         let mut fourth = row![
             controls::option(
@@ -295,9 +331,11 @@ pub fn view<'a>(
             );
         }
         section = section.push(
-            container(column![first, second, third, crypto_row, fourth].spacing(ui.gap(2)))
-                .padding(ui.gap(3))
-                .style(style::card(p.background, p.border, t.radius.medium)),
+            container(
+                column![first, second, third, crypto_row, pgp_rows, fourth].spacing(ui.gap(2)),
+            )
+            .padding(ui.gap(3))
+            .style(style::card(p.background, p.border, t.radius.medium)),
         );
     }
     if languages.is_empty() {

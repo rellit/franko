@@ -125,6 +125,12 @@ pub enum ReaderMsg {
     Trust(franko_crypto::KeyRef, bool),
     /// Nach einem Schlüsselwechsel den neuen Schlüssel für die Adresse annehmen.
     AcceptKey(String, franko_crypto::KeyRef),
+    /// Mitgeschickten Schlüssel übernehmen, ablehnen bzw. das Ablehnen zurücknehmen
+    /// (Adresse, Fingerabdruck; ADR 0023).
+    AcceptOffer(String, String),
+    RejectOffer(String, String),
+    RestoreOffer(String, String),
+    OfferRejected(Result<(String, String), String>),
     /// Vertrauen geändert; die Mail wird neu geprüft.
     TrustChanged(Result<(), String>),
 }
@@ -2209,6 +2215,47 @@ impl Franko {
                 };
                 Task::perform(
                     engines::blocking(move || crypto.accept_key(&email, &key)),
+                    move |r| Message::Reader(pane, ReaderMsg::TrustChanged(r)),
+                )
+            }
+            ReaderMsg::AcceptOffer(email, fpr) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                Task::perform(
+                    engines::blocking(move || crypto.accept_offer(&email, &fpr)),
+                    move |r| Message::Reader(pane, ReaderMsg::TrustChanged(r)),
+                )
+            }
+            ReaderMsg::RejectOffer(email, fpr) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                Task::perform(
+                    engines::blocking(move || {
+                        crypto.reject_offer(&email, &fpr).map(|()| (email, fpr))
+                    }),
+                    move |r| Message::Reader(pane, ReaderMsg::OfferRejected(r)),
+                )
+            }
+            ReaderMsg::OfferRejected(result) => match result {
+                Ok(rejected) => {
+                    r.seal.rejected = Some(rejected);
+                    let id = r.id;
+                    self.load_reader(pane, id)
+                }
+                Err(e) => {
+                    r.note = Some(e);
+                    Task::none()
+                }
+            },
+            ReaderMsg::RestoreOffer(email, fpr) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                r.seal.rejected = None;
+                Task::perform(
+                    engines::blocking(move || crypto.restore_offer(&email, &fpr)),
                     move |r| Message::Reader(pane, ReaderMsg::TrustChanged(r)),
                 )
             }

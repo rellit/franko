@@ -85,6 +85,7 @@ pub const SIGN: &str = "Signieren";
 pub const ENCRYPT: &str = "Verschlüsseln";
 pub const WKD_BUTTON: &str = "Schlüssel suchen (WKD)";
 pub const WKD_BUSY: &str = "Suche läuft …";
+pub const OFFER_ACCEPT: &str = "Schlüssel übernehmen";
 pub const SIGN_ONLY: &str = "Nur signieren";
 pub const NOT_NOW: &str = "Nicht jetzt";
 pub const UNLOCK: &str = "Entsperren";
@@ -1104,6 +1105,8 @@ fn address_row<'a>(
         // Mit „Verschlüsseln“: Schloss bei vorhandenem Schlüssel, Hinweis bei fehlendem (M12).
         let lacks_key =
             c.draft.encrypt && valid && compose::chip_address(chip).is_some_and(|a| plan.lacks(&a));
+        let offered = lacks_key
+            && compose::chip_address(chip).is_some_and(|a| plan.offered_for(&a).is_some());
         if c.draft.encrypt && valid {
             inner = inner.push(if lacks_key {
                 ui.icon(Icon::Info, t.size.icon_small, p.warning_text)
@@ -1128,6 +1131,11 @@ fn address_row<'a>(
             .into();
         chips = chips.push(if !valid {
             ui.tip(chip, tr("Keine gültige Adresse"))
+        } else if offered {
+            ui.tip(
+                chip,
+                tr("Schlüssel angeboten – übernimm ihn, um zu verschlüsseln"),
+            )
         } else if lacks_key {
             ui.tip(
                 chip,
@@ -1286,6 +1294,41 @@ fn crypto_banner<'a>(
             row_ = row_.push(action(tr(SIGN_ONLY), Some(ComposeMsg::SignOnly), false));
         }
         let mut col = column![row_].spacing(ui.gap(1));
+        // Mitgeschickte Schlüssel gleich hier übernehmen (ADR 0023).
+        for (email, fpr) in &plan.offered {
+            let name = c
+                .draft
+                .recipients
+                .iter()
+                .flatten()
+                .find(|chip| compose::chip_address(chip).as_deref() == Some(email.as_str()))
+                .map(|chip| compose::chip_parts(chip).0)
+                .unwrap_or_else(|| email.clone());
+            col = col.push(
+                row![
+                    ui.icon(Icon::KeyRound, t.size.icon_small, p.text_secondary),
+                    container(ui.text(
+                        franko_core::i18n::trf(
+                            "{name} hat einen Schlüssel mitgeschickt: {fingerprint}",
+                            &[
+                                ("name", &name),
+                                ("fingerprint", &franko_crypto::grouped_fingerprint(fpr)),
+                            ],
+                        ),
+                        scale.meta,
+                        p.text,
+                    ))
+                    .width(Length::Fill),
+                    action(
+                        tr(OFFER_ACCEPT),
+                        Some(ComposeMsg::AcceptOffer(email.clone(), fpr.clone())),
+                        true,
+                    ),
+                ]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center),
+            );
+        }
         if let Some(note) = &c.wkd_note {
             col = col.push(ui.text(note.as_str(), scale.meta, p.text_secondary));
         }

@@ -823,6 +823,11 @@ pub struct Loaded {
     /// sie am Server liegt.
     pub crypt: Crypt,
     pub crypto_kind: CryptoKind,
+    /// Der Absender hat einen OpenPGP-Schlüssel mitgeschickt, der noch nicht übernommen ist
+    /// (ADR 0023; Angebote aus Gossip stehen nicht hier).
+    pub offer: Option<franko_crypto::Offer>,
+    /// Für den Absender gibt es schon einen anderen angenommenen Schlüssel.
+    pub offer_changes: bool,
 }
 
 impl Loaded {
@@ -844,6 +849,8 @@ impl Loaded {
             source_truncated,
             crypt,
             crypto_kind,
+            offer: None,
+            offer_changes: false,
         }
     }
 
@@ -855,7 +862,21 @@ impl Loaded {
             Some(plain) => franko_mime::parse(plain),
             None => franko_mime::parse(&raw),
         };
-        Self::with_mail(raw, mail, crypt, kind)
+        let offer = opener.and_then(|o| {
+            let sender = mail.from.first()?.email.as_deref()?;
+            o.crypto
+                .offer_for(sender)
+                .filter(|offer| offer.source != franko_crypto::KeySource::Gossip)
+        });
+        let offer_changes = match (&offer, opener) {
+            (Some(offer), Some(o)) => o.crypto.has_accepted(&offer.email),
+            _ => false,
+        };
+        Self {
+            offer,
+            offer_changes,
+            ..Self::with_mail(raw, mail, crypt, kind)
+        }
     }
 
     /// Verschlüsselt und nicht entschlüsselt: Inhalt nicht zeigen.
@@ -1151,6 +1172,9 @@ pub struct SealState {
     pub remember: bool,
     pub busy: bool,
     pub error: Option<String>,
+    /// Gerade mit **Nicht übernehmen** abgelehnt (Adresse, Fingerabdruck): Hinweis mit
+    /// **Rückgängig**.
+    pub rejected: Option<(String, String)>,
 }
 
 impl std::fmt::Debug for SealState {

@@ -156,6 +156,9 @@ pub enum ComposeMsg {
     /// Fehlende Empfängerschlüssel im Web Key Directory suchen.
     Wkd,
     WkdDone(Vec<String>),
+    /// Angebotenen Schlüssel eines Empfängers übernehmen (Adresse, Fingerabdruck; ADR 0023).
+    AcceptOffer(String, String),
+    OfferAccepted(Result<(), String>),
     /// Passphrase für den gesperrten Signaturschlüssel.
     SignPassphrase(String),
     UnlockSigner,
@@ -222,6 +225,9 @@ pub struct Composer {
     pub wkd_note: Option<String>,
     /// Gesperrter Signaturschlüssel und die getippte Passphrase.
     pub unlock: Option<(franko_crypto::KeyRef, zeroize::Zeroizing<String>)>,
+    /// *Verschlüsseln* hat Franko von selbst eingeschaltet (ADR 0023); es geht wieder aus,
+    /// wenn ein Empfänger ohne Schlüssel dazukommt.
+    pub encrypt_auto: bool,
 }
 
 impl Composer {
@@ -270,6 +276,7 @@ impl Composer {
             wkd_busy: false,
             wkd_note: None,
             unlock: None,
+            encrypt_auto: false,
         }
     }
 
@@ -327,6 +334,7 @@ impl Franko {
         let formatted = composer.draft.mode == EditorMode::Formatted;
         let save = self.save_draft(&composer, files.clone());
         self.composers.insert(window, composer);
+        self.crypto_auto_encrypt(window);
         let rich = self.rich_open(window, &files);
         // Sprache der Rechtschreibprüfung: von Hand gewählt (wieder geöffneter Entwurf) oder
         // Vorgabe der Identität.
@@ -632,6 +640,8 @@ impl Franko {
                 | ComposeMsg::SignOnly
                 | ComposeMsg::Wkd
                 | ComposeMsg::WkdDone(_)
+                | ComposeMsg::AcceptOffer(..)
+                | ComposeMsg::OfferAccepted(_)
                 | ComposeMsg::SignPassphrase(_)
                 | ComposeMsg::UnlockSigner
                 | ComposeMsg::SignerUnlocked(_)
@@ -909,6 +919,8 @@ impl Franko {
             | ComposeMsg::SignOnly
             | ComposeMsg::Wkd
             | ComposeMsg::WkdDone(_)
+            | ComposeMsg::AcceptOffer(..)
+            | ComposeMsg::OfferAccepted(_)
             | ComposeMsg::SignPassphrase(_)
             | ComposeMsg::UnlockSigner
             | ComposeMsg::SignerUnlocked(_)
@@ -934,6 +946,7 @@ impl Franko {
         c.server_dirty = true;
         c.serial += 1;
         let serial = c.serial;
+        self.crypto_auto_encrypt(window);
         let save = Task::perform(async { tokio::time::sleep(SAVE_DELAY).await }, move |()| {
             Message::Compose(window, ComposeMsg::SaveDue(serial))
         });
@@ -1459,6 +1472,7 @@ impl Franko {
         });
         let draft = c.draft.clone();
         let seal = self.seal_key(&draft);
+        let hide_subject = self.settings.crypto.encrypt_subject;
         let opener = self.opener();
         let now = unix_now();
         let (writes, ticket) = (self.draft_writes.clone(), self.draft_writes.ticket());
@@ -1476,8 +1490,16 @@ impl Franko {
                 // Verschlüsselte Entwürfe liegen auch am Server nur verschlüsselt (an den
                 // eigenen Schlüssel).
                 if let Some((crypto, own)) = &seal {
+                    let req = crate::crypto::ProtectRequest {
+                        method: own.method,
+                        sign: None,
+                        encrypt_to: Some(&[]),
+                        own: Some(own),
+                        protect_headers: hide_subject,
+                        gossip: false,
+                    };
                     raw = crypto
-                        .protect(&raw, own.method, None, Some(&[]), Some(own), None)
+                        .protect_with(&raw, &req, None)
                         .map_err(|e| e.message())?;
                 }
                 store
@@ -1664,6 +1686,7 @@ impl Franko {
                 return Task::none();
             }
         };
+        let announce = self.crypto_announce(&draft);
         let seal = self.seal_key(&draft);
         let opener = self.opener();
         let Some(c) = self.composers.get_mut(&window) else {
@@ -1691,19 +1714,35 @@ impl Franko {
                     let files =
                         super::compose_crypto::draft_files(&store, &draft.id, opener.as_ref())?;
                     let unique = compose::unique();
-                    let mail = compose::outgoing(&draft, &identity, files, now, &unique, false)
+                    let mut mail = compose::outgoing(&draft, &identity, files, now, &unique, false)
                         .map_err(|p| p.text())?;
-                    let raw = mime::build(&mail, Purpose::Send).map_err(|e| e.to_string())?;
-                    let copy = match &sent_folder {
+                    // Eigener OpenPGP-Schlüssel (ADR 0023): als Anhang vor dem Bauen, als
+                    // Kopfzeilen danach.
+                    let announced = announce.as_ref().and_then(|a| Some((a, a.load()?)));
+                    if let Some((a, k)) = &announced {
+                        a.attach_to(k, &mut mail);
+                    }
+                    let mut raw = mime::build(&mail, Purpose::Send).map_err(|e| e.to_string())?;
+                    let mut copy = match &sent_folder {
                         Some(_) => {
                             Some(mime::build(&mail, Purpose::Copy).map_err(|e| e.to_string())?)
                         }
                         None => None,
                     };
+                    if let Some((a, k)) = &announced {
+                        raw = a.headers(k, &raw);
+                        copy = copy.map(|c| a.headers(k, &c));
+                    }
                     let (sender, rcpts) = mime::envelope(&mail).map_err(|e| e.to_string())?;
                     let (raw, copy) = match &protect {
                         Some(p) => p.protect(&raw, copy.as_deref(), &rcpts)?,
                         None => (raw, copy),
+                    };
+                    // Mit geschütztem Betreff steht er auch im Postausgang nicht im Klartext.
+                    let subject = if protect.as_ref().is_some_and(|p| p.hides_subject()) {
+                        franko_crypto::mime::OBSCURED_SUBJECT
+                    } else {
+                        draft.subject.as_str()
                     };
                     let mut after = Vec::new();
                     if let Some(o) = &draft.origin
@@ -1734,7 +1773,7 @@ impl Franko {
                             raw: &raw,
                             copy: copy.as_deref().zip(sent_folder.as_deref()),
                             after: &after,
-                            subject: &draft.subject,
+                            subject,
                             recipients_text: &compose::recipients_text(&draft),
                             now,
                             not_before: now + i64::from(delay),

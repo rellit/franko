@@ -11,7 +11,7 @@ use iced::{Task, window};
 use super::{Franko, Message};
 use crate::app::compose::ComposeMsg;
 use crate::compose::{self, Draft};
-use crate::crypto::{Crypto, Opener, SEALED_MAGIC};
+use crate::crypto::{Announced, Crypto, Opener, ProtectRequest, SEALED_MAGIC};
 use crate::sync as engines;
 
 /// Was Signieren und Verschlüsseln für einen Entwurf bedeuten – aus der Schlüsselablage im
@@ -27,6 +27,8 @@ pub struct CryptoPlan {
     pub missing: Vec<String>,
     /// Zahl der Empfänger mit gültiger Adresse.
     pub recipients: usize,
+    /// Empfänger ohne Schlüssel, für die einer angeboten ist (Adresse, Fingerabdruck).
+    pub offered: Vec<(String, String)>,
 }
 
 impl CryptoPlan {
@@ -43,6 +45,14 @@ impl CryptoPlan {
     /// Hat dieser Empfänger (Adresse) keinen Schlüssel?
     pub fn lacks(&self, address: &str) -> bool {
         self.missing.iter().any(|m| m.eq_ignore_ascii_case(address))
+    }
+
+    /// Ist für diesen Empfänger ein Schlüssel angeboten?
+    pub fn offered_for(&self, address: &str) -> Option<&str> {
+        self.offered
+            .iter()
+            .find(|(m, _)| m.eq_ignore_ascii_case(address))
+            .map(|(_, fpr)| fpr.as_str())
     }
 }
 
@@ -117,12 +127,22 @@ impl Franko {
             .filter(|k| !k.revoked && !k.expired_at(now));
         let emails = compose::recipient_emails(draft);
         let refs: Vec<&str> = emails.iter().map(String::as_str).collect();
+        let missing = crypto.missing_for(method, &refs);
+        let offered = if method == Method::OpenPgp {
+            missing
+                .iter()
+                .filter_map(|m| Some((m.clone(), crypto.offer_for(m)?.fingerprint)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         CryptoPlan {
             available: true,
             method: Some(method),
             own,
-            missing: crypto.missing_for(method, &refs),
+            missing,
             recipients: emails.len(),
+            offered,
         }
     }
 
@@ -176,6 +196,49 @@ impl Franko {
         !(draft.encrypt || draft.confidential) || self.seal_key(draft).is_some()
     }
 
+    /// Soll *Verschlüsseln* von selbst an sein (ADR 0023)? Mit *Verschlüsseln, wenn möglich*
+    /// der Identität oder wenn Identität und alle Empfänger `prefer-encrypt=mutual` wollen –
+    /// immer nur, wenn alle Empfänger einen angenommenen Schlüssel haben.
+    fn wants_encryption(&self, draft: &Draft, plan: &CryptoPlan) -> bool {
+        let (Some(crypto), Some(identity)) = (&self.crypto, self.identity_of(draft)) else {
+            return false;
+        };
+        if !plan.can_encrypt() {
+            return false;
+        }
+        let mutual = || {
+            identity.prefer_encrypt
+                && plan.method == Some(Method::OpenPgp)
+                && compose::recipient_emails(draft)
+                    .iter()
+                    .all(|e| crypto.prefers_encryption(e))
+        };
+        identity.encrypt_when_possible || mutual()
+    }
+
+    /// Schaltet *Verschlüsseln* von selbst ein bzw. wieder aus, solange es niemand von Hand
+    /// geschaltet hat.
+    pub(super) fn crypto_auto_encrypt(&mut self, window: window::Id) {
+        let Some(c) = self.composers.get(&window) else {
+            return;
+        };
+        if c.draft.encrypt_decided {
+            return;
+        }
+        let plan = self.crypto_plan(&c.draft);
+        let want = self.wants_encryption(&c.draft, &plan);
+        let Some(c) = self.composers.get_mut(&window) else {
+            return;
+        };
+        if want && !c.draft.encrypt {
+            c.draft.encrypt = true;
+            c.encrypt_auto = true;
+        } else if !want && c.draft.encrypt && c.encrypt_auto {
+            c.draft.encrypt = false;
+            c.encrypt_auto = false;
+        }
+    }
+
     /// Identität gewechselt: Signieren folgt ihr, Verschlüsseln geht aus, wenn die neue
     /// Identität keinen Schlüssel hat.
     pub(super) fn crypto_identity_changed(&mut self, window: window::Id) {
@@ -216,6 +279,7 @@ impl Franko {
                 if plan.own.is_some() || c.draft.encrypt {
                     c.draft.encrypt = !c.draft.encrypt;
                     c.draft.encrypt_decided = true;
+                    c.encrypt_auto = false;
                 }
                 c.problem = None;
                 self.after_change(window)
@@ -253,6 +317,7 @@ impl Franko {
             }
             ComposeMsg::WkdDone(found) => {
                 c.wkd_busy = false;
+                self.crypto_auto_encrypt(window);
                 let still = self
                     .composers
                     .get(&window)
@@ -271,6 +336,21 @@ impl Franko {
                     });
                 }
                 Task::none()
+            }
+            ComposeMsg::AcceptOffer(email, fpr) => {
+                let Some(crypto) = crypto else {
+                    return Task::none();
+                };
+                Task::perform(
+                    engines::blocking(move || crypto.accept_offer(&email, &fpr)),
+                    move |r| Message::Compose(window, ComposeMsg::OfferAccepted(r)),
+                )
+            }
+            ComposeMsg::OfferAccepted(result) => {
+                if let Err(e) = result {
+                    c.problem = Some(e);
+                }
+                self.after_change(window)
             }
             ComposeMsg::SignPassphrase(value) => {
                 if let Some((_, input)) = c.unlock.as_mut() {
@@ -351,7 +431,76 @@ impl Franko {
             sign: draft.sign.then(|| own.key.clone()),
             encrypt: draft.encrypt,
             own: own.key,
+            protect_headers: draft.encrypt && self.settings.crypto.encrypt_subject,
         }))
+    }
+
+    /// Den eigenen OpenPGP-Schlüssel mitschicken (ADR 0023): `Autocrypt:` in jeder Mail einer
+    /// Adresse mit eigenem gültigem Schlüssel, `OpenPGP:` in signierten Mails, auf Wunsch als
+    /// Anhang. `None`: nichts mitzuschicken.
+    pub(super) fn crypto_announce(&self, draft: &Draft) -> Option<Announce> {
+        let identity = self.identity_of(draft)?;
+        let crypto = self.crypto.clone()?;
+        let now = super::unix_now();
+        let own = crypto
+            .own_key_for(Method::OpenPgp, &identity.address)
+            .filter(|k| !k.revoked && !k.expired_at(now) && k.can_encrypt)?;
+        let a = Announce {
+            crypto,
+            own: own.key,
+            addr: identity.address.trim().to_ascii_lowercase(),
+            prefer_encrypt: identity.prefer_encrypt,
+            autocrypt: identity.autocrypt,
+            header: draft.sign,
+            attach: identity.attach_key,
+        };
+        (a.autocrypt || a.header || a.attach).then_some(a)
+    }
+}
+
+/// Was eine ausgehende Mail über den eigenen OpenPGP-Schlüssel mitbringt (ADR 0023).
+#[derive(Clone)]
+pub struct Announce {
+    pub crypto: Crypto,
+    pub own: KeyRef,
+    pub addr: String,
+    pub prefer_encrypt: bool,
+    /// `Autocrypt:` mitschicken.
+    pub autocrypt: bool,
+    /// `OpenPGP:` mitschicken (signierte Mails).
+    pub header: bool,
+    /// Öffentlichen Schlüssel anhängen.
+    pub attach: bool,
+}
+
+impl Announce {
+    /// Kopfzeilen und Anhang aus der Schlüsselablage. Blockierend.
+    pub fn load(&self) -> Option<Announced> {
+        self.crypto
+            .announce(&self.own, &self.addr, self.prefer_encrypt)
+    }
+
+    /// *Öffentlichen Schlüssel anhängen*: `OpenPGP_0x….asc` als `application/pgp-keys`.
+    pub fn attach_to(&self, a: &Announced, mail: &mut franko_mime::compose::Outgoing) {
+        if self.attach {
+            mail.attachments.push(franko_mime::compose::OutAttachment {
+                name: a.key_name.clone(),
+                mime: "application/pgp-keys".to_owned(),
+                data: a.key.clone(),
+            });
+        }
+    }
+
+    /// `Autocrypt:` und `OpenPGP:` in die gebaute Mail.
+    pub fn headers(&self, a: &Announced, raw: &[u8]) -> Vec<u8> {
+        let mut out = raw.to_vec();
+        if self.autocrypt {
+            out = franko_crypto::mime::add_header(&out, "Autocrypt", &a.autocrypt);
+        }
+        if self.header {
+            out = franko_crypto::mime::add_header(&out, "OpenPGP", &a.openpgp);
+        }
+        out
     }
 }
 
@@ -364,6 +513,8 @@ pub struct SendCrypto {
     pub sign: Option<KeyRef>,
     pub encrypt: bool,
     pub own: KeyRef,
+    /// Beim Verschlüsseln die Kopfzeilen schützen (*Betreff verschlüsseln*).
+    pub protect_headers: bool,
 }
 
 /// Warum der Versand-Task scheiterte.
@@ -389,19 +540,35 @@ impl SendCrypto {
     ) -> Result<(Vec<u8>, Option<Vec<u8>>), SendFail> {
         let protected = self
             .crypto
-            .protect(
+            .protect_with(
                 raw,
-                self.method,
-                self.sign.as_ref(),
-                self.encrypt.then_some(recipients),
-                Some(&self.own),
+                &ProtectRequest {
+                    method: self.method,
+                    sign: self.sign.as_ref(),
+                    encrypt_to: self.encrypt.then_some(recipients),
+                    own: Some(&self.own),
+                    protect_headers: self.hides_subject(),
+                    gossip: self.encrypt && self.method == Method::OpenPgp,
+                },
                 self.secrets.as_deref(),
             )
             .map_err(|e| match e {
                 crate::crypto::ProtectError::Locked(key) => SendFail::Locked(key),
                 other => SendFail::Text(other.message()),
             })?;
-        let copy = copy.map(|c| franko_crypto::mime::with_entity_of(c, &protected));
+        let copy = copy.map(|c| {
+            let c = if self.hides_subject() {
+                franko_crypto::mime::obscure_outer(c)
+            } else {
+                c.to_vec()
+            };
+            franko_crypto::mime::with_entity_of(&c, &protected)
+        });
         Ok((protected, copy))
+    }
+
+    /// Steht außen nur „[...]“ als Betreff?
+    pub fn hides_subject(&self) -> bool {
+        self.encrypt && self.protect_headers
     }
 }

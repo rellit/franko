@@ -1,0 +1,92 @@
+# OpenPGP vollständig (M17, ADR 0023)
+
+# Mailkopf
+{name} hat einen OpenPGP-Schlüssel mitgeschickt.
+= {name} sent their OpenPGP key along.
+
+{name} hat einen anderen OpenPGP-Schlüssel mitgeschickt als den bisher bekannten.
+= {name} sent a different OpenPGP key than the one known so far.
+
+Schlüssel übernehmen
+= Accept key
+
+Nicht übernehmen
+= Don't accept
+
+Schlüssel nicht übernommen.
+= Key not accepted.
+
+Schlüssel nicht übernommen: Er kam mit einer Mail und gilt erst, wenn du ihn übernimmst.
+= Key not accepted: it came with the email and only counts once you accept it.
+
+# Identitäten
+Meinen Schlüssel mitschicken (Autocrypt)
+= Send my key along (Autocrypt)
+
+Verschlüsselung bevorzugen
+= Prefer encryption
+
+Verschlüsseln, wenn möglich
+= Encrypt when possible
+
+Öffentlichen Schlüssel anhängen
+= Attach public key
+
+# Schlüssel & Zertifikate
+ANGEBOTENE SCHLÜSSEL
+= OFFERED KEYS
+
+Keine. Hier landen Schlüssel, die andere mit ihren Mails mitschicken.
+= None. Keys that others send along with their emails show up here.
+
+Noch keine. Schlüssel kommen mit Mails (siehe unten), aus dem Web Key Directory beim Verfassen oder durch Importieren.
+= None yet. Keys come with emails (see below), from the Web Key Directory while composing, or by importing.
+
+Mit einer Mail mitgeschickt (Autocrypt)
+= Sent along in the email header (Autocrypt)
+
+Von einer Mail an mehrere Empfänger (Gossip)
+= From encrypted email to several recipients (gossip)
+
+Als Anhang mitgeschickt
+= Sent as an attachment
+
+Aus einer Mail
+= From a received email
+
+Schlüssel aus Mails
+= Keys from emails
+
+Nachfragen
+= Ask
+
+Automatisch übernehmen
+= Accept automatically
+
+Nie
+= Never
+
+Franko merkt sich mitgeschickte Schlüssel und fragt im Mailkopf. Bis du einen übernimmst, prüft er nur Signaturen.
+= Franko remembers keys sent along and asks in the email header. Until you accept one, it only checks signatures.
+
+Der erste Schlüssel einer Adresse gilt sofort. Ein anderer Schlüssel für eine bekannte Adresse wird nur angeboten.
+= The first key for each address counts right away. A different key for a known address is only offered.
+
+Franko übernimmt keine Schlüssel aus Mails und merkt sich keine.
+= Franko neither accepts nor remembers keys from emails.
+
+VERSCHLÜSSELN
+= ENCRYPTION
+
+Betreff verschlüsseln
+= Encrypt subject
+
+Verschlüsselte Mails tragen außen nur „[...]“ als Betreff; den echten Betreff sieht nur, wer die Mail entschlüsseln kann.
+= Encrypted emails show only “[...]” as the subject on the outside; only those who can decrypt the email see the real subject.
+
+# Verfassen
+Schlüssel angeboten – übernimm ihn, um zu verschlüsseln
+= Key offered – accept it to encrypt
+
+{name} hat einen Schlüssel mitgeschickt: {fingerprint}
+= {name} sent a key: {fingerprint}

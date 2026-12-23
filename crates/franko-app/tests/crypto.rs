@@ -1,6 +1,8 @@
 //! M12 in der Oberfläche: verschlüsselte Mail lesen (Klartext nur im Speicher – weder Cache noch
 //! Protokoll), fehlender Empfängerschlüssel sperrt „Verschlüsseln“ (kein Klartext-Versand),
-//! verschlüsselt senden mit lesbarer Kopie in Gesendet. Gegen Mock-IMAP und Mock-SMTP.
+//! verschlüsselt senden mit lesbarer Kopie in Gesendet. M17: mitgeschickte Schlüssel übernehmen
+//! oder ablehnen, `Autocrypt:`/`OpenPGP:` beim Versand, geschützter Betreff. Gegen Mock-IMAP und
+//! Mock-SMTP.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -10,13 +12,15 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use common::{Harness, PASSWORD, account, now};
+use franko_app::app::identities::{IdentityMsg, PgpOption};
 use franko_app::app::{ComposeMsg, Franko, Message, Pane, WindowKind};
 use franko_app::compose::{Field, Kind};
 use franko_app::crypto::{Crypt, Crypto};
 use franko_app::folders::Role;
+use franko_app::reader::Loaded;
 use franko_app::sync::{CacheLocation, SyncStatus};
 use franko_app::theme::Tokens;
-use franko_app::ui::compose_window;
+use franko_app::ui::{compose_window, crypto_view};
 use franko_core::account::{Protocol, Security, ServerConfig};
 use franko_core::secret::Secret;
 use franko_core::settings::KeyOffers;
@@ -172,6 +176,47 @@ fn mail(from: &str, to: &str, subject: &str, body: &str) -> Vec<u8> {
         subject.replace(' ', "-")
     )
     .into_bytes()
+}
+
+/// Signierte Mail von `key` an Tim, mit der `Autocrypt:`-Kopfzeile des Absenders (ADR 0023).
+fn with_autocrypt(from: &Crypto, key: &KeyInfo, secrets: &MemoryStore, subject: &str) -> Vec<u8> {
+    let email = key.emails[0].clone();
+    let raw = mail(
+        &format!("Bernd <{email}>"),
+        "Tim <tim@example.org>",
+        subject,
+        "Hallo Tim, mein Schlüssel kommt mit.",
+    );
+    let signed = from
+        .protect(
+            &raw,
+            Method::OpenPgp,
+            Some(&key.key),
+            None,
+            Some(&key.key),
+            Some(secrets),
+        )
+        .unwrap();
+    let announced = from.announce(&key.key, &email, true).unwrap();
+    let mut out = format!("Autocrypt: {}\r\n", announced.autocrypt).into_bytes();
+    out.extend_from_slice(&signed);
+    out
+}
+
+fn loaded(app: &Franko) -> Option<&Loaded> {
+    app.preview.as_ref().and_then(|r| r.loaded()).map(|l| &**l)
+}
+
+/// Klickt im Hauptfenster auf `label` und arbeitet die Nachrichten ab.
+fn click_main(h: &mut Harness, label: &str) {
+    let clicked: Vec<Message> = {
+        let mut ui = h.main_ui();
+        ui.click(label).unwrap_or_else(|_| panic!("{label}"));
+        ui.into_messages().collect()
+    };
+    for m in clicked {
+        h.send(m);
+    }
 }
 
 fn id_of(app: &Franko, subject: &str) -> Option<i64> {
@@ -425,4 +470,256 @@ fn encrypted_mail_goes_out_encrypted_and_the_sent_copy_opens_with_the_own_key() 
         .unwrap();
     assert!(String::from_utf8_lossy(&mine.message).contains(SECRET));
     assert!(mine.status.encrypted.is_some());
+}
+
+// ------------------------------------------------------------------------------------------------
+// Mitgeschickte Schlüssel (M17)
+
+/// Bernd: eigene Ablage, Tim kennt ihn noch nicht.
+fn bernd(name: &str) -> (Crypto, KeyInfo, MemoryStore) {
+    let secrets = MemoryStore::default();
+    let (crypto, key) = person(&temp(name), "Bernd", "bernd@example.org", &secrets);
+    (crypto, key, secrets)
+}
+
+#[test]
+fn key_sent_along_is_offered_and_after_accepting_used_to_encrypt() {
+    let _ = log();
+    let (bernd, bernd_key, bernd_secrets) = bernd("angebot-bernd");
+    let offered = with_autocrypt(&bernd, &bernd_key, &bernd_secrets, "Mit Schluessel");
+    let Setup {
+        mut h,
+        imap: _imap,
+        smtp,
+        crypto,
+        ..
+    } = setup("angebot", CacheLocation::Memory, |_, _, _| vec![offered]);
+    h.until("Mail in der Liste", |app| {
+        id_of(app, "Mit Schluessel").is_some()
+    });
+    let id = id_of(&h.app, "Mit Schluessel").unwrap();
+    h.send(Message::SelectMessage(id));
+    h.until("geprüft", |app| {
+        loaded(app).is_some_and(|l| matches!(l.crypt, Crypt::Opened(_)))
+    });
+    {
+        let l = loaded(&h.app).unwrap();
+        let Crypt::Opened(status) = &l.crypt else {
+            unreachable!()
+        };
+        assert_eq!(status.seal(), Some(Seal::Yellow), "gelb bis zum Übernehmen");
+        let offer = l.offer.as_ref().expect("Angebot im Mailkopf");
+        assert_eq!(offer.fingerprint, bernd_key.key.fingerprint);
+        assert!(!l.offer_changes);
+    }
+    {
+        let mut ui = h.main_ui();
+        ui.find("Bernd hat einen OpenPGP-Schlüssel mitgeschickt.")
+            .unwrap();
+        ui.find(crypto_view::OFFER_REJECT).unwrap();
+    }
+    assert!(!crypto.has_accepted("bernd@example.org"));
+
+    // Antwort mit „Verschlüsseln“: Chip markiert, der Hinweis bietet den Schlüssel an.
+    let w = new_mail(&mut h, "Bernd <bernd@example.org>", "Geheim", SECRET);
+    h.send(Message::Compose(w, ComposeMsg::ToggleEncrypt));
+    let plan = h.app.crypto_plan(&h.app.composers[&w].draft);
+    assert!(plan.lacks("bernd@example.org"), "Chip markiert");
+    assert_eq!(
+        plan.offered_for("bernd@example.org"),
+        Some(bernd_key.key.fingerprint.as_str())
+    );
+    compose_ui(&h.app, w)
+        .find(compose_window::OFFER_ACCEPT)
+        .unwrap();
+    h.send(Message::Compose(w, ComposeMsg::Send));
+    settle(&mut h, 300);
+    assert!(smtp.messages().is_empty(), "nichts unverschlüsselt hinaus");
+
+    // Übernehmen im Mailkopf: Siegel grün, Leiste weg, die Mail geht verschlüsselt hinaus.
+    click_main(&mut h, crypto_view::OFFER_ACCEPT);
+    h.until("übernommen", |app| {
+        loaded(app).is_some_and(|l| {
+            l.offer.is_none()
+                && matches!(&l.crypt, Crypt::Opened(s) if s.seal() == Some(Seal::Green))
+        })
+    });
+    assert!(crypto.has_accepted("bernd@example.org"));
+    let plan = h.app.crypto_plan(&h.app.composers[&w].draft);
+    assert!(!plan.lacks("bernd@example.org") && plan.offered.is_empty());
+    h.send(Message::Compose(w, ComposeMsg::Send));
+    h.eventually("versendet", |_| !smtp.messages().is_empty());
+    let sent = smtp.messages()[0].data.clone();
+    let text = String::from_utf8_lossy(&sent).into_owned();
+    assert!(text.contains("multipart/encrypted"), "{text}");
+    assert!(!text.contains(SECRET));
+    let opened = bernd
+        .open_message(&sent, Some(&bernd_secrets), KeyOffers::Ask)
+        .unwrap();
+    assert!(String::from_utf8_lossy(&opened.message).contains(SECRET));
+}
+
+#[test]
+fn rejected_key_stays_away_until_undo_and_can_be_taken_while_composing() {
+    let _ = log();
+    let (bernd, bernd_key, bernd_secrets) = bernd("ablehnen-bernd");
+    let first = with_autocrypt(&bernd, &bernd_key, &bernd_secrets, "Erste");
+    let second = with_autocrypt(&bernd, &bernd_key, &bernd_secrets, "Zweite");
+    let Setup {
+        mut h,
+        imap: _imap,
+        crypto,
+        ..
+    } = setup("ablehnen", CacheLocation::Memory, |_, _, _| {
+        vec![first, second]
+    });
+    h.until("Mails in der Liste", |app| {
+        id_of(app, "Erste").is_some() && id_of(app, "Zweite").is_some()
+    });
+    let open = |h: &mut Harness, subject: &str| {
+        let id = id_of(&h.app, subject).unwrap();
+        h.send(Message::SelectMessage(id));
+        h.until("geprüft", |app| {
+            app.preview.as_ref().is_some_and(|r| {
+                r.id == id
+                    && r.loaded()
+                        .is_some_and(|l| matches!(l.crypt, Crypt::Opened(_)))
+            })
+        });
+    };
+    open(&mut h, "Erste");
+    assert!(loaded(&h.app).unwrap().offer.is_some());
+    let rejected = |app: &Franko| {
+        app.preview
+            .as_ref()
+            .is_some_and(|r| r.seal.rejected.is_some())
+            && loaded(app).is_some_and(|l| l.offer.is_none())
+    };
+
+    // „Nicht übernehmen“: Leiste weg, „Rückgängig“ holt das Angebot zurück.
+    click_main(&mut h, crypto_view::OFFER_REJECT);
+    h.until("abgelehnt", rejected);
+    assert!(h.main_ui().find(crypto_view::OFFER_REJECTED).is_ok());
+    assert!(crypto.offers().is_empty());
+    click_main(&mut h, crypto_view::UNDO);
+    h.until("wieder angeboten", |app| {
+        loaded(app).is_some_and(|l| l.offer.is_some())
+    });
+    assert_eq!(crypto.offers().len(), 1);
+
+    // Noch einmal abgelehnt: Auch die zweite Mail mit demselben Schlüssel bietet nichts an.
+    click_main(&mut h, crypto_view::OFFER_REJECT);
+    h.until("abgelehnt", rejected);
+    open(&mut h, "Zweite");
+    assert!(loaded(&h.app).unwrap().offer.is_none(), "nicht erneut");
+    assert!(crypto.offers().is_empty());
+    assert!(!crypto.has_accepted("bernd@example.org"));
+
+    let email = "bernd@example.org".to_owned();
+    let fpr = bernd_key.key.fingerprint.clone();
+    crypto.restore_offer(&email, &fpr).unwrap();
+
+    // Übernehmen im Verfassen-Fenster.
+    let w = new_mail(&mut h, "Bernd <bernd@example.org>", "Hallo", "Hallo Bernd");
+    h.send(Message::Compose(w, ComposeMsg::ToggleEncrypt));
+    h.send(Message::Compose(w, ComposeMsg::AcceptOffer(email, fpr)));
+    h.until("übernommen", |app| {
+        !app.crypto_plan(&app.composers[&w].draft)
+            .lacks("bernd@example.org")
+    });
+    assert!(crypto.has_accepted("bernd@example.org"));
+    assert!(crypto.offers().is_empty());
+}
+
+#[test]
+fn sent_mails_carry_the_own_key_as_the_identity_says() {
+    let _ = log();
+    let Setup {
+        mut h,
+        imap,
+        smtp,
+        own,
+        anna: (anna, _, anna_secrets),
+        ..
+    } = setup("kopf", CacheLocation::Memory, |_, _, _| Vec::new());
+    let header = |raw: &[u8], name: &str| -> Option<String> {
+        let text = String::from_utf8_lossy(raw);
+        let (head, _) = text.split_once("\r\n\r\n")?;
+        let unfolded = head.replace("\r\n ", " ").replace("\r\n\t", " ");
+        unfolded
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{name}: ")).map(str::to_owned))
+    };
+
+    // Vorgabe: unsigniert an Bernd (ohne Schlüssel) – Autocrypt ja, OpenPGP-Kopfzeile nein.
+    let w = new_mail(&mut h, "Bernd <bernd@example.org>", "Offen", "Hallo Bernd");
+    h.send(Message::Compose(w, ComposeMsg::Send));
+    h.eventually("versendet", |_| smtp.messages().len() == 1);
+    let first = smtp.messages()[0].data.clone();
+    let autocrypt = header(&first, "Autocrypt").expect("Autocrypt-Kopfzeile");
+    assert!(
+        autocrypt.starts_with("addr=tim@example.org; keydata="),
+        "{autocrypt}"
+    );
+    assert!(header(&first, "OpenPGP").is_none());
+    let parsed = franko_crypto::Autocrypt::parse(&autocrypt).unwrap();
+    assert!(!parsed.prefer_encrypt);
+
+    // Identität: kein Autocrypt, Verschlüsselung bevorzugen, Schlüssel anhängen; signiert.
+    let account = h.app.settings.accounts[0].id.clone();
+    for (option, on) in [
+        (PgpOption::Autocrypt, false),
+        (PgpOption::PreferEncrypt, true),
+        (PgpOption::AttachKey, true),
+    ] {
+        h.send(Message::Identity(IdentityMsg::OpenPgp(
+            account.clone(),
+            0,
+            option,
+            on,
+        )));
+    }
+    {
+        let identity = &h.app.settings.accounts[0].identities[0];
+        assert!(!identity.autocrypt && identity.prefer_encrypt && identity.attach_key);
+    }
+    let w = new_mail(
+        &mut h,
+        "Bernd <bernd@example.org>",
+        "Signiert",
+        "Hallo Bernd",
+    );
+    h.send(Message::Compose(w, ComposeMsg::ToggleSign));
+    h.send(Message::Compose(w, ComposeMsg::Send));
+    h.eventually("versendet", |_| smtp.messages().len() == 2);
+    let second = smtp.messages()[1].data.clone();
+    let text = String::from_utf8_lossy(&second).into_owned();
+    assert!(header(&second, "Autocrypt").is_none(), "abgeschaltet");
+    assert_eq!(
+        header(&second, "OpenPGP").as_deref(),
+        Some(format!("id={}; preference=signencrypt", own.key.fingerprint).as_str())
+    );
+    assert!(text.contains("application/pgp-keys"), "{text}");
+    assert!(text.contains("OpenPGP_0x"), "Dateiname");
+
+    // Verschlüsselt an Anna: außen „[...]“, innen der echte Betreff; in Gesendet ebenso.
+    let w = new_mail(&mut h, "Anna <anna@example.org>", "Vertraulich", SECRET);
+    h.send(Message::Compose(w, ComposeMsg::SuggestEncrypt(true)));
+    h.send(Message::Compose(w, ComposeMsg::Send));
+    h.eventually("versendet", |_| smtp.messages().len() == 3);
+    let third = smtp.messages()[2].data.clone();
+    assert_eq!(header(&third, "Subject").as_deref(), Some("[...]"));
+    let opened = anna
+        .open_message(&third, Some(&*anna_secrets), KeyOffers::Ask)
+        .unwrap();
+    let inner = String::from_utf8_lossy(&opened.message).into_owned();
+    assert!(inner.contains("Subject: Vertraulich"), "{inner}");
+    h.eventually("Kopie in Gesendet", |_| {
+        imap.subjects("Gesendet").len() == 3
+    });
+    assert!(
+        imap.subjects("Gesendet").iter().any(|s| s == "[...]"),
+        "{:?}",
+        imap.subjects("Gesendet")
+    );
 }

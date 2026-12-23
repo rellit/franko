@@ -994,7 +994,7 @@ impl KeyStore {
     /// Angebotene Schlüssel, neueste zuerst.
     pub fn offers(&self) -> Vec<Offer> {
         let mut out = self.state.offers.clone();
-        out.sort_by(|a, b| b.seen.cmp(&a.seen));
+        out.sort_by_key(|o| std::cmp::Reverse(o.seen));
         out
     }
 

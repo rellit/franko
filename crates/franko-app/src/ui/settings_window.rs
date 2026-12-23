@@ -259,7 +259,12 @@ pub fn view<'a>(
         Page::Advanced => super::system_pages::advanced(ui, settings, system),
         Page::Folders(i) => super::roles_page::view(ui, settings, i, folders),
         Page::Keys => match folders.keys {
-            Some(keys) => column![super::keys_page::view(ui, &settings.accounts, keys)],
+            Some(keys) => column![super::keys_page::view(
+                ui,
+                &settings.accounts,
+                &settings.crypto,
+                keys
+            )],
             None => column![],
         },
         Page::Signatures => match folders.signatures {

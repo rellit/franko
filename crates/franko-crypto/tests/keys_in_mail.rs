@@ -8,9 +8,9 @@ mod common;
 use common::*;
 use franko_core::settings::KeyOffers;
 use franko_crypto::{
-    Autocrypt, KdfStrength, KeyInfo, KeySource, KeyStore, Method, OpenContext, Protection,
-    Received, TrustAnchors, UnlockedKey, Verdict, mime, open_message, protect_message,
-    receive_keys,
+    Autocrypt, KdfStrength, KeyInfo, KeySource, KeyStore, MAX_HEADER_KEY_SIZE, MAX_KEY_SIZE,
+    Method, OpenContext, Protection, Received, TrustAnchors, UnlockedKey, Verdict, mime,
+    open_message, protect_message, receive_keys,
 };
 
 struct Person {
@@ -388,4 +388,192 @@ fn attached_key_of_the_sender_is_offered() {
         vec![("anna@example.org".to_owned(), Received::Nothing)]
     );
     assert!(dave.store.offers().is_empty());
+}
+
+#[test]
+fn gossip_needs_a_valid_signature() {
+    let mut anna = person("anna@example.org");
+    let mut bob = person("bob@example.org");
+    let carol = person("carol@example.org");
+    anna.knows(&bob);
+    anna.knows(&carol);
+    let rcpts = vec!["bob@example.org".to_owned(), "carol@example.org".to_owned()];
+    assert!(
+        anna.store.gossip_for(carol.email).is_some(),
+        "Gossip geht mit"
+    );
+    // Verschlüsselt, aber nicht signiert: Gossip steht drin, zählt aber nicht.
+    let p = Protection {
+        gossip: true,
+        ..Protection::new(Method::OpenPgp, None, Some(&rcpts), Some(&anna.info.key))
+    };
+    let raw = mail(anna.email, "bob@example.org, carol@example.org", "g1");
+    let sent = protect_message(&raw, &anna.store, &p).unwrap();
+    let bob_key = bob.unlocked();
+    let keys = [&bob_key];
+    let anchors = TrustAnchors::empty();
+    let opened =
+        open_message(&sent, &mut bob.store, &ctx(&keys, &anchors, KeyOffers::Ask)).unwrap();
+    assert!(contains(&opened.message, "Hallo"));
+    assert!(opened.signatures.is_empty());
+    assert!(bob.store.offer_for(carol.email).is_none());
+    assert!(bob.store.offers().is_empty());
+}
+
+#[test]
+fn oversized_keys_are_refused() {
+    let anna = person("anna@example.org");
+    let mut bob = person("bob@example.org");
+    // Autocrypt-Kopfzeile über 32 KB.
+    let mut header = anna
+        .store
+        .autocrypt_for(&anna.info.key, anna.email, false)
+        .unwrap();
+    header.keydata.resize(MAX_HEADER_KEY_SIZE + 1, 0);
+    let err = bob
+        .store
+        .receive_autocrypt(&header, None, NOW, KeyOffers::Ask)
+        .unwrap_err();
+    assert!(err.to_string().contains("too large"), "{err}");
+    // Angehängter Schlüssel über 256 KB (sonst gültig).
+    let mut big = anna.public();
+    big.resize(MAX_KEY_SIZE + 1, b'\n');
+    let err = bob
+        .store
+        .receive_key(
+            anna.email,
+            &big,
+            KeySource::Attachment,
+            None,
+            KeyOffers::Ask,
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("too large"), "{err}");
+    assert!(bob.store.offers().is_empty());
+    assert!(bob.store.tofu(anna.email).is_none());
+    // Gleicher Schlüssel in normaler Größe: angeboten.
+    assert_eq!(
+        bob.store
+            .receive_key(
+                anna.email,
+                &anna.public(),
+                KeySource::Attachment,
+                None,
+                KeyOffers::Ask
+            )
+            .unwrap(),
+        Received::Offered
+    );
+}
+
+#[test]
+fn state_from_0_10_keeps_keys_accepted() {
+    let anna = person("anna@example.org");
+    let dir = TempDir::new("state-010");
+    {
+        let mut store = common::store(&dir);
+        store.import_openpgp(&anna.public()).unwrap();
+    }
+    // `state.toml`, wie Franko 0.10 sie schrieb: nur TOFU-Einträge, Autocrypt ohne Nachfrage.
+    std::fs::write(
+        dir.path().join("state.toml"),
+        format!(
+            "trusted = []\n\n[[tofu]]\nemail = \"anna@example.org\"\nfingerprint = \"{}\"\n\
+             first_seen = 1797000000\nsource = \"autocrypt\"\n",
+            anna.info.key.fingerprint
+        ),
+    )
+    .unwrap();
+    let store = common::store(&dir);
+    let tofu = store.tofu(anna.email).expect("weiter angenommen");
+    assert_eq!(tofu.source, KeySource::Autocrypt);
+    assert!(store.missing_for(Method::OpenPgp, &[anna.email]).is_empty());
+    assert!(store.offers().is_empty());
+    assert!(!store.is_offered_only(&anna.info.key));
+}
+
+/// Aufbau wie bei Thunderbird: `multipart/mixed` mit Text, dazu der Schlüssel als
+/// `OpenPGP_0x….asc`, quoted-printable, mit `Content-Description`.
+#[test]
+fn attached_key_in_thunderbird_layout_is_offered() {
+    let anna = person("anna@example.org");
+    let mut bob = person("bob@example.org");
+    let armored = String::from_utf8(anna.public()).unwrap();
+    let qp = armored.replace('=', "=3D").replace('\n', "\r\n");
+    let id = anna.store.openpgp_key_id(&anna.info.key).unwrap();
+    let raw = format!(
+        "From: Anna <anna@example.org>\r\nTo: bob@example.org\r\nSubject: Hallo\r\n\
+         Message-ID: <tb1@example.org>\r\nMIME-Version: 1.0\r\nUser-Agent: Mozilla Thunderbird\r\n\
+         Content-Language: de-DE\r\n\
+         Content-Type: multipart/mixed; boundary=\"------------tb0123456789\"\r\n\r\n\
+         This is a multi-part message in MIME format.\r\n\
+         --------------tb0123456789\r\n\
+         Content-Type: text/plain; charset=UTF-8; format=flowed\r\n\
+         Content-Transfer-Encoding: 7bit\r\n\r\nHallo Bob\r\n\r\n\
+         --------------tb0123456789\r\n\
+         Content-Type: application/pgp-keys; name=\"OpenPGP_0x{id}.asc\"\r\n\
+         Content-Disposition: attachment; filename=\"OpenPGP_0x{id}.asc\"\r\n\
+         Content-Description: OpenPGP public key\r\n\
+         Content-Transfer-Encoding: quoted-printable\r\n\r\n{qp}\r\n\
+         --------------tb0123456789--\r\n"
+    );
+    assert_eq!(
+        receive_keys(raw.as_bytes(), &mut bob.store, KeyOffers::Ask, NOW),
+        vec![("anna@example.org".to_owned(), Received::Offered)]
+    );
+    let offer = bob.store.offer_for(anna.email).unwrap();
+    assert_eq!(offer.fingerprint, anna.info.key.fingerprint);
+    assert_eq!(offer.source, KeySource::Attachment);
+}
+
+#[test]
+fn update_of_the_same_key_is_merged_without_asking() {
+    let mut bob = person("bob@example.org");
+    let email = "update@example.org";
+    let info = |store: &KeyStore| {
+        store
+            .list()
+            .into_iter()
+            .find(|k| k.emails.iter().any(|e| e == email))
+            .unwrap()
+    };
+    bob.store
+        .import_openpgp(&fixture("pgp-update-v1.pub.asc"))
+        .unwrap();
+    let before = info(&bob.store);
+    assert!(before.expires.is_some());
+
+    // Verlängert: kommt mit einer Mail und wird ohne Nachfrage zusammengeführt.
+    let update = |bob: &mut Person, name: &str| {
+        bob.store
+            .receive_key(
+                email,
+                &fixture(name),
+                KeySource::Attachment,
+                None,
+                KeyOffers::Ask,
+            )
+            .unwrap()
+    };
+    assert_eq!(update(&mut bob, "pgp-update-v2.pub.asc"), Received::Updated);
+    let after = info(&bob.store);
+    assert_eq!(after.key, before.key);
+    assert!(after.expires > before.expires, "{after:?}");
+    assert!(bob.store.offers().is_empty());
+    assert!(bob.store.missing_for(Method::OpenPgp, &[email]).is_empty());
+
+    // Widerrufen: ebenso; danach verschlüsselt Franko nicht mehr an ihn.
+    assert_eq!(
+        update(&mut bob, "pgp-update-revoked.pub.asc"),
+        Received::Updated
+    );
+    assert!(info(&bob.store).revoked);
+    assert!(bob.store.offers().is_empty());
+    assert_eq!(
+        bob.store.missing_for(Method::OpenPgp, &[email]),
+        vec![email.to_owned()]
+    );
+    // Die ältere Fassung macht den Widerruf nicht rückgängig.
+    assert_eq!(update(&mut bob, "pgp-update-v1.pub.asc"), Received::Updated);
+    assert!(info(&bob.store).revoked);
 }
