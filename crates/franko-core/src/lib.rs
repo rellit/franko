@@ -10,6 +10,7 @@ pub mod contacts;
 pub mod credentials;
 pub mod external;
 pub mod i18n;
+pub mod keyrefresh;
 pub mod keys;
 pub mod layout;
 pub mod mailbox;

@@ -33,7 +33,8 @@ use crate::pkcs;
 use crate::smime::Cert;
 use crate::trust;
 use crate::types::{KeyInfo, KeyRef, Method};
-use franko_core::settings::KeyOffers;
+use franko_core::keyrefresh::{self, Candidate};
+use franko_core::settings::{KeyDirectory, KeyOffers};
 
 /// Woher ein fremder OpenPGP-Schlüssel stammt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +54,27 @@ pub enum KeySource {
     Gossip,
     /// Als Anhang einer Mail mitgeschickt.
     Attachment,
+    /// `OPENPGPKEY`-Eintrag im DNS (DANE, mit geprüftem DNSSEC).
+    Dane,
+    #[serde(rename = "keys.openpgp.org")]
+    KeysOpenpgpOrg,
+    #[serde(rename = "keys.mailvelope.com")]
+    Mailvelope,
+    /// HKP-Schlüsselserver, gesucht nach Fingerabdruck.
+    #[serde(rename = "keyserver.ubuntu.com")]
+    Hkp,
+}
+
+impl From<KeyDirectory> for KeySource {
+    fn from(d: KeyDirectory) -> Self {
+        match d {
+            KeyDirectory::Wkd => KeySource::Wkd,
+            KeyDirectory::Dane => KeySource::Dane,
+            KeyDirectory::KeysOpenpgpOrg => KeySource::KeysOpenpgpOrg,
+            KeyDirectory::Mailvelope => KeySource::Mailvelope,
+            KeyDirectory::Hkp => KeySource::Hkp,
+        }
+    }
 }
 
 /// Ein Schlüssel, der in einer Mail mitkam und noch nicht übernommen ist.
@@ -134,6 +156,9 @@ struct State {
     /// Autocrypt-Zustand je Adresse.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     peers: Vec<Peer>,
+    /// Nächste Aktualisierung je fremdem Schlüssel (Fingerprint → Unix-Sekunden).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    refresh: BTreeMap<String, i64>,
 }
 
 /// Liefert Passphrasen für eigene Schlüssel – etwa aus dem Schlüsselbund des Systems unter
@@ -643,6 +668,32 @@ impl KeyStore {
         self.state.tofu.push(record);
     }
 
+    /// Löst die Zuordnung Adresse → Schlüssel (**Entfernen** im Kontakt); der Schlüssel bleibt in
+    /// der Ablage. Liefert den Eintrag für **Rückgängig** ([`KeyStore::relink`]).
+    pub fn unlink(&mut self, email: &str, fingerprint: &str) -> Result<Option<TofuRecord>> {
+        let email = email.trim().to_ascii_lowercase();
+        let Some(i) = self
+            .state
+            .tofu
+            .iter()
+            .position(|r| r.email == email && r.fingerprint == fingerprint)
+        else {
+            return Ok(None);
+        };
+        let record = self.state.tofu.remove(i);
+        self.save_state()?;
+        Ok(Some(record))
+    }
+
+    /// Stellt eine mit [`KeyStore::unlink`] gelöste Zuordnung wieder her.
+    pub fn relink(&mut self, record: TofuRecord) -> Result<()> {
+        if !self.pgp.contains_key(&record.fingerprint) {
+            return Err(CryptoError::KeyNotFound);
+        }
+        self.put_tofu(record);
+        self.save_state()
+    }
+
     /// Wurde dieser Schlüssel für die Adresse mit **Nicht übernehmen** abgelehnt?
     pub fn is_rejected(&self, email: &str, fingerprint: &str) -> bool {
         let email = email.trim().to_ascii_lowercase();
@@ -777,12 +828,7 @@ impl KeyStore {
             for email in &info.emails {
                 let stale = source == KeySource::Import
                     && self.tofu(email).is_some_and(|r| {
-                        r.fingerprint != info.key.fingerprint
-                            && self
-                                .pgp
-                                .get(&r.fingerprint)
-                                .map(|e| self.pgp_info(e, now))
-                                .is_none_or(|k| k.revoked || k.expired_at(now) || !k.can_encrypt)
+                        r.fingerprint != info.key.fingerprint && self.is_stale(&r.fingerprint, now)
                     });
                 if stale {
                     self.state.tofu.retain(|r| r.email != *email);
@@ -1130,28 +1176,200 @@ impl KeyStore {
             .map(|e| openpgp::primary_key_id(&e.public))
     }
 
-    /// Übernimmt einen per WKD geholten Schlüssel; nur Schlüssel mit User-ID für `email`.
-    pub fn import_wkd(&mut self, email: &str, data: &[u8]) -> Result<KeyInfo> {
+    // --------------------------------------------------------------------------------------------
+    // Treffer aus Schlüsselverzeichnissen (ADR 0023 §4)
+
+    /// Taugt der Schlüssel nicht mehr (widerrufen, abgelaufen, kann nicht verschlüsseln, fehlt)?
+    fn is_stale(&self, fingerprint: &str, now: i64) -> bool {
+        self.pgp
+            .get(fingerprint)
+            .map(|e| self.pgp_info(e, now))
+            .is_none_or(|k| k.revoked || k.expired_at(now) || !k.can_encrypt)
+    }
+
+    /// Treffer einer Suche nach Adresse (WKD, DANE, keys.openpgp.org, keys.mailvelope.com): Das
+    /// Verzeichnis bestätigt die Adresse, der Schlüssel gilt sofort als angenommen. Er behält nur
+    /// die User-ID dieser Adresse. Hat die Adresse schon einen anderen, noch tauglichen
+    /// Schlüssel, wird der neue nur angeboten; abgelehnte Schlüssel bleiben abgelehnt.
+    pub fn import_by_address(
+        &mut self,
+        email: &str,
+        data: &[u8],
+        directory: KeyDirectory,
+    ) -> Result<Received> {
         let email = email.trim().to_ascii_lowercase();
-        // Nur die User-ID mit dieser Adresse: Die anderen bestätigt das Verzeichnis nicht.
-        let public = self
-            .parse_for(&email, data)?
-            .into_iter()
-            .next()
-            .ok_or_else(|| CryptoError::InvalidKey(format!("WKD key without {}", short(&email))))?;
-        let info = self.put_pgp_public(public)?;
-        if self.tofu(&email).is_none() {
-            self.put_tofu(TofuRecord {
-                email,
-                fingerprint: info.key.fingerprint.clone(),
-                first_seen: now_unix(),
-                first_message: None,
-                verified: false,
-                source: KeySource::Wkd,
-            });
+        let source = KeySource::from(directory);
+        let now = now_unix();
+        let keys = self.parse_for(&email, data)?;
+        let mut result = Received::Nothing;
+        for public in keys {
+            let fpr = openpgp::fingerprint_hex(&public.primary_key);
+            if self.has_secret(&KeyRef::openpgp(fpr.clone())) {
+                continue;
+            }
+            let accepted = self.tofu(&email).map(|r| r.fingerprint.clone());
+            if accepted.as_deref() == Some(fpr.as_str()) {
+                self.put_pgp_public(public)?;
+                result = Received::Updated;
+                break;
+            }
+            if self.is_rejected(&email, &fpr) {
+                continue;
+            }
+            self.put_pgp_public(public)?;
+            match accepted {
+                Some(old) if !self.is_stale(&old, now) => {
+                    self.state.offers.retain(|o| o.email != email);
+                    self.state.offers.push(Offer {
+                        email: email.clone(),
+                        fingerprint: fpr,
+                        source,
+                        seen: now,
+                        message_id: None,
+                    });
+                    result = Received::Offered;
+                }
+                _ => {
+                    self.put_tofu(TofuRecord {
+                        email: email.clone(),
+                        fingerprint: fpr,
+                        first_seen: now,
+                        first_message: None,
+                        verified: false,
+                        source,
+                    });
+                    result = Received::Accepted;
+                }
+            }
+            break;
         }
+        tracing::debug!(email = %short(&email), ?directory, ?result, "Treffer nach Adresse");
         self.save_state()?;
-        Ok(info)
+        Ok(result)
+    }
+
+    /// Treffer einer Suche nach Fingerabdruck (keys.openpgp.org, HKP): gilt nur, wenn er einen
+    /// Primär- oder Unterschlüssel mit genau diesem Fingerabdruck enthält (sonst Fehler, nichts
+    /// gespeichert). Ein bekannter Schlüssel wird aktualisiert; ein neuer für jede Adresse aus
+    /// `emails` angeboten, für die er eine User-ID hat – nie angenommen.
+    pub fn import_by_fingerprint(
+        &mut self,
+        fingerprint: &str,
+        emails: &[String],
+        data: &[u8],
+        directory: KeyDirectory,
+    ) -> Result<Received> {
+        let want: String = fingerprint
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_ascii_uppercase();
+        if data.len() > MAX_KEY_SIZE {
+            return Err(CryptoError::InvalidKey("key too large".into()));
+        }
+        let public = openpgp::parse_keys(data)?
+            .into_iter()
+            .map(|k| match k {
+                PublicOrSecret::Public(p) => p,
+                PublicOrSecret::Secret(s) => s.to_public_key(),
+            })
+            .find(|k| openpgp::has_fingerprint(k, &want))
+            .ok_or_else(|| CryptoError::InvalidKey("fingerprint mismatch".into()))?;
+        let public = openpgp::clean(&public);
+        // Gespeichert und angeboten wird der Primärschlüssel.
+        let want = openpgp::fingerprint_hex(&public.primary_key);
+        if self.has_secret(&KeyRef::openpgp(want.clone())) {
+            return Ok(Received::Nothing);
+        }
+        if self.pgp.contains_key(&want) {
+            self.put_pgp_public(public)?;
+            self.save_state()?;
+            return Ok(Received::Updated);
+        }
+        let source = KeySource::from(directory);
+        let now = now_unix();
+        let mut result = Received::Nothing;
+        for email in emails {
+            let email = email.trim().to_ascii_lowercase();
+            if self.is_rejected(&email, &want)
+                || self.tofu(&email).is_some_and(|r| r.fingerprint == want)
+            {
+                continue;
+            }
+            let Some(only) = openpgp::only_email(&public, &email) else {
+                continue;
+            };
+            self.put_pgp_public(only)?;
+            self.state.offers.retain(|o| o.email != email);
+            self.state.offers.push(Offer {
+                email: email.clone(),
+                fingerprint: want.clone(),
+                source,
+                seen: now,
+                message_id: None,
+            });
+            result = Received::Offered;
+        }
+        tracing::debug!(?directory, ?result, "Treffer nach Fingerabdruck");
+        self.save_state()?;
+        Ok(result)
+    }
+
+    /// Angenommene fremde Schlüssel mit ihrem nächsten Termin fürs Aktualisieren (eigene,
+    /// widerrufene und nur angebotene nicht). Schlüssel ohne Termin bekommen einen, gestreut mit
+    /// `spread` (Zufallszahlen aus `[0, 1)`).
+    pub fn refresh_candidates(
+        &mut self,
+        now: i64,
+        spread: &mut dyn FnMut() -> f64,
+    ) -> Result<Vec<Candidate>> {
+        let mut out: Vec<Candidate> = Vec::new();
+        for r in &self.state.tofu {
+            let Some(e) = self.pgp.get(&r.fingerprint) else {
+                continue;
+            };
+            if e.secret.is_some() || self.pgp_info(e, now).revoked {
+                continue;
+            }
+            let via_wkd = r.source == KeySource::Wkd;
+            match out.iter_mut().find(|c| c.fingerprint == r.fingerprint) {
+                Some(c) => {
+                    if via_wkd && !c.via_wkd {
+                        c.via_wkd = true;
+                        c.email = r.email.clone();
+                    }
+                }
+                None => out.push(Candidate {
+                    fingerprint: r.fingerprint.clone(),
+                    email: r.email.clone(),
+                    via_wkd,
+                    due: 0,
+                }),
+            }
+        }
+        let before = self.state.refresh.clone();
+        self.state
+            .refresh
+            .retain(|fpr, _| out.iter().any(|c| &c.fingerprint == fpr));
+        for c in &mut out {
+            c.due = *self
+                .state
+                .refresh
+                .entry(c.fingerprint.clone())
+                .or_insert_with(|| keyrefresh::next_due(now, spread()));
+        }
+        if self.state.refresh != before {
+            self.save_state()?;
+        }
+        Ok(out)
+    }
+
+    /// Der Schlüssel wurde abgerufen (mit oder ohne Ergebnis): nächster Termin.
+    pub fn refreshed(&mut self, fingerprint: &str, now: i64, spread: f64) -> Result<()> {
+        self.state
+            .refresh
+            .insert(fingerprint.to_owned(), keyrefresh::next_due(now, spread));
+        self.save_state()
     }
 
     // --------------------------------------------------------------------------------------------

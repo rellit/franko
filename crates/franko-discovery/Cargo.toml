@@ -13,6 +13,8 @@ publish.workspace = true
 franko-core.workspace = true
 franko-net.workspace = true
 franko-secrets.workspace = true
+# Treffer der Schlüsselsuche prüfen (ohne Netz, ADR 0023)
+franko-crypto.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 base64.workspace = true
@@ -24,7 +26,8 @@ tokio = { workspace = true, features = ["time", "net", "io-util", "rt", "sync"] 
 # Autoconfig-XML (MIT/Apache-2.0, steckt über fontdb schon im Baum)
 roxmltree = "0.21"
 # DNS-SRV und MX (MIT/Apache-2.0), mit der Resolver-Konfiguration des Systems
-hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio"] }
+# `dnssec-ring`: DANE-Schlüssel (`OPENPGPKEY`) nur mit geprüftem DNSSEC (ADR 0023)
+hickory-resolver = { version = "0.26", default-features = false, features = ["system-config", "tokio", "dnssec-ring"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util"] }

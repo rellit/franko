@@ -1,10 +1,16 @@
 //! Kleines Adressbuch (ADR 0015): Name, Adressen, Notiz – gespeichert als vCard.
 //!
-//! Franko ist keine Kontaktverwaltung. Ein Kontakt hat einen Namen, eine oder mehrere Adressen
-//! und eine Notiz. Gelesen werden vCard 2.1, 3.0 und 4.0 (Zeilenfaltung, Escapes,
-//! Quoted-Printable mit Zeichensatz), geschrieben wird vCard 4.0. Alles Übrige einer importierten
-//! vCard (Telefon, Foto …) lässt Franko weg.
+//! Franko ist keine Kontaktverwaltung. Ein Kontakt hat einen Namen, eine oder mehrere Adressen,
+//! eine Notiz und Verweise auf OpenPGP-Schlüssel (ADR 0023 §3). Gelesen werden vCard 2.1, 3.0
+//! und 4.0 (Zeilenfaltung, Escapes, Quoted-Printable mit Zeichensatz), geschrieben wird vCard
+//! 4.0. Alles Übrige einer importierten vCard (Telefon, Foto …) lässt Franko weg.
+//!
+//! Schlüssel stehen in `contacts.vcf` nur als Verweis `KEY;PREF=1:openpgp4fpr:<Fingerabdruck>`;
+//! die Schlüssel selbst liegen in der Schlüsselablage. Beim Export mit Schlüsseln bettet Franko
+//! sie als `data:`-URI ein; eingebettete Schlüssel einer importierten vCard (4.0 `data:`, 3.0
+//! `ENCODING=b`) landen in [`Contact::embedded`], bis die App sie importiert hat.
 
+use base64::Engine as _;
 use sha2::{Digest, Sha256};
 
 /// Ein Kontakt.
@@ -16,6 +22,11 @@ pub struct Contact {
     /// Adressen in der Reihenfolge der vCard; die erste ist die bevorzugte.
     pub emails: Vec<String>,
     pub note: String,
+    /// Fingerabdrücke von OpenPGP-Schlüsseln (Großbuchstaben, ohne Leerzeichen).
+    pub keys: Vec<String>,
+    /// Eingebettete Schlüssel aus einem Import (binär oder armored) – nur bis die App sie in die
+    /// Ablage übernommen hat; nie geschrieben.
+    pub embedded: Vec<Vec<u8>>,
 }
 
 impl Contact {
@@ -25,7 +36,7 @@ impl Contact {
             uid: uid_for(email, name),
             name: name.trim().to_owned(),
             emails: vec![email.trim().to_owned()],
-            note: String::new(),
+            ..Self::default()
         }
     }
 
@@ -77,9 +88,46 @@ impl AddressBook {
         (Self { contacts }, skipped)
     }
 
-    /// Schreibt alle Kontakte als vCard 4.0.
+    /// Schreibt alle Kontakte als vCard 4.0; Schlüssel als Verweis.
     pub fn to_vcard(&self) -> String {
-        self.contacts.iter().map(write).collect()
+        self.contacts.iter().map(|c| write(c, &|_| None)).collect()
+    }
+
+    /// Wie [`AddressBook::to_vcard`], aber mit eingebetteten Schlüsseln, soweit `key` sie für
+    /// einen Fingerabdruck liefert (Export **Mit Schlüsseln exportieren**).
+    pub fn to_vcard_with_keys(&self, key: impl Fn(&str) -> Option<Vec<u8>>) -> String {
+        self.contacts.iter().map(|c| write(c, &key)).collect()
+    }
+
+    /// Gleicht die Schlüssel der Kontakte mit der Schlüsselablage ab: je Adresse der dort
+    /// angenommene Schlüssel (`accepted`), dazu Verweise auf Schlüssel, die die Ablage nicht
+    /// kennt (`known`) – die sucht die App noch. `true`, wenn sich etwas geändert hat.
+    pub fn sync_keys(
+        &mut self,
+        accepted: impl Fn(&str) -> Option<String>,
+        known: impl Fn(&str) -> bool,
+    ) -> bool {
+        let mut changed = false;
+        for c in &mut self.contacts {
+            let mut keys: Vec<String> = Vec::new();
+            for e in &c.emails {
+                if let Some(fpr) = accepted(e)
+                    && !keys.contains(&fpr)
+                {
+                    keys.push(fpr);
+                }
+            }
+            for k in &c.keys {
+                if !known(k) && !keys.contains(k) {
+                    keys.push(k.clone());
+                }
+            }
+            if keys != c.keys {
+                c.keys = keys;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Der Kontakt mit dieser Adresse.
@@ -146,6 +194,12 @@ impl AddressBook {
                     if c.note.is_empty() {
                         c.note = new.note.clone();
                     }
+                    for k in &new.keys {
+                        if !c.keys.contains(k) {
+                            c.keys.push(k.clone());
+                        }
+                    }
+                    c.embedded.extend(new.embedded.iter().cloned());
                     report.merged += 1;
                 }
                 None => {
@@ -447,12 +501,74 @@ fn parse(text: &str) -> (Vec<Contact>, usize) {
                     }
                     "NOTE" => c.note = decode(&line).trim().to_owned(),
                     "UID" => c.uid = decode(&line).trim().to_owned(),
+                    "KEY" => read_key(&line, c),
                     _ => {}
                 }
             }
         }
     }
     (contacts, skipped)
+}
+
+/// Größter eingebetteter Schlüssel, den Franko aus einer vCard übernimmt.
+const MAX_EMBEDDED: usize = 1024 * 1024;
+
+/// `KEY`: Verweis per Fingerabdruck (`openpgp4fpr:`), eingebettet als `data:`-URI (4.0) oder als
+/// Base64-Wert mit `TYPE=PGP` (3.0, 2.1). X.509-Schlüssel und Adressen im Netz lässt Franko weg.
+fn read_key(line: &Line, c: &mut Contact) {
+    let value = line.value.trim();
+    let lower = value.to_ascii_lowercase();
+    if let Some(fpr) = lower.strip_prefix("openpgp4fpr:") {
+        let fpr: String = fpr
+            .chars()
+            .filter(|ch| !ch.is_whitespace())
+            .collect::<String>()
+            .to_ascii_uppercase();
+        if matches!(fpr.len(), 40 | 64)
+            && fpr.chars().all(|ch| ch.is_ascii_hexdigit())
+            && !c.keys.contains(&fpr)
+        {
+            c.keys.push(fpr);
+        }
+        return;
+    }
+    let data = if let Some(rest) = lower.strip_prefix("data:") {
+        // data:<Medientyp>[;Parameter];base64,<Daten>
+        let Some((meta, _)) = rest.split_once(',') else {
+            return;
+        };
+        let mut parts = meta.split(';');
+        let pgp = parts.next() == Some("application/pgp-keys");
+        if !(pgp && parts.any(|p| p == "base64")) {
+            return;
+        }
+        value.split_once(',').map(|(_, d)| d)
+    } else {
+        let base64 = line
+            .param("ENCODING")
+            .is_some_and(|v| v.eq_ignore_ascii_case("b") || v.eq_ignore_ascii_case("base64"));
+        let pgp = line.params.iter().any(|(n, v)| match n.as_str() {
+            "TYPE" => v.split(',').any(|t| {
+                t.eq_ignore_ascii_case("pgp") || t.eq_ignore_ascii_case("application/pgp-keys")
+            }),
+            "MEDIATYPE" => v.eq_ignore_ascii_case("application/pgp-keys"),
+            "PGP" => v.is_empty(),
+            _ => false,
+        });
+        (base64 && pgp).then_some(value)
+    };
+    let Some(data) = data else {
+        return;
+    };
+    let clean: String = data.chars().filter(|ch| !ch.is_whitespace()).collect();
+    if clean.len() > MAX_EMBEDDED * 4 / 3 + 4 {
+        return;
+    }
+    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(clean)
+        && !bytes.is_empty()
+    {
+        c.embedded.push(bytes);
+    }
 }
 
 // ---- vCard schreiben ----
@@ -487,7 +603,7 @@ fn fold(line: &str, out: &mut String) {
     out.push_str("\r\n");
 }
 
-fn write(c: &Contact) -> String {
+fn write(c: &Contact, embed: &dyn Fn(&str) -> Option<Vec<u8>>) -> String {
     let mut out = String::new();
     out.push_str("BEGIN:VCARD\r\nVERSION:4.0\r\n");
     fold(&format!("UID:{}", escape(&c.uid)), &mut out);
@@ -497,6 +613,20 @@ fn write(c: &Contact) -> String {
     }
     if !c.note.is_empty() {
         fold(&format!("NOTE:{}", escape(&c.note)), &mut out);
+    }
+    for (i, fpr) in c.keys.iter().enumerate() {
+        // Der Wert ist eine URI: keine Escapes.
+        let pref = if i == 0 { ";PREF=1" } else { "" };
+        match embed(fpr) {
+            Some(data) => fold(
+                &format!(
+                    "KEY{pref}:data:application/pgp-keys;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(data)
+                ),
+                &mut out,
+            ),
+            None => fold(&format!("KEY{pref}:openpgp4fpr:{fpr}"), &mut out),
+        }
     }
     out.push_str("END:VCARD\r\n");
     out
@@ -599,6 +729,93 @@ mod tests {
         assert_eq!(names("CAROL@"), ["carol@example.org"]);
         assert!(names(" ").is_empty());
         assert_eq!(book.suggest("example", 2).len(), 2, "Grenze");
+    }
+
+    const FPR: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
+
+    #[test]
+    fn keys_are_written_as_fingerprint_and_embedded_on_export() {
+        let mut book = AddressBook::default();
+        book.add("Anna", "anna@example.org");
+        book.contacts[0].keys = vec![FPR.into(), "AB".repeat(32)];
+        let text = book.to_vcard();
+        assert!(
+            text.contains(&format!("KEY;PREF=1:openpgp4fpr:{FPR}\r\n")),
+            "{text}"
+        );
+        assert!(
+            text.contains("KEY:openpgp4fpr:ABAB"),
+            "zweiter ohne PREF: {text}"
+        );
+        let (back, _) = AddressBook::parse(&text);
+        assert_eq!(back, book);
+
+        let data: Vec<u8> = (0..=255u8).cycle().take(700).collect();
+        let with = book.to_vcard_with_keys(|f| (f == FPR).then(|| data.clone()));
+        assert!(with.contains("KEY;PREF=1:data:application/pgp-keys;base64,"));
+        assert!(!with.contains(&format!("openpgp4fpr:{FPR}")), "{with}");
+        assert!(with.lines().all(|l| l.len() <= 76), "gefaltet");
+        let (back, _) = AddressBook::parse(&with);
+        let c = &back.contacts[0];
+        assert_eq!(c.embedded, [data]);
+        assert_eq!(
+            c.keys,
+            ["AB".repeat(32)],
+            "den eingebetteten Fingerabdruck kennt erst die Ablage"
+        );
+    }
+
+    #[test]
+    fn embedded_keys_from_vcard_4_3_and_2_1() {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(b"\x99\x01\x0dschluessel");
+        let (half1, half2) = b64.split_at(8);
+        let text = format!(
+            "BEGIN:VCARD\nVERSION:4.0\nFN:Vier\nEMAIL:vier@example.org\nKEY;MEDIATYPE=application/pgp-keys:data:application/pgp-keys;base64,{b64}\nKEY:https://example.org/key.asc\nKEY:openpgp4fpr:{lower}\nEND:VCARD\n\
+             BEGIN:VCARD\nVERSION:3.0\nFN:Drei\nEMAIL:drei@example.org\nKEY;TYPE=PGP;ENCODING=b:{b64}\nKEY;TYPE=X509;ENCODING=b:{b64}\nEND:VCARD\n\
+             BEGIN:VCARD\nVERSION:2.1\nFN:Zwei\nEMAIL:zwei@example.org\nKEY;PGP;ENCODING=BASE64:\n {half1}\n {half2}\n\nEND:VCARD\n",
+            lower = FPR.to_ascii_lowercase()
+        );
+        let (book, skipped) = AddressBook::parse(&text);
+        assert_eq!(skipped, 0);
+        for c in &book.contacts {
+            assert_eq!(
+                c.embedded,
+                [b"\x99\x01\x0dschluessel".to_vec()],
+                "{}",
+                c.name
+            );
+        }
+        let vier = book.find("vier@example.org").unwrap();
+        assert_eq!(vier.keys, [FPR], "Fingerabdruck in Großbuchstaben");
+        assert!(book.find("drei@example.org").unwrap().keys.is_empty());
+    }
+
+    #[test]
+    fn import_adds_keys_to_an_existing_contact() {
+        let mut book = AddressBook::default();
+        book.add("Anna", "anna@example.org");
+        let (other, _) = AddressBook::parse(&format!(
+            "BEGIN:VCARD\nFN:Anna\nEMAIL:anna@example.org\nKEY;PREF=1:openpgp4fpr:{FPR}\nEND:VCARD\n"
+        ));
+        book.import(other.contacts, 0);
+        assert_eq!(book.contacts[0].keys, [FPR]);
+    }
+
+    #[test]
+    fn keys_follow_the_key_store() {
+        let mut book = AddressBook::default();
+        book.add("Anna", "anna@example.org");
+        book.contacts[0].emails.push("a@work.example".into());
+        book.contacts[0].keys = vec!["OLD".into(), "DANGLING".into()];
+        let accepted = |e: &str| (e == "a@work.example").then(|| "NEW".to_owned());
+        let known = |f: &str| f != "DANGLING";
+        assert!(book.sync_keys(accepted, known));
+        assert_eq!(
+            book.contacts[0].keys,
+            ["NEW", "DANGLING"],
+            "angenommener Schlüssel, unbekannter Verweis bleibt, ersetzter fällt weg"
+        );
+        assert!(!book.sync_keys(accepted, known), "nichts mehr zu tun");
     }
 
     #[test]

@@ -290,6 +290,42 @@ pub struct WkdUrls {
     pub direct: String,
 }
 
+/// Öffentliche Schlüssel aus einem Abruf (höchstens [`crate::MAX_KEY_SIZE`]).
+fn public_keys(data: &[u8]) -> Vec<pgp::composed::SignedPublicKey> {
+    if data.len() > crate::MAX_KEY_SIZE {
+        return Vec::new();
+    }
+    crate::openpgp::parse_keys(data)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|k| match k {
+            pgp::composed::PublicOrSecret::Public(p) => p,
+            pgp::composed::PublicOrSecret::Secret(s) => s.to_public_key(),
+        })
+        .collect()
+}
+
+/// Enthält `data` einen OpenPGP-Schlüssel mit User-ID für `email`? Damit prüft die Suche einen
+/// Treffer nach Adresse, bevor er zählt.
+pub fn has_key_for(data: &[u8], email: &str) -> bool {
+    let email = email.trim().to_ascii_lowercase();
+    public_keys(data)
+        .iter()
+        .any(|k| crate::openpgp::only_email(k, &email).is_some())
+}
+
+/// Enthält `data` den Schlüssel mit genau diesem Fingerabdruck (Primär- oder Unterschlüssel)?
+pub fn has_fingerprint(data: &[u8], fingerprint: &str) -> bool {
+    let want: String = fingerprint
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_uppercase();
+    public_keys(data)
+        .iter()
+        .any(|k| crate::openpgp::has_fingerprint(k, &want))
+}
+
 /// WKD-Adressen (z-base32 von SHA-1 über den klein geschriebenen lokalen Teil).
 pub fn wkd_urls(email: &str) -> Result<WkdUrls> {
     let email = email.trim();

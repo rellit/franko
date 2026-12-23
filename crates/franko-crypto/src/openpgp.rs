@@ -249,6 +249,16 @@ impl FlagsExt for pgp::packet::KeyFlags {
     }
 }
 
+/// Hat der Schlüssel diesen Fingerprint – als Primär- oder als Unterschlüssel (Signaturen nennen
+/// den Unterschlüssel, der signiert hat)? `want` in Großbuchstaben ohne Leerzeichen.
+pub(crate) fn has_fingerprint(key: &SignedPublicKey, want: &str) -> bool {
+    fingerprint_hex(&key.primary_key) == want
+        || key
+            .public_subkeys
+            .iter()
+            .any(|s| fingerprint_hex(&s.key) == want)
+}
+
 /// Unterschlüssel zum Verschlüsseln: gültig zum Zeitpunkt `now`, nicht widerrufen, mit
 /// passendem Verwendungszweck; der jüngste gewinnt.
 pub(crate) fn encryption_subkey(key: &SignedPublicKey, now: i64) -> Option<&SignedPublicSubKey> {

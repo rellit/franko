@@ -42,7 +42,8 @@ mod types;
 
 pub use detect::{CryptoKind, detect};
 pub use discovery::{
-    Autocrypt, OpenPgpHeader, Preference, WkdUrls, attached_keys, wkd_hash, wkd_urls,
+    Autocrypt, OpenPgpHeader, Preference, WkdUrls, attached_keys, has_fingerprint, has_key_for,
+    wkd_hash, wkd_urls,
 };
 pub use error::{CryptoError, Result};
 pub use open::{Encryption, OpenContext, Opened, decryption_keys, open_message, receive_keys};
