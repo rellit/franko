@@ -1209,6 +1209,7 @@ impl Franko {
                     return Task::none();
                 }
                 self.first_frame_seen = true;
+                crate::graphics::first_frame();
                 let elapsed = self.started.elapsed();
                 tracing::info!(ms = elapsed.as_millis() as u64, "Hauptfenster sichtbar");
                 if self.startup_probe {

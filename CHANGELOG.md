@@ -34,6 +34,7 @@ Bedienung und Tempo: E-Mail-Links öffnen in Franko, Menüs gehen mit der Tastat
 
 ### Behoben
 
+- Franko stürzte beim Start ab, wenn sich die Grafik nicht einrichten ließ, etwa auf manchen virtuellen Maschinen mit Windows ARM64. Jetzt startet es mit Software-Darstellung neu.
 - Einstellungen: **Schlüssel & Zertifikate** ragte in der Navigation aus seiner Zeile.
 - HTML-Mails verloren Inhalt, wenn sie Tabellenzellen als Block darstellen (etwa GitHub-Benachrichtigungen und viele Newsletter); sie erscheinen jetzt vollständig, auch in schmaler Vorschau (B7).
 - Linux: Die Zahl am Symbol in der Taskleiste zählte mit jeder Mail hoch, auch wenn alles gelesen war (B13).

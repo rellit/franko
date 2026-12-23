@@ -74,6 +74,10 @@ Manche Anbieter begrenzen die Zahl gleichzeitiger Verbindungen pro Postfach – 
 
 ## Darstellung
 
+### Franko läuft langsam auf einer virtuellen Maschine
+
+Kann Franko die Grafik beim Start nicht einrichten, startet es sich einmal selbst neu und zeichnet dann ohne Grafikkarte. Das ist langsamer, aber alles funktioniert. Abhilfe schafft meist ein aktueller Grafiktreiber oder die 3D-Beschleunigung der virtuellen Maschine.
+
 ### Eine HTML-Mail sieht falsch aus
 
 Franko zeigt HTML ohne Skripte und mit einer eigenen, schlanken Darstellung. Bei aufwendigen Newslettern weicht das manchmal von einem Browser ab. Versuche **Als Text anzeigen** im Menü **…** des Mailkopfs oder sieh dir die Mail mit **Quelltext anzeigen** an. Hilft dir ein Beispiel, das wir verbessern können? [Melde es](https://github.com/rellit/franko/issues) – ohne persönliche Daten.
