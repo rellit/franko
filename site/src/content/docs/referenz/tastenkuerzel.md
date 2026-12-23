@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Auf dem Mac ersetzt **Cmd** die **Strg**-Taste, und **Entf** ist **Rückschritt** bzw. **Fn+Rückschritt**. Alle Kürzel lassen sich unter **Einstellungen → Tastenkürzel** ändern; dort siehst du auch, ob ein Kürzel doppelt belegt ist.
+Auf dem Mac ersetzt **Cmd** die **Strg**-Taste, und **Entf** ist **Rückschritt** bzw. **Fn+Rückschritt**. Die Kürzel lassen sich unter **Einstellungen → Tastenkürzel** ändern; dort siehst du auch, ob ein Kürzel doppelt belegt ist.
 
 ## Mails bearbeiten
 
@@ -39,10 +39,14 @@ Die Pfeiltasten wirken in dem Bereich, den du zuletzt angeklickt oder mit **Tab*
 | Zwischen Ordnerleiste, Liste und Vorschau wechseln | Tab / Shift+Tab |
 | Ordnerleiste aus- und einblenden | F9 |
 | Nächstes / voriges Eingabefeld (Einstellungen, Konto hinzufügen, Verfassen) | Tab / Shift+Tab |
+| Kontextmenü des Bereichs öffnen | Menütaste oder Shift+F10 |
+| Menü **…** der Aktionsleiste öffnen | F10 |
 | Mail-Fenster schließen | Esc |
 | Suchen | Strg+F |
 | Suche beenden | Esc |
 | Auch den Server durchsuchen (im Suchfeld) | Enter |
+
+In einem offenen Menü wählst du mit **↑** und **↓** (oder **Pos1** und **Ende**) einen Eintrag, **Enter** führt ihn aus, **Esc** schließt das Menü. Ein zweiter Druck auf die Menütaste wechselt in der Ordnerleiste vom Ordner zum Konto und in der einzeiligen Liste von der Mail zur Auswahl der Spalten. In der Vorschau und im Mail-Fenster öffnet sie das Menü **…** im Mailkopf, beim Verfassen das Menü an der Schreibmarke. Diese Tasten sind fest und lassen sich nicht ändern.
 
 ## Auswahl
 

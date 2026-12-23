@@ -34,7 +34,7 @@ Franko shows plain-text emails in a proportional font or, if you choose so under
 
 ## Links
 
-When you hover the mouse over a link, its actual target appears at the bottom in the status bar. That way you can tell whether a link really goes where its text claims. Clicking opens the link in your default browser.
+When you hover the mouse over a link, its actual target appears at the bottom in the status bar. That way you can tell whether a link really goes where its text claims. Clicking opens the link in your default browser; for an email address, Franko opens a new email to it.
 
 ## Selecting and copying text
 
@@ -51,7 +51,7 @@ In the HTML version the selection is always light blue, because the email sits o
 
 ## Attachments
 
-Attachments appear in a bar below the message header, each with its name and size.
+Attachments appear in a bar below the message header, each with its name and size. Images (PNG, JPEG, GIF, WebP) show a small preview once the email has loaded. From three attachments on, Franko combines them into one button with their number and total size, such as **3 attachments**; clicking it opens them as a list.
 
 - **Clicking** an attachment opens it with the matching program on your system.
 - The **arrow icon** next to it (**Save as …**) saves an attachment.

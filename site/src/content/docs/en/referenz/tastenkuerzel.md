@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Keys are written as on international keyboards; on German keyboards, **Ctrl** is labeled **Strg** (and **Del** is **Entf**). On the Mac, **Cmd** replaces the **Ctrl** key, and **Del** is **Backspace** (⌫) or **Fn+Backspace**. You can change every shortcut under **Settings → Keyboard shortcuts**; there you can also see whether a shortcut is assigned twice.
+Keys are written as on international keyboards; on German keyboards, **Ctrl** is labeled **Strg** (and **Del** is **Entf**). On the Mac, **Cmd** replaces the **Ctrl** key, and **Del** is **Backspace** (⌫) or **Fn+Backspace**. You can change the shortcuts under **Settings → Keyboard shortcuts**; there you can also see whether a shortcut is assigned twice.
 
 ## Handling mail
 
@@ -39,10 +39,14 @@ The arrow keys work in the area you last clicked or selected with **Tab**: in th
 | Switch between folder pane, list and preview pane | Tab / Shift+Tab |
 | Hide and show the folder pane | F9 |
 | Next / previous input field (Settings, account setup, composing) | Tab / Shift+Tab |
+| Open the context menu of the area | Menu key or Shift+F10 |
+| Open the **…** menu of the action bar | F10 |
 | Close mail window | Esc |
 | Search | Ctrl+F |
 | Exit search | Esc |
 | Search the server right away (in the search field) | Enter |
+
+In an open menu, choose an entry with **↑** and **↓** (or **Home** and **End**), press **Enter** to run it and **Esc** to close the menu. Pressing the menu key again switches from the folder to the account in the folder pane, and from the email to the column selection in the single-line list. In the preview and the mail window it opens the **…** menu in the message header, and while composing the menu at the text cursor. These keys are fixed and can't be changed.
 
 ## Selection
 

@@ -8,8 +8,8 @@
     IconFile    packaging\icons\franko.ico
 
   Installiert für alle Benutzer nach „Program Files\Franko“ mit Eintrag im Startmenü. Franko
-  meldet sich bewusst nicht als Programm für mailto:-Links an (offene Entscheidung, siehe
-  docs/plan/meilensteine/M15-release.md) und legt nichts in den PATH.
+  bietet sich für mailto:-Links an; zum Standard macht es nur der Nutzer unter „Standard-Apps“
+  (ADR 0024). In den PATH legt es nichts.
 
   Ohne Dialoge der WiX-Erweiterung WixUI (nur Fortschrittsanzeige von Windows Installer): Deren
   Bilder und die Custom Action „Lizenz drucken“ stehen unter MS-RL und würden ins MSI eingebettet.
@@ -52,6 +52,25 @@
         </Component>
         <Component Id="ThirdPartyLicenses">
           <File Source="$(var.StageDir)\THIRD-PARTY-LICENSES.html" KeyPath="yes" />
+        </Component>
+        <!-- „Einstellungen → Apps → Standard-Apps“: Franko als Auswahl für mailto:. -->
+        <Component Id="MailLinks">
+          <RegistryKey Root="HKLM" Key="Software\Classes\Franko.Url.mailto">
+            <RegistryValue Type="string" Value="URL:mailto" KeyPath="yes" />
+            <RegistryValue Name="URL Protocol" Type="string" Value="" />
+            <RegistryValue Key="DefaultIcon" Type="string" Value="[#Program],0" />
+            <RegistryValue Key="shell\open\command" Type="string"
+                           Value="&quot;[#Program]&quot; &quot;%1&quot;" />
+          </RegistryKey>
+          <RegistryKey Root="HKLM" Key="Software\Franko\Capabilities">
+            <RegistryValue Name="ApplicationName" Type="string" Value="Franko" />
+            <RegistryValue Name="ApplicationDescription" Type="string"
+                           Value="Read and write email" />
+            <RegistryValue Key="URLAssociations" Name="mailto" Type="string"
+                           Value="Franko.Url.mailto" />
+          </RegistryKey>
+          <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Franko"
+                         Type="string" Value="Software\Franko\Capabilities" />
         </Component>
       </Directory>
     </StandardDirectory>

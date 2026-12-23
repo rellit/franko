@@ -34,7 +34,7 @@ Reine Textmails zeigt Franko in einer Proportionalschrift oder, wenn du das unte
 
 ## Links
 
-Fährst du mit der Maus über einen Link, steht das tatsächliche Ziel unten in der Statuszeile. So erkennst du, ob ein Link wirklich dorthin führt, wo der Text es verspricht. Ein Klick öffnet den Link in deinem Standardbrowser.
+Fährst du mit der Maus über einen Link, steht das tatsächliche Ziel unten in der Statuszeile. So erkennst du, ob ein Link wirklich dorthin führt, wo der Text es verspricht. Ein Klick öffnet den Link in deinem Standardbrowser; bei einer E-Mail-Adresse öffnet Franko eine neue Mail an sie.
 
 ## Text markieren und kopieren
 
@@ -51,7 +51,7 @@ In der HTML-Fassung erscheint die Markierung immer hellblau, weil die Mail auf w
 
 ## Anhänge
 
-Anhänge stehen in einer Leiste unter dem Mailkopf, jeweils mit Name und Größe.
+Anhänge stehen in einer Leiste unter dem Mailkopf, jeweils mit Name und Größe. Bilder (PNG, JPEG, GIF, WebP) zeigen eine kleine Vorschau, sobald die Mail geladen ist. Ab drei Anhängen fasst Franko sie zu einem Knopf mit Anzahl und Gesamtgröße zusammen, etwa **3 Anhänge**; ein Klick klappt sie untereinander auf.
 
 - **Klick** auf einen Anhang öffnet ihn mit dem passenden Programm deines Systems.
 - Das **Pfeilsymbol** daneben (**Speichern unter …**) speichert einen Anhang.

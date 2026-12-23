@@ -4,8 +4,8 @@
   Info.plist von Franko.app. packaging/macos/package.sh ersetzt @VERSION@ und @BUNDLE_VERSION@.
 
   Kennung org.franko-mail.Franko nach der Domain (AppStream schreibt sie mit Unterstrich, macOS
-  erlaubt nur Bindestriche). Kein CFBundleURLTypes für mailto: – ob Franko sich als Mailprogramm
-  anbietet, ist noch nicht entschieden (docs/plan/meilensteine/M15-release.md).
+  erlaubt nur Bindestriche). Kein CFBundleURLTypes für mailto: – macOS schickt Links
+  als Apple Event, das Iced 0.14 nicht durchreicht (ADR 0024).
   CFBundleLocalizations: Systemdialoge (Dateiauswahl) erscheinen auf Deutsch oder Englisch wie
   die Oberfläche (ADR 0013).
 -->

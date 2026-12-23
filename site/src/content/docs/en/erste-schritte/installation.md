@@ -66,6 +66,19 @@ cp -r franko-*-linux-x86_64/bin franko-*-linux-x86_64/share ~/.local/
 
 To store passwords securely, Franko needs a **keyring service** (Secret Service) such as GNOME Keyring or KWallet. On the common desktops it's already running. If it's missing, Franko asks for your passwords every time it starts.
 
+## Opening email links with Franko
+
+After installing via MSI or winget (Windows), or from the AUR or the archive in `~/.local` (Linux), you can choose Franko as the program for email links. Franko never makes itself the default.
+
+- **Windows:** **Settings → Apps → Default apps → Franko**, then set Franko for **MAILTO**.
+- **Linux:** in your desktop's settings under **Default applications**, at **Email**, or in a terminal:
+
+```sh
+xdg-settings set default-url-scheme-handler mailto franko.desktop
+```
+
+Clicking an email address in the browser then opens a compose window. Franko takes recipients, Cc, Bcc, subject and text from the link, but never attachments. Nothing is sent until you click **Send**. The AppImage and the ZIP don't register with the system. On macOS this doesn't work yet.
+
 ## macOS
 
 Download `franko-<Version>-macos-universal.dmg` from the [releases page](https://github.com/rellit/franko/releases). It runs on Macs with Apple silicon and with Intel. Open the disk image and drag Franko into the **Applications** folder.

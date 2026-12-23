@@ -66,6 +66,19 @@ cp -r franko-*-linux-x86_64/bin franko-*-linux-x86_64/share ~/.local/
 
 Damit Franko Passwörter sicher speichern kann, braucht es einen **Schlüsselbund-Dienst** (Secret Service), etwa GNOME Keyring oder KWallet. Auf den üblichen Desktops ist er bereits aktiv. Fehlt er, fragt Franko bei jedem Start nach den Passwörtern.
 
+## E-Mail-Links mit Franko öffnen
+
+Nach der Installation über MSI oder winget (Windows) bzw. AUR oder Archiv in `~/.local` (Linux) kannst du Franko als Programm für E-Mail-Links wählen. Von selbst macht Franko sich nicht zum Standard.
+
+- **Windows:** **Einstellungen → Apps → Standard-Apps → Franko**, dann Franko für **MAILTO** festlegen.
+- **Linux:** in den Einstellungen deines Desktops unter **Standardanwendungen** bei **E-Mail**, oder im Terminal:
+
+```sh
+xdg-settings set default-url-scheme-handler mailto franko.desktop
+```
+
+Ein Klick auf eine E-Mail-Adresse im Browser öffnet dann ein Verfassen-Fenster. Empfänger, Cc, Bcc, Betreff und Text übernimmt Franko aus dem Link, Anhänge nie. Gesendet wird erst, wenn du auf **Senden** klickst. AppImage und ZIP melden sich beim System nicht an. Unter macOS geht es noch nicht.
+
 ## macOS
 
 Lade `franko-<Version>-macos-universal.dmg` von der [Release-Seite](https://github.com/rellit/franko/releases). Es läuft auf Macs mit Apple Silicon und mit Intel. Öffne das Image und ziehe Franko in den Ordner **Programme**.
