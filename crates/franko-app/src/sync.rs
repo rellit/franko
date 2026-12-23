@@ -104,6 +104,63 @@ pub async fn blocking<T: Send + 'static>(
         .map_err(|e| e.to_string())?
 }
 
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Schreibt Änderungen der Oberfläche (Aktionen, Gelesen, Rückgängig) in den Cache und die
+/// Warteschlange – nacheinander, in der Reihenfolge, in der der Nutzer sie auslöst.
+///
+/// Einzeln über [`blocking`] könnten zwei schnelle Aktionen vertauscht ankommen. Markieren gilt
+/// für den Cache als Verschieben in den eigenen Ordner; käme es nach dem Löschen an, holte es die
+/// gelöschte Mail als „Rückgängig“ zurück (`Store::queue_move`). Ebenso käme ein schnelles
+/// Rückgängig sonst vor der Aktion an, die es aufheben soll.
+#[derive(Clone)]
+pub struct Writer {
+    jobs: std::sync::mpsc::Sender<Job>,
+}
+
+impl Writer {
+    pub fn new() -> Self {
+        let (jobs, queue) = std::sync::mpsc::channel::<Job>();
+        let started = std::thread::Builder::new()
+            .name("franko-cache-writer".into())
+            .spawn(move || {
+                // Endet, wenn die App (der letzte Sender) weg ist.
+                for job in queue {
+                    // Ein Fehler in einem Auftrag darf die folgenden nicht aufhalten; sein
+                    // Ergebnis fehlt dann (siehe `write`).
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                }
+            });
+        if let Err(e) = started {
+            tracing::error!(error = %e, "Schreiber für den Cache nicht gestartet");
+        }
+        Self { jobs }
+    }
+
+    /// Reiht `job` sofort ein – die Reihenfolge entsteht beim Aufruf (im `update` der App), nicht
+    /// erst, wenn die Task läuft – und liefert sein Ergebnis.
+    pub fn write<T: Send + 'static>(
+        &self,
+        job: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> impl Future<Output = Result<T, String>> + Send + 'static {
+        let (done, result) = tokio::sync::oneshot::channel();
+        let queued = self.jobs.send(Box::new(move || {
+            let _ = done.send(job());
+        }));
+        async move {
+            let gone = || "Schreiber für den Cache beendet".to_owned();
+            queued.map_err(|_| gone())?;
+            result.await.map_err(|_| gone())?
+        }
+    }
+}
+
+impl Default for Writer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Ordner eines Kontos aus dem Cache.
 pub async fn load_folders(store: Arc<Store>, account: AccountId) -> Result<Vec<Folder>, String> {
     match tokio::task::spawn_blocking(move || store.folders(&account)).await {
@@ -178,5 +235,43 @@ mod tests {
             SyncStatus::Syncing.note(),
             Some(("Synchronisiere …", false))
         );
+    }
+
+    /// Ein langsamer erster Auftrag wird nicht überholt (Markieren, dann sofort Löschen).
+    #[test]
+    fn writes_run_in_the_order_they_were_issued() {
+        let writer = Writer::new();
+        let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let o = order.clone();
+        let first = writer.write(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            o.lock().unwrap().push("markieren");
+            Ok(1)
+        });
+        let o = order.clone();
+        let second = writer.write(move || {
+            o.lock().unwrap().push("löschen");
+            Ok(2)
+        });
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        // Das zweite Ergebnis zuerst abwarten: Es kommt trotzdem erst nach dem ersten.
+        assert_eq!(rt.block_on(second), Ok(2));
+        assert_eq!(*order.lock().unwrap(), ["markieren", "löschen"]);
+        assert_eq!(rt.block_on(first), Ok(1));
+    }
+
+    /// Ein abgestürzter Auftrag meldet einen Fehler; die folgenden laufen weiter.
+    #[test]
+    fn a_failing_write_does_not_stop_the_next() {
+        let writer = Writer::new();
+        let broken = writer.write::<()>(|| panic!("absichtlich"));
+        let next = writer.write(|| Ok("weiter"));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        assert!(rt.block_on(broken).is_err());
+        assert_eq!(rt.block_on(next), Ok("weiter"));
     }
 }

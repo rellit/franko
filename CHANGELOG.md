@@ -10,6 +10,7 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - HTML-Mails, die breiter sind als die Vorschau (Tabellen mit fester Breite, sehr lange Wörter), werden nicht mehr rechts abgeschnitten: Sie lassen sich waagerecht scrollen – Griff ziehen, **Shift+Mausrad** oder seitlich wischen.
 - Newsletter, die sich für schmale Bildschirme umstellen wollen, zerfielen in einer schmalen Vorschau zu einem leeren Streifen; Franko erkennt das und zeigt sie in ihrer üblichen Breite mit Bildlaufleiste (B7, teilweise).
+- Zwei schnell hintereinander ausgelöste Aktionen kamen selten in falscher Reihenfolge im Cache an: Wer eine Mail markierte und gleich danach löschte, fand sie wieder im Ordner; ein sofortiges **Rückgängig** konnte vor der Aktion ankommen, die es aufheben sollte. Aktionen werden jetzt in der Reihenfolge gespeichert, in der sie ausgelöst wurden.
 
 ### In Arbeit
 
