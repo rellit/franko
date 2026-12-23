@@ -374,6 +374,8 @@ pub struct Franko {
     pub passwords: Option<PasswordPrompt>,
     cache: CacheLocation,
     store: Option<Arc<Store>>,
+    /// Schreibt Aktionen in den Cache, in der Reihenfolge, in der sie ausgelöst werden.
+    writer: engines::Writer,
     /// Fehler, wenn der Cache nicht geöffnet werden konnte (Hinweis in der Ordnerleiste).
     cache_error: Option<String>,
     engines: BTreeMap<AccountId, EngineHandle>,
@@ -562,6 +564,7 @@ impl Franko {
             passwords: None,
             cache: config.cache,
             store: None,
+            writer: engines::Writer::new(),
             cache_error: None,
             engines: BTreeMap::new(),
             starting: BTreeSet::new(),
@@ -2011,7 +2014,7 @@ impl Franko {
         let loads = self.list.loads;
         let message = summary.id;
         Task::perform(
-            engines::blocking(move || {
+            self.writer.write(move || {
                 // Cache und Warteschlange in einem Schritt (siehe `Store::queue_flags`).
                 store
                     .queue_flags(&job_account, message, &add, &remove, unix_now())

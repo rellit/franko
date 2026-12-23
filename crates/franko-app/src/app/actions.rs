@@ -591,7 +591,8 @@ impl Franko {
         }
     }
 
-    /// Schreibt im Hintergrund in den Cache und meldet [`ActionMsg::Applied`].
+    /// Schreibt im Hintergrund in den Cache und meldet [`ActionMsg::Applied`]. Nach allen
+    /// vorher ausgelösten Aktionen, nie vor ihnen ([`engines::Writer`]).
     fn store_job(
         &self,
         job: impl FnOnce(&Store) -> Result<Applied, String> + Send + 'static,
@@ -599,7 +600,7 @@ impl Franko {
         let Some(store) = self.store.clone() else {
             return Task::none();
         };
-        Task::perform(engines::blocking(move || job(&store)), |r| {
+        Task::perform(self.writer.write(move || job(&store)), |r| {
             Message::Action(ActionMsg::Applied(r))
         })
     }
@@ -652,7 +653,7 @@ impl Franko {
         };
         let id = account.clone();
         Task::perform(
-            engines::blocking(move || {
+            self.writer.write(move || {
                 let mut marked = Vec::new();
                 for folder in folders {
                     let ids = store
