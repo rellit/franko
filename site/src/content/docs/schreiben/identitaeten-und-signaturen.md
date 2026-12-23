@@ -20,6 +20,12 @@ Eine **Identität** ist eine Absenderadresse mit Namen. Jedes Konto hat mindeste
 | **Editor-Modus** | Startet neue Mails in **Nur Text** oder **Formatiert** |
 | **Rechtschreibung** | Vorgabesprache der Rechtschreibprüfung; **Wie das System** nimmt die Sprache des Systems |
 | **Verschlüsselung** | Verfahren (**OpenPGP** oder **S/MIME**) und **Neue Mails standardmäßig signieren** |
+| **Meinen Schlüssel mitschicken (Autocrypt)** | Legt deinen öffentlichen OpenPGP-Schlüssel jeder Mail unsichtbar in den Mailkopf, damit andere dir verschlüsselt schreiben können (Vorgabe: an) |
+| **Verschlüsselung bevorzugen** | Teilt anderen per Autocrypt mit, dass du verschlüsselte Mails möchtest. Wünschen das alle Empfänger ebenso, schaltet Franko **Verschlüsseln** selbst ein |
+| **Verschlüsseln, wenn möglich** | Schaltet **Verschlüsseln** ein, sobald für alle Empfänger Schlüssel vorliegen |
+| **Öffentlichen Schlüssel anhängen** | Hängt deinen öffentlichen Schlüssel zusätzlich als Datei `OpenPGP_0x….asc` an, für Empfänger, deren Programm Autocrypt nicht kennt |
+
+Die vier OpenPGP-Schalter wirken, sobald es für die Adresse der Identität einen eigenen OpenPGP-Schlüssel gibt – auch wenn die Identität mit S/MIME signiert. Wie Franko mit Schlüsseln umgeht, die andere mitschicken, steht unter [Schlüssel verwalten](../../sicherheit/schluessel-verwalten/#mitgeschickte-schlüssel).
 
 Beim Antworten wählt Franko automatisch die Identität, an die die Mail gerichtet war.
 

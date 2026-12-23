@@ -46,17 +46,17 @@ Web of Trust (Beglaubigungen), Autocrypt v2 / v6-Schlüssel / Post-Quanten, Smar
 
 ### Teil A
 
-- [ ] Eine von Franko gesendete Mail trägt genau eine `Autocrypt:`-Kopfzeile für die Absenderadresse; `keydata` enthält nur Primärschlüssel, einen Signier- und einen Verschlüsselungsunterschlüssel und eine User-ID, und `gpg --import` liest ihn (Round-Trip). Abgeschaltet an der Identität fehlt die Kopfzeile.
-- [ ] Verschlüsselt an zwei Empfänger: der innere Teil trägt je Empfänger `Autocrypt-Gossip:`; Franko liest Gossip nur aus verschlüsselten Mails mit gültiger Signatur, als Angebot.
-- [ ] Signierte Mail trägt `OpenPGP: id=<FPR>`; `url=` nur, wenn der Schlüssel veröffentlicht ist; `preference` folgt **Verschlüsselung bevorzugen**.
-- [ ] **Betreff verschlüsseln:** außen der Platzhalter, innen der Betreff mit `protected-headers="v1"`; Franko und GnuPG (`gpg --decrypt`) zeigen den echten Betreff; S/MIME ebenso mit OpenSSL.
-- [ ] Mail mit unbekanntem Autocrypt-Schlüssel: Siegel gelb, Leiste mit **Schlüssel übernehmen**; vor dem Klick bleibt der Empfänger-Chip markiert und Verschlüsseln gesperrt, danach geht die Mail verschlüsselt hinaus (UI-Test gegen Mock-IMAP/-SMTP).
-- [ ] **Nicht übernehmen** entfernt das Angebot, **Rückgängig** stellt es wieder her; derselbe Schlüssel wird nicht erneut angeboten.
-- [ ] *Automatisch übernehmen* und *Nie* wirken wie beschrieben (Unit).
-- [ ] Ein Update desselben Fingerabdrucks (verlängerter Ablauf, Widerruf) wird ohne Nachfrage zusammengeführt; ein anderer Fingerabdruck führt zu **Neuen Schlüssel annehmen** (Unit, Fixtures).
-- [ ] Beglaubigungen Dritter und Foto-IDs fehlen nach dem Import; ein Schlüssel über der Größengrenze wird abgelehnt (Unit).
-- [ ] Bestehende `state.toml` aus 0.10 öffnet sich, alle bisherigen Schlüssel gelten weiter als angenommen (Unit).
-- [ ] Angehängter Schlüssel (`application/pgp-keys`, Thunderbird-Fixture) erscheint als Angebot.
+- [x] Eine von Franko gesendete Mail trägt genau eine `Autocrypt:`-Kopfzeile für die Absenderadresse; `keydata` enthält nur Primärschlüssel, einen Signier- und einen Verschlüsselungsunterschlüssel und eine User-ID, und `gpg --import` liest ihn (Round-Trip). Abgeschaltet an der Identität fehlt die Kopfzeile.
+- [x] Verschlüsselt an zwei Empfänger: der innere Teil trägt je Empfänger `Autocrypt-Gossip:`; Franko liest Gossip nur aus verschlüsselten Mails mit gültiger Signatur, als Angebot.
+- [x] Signierte Mail trägt `OpenPGP: id=<FPR>`; `url=` nur, wenn der Schlüssel veröffentlicht ist (Veröffentlichen kommt mit Teil C, bis dahin nie); `preference` folgt **Verschlüsselung bevorzugen**.
+- [x] **Betreff verschlüsseln:** außen der Platzhalter `[...]`, innen der Betreff mit `hp="cipher"` (RFC 9788) und zusätzlich `protected-headers="v1"` für ältere Leser; Franko und GnuPG (`gpg --decrypt`) zeigen den echten Betreff; S/MIME ebenso mit OpenSSL.
+- [x] Mail mit unbekanntem Autocrypt-Schlüssel: Siegel gelb, Leiste mit **Schlüssel übernehmen**; vor dem Klick bleibt der Empfänger-Chip markiert und Verschlüsseln gesperrt, danach geht die Mail verschlüsselt hinaus (UI-Test gegen Mock-IMAP/-SMTP).
+- [x] **Nicht übernehmen** entfernt das Angebot, **Rückgängig** stellt es wieder her; derselbe Schlüssel wird nicht erneut angeboten.
+- [x] *Automatisch übernehmen* und *Nie* wirken wie beschrieben (Unit).
+- [x] Ein Update desselben Fingerabdrucks (verlängerter Ablauf, Widerruf) wird ohne Nachfrage zusammengeführt; ein anderer Fingerabdruck wird nur angeboten – die Leiste nennt den Wechsel, in den Siegel-Details bleibt **Neuen Schlüssel annehmen** (Unit, Fixtures `pgp-update-*`).
+- [x] Beglaubigungen Dritter und Foto-IDs fehlen nach dem Import; ein Schlüssel über der Größengrenze wird abgelehnt (Unit).
+- [x] Bestehende `state.toml` aus 0.10 öffnet sich, alle bisherigen Schlüssel gelten weiter als angenommen (Unit).
+- [x] Angehängter Schlüssel (`application/pgp-keys`, Aufbau wie bei Thunderbird nachgebaut, quoted-printable) erscheint als Angebot.
 
 ### Teil B
 
@@ -96,5 +96,7 @@ Unit in `franko-crypto` (Kopfzeilen, Zusammenführen, Zustände, Lebenszeit), `f
 
 ## Offene Punkte
 
-- Platzhalter für den äußeren Betreff: Thunderbird schreibt `...`, RFC 9788 (`hcp_baseline`) `[...]` – beim Umsetzen nach RFC, Interop mit Thunderbird prüfen.
+- Platzhalter für den äußeren Betreff: umgesetzt nach RFC 9788 (`hcp_baseline`, `[...]`); Thunderbird schreibt `...`. Gegenprobe mit einem echten Thunderbird steht aus (Betreff, angehängter Schlüssel, Gossip) – Thunderbird war hier nicht installiert, die Fixtures sind nach seinem Aufbau nachgebaut.
+- Nicht M17, beim Abschluss von Teil A aufgefallen (23.12.2026): `cargo deny check` meldet RUSTSEC-2026-0716 für `ammonia` 4.2.6 (XSS über `<set href>` in MathML). Franko erlaubt weder `math` noch `set` und ist nicht betroffen; das Update auf 4.2.7 gehört als eigener Schritt auf `main`, damit die CI wieder grün ist.
+- Teil A, Umsetzung: `parse_keys` bereinigt fremde Schlüssel jetzt **vor** der Prüfung der Bindungen. Vorher scheiterte der Import jedes Schlüssels mit Beglaubigungen Dritter (rPGP prüft alle Beglaubigungen gegen den Primärschlüssel) – ein Fehler seit M12, mit Teil A behoben.
 - Treffer von keys.mailvelope.com zählen als adressprüfend (der Dienst bestätigt Adressen per Mail), sind aber standardmäßig aus.

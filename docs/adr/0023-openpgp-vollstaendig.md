@@ -114,8 +114,12 @@ Schlüssel über seine ganze Lebenszeit. Im Einzelnen:
 - **Öffentlichen Schlüssel anhängen** je Identität (Standard aus): Anhang `application/pgp-keys`,
   `OpenPGP_0x<Schlüssel-ID>.asc`.
 - **Betreff verschlüsseln** (Standard an): Beim Verschlüsseln trägt der innere Teil die Kopfzeilen nach
-  RFC 9788 (`protected-headers="v1"`), außen steht als Betreff der Platzhalter der Richtlinie
-  `hcp_baseline`. Gilt für OpenPGP und S/MIME.
+  RFC 9788 (`hp="cipher"`, für ältere Leser wie Thunderbird zusätzlich `protected-headers="v1"`, dazu
+  `HP-Outer:` für die außen abweichenden Felder), außen steht als Betreff `[...]` nach der Richtlinie
+  `hcp_baseline` (Comments und Keywords fallen außen weg). Kein „Legacy Display“-Teil. Gilt für OpenPGP
+  und S/MIME. Liste, Postausgang und Gesendet zeigen außen `[...]`, weil Entschlüsseltes nicht in den
+  Cache darf; den echten Betreff zeigt erst die geöffnete Mail. *(Korrigiert bei der Umsetzung von
+  Teil A, 23.12.2026: zuerst stand hier nur `protected-headers="v1"`.)*
 - **Verschlüsseln, wenn möglich** je Identität (Standard aus): schaltet *Verschlüsseln* von selbst ein,
   sobald für alle Empfänger ein angenommener Schlüssel vorliegt; ohne die Einstellung bleibt es beim
   heutigen Vorschlag. Haben Identität und alle Empfänger `prefer-encrypt=mutual`, schaltet Franko auch
@@ -141,10 +145,12 @@ Schlüssel über seine ganze Lebenszeit. Im Einzelnen:
   Verfassen, wie heute der WKD-Knopf. Treffer nach Fingerabdruck (auch HKP) sind Angebote.
 - **Updates** eines angenommenen Schlüssels (gleicher Fingerabdruck: neue Eigensignaturen, Ablauf,
   Unterschlüssel, Widerruf) führt Franko ohne Nachfrage zusammen, gleich aus welcher Quelle. Ein anderer
-  Schlüssel für eine Adresse mit angenommenem Schlüssel läuft wie heute über **Neuen Schlüssel annehmen**.
+  Schlüssel für eine Adresse mit angenommenem Schlüssel wird nur angeboten; die Leiste im Mailkopf nennt den
+  Wechsel, in den Siegel-Details bleibt **Neuen Schlüssel annehmen**.
 - **Import-Hygiene:** Beglaubigungen Dritter und User-Attribute (Fotos) werden verworfen; Schlüssel aus
   Verzeichnissen nach Adresse behalten nur die User-ID dieser Adresse; Größengrenze 256 KB je Abruf,
-  32 KB je Kopfzeile.
+  32 KB je Kopfzeile. Die Bereinigung läuft vor der Prüfung der Bindungen, auch beim Import von Hand.
+  **Nicht übernehmen** behält die Schlüsseldatei (für **Rückgängig**), zeigt sie aber nirgends an.
 - Franko führt je Adresse den Autocrypt-Zustand (`last_seen`, Zeitstempel der Kopfzeile,
   `prefer-encrypt`).
 - **Bestand:** Schlüssel, die vor M17 ohne Nachfrage übernommen wurden, bleiben angenommen.

@@ -6,9 +6,24 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- OpenPGP: Franko schickt deinen öffentlichen Schlüssel mit jeder Mail im Mailkopf mit (Autocrypt), signierte Mails tragen zusätzlich `OpenPGP:`; an der Identität abschaltbar (**Meinen Schlüssel mitschicken (Autocrypt)**), auf Wunsch auch als Anhang (**Öffentlichen Schlüssel anhängen**) (M17).
+- Mitgeschickte Schlüssel anderer (Autocrypt, Anhang, Gossip) übernimmt Franko nur nach Bestätigung: Leiste im Mailkopf mit **Schlüssel übernehmen** / **Nicht übernehmen** (mit **Rückgängig**), Gruppe **ANGEBOTENE SCHLÜSSEL** unter **Schlüssel & Zertifikate**, **Schlüssel übernehmen** auch im Verfassen-Fenster (M17).
+- Einstellung **Schlüssel aus Mails**: *Nachfragen*, *Automatisch übernehmen* oder *Nie* (M17).
+- **Betreff verschlüsseln** (Vorgabe an): Verschlüsselte Mails tragen außen nur „[...]“ als Betreff, der echte steht im verschlüsselten Teil (RFC 9788, OpenPGP und S/MIME) (M17).
+- Verschlüsselt an mehrere Empfänger legt Franko deren Schlüssel mit in die Mail (Autocrypt-Gossip), damit alle einander verschlüsselt antworten können (M17).
+- An der Identität **Verschlüsselung bevorzugen** und **Verschlüsseln, wenn möglich**: Franko schaltet **Verschlüsseln** selbst ein, wenn für alle Empfänger Schlüssel vorliegen (M17).
+
+### Geändert
+
+- Autocrypt-Schlüssel aus Mails gelten nicht mehr sofort, sondern erst nach **Schlüssel übernehmen** (oder mit *Automatisch übernehmen*); bisher übernommene Schlüssel bleiben gültig (M17).
+- Neue Fassungen eines bekannten Schlüssels (verlängert, widerrufen) führt Franko ohne Nachfrage zusammen; Beglaubigungen Dritter und Fotos entfernt es aus fremden Schlüsseln (M17).
+
 ### Behoben
 
 - HTML-Mails, die breiter sind als die Vorschau (Tabellen mit fester Breite, sehr lange Wörter), werden nicht mehr rechts abgeschnitten: Sie lassen sich waagerecht scrollen – Griff ziehen, **Shift+Mausrad** oder seitlich wischen.
+- OpenPGP-Schlüssel, die von anderen beglaubigt sind (etwa von Schlüsselservern), ließen sich nicht importieren (M17).
 - Newsletter, die sich für schmale Bildschirme umstellen wollen, zerfielen in einer schmalen Vorschau zu einem leeren Streifen; Franko erkennt das und zeigt sie in ihrer üblichen Breite mit Bildlaufleiste (B7, teilweise).
 
 ### In Arbeit
