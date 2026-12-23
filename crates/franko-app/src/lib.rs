@@ -15,6 +15,7 @@ pub mod dates;
 pub mod desktop;
 pub mod drag;
 pub mod folders;
+pub mod graphics;
 pub mod help;
 pub mod icons;
 pub mod instance;
@@ -96,26 +97,28 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
     // Prüft die Tokens einmal vorab, damit der Boot unten nicht scheitern kann.
     app::Franko::new(config.clone()).context("Theme aus Tokens erzeugen")?;
 
-    iced::daemon(
-        move || match app::Franko::new(config.clone()) {
-            Ok(state) => state
-                .with_update_check(true)
-                .with_desktop(true)
-                .with_mailto(link.as_deref())
-                .boot(),
-            // Oben bereits geprüft; derselbe Aufruf kann hier nicht scheitern.
-            Err(e) => unreachable!("Theme-Prüfung vor dem Start: {e}"),
-        },
-        app::Franko::update,
-        app::Franko::view,
-    )
-    .title(app::Franko::title)
-    .theme(app::Franko::theme)
-    .style(app::Franko::style)
-    .subscription(app::Franko::subscription)
-    .settings(iced_settings(&tokens))
-    .run()
-    .context("Oberfläche")?;
+    graphics::with_fallback(|| {
+        iced::daemon(
+            move || match app::Franko::new(config.clone()) {
+                Ok(state) => state
+                    .with_update_check(true)
+                    .with_desktop(true)
+                    .with_mailto(link.as_deref())
+                    .boot(),
+                // Oben bereits geprüft; derselbe Aufruf kann hier nicht scheitern.
+                Err(e) => unreachable!("Theme-Prüfung vor dem Start: {e}"),
+            },
+            app::Franko::update,
+            app::Franko::view,
+        )
+        .title(app::Franko::title)
+        .theme(app::Franko::theme)
+        .style(app::Franko::style)
+        .subscription(app::Franko::subscription)
+        .settings(iced_settings(&tokens))
+        .run()
+        .context("Oberfläche")
+    })?;
     desktop::clear_badge();
     Ok(())
 }

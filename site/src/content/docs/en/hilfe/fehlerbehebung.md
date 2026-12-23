@@ -74,6 +74,10 @@ Some providers limit the number of simultaneous connections per mailbox – even
 
 ## Display
 
+### Franko is slow on a virtual machine
+
+If Franko can't set up graphics when it starts, it restarts itself once and then draws without the graphics card. This is slower, but everything works. An up-to-date graphics driver or the virtual machine's 3D acceleration usually helps.
+
 ### An HTML mail looks wrong
 
 Franko displays HTML without scripts, using its own lean renderer. With elaborate newsletters, the result sometimes differs from a browser. Try **Show as text** in the **…** menu of the message header, or look at the email with **Show source**. Do you have an example that would help us improve? [Report it](https://github.com/rellit/franko/issues) – without personal data.
