@@ -627,6 +627,7 @@ impl Franko {
     pub(super) fn close_main(&mut self, id: window::Id) -> Task<Message> {
         if self.settings.general.close_to_tray && self.tray.is_some() && self.tray_available {
             self.main_hidden = true;
+            self.save_geometry();
             return window::set_mode(id, window::Mode::Hidden);
         }
         window::close(id)
@@ -647,7 +648,10 @@ impl Franko {
     fn desktop_event(&mut self, event: DesktopEvent) -> Task<Message> {
         match event {
             DesktopEvent::Show | DesktopEvent::Toggle => self.show_main(),
-            DesktopEvent::Quit => iced::exit(),
+            DesktopEvent::Quit => {
+                self.save_geometry();
+                iced::exit()
+            }
             DesktopEvent::Open(mail) => {
                 Task::batch([self.show_main(), self.open_mail_window(mail)])
             }

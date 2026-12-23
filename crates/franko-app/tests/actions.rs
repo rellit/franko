@@ -197,6 +197,11 @@ impl Setup {
         self.h.send(Message::Key(self.main, key, m));
     }
 
+    fn press_named(&mut self, key: Named, modifiers: Modifiers) {
+        self.h
+            .send(Message::Key(self.main, Key::Named(key), modifiers));
+    }
+
     fn select(&mut self, subject: &str) {
         let id = id_of(&self.h.app, subject);
         self.h.send(Message::SelectMessage(id));
@@ -1100,6 +1105,53 @@ fn selection_context_menus_and_folder_actions() {
     };
     s.h.send(message);
     assert!(s.h.app.row_menu.is_none());
+
+    // Dasselbe ohne Maus: Menütaste öffnet, ↓ wählt, Enter führt aus, sonst geschieht nichts.
+    s.press_named(Named::ContextMenu, Modifiers::empty());
+    assert_eq!(s.h.app.row_menu, s.h.app.list.selected);
+    let message = {
+        let mut ui = s.h.main_ui();
+        ui.tap_key(Named::Enter);
+        for _ in 0..5 {
+            ui.tap_key(Named::ArrowDown);
+        }
+        common::save_snapshot(&s.h.app, &mut ui, "menue-tastatur");
+        ui.tap_key(Named::Enter);
+        let mut messages: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        messages.remove(0)
+    };
+    assert!(
+        matches!(message, Message::Action(ActionMsg::Run(Verb::ToggleFlag))),
+        "{message:?}"
+    );
+    s.h.send(message);
+    assert!(s.h.app.row_menu.is_none());
+
+    // Ordnerleiste: erst das Menü des Ordners, beim zweiten Druck das des Kontos.
+    s.h.app.focus = franko_app::app::Area::Folders;
+    let source = std::mem::replace(&mut s.h.app.list.source, Source::Role(0, Role::Inbox));
+    s.press_named(Named::F10, Modifiers::SHIFT);
+    assert_eq!(s.h.app.folder_menu, Some(s.h.app.list.source));
+    s.press_named(Named::F10, Modifiers::SHIFT);
+    assert_eq!((s.h.app.folder_menu, s.h.app.account_menu), (None, Some(0)));
+    {
+        let mut ui = s.h.main_ui();
+        ui.find(main_window::MENU_SPECIAL_FOLDERS).unwrap();
+    }
+    s.press_named(Named::Escape, Modifiers::empty());
+    assert_eq!(s.h.app.account_menu, None);
+    s.h.app.list.source = source;
+    // Vorschau: das „…“ der Mail; F10 das der Aktionsleiste. Es ist immer nur ein Menü offen.
+    s.h.app.focus = franko_app::app::Area::Preview;
+    s.press_named(Named::ContextMenu, Modifiers::empty());
+    let views = |s: &Setup| s.h.app.reader(franko_app::app::Pane::Preview).unwrap().menu;
+    assert!(views(&s));
+    s.press_named(Named::F10, Modifiers::empty());
+    assert!(!views(&s) && s.h.app.overflow);
+    s.press_named(Named::Escape, Modifiers::empty());
+    assert!(!s.h.app.overflow);
+    s.h.app.focus = franko_app::app::Area::List;
 
     // Ein Klick neben ein Kontextmenü schließt es nur: Er wählt keinen Ordner und keine Zeile,
     // auch mit der rechten Taste nicht.

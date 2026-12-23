@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use franko_core::account::{AccountId, Protocol};
 use franko_core::i18n::{tr, trf};
 use franko_core::keys::Keymap;
+use franko_core::mailto::Mailto;
 use franko_core::secret::Secret;
 use franko_core::settings::{ColorScheme, MarkRead, Mode, Settings};
 use franko_core::undo::UndoStack;
@@ -39,6 +40,7 @@ mod compose;
 pub mod compose_crypto;
 pub mod compose_rich;
 pub mod contacts;
+mod geometry;
 mod html;
 pub mod identities;
 pub mod keys;
@@ -107,6 +109,10 @@ pub enum ReaderMsg {
     ToggleEmbedded(usize),
     /// Linkziel unter dem Mauszeiger.
     Hover(Option<String>),
+    /// Vorschauen der Bild-Anhänge einer Mail (ID) sind fertig.
+    Thumbs(i64, Vec<(usize, iced::widget::image::Handle)>),
+    /// Liste der Anhänge auf- bzw. zuklappen.
+    Files(bool),
     OpenAttachment(usize),
     SaveAttachment(usize),
     SaveAll,
@@ -219,7 +225,7 @@ pub enum Message {
     /// Konto in der Ordnerleiste auf- oder zuklappen.
     ToggleAccount(AccountId),
     ListLoaded(u64, Result<ListPage, String>),
-    RowsLoaded(u64, Result<Vec<MessageSummary>, String>),
+    RowsLoaded(u64, Result<reader::Rows, String>),
     ListScrolled(scrollable::Viewport),
     SetSort(SortKey),
     ToggleReverse,
@@ -266,6 +272,12 @@ pub enum Message {
     Modifiers(Modifiers),
     /// Fenstergröße geändert.
     Resized(window::Id, Size),
+    /// Fenster verschoben (nicht unter Wayland).
+    Moved(window::Id, iced::Point),
+    /// Das Hauptfenster steht seit einem Moment still: Größe und Lage speichern.
+    GeometrySettled(u64),
+    /// Größe des Bildschirms, auf dem das Hauptfenster aufgegangen ist.
+    ScreenSize(window::Id, Option<Size>),
     /// Trennlinie neben Ordnerleiste oder Liste gezogen (neue Breite in px).
     PaneWidth(ui::resizable::PaneEdge, f32),
     /// Trennlinie losgelassen: Breite speichern.
@@ -465,6 +477,8 @@ pub struct Franko {
     pub main_width: f32,
     /// Höhe des Hauptfensters (Höhe der Liste „untereinander“).
     pub main_height: f32,
+    /// Letzte gemeldete Lage und Speicherstand des Hauptfensters.
+    geometry: geometry::Geometry,
     /// Spaltenkopf, der gerade gezogen wird (einzeilige Liste).
     column_drag: Option<franko_core::layout::Column>,
     /// Kontextmenü der Spaltenköpfe offen.
@@ -503,6 +517,8 @@ pub struct Franko {
     /// Desktop-Integration (Infobereich, Benachrichtigungen): nur in der echten App, nicht in
     /// Tests und bei der Startzeit-Messung.
     desktop: bool,
+    /// Mit diesem `mailto:`-Link gestartet; das Fenster öffnet, sobald der Cache da ist.
+    mailto: Option<Mailto>,
     tray: Option<crate::desktop::Tray>,
     /// Meldet das System einen Infobereich? (Linux: StatusNotifierWatcher)
     tray_available: bool,
@@ -557,6 +573,7 @@ impl Franko {
                 .language
                 .resolve(config.locale.as_deref()),
         );
+        let main_size = geometry::window_settings(config.settings.window).size;
         Ok(Self {
             tokens: config
                 .tokens
@@ -629,8 +646,9 @@ impl Franko {
             modifiers: Modifiers::empty(),
             row_menu: None,
             text_menu: None,
-            main_width: main_window_settings().size.width,
-            main_height: main_window_settings().size.height,
+            main_width: main_size.width,
+            main_height: main_size.height,
+            geometry: geometry::Geometry::default(),
             column_drag: None,
             column_menu: false,
             folder_form: None,
@@ -652,6 +670,7 @@ impl Franko {
             outbox_busy: BTreeSet::new(),
             draft_writes: compose::DraftWrites::default(),
             desktop,
+            mailto: None,
             tray: None,
             tray_available: true,
             main_hidden: false,
@@ -674,7 +693,13 @@ impl Franko {
     /// Konto zusätzlich den Assistenten „Konto hinzufügen“.
     pub fn boot(mut self) -> (Self, Task<Message>) {
         self.list.source = self.home_source();
-        let (_, open) = self.open_window(main_window_settings(), WindowKind::Main);
+        let main = geometry::window_settings(self.settings.window);
+        let maximized = main.maximized;
+        let (id, open) = self.open_window(main, WindowKind::Main);
+        if maximized {
+            self.maximized.insert(id);
+            self.geometry.maximize = true;
+        }
         let mut tasks = vec![
             iced::system::theme().map(Message::SystemTheme),
             open,
@@ -741,6 +766,12 @@ impl Franko {
     /// Messen der Startzeit und nicht in Tests).
     pub fn with_desktop(mut self, on: bool) -> Self {
         self.desktop = on && !self.startup_probe;
+        self
+    }
+
+    /// Öffnet nach dem Start eine neue Mail mit den Angaben aus einem `mailto:`-Link.
+    pub fn with_mailto(mut self, url: Option<&str>) -> Self {
+        self.mailto = url.and_then(Mailto::parse);
         self
     }
 
@@ -946,14 +977,21 @@ impl Franko {
                 self.windows.insert(id, kind);
                 if kind == WindowKind::Main {
                     self.start_tray();
-                    window::scale_factor(id).map(Message::ScaleFactor)
+                    Task::batch([
+                        window::scale_factor(id).map(Message::ScaleFactor),
+                        window::monitor_size(id).map(move |s| Message::ScreenSize(id, s)),
+                        self.maximize_again(id),
+                    ])
                 } else {
                     Task::none()
                 }
             }
             Message::WindowClosed(id) => match self.forget_window(id) {
                 // Das Hauptfenster schließen beendet Franko.
-                Some(WindowKind::Main) => iced::exit(),
+                Some(WindowKind::Main) => {
+                    self.save_geometry();
+                    iced::exit()
+                }
                 Some(WindowKind::AccountWizard) => {
                     self.wizard = None;
                     Task::none()
@@ -1071,6 +1109,9 @@ impl Franko {
                 tasks.push(self.start_engines());
                 tasks.push(self.start_indexing());
                 tasks.push(self.restore_composers());
+                if let Some(mail) = self.mailto.take() {
+                    tasks.push(self.mail_to(&mail));
+                }
                 Task::batch(tasks)
             }
             Message::StoreReady(Err(e)) => {
@@ -1202,7 +1243,16 @@ impl Franko {
                 match result {
                     Ok(rows) => {
                         let row_height = self.row_height();
-                        self.list.add_rows(rows, row_height);
+                        self.list.add_rows(rows.mails, row_height);
+                        self.list.add_titles(rows.titles);
+                        // Verlauf einer Konversation, die beim Öffnen noch keinen Betreff hatte.
+                        if let Some(c) = self.conversation.as_mut()
+                            && !c.entry.titled()
+                            && let Some(entry) = self.list.threads.entries.get(&c.key())
+                        {
+                            c.entry.subject = entry.subject.clone();
+                            c.entry.participants = entry.participants.clone();
+                        }
                         self.request_rows()
                     }
                     Err(e) => {
@@ -1269,11 +1319,12 @@ impl Franko {
                 Task::batch(self.panes().into_iter().map(|p| self.html_layout(p)))
             }
             Message::OpenLink(url) => {
+                // Eine Adresse in einer Mail: Franko schreibt selbst.
+                if let Some(mail) = Mailto::parse(&url) {
+                    return self.mail_to(&mail);
+                }
                 let lower = url.to_ascii_lowercase();
-                if !["https://", "http://", "mailto:"]
-                    .iter()
-                    .any(|s| lower.starts_with(s))
-                {
+                if !["https://", "http://"].iter().any(|s| lower.starts_with(s)) {
                     return Task::none();
                 }
                 Task::perform(
@@ -1382,6 +1433,12 @@ impl Franko {
                 }
                 window::is_maximized(window).map(move |on| Message::WindowMaximized(window, on))
             }
+            Message::Moved(window, at) => self.main_moved(window, at),
+            Message::GeometrySettled(serial) => {
+                self.geometry_settled(serial);
+                Task::none()
+            }
+            Message::ScreenSize(window, size) => self.fit_to_screen(window, size),
             Message::Action(msg) => self.action_update(msg),
             Message::SummaryRefreshed(pane, summary) => {
                 if let Some(r) = self.reader_mut(pane)
@@ -1525,7 +1582,7 @@ impl Franko {
                 } else {
                     self.maximized.remove(&id);
                 }
-                Task::none()
+                self.remember_geometry(id, on)
             }
             Message::SystemTitlebar(on) => {
                 self.settings.appearance.system_titlebar = on;
@@ -1774,7 +1831,7 @@ impl Franko {
         self.list.rows_pending = true;
         let generation = self.list.generation;
         Task::perform(
-            engines::blocking(move || store.summaries(&missing).map_err(|e| e.to_string())),
+            engines::blocking(move || reader::load_rows(&store, &missing)),
             move |r| Message::RowsLoaded(generation, r),
         )
     }
@@ -1943,8 +2000,23 @@ impl Franko {
                 }
                 match fetched.mail {
                     Some(mail) => {
-                        r.state = MailState::Ready(mail);
+                        r.state = MailState::Ready(mail.clone());
+                        r.thumbs.clear();
+                        // Nebenher: Große Fotos sollen die Mail nicht aufhalten.
+                        let scale = self.scale;
+                        let thumbs = if mail.mail.attachments.iter().any(reader::has_thumbnail) {
+                            Task::perform(
+                                engines::blocking(move || Ok(reader::thumbnails(&mail, scale))),
+                                move |r: Result<_, String>| {
+                                    let list = r.unwrap_or_default();
+                                    Message::Reader(pane, ReaderMsg::Thumbs(id, list))
+                                },
+                            )
+                        } else {
+                            Task::none()
+                        };
                         Task::batch([
+                            thumbs,
                             self.html_prepare(pane, fetched.wrote_to_sender),
                             self.schedule_mark_read(pane, id),
                         ])
@@ -2137,10 +2209,15 @@ impl Franko {
             ReaderMsg::View(view) => {
                 r.view = view;
                 r.menu = false;
+                r.files = false;
                 Task::none()
             }
             ReaderMsg::Menu(open) => {
                 r.menu = open;
+                Task::none()
+            }
+            ReaderMsg::Files(open) => {
+                r.files = open;
                 Task::none()
             }
             ReaderMsg::ToggleEmbedded(i) => {
@@ -2153,7 +2230,14 @@ impl Franko {
                 r.hover = target;
                 Task::none()
             }
+            ReaderMsg::Thumbs(id, list) => {
+                if r.id == id {
+                    r.thumbs = list.into_iter().collect();
+                }
+                Task::none()
+            }
             ReaderMsg::OpenAttachment(i) => {
+                r.files = false;
                 let Some(mail) = loaded else {
                     return Task::none();
                 };
@@ -2171,6 +2255,7 @@ impl Franko {
                 )
             }
             ReaderMsg::SaveAttachment(i) => {
+                r.files = false;
                 let Some(mail) = loaded else {
                     return Task::none();
                 };
@@ -2453,9 +2538,10 @@ impl Franko {
                 _ => None,
             };
             if let Some(r) = pane.and_then(|pane| self.reader_mut(pane))
-                && r.menu
+                && (r.menu || r.files)
             {
                 r.menu = false;
+                r.files = false;
                 return Task::none();
             }
             if let Some(w) = self.mail_windows.get_mut(&window)
@@ -2481,6 +2567,9 @@ impl Franko {
             && !matches!(self.windows.get(&window), Some(WindowKind::Main) | None)
         {
             return ui::focus::cycle(window, !modifiers.shift());
+        }
+        if let Some(task) = self.menu_key(window, &key, modifiers) {
+            return task;
         }
         match self.windows.get(&window) {
             Some(WindowKind::Mail) => {
@@ -2516,6 +2605,91 @@ impl Franko {
                 self.main_key(key, modifiers)
             }
             _ => Task::none(),
+        }
+    }
+
+    /// Menüs öffnen: Shift+F10 oder die Menütaste das Menü des Bereichs mit dem Fokus (Mail,
+    /// Ordner, Ansichten der Mail), F10 das „…“ der Aktionsleiste. Ein zweiter Druck wechselt zum
+    /// Menü daneben: vom Ordner zum Konto, von der Mail zu den Spalten.
+    fn menu_key(
+        &mut self,
+        window: window::Id,
+        key: &Key,
+        modifiers: Modifiers,
+    ) -> Option<Task<Message>> {
+        let context = is_menu_key(key, modifiers);
+        if !context && key.as_ref() != Key::Named(Named::F10) {
+            return None;
+        }
+        // Ein selbst belegtes Kürzel geht vor.
+        if modifiers.command() || modifiers.alt() || self.command_for(key, modifiers).is_some() {
+            return None;
+        }
+        match self.windows.get(&window)? {
+            WindowKind::Mail => {
+                let w = self.mail_windows.get_mut(&window)?;
+                let (views, bar) = (w.reader.menu, w.overflow);
+                w.reader.menu = context && !views;
+                w.reader.files = false;
+                w.overflow = !context && !bar;
+                Some(Task::none())
+            }
+            WindowKind::Main => {
+                let row = self.row_menu.is_some();
+                let folder = self.folder_menu;
+                let open = [
+                    self.overflow,
+                    self.column_menu,
+                    self.account_menu.is_some(),
+                    self.reader(Pane::Preview).is_some_and(|r| r.menu),
+                ];
+                let close = self.action_update(ActionMsg::CloseMenus);
+                if let Some(r) = self.reader_mut(Pane::Preview) {
+                    r.menu = false;
+                    r.files = false;
+                }
+                if !context {
+                    self.overflow = !open[0];
+                    return Some(close);
+                }
+                match self.focus {
+                    Area::List if row => {
+                        self.column_menu = self.settings.appearance.one_line();
+                    }
+                    Area::List if !open[1] => {
+                        return Some(match self.list.selected {
+                            Some(id) => self.action_update(ActionMsg::RowMenu(Some(id))),
+                            None => close,
+                        });
+                    }
+                    Area::Folders => match folder {
+                        Some(source) => self.account_menu = self.source_account(source),
+                        None if !open[2] => self.folder_menu = Some(self.list.source),
+                        None => {}
+                    },
+                    Area::Preview if !open[3] => {
+                        if let Some(r) = self.reader_mut(Pane::Preview) {
+                            r.menu = true;
+                        }
+                    }
+                    _ => {}
+                }
+                Some(close)
+            }
+            _ => None,
+        }
+    }
+
+    /// Konto (Index) zu einem Eintrag der Ordnerleiste; gemeinsame Ordner haben keins.
+    fn source_account(&self, source: Source) -> Option<usize> {
+        match source {
+            Source::Role(index, _) => Some(index),
+            Source::Folder(id) => self.settings.accounts.iter().position(|a| {
+                self.folders
+                    .get(&a.id)
+                    .is_some_and(|list| list.iter().any(|f| f.id == id))
+            }),
+            Source::Shared(_) => None,
         }
     }
 
@@ -3431,6 +3605,12 @@ impl Franko {
                 Subscription::run(crate::desktop::events)
                     .map(|e| Message::System(SystemMsg::Desktop(e))),
             );
+            if let CacheLocation::Disk { data, .. } = &self.cache {
+                subs.push(
+                    Subscription::run_with(data.clone(), crate::instance::links)
+                        .map(Message::OpenLink),
+                );
+            }
         }
         if self.drag.pressed().is_some() {
             subs.push(iced::event::listen_with(pointer_event));
@@ -3447,6 +3627,15 @@ impl Franko {
             );
         }
         Subscription::batch(subs)
+    }
+}
+
+/// Taste für das Kontextmenü: Menütaste oder Shift+F10.
+pub(crate) fn is_menu_key(key: &Key, modifiers: Modifiers) -> bool {
+    match key.as_ref() {
+        Key::Named(Named::ContextMenu) => true,
+        Key::Named(Named::F10) => modifiers == Modifiers::SHIFT,
+        _ => false,
     }
 }
 
@@ -3497,6 +3686,7 @@ fn key_event(
         (iced::Event::Window(window::Event::Resized(size)), _) => {
             Some(Message::Resized(window, size))
         }
+        (iced::Event::Window(window::Event::Moved(at)), _) => Some(Message::Moved(window, at)),
         (iced::Event::Window(window::Event::FileDropped(path)), _) => {
             Some(Message::FileDropped(window, path))
         }
@@ -3579,18 +3769,8 @@ fn write_files(mail: &Loaded, what: SaveWhat, path: &std::path::Path) -> Result<
     }
 }
 
-fn main_window_settings() -> window::Settings {
-    window::Settings {
-        size: Size::new(1440.0, 900.0),
-        min_size: Some(Size::new(960.0, 560.0)),
-        // Schließen entscheidet `close_main`: beenden oder in den Infobereich.
-        exit_on_close_request: false,
-        ..window::Settings::default()
-    }
-}
-
 /// Anfangsgröße des Einstellungsfensters.
-pub const SETTINGS_WINDOW_SIZE: Size = Size::new(1000.0, 700.0);
+pub const SETTINGS_WINDOW_SIZE: Size = Size::new(1180.0, 820.0);
 
 fn settings_window_settings() -> window::Settings {
     window::Settings {

@@ -74,6 +74,36 @@ impl ThreadEntry {
             .filter(|id| !self.own.contains(id))
     }
 
+    /// Betreff und Beteiligte sind geladen.
+    pub fn titled(&self) -> bool {
+        !self.participants.is_empty()
+    }
+
+    /// Beschriftet die Konversation mit Betreff und Absendern ihrer Mails.
+    fn set_title(&mut self, mails: Vec<(i64, String, String)>) {
+        self.subject.clear();
+        self.participants.clear();
+        for (id, subject, from) in mails {
+            if self.subject.is_empty() && !subject.trim().is_empty() {
+                self.subject = subject;
+            }
+            let name = if self.own.contains(&id) {
+                tr(ME).to_owned()
+            } else if from.is_empty() {
+                tr("(unbekannt)").to_owned()
+            } else {
+                from
+            };
+            if !self.participants.contains(&name) {
+                self.participants.push(name);
+            }
+        }
+        // Mails inzwischen fort: trotzdem beschriftet, sonst fragte die Liste endlos nach.
+        if self.participants.is_empty() {
+            self.participants.push(tr("(unbekannt)").to_owned());
+        }
+    }
+
     /// Neueste Mail der Ansicht (ohne eigene Antworten).
     pub fn newest(&self) -> Option<i64> {
         self.targets().last()
@@ -91,6 +121,16 @@ pub struct Threads {
     pub entries: HashMap<i64, ThreadEntry>,
     /// Mail → Schlüssel ihrer Konversation (nur Konversationen mit mehreren Mails).
     pub of: HashMap<i64, i64>,
+}
+
+impl Threads {
+    fn set_titles(&mut self, titles: Titles) {
+        for (key, mails) in titles {
+            if let Some(entry) = self.entries.get_mut(&key) {
+                entry.set_title(mails);
+            }
+        }
+    }
 }
 
 /// „ich“ in der Liste der Beteiligten.
@@ -312,20 +352,23 @@ impl ListState {
             .filter(|k| self.expanded.contains(k))
     }
 
-    /// IDs im Bereich (großzügig erweitert), deren Zeilen noch fehlen.
-    pub fn missing(&self, row_height: f32) -> Vec<i64> {
+    /// Zeilen im Bereich (großzügig erweitert), die noch fehlen.
+    pub fn missing(&self, row_height: f32) -> Wanted {
         let range = self.range(row_height);
         let start = range.start.saturating_sub(32);
         let end = (range.end + 32).min(self.ids.len());
-        let wanted: Vec<i64> = self.ids[start..end]
-            .iter()
-            .copied()
-            .filter(|id| !is_thread(*id))
-            .collect();
-        if wanted.iter().all(|id| self.rows.contains_key(id)) {
-            return Vec::new();
+        let mut wanted = Wanted::of(&self.ids[start..end], &self.threads);
+        if wanted.mails.iter().all(|id| self.rows.contains_key(id)) {
+            wanted.mails.clear();
         }
         wanted
+    }
+
+    /// Übernimmt nachgeladene Beschriftungen von Konversationen.
+    pub fn add_titles(&mut self, titles: Titles) {
+        if !titles.is_empty() {
+            Arc::make_mut(&mut self.threads).set_titles(titles);
+        }
     }
 
     pub fn index_of(&self, id: i64) -> Option<usize> {
@@ -622,81 +665,116 @@ pub fn load_threaded(
         .filter(|f| !folders.contains(f))
         .collect();
     all.extend(&own);
-    let rows = store.thread_rows(&all).map_err(|e| e.to_string())?;
-    let (order, threads) = group(&ids, &rows, &own);
+    let marks = store.thread_marks(&all).map_err(|e| e.to_string())?;
+    let (order, mut threads) = group(&ids, &marks, &own);
     let start = window.start.min(order.len());
     let end = window.end.min(order.len()).max(start);
-    let wanted: Vec<i64> = order[start..end]
-        .iter()
-        .copied()
-        .filter(|id| !is_thread(*id))
-        .collect();
-    let summaries = store.summaries(&wanted).map_err(|e| e.to_string())?;
+    let wanted = Wanted::of(&order[start..end], &threads);
+    let rows = load_rows(store, &wanted)?;
+    threads.set_titles(rows.titles);
     Ok(ListPage {
         ids: Arc::new(order),
-        rows: summaries,
+        rows: rows.mails,
         threads: Arc::new(threads),
         server: Arc::default(),
         count,
     })
 }
 
+/// Zeilen, die noch zu laden sind.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Wanted {
+    pub mails: Vec<i64>,
+    /// Konversationen ohne Beschriftung mit ihren Mails.
+    pub threads: Vec<(i64, Vec<i64>)>,
+}
+
+impl Wanted {
+    fn of(keys: &[i64], threads: &Threads) -> Self {
+        Self {
+            mails: keys.iter().copied().filter(|k| !is_thread(*k)).collect(),
+            threads: keys
+                .iter()
+                .filter_map(|k| threads.entries.get(k))
+                .filter(|e| !e.titled())
+                .map(|e| (e.key, e.members.clone()))
+                .collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.mails.is_empty() && self.threads.is_empty()
+    }
+}
+
+/// Betreff und Absender der Mails einer Konversation, in ihrer Reihenfolge.
+pub type Titles = Vec<(i64, Vec<(i64, String, String)>)>;
+
+/// Nachgeladene Zeilen.
+#[derive(Debug, Clone, Default)]
+pub struct Rows {
+    pub mails: Vec<MessageSummary>,
+    pub titles: Titles,
+}
+
+/// Lädt fehlende Zeilen aus dem Cache.
+pub fn load_rows(store: &Store, wanted: &Wanted) -> Result<Rows, String> {
+    let titles = wanted
+        .threads
+        .iter()
+        .map(|(key, members)| Ok((*key, store.titles(members)?)))
+        .collect::<Result<_, franko_store::StoreError>>()
+        .map_err(|e| e.to_string())?;
+    Ok(Rows {
+        mails: store.summaries(&wanted.mails).map_err(|e| e.to_string())?,
+        titles,
+    })
+}
+
 /// Fasst die Mails der Ansicht (`ids`, in Listenreihenfolge) zu Konversationen zusammen. Eine
 /// Konversation steht dort, wo ihre erste Mail in `ids` steht; Mails aus `own` (Gesendet) kommen
-/// nur in Konversationen, die schon eine Mail der Ansicht haben.
+/// nur in Konversationen, die schon eine Mail der Ansicht haben. Betreff und Beteiligte fehlen
+/// noch: Sie kommen mit den sichtbaren Zeilen ([`load_rows`]).
 pub fn group(
     ids: &[i64],
-    rows: &[franko_store::ThreadRow],
+    marks: &[franko_store::ThreadMark],
     own: &[FolderId],
 ) -> (Vec<i64>, Threads) {
-    use franko_core::thread::{ThreadInput, build};
-    let inputs: Vec<ThreadInput> = rows
-        .iter()
-        .map(|r| ThreadInput {
-            id: r.id,
-            message_id: r.message_id.clone(),
-            in_reply_to: r.in_reply_to.clone(),
-            references: r.references.clone(),
-            subject: r.subject_text.clone(),
-            date: r.internal_date.unwrap_or(0),
-        })
-        .collect();
-    let by_id: HashMap<i64, &franko_store::ThreadRow> = rows.iter().map(|r| (r.id, r)).collect();
-    let trees = build(&inputs);
-    let mut tree_of: HashMap<i64, usize> = HashMap::with_capacity(rows.len());
-    let mut members: Vec<Vec<i64>> = Vec::with_capacity(trees.len());
-    for (t, tree) in trees.iter().enumerate() {
-        let mut ids = tree.ids();
-        ids.sort_by_key(|id| {
-            (
-                by_id.get(id).and_then(|r| r.internal_date).unwrap_or(0),
-                *id,
-            )
-        });
-        for id in &ids {
-            tree_of.insert(*id, t);
+    let mails: Vec<_> = marks.iter().map(|m| m.mail).collect();
+    let number = franko_core::thread::group(&mails);
+    // Mails je Konversation, älteste zuerst, hintereinander in einer Liste.
+    let mut sorted: Vec<usize> = (0..marks.len()).collect();
+    sorted.sort_unstable_by_key(|i| (number[*i], mails[*i].date, mails[*i].id));
+    let mut spans: Vec<Range<usize>> = vec![0..0; marks.len()];
+    for (at, i) in sorted.iter().enumerate() {
+        let span = &mut spans[number[*i]];
+        if span.end == 0 {
+            *span = at..at;
         }
-        members.push(ids);
+        span.end = at + 1;
     }
-    let mut order = Vec::new();
+    let number_of: HashMap<i64, usize> = mails.iter().map(|m| m.id).zip(number).collect();
+
+    let mut order = Vec::with_capacity(ids.len());
     let mut threads = Threads::default();
-    let mut seen = std::collections::HashSet::new();
+    let mut done = vec![false; marks.len()];
     for id in ids {
-        let Some(&t) = tree_of.get(id) else {
+        let Some(&n) = number_of.get(id) else {
             order.push(*id);
             continue;
         };
-        if !seen.insert(t) {
+        if std::mem::replace(&mut done[n], true) {
             continue;
         }
-        let list = &members[t];
-        if list.len() < 2 {
+        let members = &sorted[spans[n].clone()];
+        if members.len() < 2 {
             order.push(*id);
             continue;
         }
+        let list: Vec<i64> = members.iter().map(|i| mails[*i].id).collect();
         let mut entry = ThreadEntry {
             key: -list.iter().copied().min().unwrap_or(*id),
-            members: list.clone(),
+            members: list,
             own: BTreeSet::new(),
             subject: String::new(),
             participants: Vec::new(),
@@ -704,40 +782,19 @@ pub fn group(
             latest: None,
             flagged: false,
             attachments: false,
-            folder: by_id.get(id).map_or(FolderId(0), |r| r.folder),
+            folder: FolderId(0),
         };
-        for m in list {
-            let Some(r) = by_id.get(m) else {
-                continue;
-            };
-            let mine = own.contains(&r.folder);
-            if mine {
-                entry.own.insert(*m);
+        for m in members.iter().map(|i| &marks[*i]) {
+            if own.contains(&m.folder) {
+                entry.own.insert(m.mail.id);
             } else {
-                if !r.seen {
-                    entry.unread += 1;
-                }
-                entry.folder = r.folder;
+                entry.unread += usize::from(!m.seen);
+                entry.folder = m.folder;
             }
-            if entry.subject.is_empty() && !r.subject_text.trim().is_empty() {
-                entry.subject = r.subject_text.clone();
-            }
-            let name = if mine {
-                tr(ME).to_owned()
-            } else if r.from_text.is_empty() {
-                tr("(unbekannt)").to_owned()
-            } else {
-                r.from_text.clone()
-            };
-            if !entry.participants.contains(&name) {
-                entry.participants.push(name);
-            }
-            entry.latest = entry.latest.max(r.internal_date);
-            entry.flagged |= r.flagged;
-            entry.attachments |= r.has_attachments;
-        }
-        for m in list {
-            threads.of.insert(*m, entry.key);
+            entry.latest = entry.latest.max(m.internal_date);
+            entry.flagged |= m.flagged;
+            entry.attachments |= m.has_attachments;
+            threads.of.insert(m.mail.id, entry.key);
         }
         order.push(entry.key);
         threads.entries.insert(entry.key, entry);
@@ -1080,6 +1137,33 @@ impl Loaded {
     }
 }
 
+/// Vorschau eines Bild-Anhangs in der Anhangleiste, logische Pixel.
+pub const THUMB_SIZE: (f32, f32) = (132.0, 84.0);
+
+/// Bekommt dieser Anhang eine Vorschau?
+pub fn has_thumbnail(a: &franko_mime::Attachment) -> bool {
+    matches!(
+        a.mime.as_str(),
+        "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp" | "image/bmp"
+    )
+}
+
+/// Vorschauen der Bild-Anhänge in Gerätepixeln (blockierend). Was sich nicht lesen lässt, fehlt.
+pub fn thumbnails(mail: &Loaded, scale: f32) -> Vec<(usize, iced::widget::image::Handle)> {
+    let px = |v: f32| (v * scale).round() as u32;
+    mail.mail
+        .attachments
+        .iter()
+        .enumerate()
+        .filter(|(i, a)| has_thumbnail(a) && !mail.is_embedded_image(*i))
+        .filter_map(|(i, a)| {
+            let p = franko_mime::pictures::thumbnail(&a.data, px(THUMB_SIZE.0), px(THUMB_SIZE.1))?;
+            let handle = iced::widget::image::Handle::from_rgba(p.width, p.height, p.rgba);
+            Some((i, handle))
+        })
+        .collect()
+}
+
 /// Verlauf einer Konversation in der Vorschau (M06): alle Mails untereinander, gelesene
 /// eingeklappt, die neueste offen.
 #[derive(Debug, Clone)]
@@ -1168,8 +1252,12 @@ pub struct Reader {
     /// HTML- oder Textfassung.
     pub format: Format,
     pub html: HtmlState,
+    /// Kleine Vorschauen der Bild-Anhänge (Nummer des Anhangs), nur im Speicher.
+    pub thumbs: BTreeMap<usize, iced::widget::image::Handle>,
     /// Ist das „…“-Menü im Kopf offen?
     pub menu: bool,
+    /// Ist die Liste der Anhänge aufgeklappt (ab drei Anhängen)?
+    pub files: bool,
     /// Signatur und Schlüssel (M12): Details unter dem Siegel, Passphrase zum Entsperren.
     pub seal: SealState,
 }
@@ -1223,7 +1311,9 @@ impl Reader {
             note: None,
             format: Format::Text,
             html: HtmlState::default(),
+            thumbs: BTreeMap::new(),
             menu: false,
+            files: false,
             seal: SealState {
                 remember: true,
                 ..SealState::default()

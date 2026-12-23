@@ -19,6 +19,7 @@ use franko_imap::testing::{MockConfig, MockServer, sample_mail};
 use franko_store::SortKey;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::window;
+use iced_test::selector;
 
 fn fixture(name: &str) -> Vec<u8> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mails");
@@ -305,6 +306,106 @@ fn attachments_and_source_are_saved_byte_exact() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Bild-Anhänge zeigen eine kleine Vorschau; kaputte und riesige bleiben ein Symbol.
+#[test]
+fn image_attachments_show_a_preview() {
+    use base64::Engine as _;
+    let (mut h, server, uids) = setup();
+    let part = |name: &str, data: &[u8]| {
+        format!(
+            "--g\r\nContent-Type: image/png\r\nContent-Disposition: attachment; \
+             filename=\"{name}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
+            base64::engine::general_purpose::STANDARD.encode(data)
+        )
+    };
+    let rgba: Vec<u8> = [200u8, 90, 40, 255].repeat(600 * 300);
+    let photo = franko_mime::pictures::png(600, 300, &rgba).unwrap();
+    // Kündigt 60 000 × 60 000 Pixel an (IHDR), enthält aber nur 600 × 300.
+    let mut bomb = photo.clone();
+    bomb[16..24].copy_from_slice(&[0, 0, 0xea, 0x60, 0, 0, 0xea, 0x60]);
+    let raw = format!(
+        "From: Eva <eva@example.org>\r\nTo: a@example.org\r\nSubject: Fotos\r\n\
+         Message-ID: <fotos@example.org>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: multipart/mixed; boundary=g\r\n\r\n--g\r\n\
+         Content-Type: text/plain\r\n\r\nHallo\r\n{}{}{}--g--\r\n",
+        part("Sonnenuntergang über dem Hafen von Bergen.png", &photo),
+        part("kaputt.png", b"kein Bild"),
+        part("riesig.png", &bomb),
+    );
+    let uid = server.append("INBOX", raw.as_bytes(), &[], now());
+    h.until("Mail da", |app| {
+        app.list.ids.len() == 6 && app.list.ids.iter().all(|id| app.list.rows.contains_key(id))
+    });
+    let id = id_of(&h.app, uid);
+    h.send(Message::SelectMessage(id));
+    h.until("Vorschau", |app| {
+        app.reader(Pane::Preview)
+            .is_some_and(|r| !r.thumbs.is_empty())
+    });
+    let r = h.app.reader(Pane::Preview).unwrap();
+    assert_eq!(r.thumbs.keys().copied().collect::<Vec<_>>(), [0]);
+    let iced::widget::image::Handle::Rgba { width, height, .. } = r.thumbs[&0] else {
+        panic!("Pixel erwartet");
+    };
+    assert_eq!((width, height), (132, 66), "Seitenverhältnis bleibt");
+    // Drei Anhänge: zusammengefasst zum Aufklappen.
+    {
+        let mut ui = h.main_ui();
+        common::save_snapshot(&h.app, &mut ui, "anhang-zu");
+        assert!(ui.find("kaputt.png").is_err());
+        ui.find("3 Anhänge").expect("Anzahl");
+        ui.find(mail_view::SAVE_ALL).expect("Alle speichern");
+        ui.click(selector::id(mail_view::ATTACHMENTS_BUTTON))
+            .unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            matches!(
+                messages[..],
+                [Message::Reader(Pane::Preview, ReaderMsg::Files(true))]
+            ),
+            "{messages:?}"
+        );
+    }
+    h.send(Message::Reader(Pane::Preview, ReaderMsg::Files(true)));
+    {
+        let mut ui = h.main_ui();
+        common::save_snapshot(&h.app, &mut ui, "anhang-liste");
+        // ↓ ↓ Enter wählt den zweiten Anhang.
+        for key in [Named::ArrowDown, Named::ArrowDown, Named::Enter] {
+            ui.tap_key(key);
+        }
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(
+            messages.iter().any(|m| matches!(
+                m,
+                Message::Reader(Pane::Preview, ReaderMsg::OpenAttachment(1))
+            )),
+            "{messages:?}"
+        );
+    }
+    // Esc klappt zu, die Mail bleibt.
+    let main = window::Id::unique();
+    h.send(Message::WindowOpened(main, WindowKind::Main));
+    h.send(Message::Key(
+        main,
+        Key::Named(Named::Escape),
+        Modifiers::empty(),
+    ));
+    let r = h.app.reader(Pane::Preview).unwrap();
+    assert!(!r.files && r.id == id);
+
+    // Zwei Anhänge bleiben nebeneinander.
+    let two = id_of(&h.app, uids.attachment);
+    h.send(Message::SelectMessage(two));
+    h.until("zwei Anhänge", |app| ready(app, Pane::Preview));
+    let mut ui = h.main_ui();
+    ui.find("notiz.txt").expect("nebeneinander");
+    assert!(
+        ui.find(selector::id(mail_view::ATTACHMENTS_BUTTON))
+            .is_err()
+    );
+}
+
 #[test]
 fn embedded_mail_and_on_demand_body() {
     let (mut h, _server, uids) = setup();
@@ -449,7 +550,7 @@ fn keyboard_sort_and_filters() {
 
 /// Benchmark (Release): 100 000 Mails im Ordner – Ordnerwechsel aus dem Cache < 100 ms, Scrollen
 /// (sichtbare Zeilen nachladen und Ansicht bauen) < 16 ms, Mail anzeigen < 50 ms, als
-/// Konversationen (je vier Mails per References verbunden) < 1 s.
+/// Konversationen (je vier Mails per References verbunden) < 100 ms.
 /// `cargo test --release -p franko-app --test reading -- --ignored --nocapture list_100k`
 #[test]
 #[ignore = "Messung, im Release-Build"]
@@ -476,6 +577,7 @@ fn list_100k() {
         .unwrap();
     let folder = store.folder_id(&account, "INBOX").unwrap().unwrap();
     let t = now();
+    let start = Instant::now();
     for chunk in (1..=100_000u32).collect::<Vec<_>>().chunks(5_000) {
         let headers: Vec<MessageHeader> = chunk
             .iter()
@@ -508,6 +610,7 @@ fn list_100k() {
             .collect();
         store.upsert_headers(folder, &headers).unwrap();
     }
+    println!("Kopfdaten schreiben: {:?}", start.elapsed());
     let raw = fixture("attachment");
     store.set_body(folder, 50_000, &raw).unwrap();
 
@@ -543,7 +646,7 @@ fn list_100k() {
         let t0 = Instant::now();
         let ids = store.message_ids(&[folder], ListQuery::default()).unwrap();
         let t1 = Instant::now();
-        let rows = store.thread_rows(&[folder]).unwrap();
+        let rows = store.thread_marks(&[folder]).unwrap();
         let t2 = Instant::now();
         let (order, _) = franko_app::reader::group(&ids, &rows, &[]);
         let t3 = Instant::now();
@@ -557,7 +660,7 @@ fn list_100k() {
     }
     assert_eq!(page.ids.len(), 25_000);
     assert_eq!(page.count, 100_000);
-    assert!(threaded.as_millis() < 1000, "{threaded:?}");
+    assert!(threaded.as_millis() < 100, "{threaded:?}");
 
     let page =
         franko_app::reader::load_list(&store, &[folder], ListQuery::default(), 0..60).unwrap();
@@ -574,8 +677,8 @@ fn list_100k() {
         state.offset = (x % 100_000) as f32 * 62.0;
         let start = Instant::now();
         let missing = state.missing(62.0);
-        let rows = store.summaries(&missing).unwrap();
-        state.add_rows(rows, 62.0);
+        let rows = franko_app::reader::load_rows(&store, &missing).unwrap();
+        state.add_rows(rows.mails, 62.0);
         scroll.push(start.elapsed());
     }
     scroll.sort();

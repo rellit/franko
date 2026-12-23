@@ -17,7 +17,9 @@ use super::{Ui, style};
 use crate::app::{HtmlMsg, Message, Pane, ReaderMsg, Release};
 use crate::dates;
 use crate::icons::Icon;
-use crate::reader::{Block, Format, Loaded, MailState, ReadView, Reader, human_size};
+use crate::reader::{
+    Block, Format, Loaded, MailState, ReadView, Reader, THUMB_SIZE, has_thumbnail, human_size,
+};
 
 /// Texte (auch für Tests).
 pub const MORE: &str = "Weitere Ansichten";
@@ -29,6 +31,16 @@ pub const SHOW_HTML: &str = "Als HTML anzeigen";
 pub const SHOW_TEXT: &str = "Als Text anzeigen";
 pub const SAVE_SOURCE: &str = "Als Datei speichern";
 pub const SAVE_ALL: &str = "Alle speichern";
+/// Beschriftung der zusammengefassten Anhangleiste.
+pub const ATTACHMENTS: &str = "{n} Anhänge";
+/// Bis zu so vielen Anhängen stehen sie nebeneinander, darüber in einer Liste zum Aufklappen.
+pub const ATTACHMENTS_IN_ROW: usize = 2;
+/// Id des Knopfs, der die Liste der Anhänge aufklappt (Tests).
+pub const ATTACHMENTS_BUTTON: &str = "anhaenge";
+/// Breite der aufgeklappten Liste.
+const FILES_WIDTH: f32 = 380.0;
+/// Ab so vielen Anhängen rollt die Liste.
+const FILES_SCROLL: usize = 8;
 pub const PREVIOUS: &str = "Vorherige Mail";
 pub const NEXT: &str = "Nächste Mail";
 pub const OPEN_IN_WINDOW: &str = "Im eigenen Fenster öffnen";
@@ -248,7 +260,7 @@ pub fn view<'a>(
                 .enumerate()
                 .any(|(i, _)| !html || !l.is_embedded_image(i))
             {
-                content = content.push(attachments(ui, l, pane, html));
+                content = content.push(attachments(ui, reader, l, pane, html));
             }
             content = match reader.view {
                 ReadView::Text if html => content.push(html_body(ui, reader, pane, ctx.menu)),
@@ -577,29 +589,166 @@ fn html_body<'a>(
     col.push(with_copy_menu(ui, view, place, menu)).into()
 }
 
-fn attachments<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane, html: bool) -> Element<'a, Message> {
+/// Ab drei Anhängen: ein Knopf mit Anzahl und Gesamtgröße, darunter aufgeklappt die Anhänge
+/// untereinander – je Zeile öffnen oder speichern.
+fn attachment_menu<'a>(
+    ui: Ui<'a>,
+    reader: &'a Reader,
+    files: Vec<(usize, &'a franko_mime::Attachment)>,
+    pane: Pane,
+) -> Element<'a, Message> {
     let p = ui.p;
     let t = ui.t;
     let scale = &t.typography.scale;
     let msg = move |m: ReaderMsg| Message::Reader(pane, m);
-    let mut bar = row![].spacing(ui.gap(2));
-    for (i, a) in l.mail.attachments.iter().enumerate() {
-        // In der HTML-Fassung sichtbare Bilder nicht doppelt als Anhang zeigen.
-        if html && l.is_embedded_image(i) {
-            continue;
-        }
+    let count = files.len();
+    let total = files.iter().map(|(_, a)| a.data.len()).sum();
+    let face = container(
+        row![
+            ui.icon(Icon::Paperclip, t.size.icon_small, p.text_secondary),
+            ui.text(trf(ATTACHMENTS, &[("n", &count)]), scale.list, p.text),
+            ui.text(human_size(total), scale.meta, p.text_tertiary),
+            ui.icon(Icon::ChevronDown, t.size.icon_small, p.text_secondary),
+        ]
+        .spacing(ui.gap(1))
+        .align_y(Alignment::Center),
+    )
+    .padding([ui.gap(1), ui.gap(2)])
+    .style(style::card(Color::TRANSPARENT, p.border, t.radius.medium));
+
+    // Die Bilder sind hier kleiner als in der Leiste; der Platz ist für alle Zeilen gleich.
+    let (width, height) = (THUMB_SIZE.0 / 3.0, THUMB_SIZE.1 / 3.0);
+    let mut list = column![].spacing(2);
+    for (i, a) in files {
+        let icon = if has_thumbnail(a) {
+            Icon::Image
+        } else {
+            Icon::Paperclip
+        };
+        let picture: Element<'a, Message> = match reader.thumbs.get(&i) {
+            Some(handle) => iced::widget::image(handle.clone())
+                .content_fit(iced::ContentFit::ScaleDown)
+                .width(width)
+                .height(height)
+                .into(),
+            None => container(ui.icon(icon, t.size.icon_regular, p.text_secondary))
+                .center_x(width)
+                .center_y(height)
+                .into(),
+        };
         let open = button(
+            row![
+                picture,
+                // Lange Namen brechen um, statt abgeschnitten zu werden.
+                ui.text(a.name.as_str(), scale.list, p.text)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+                    .width(Length::Fill),
+                ui.text(human_size(a.data.len()), scale.meta, p.text_tertiary),
+            ]
+            .spacing(ui.gap(2))
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([ui.gap(1), ui.gap(2)])
+        .on_press(msg(ReaderMsg::OpenAttachment(i)))
+        .style(style::flat_button(p, t.radius.small));
+        let save = button(ui.icon(Icon::Download, t.size.icon_small, p.text_secondary))
+            .padding(ui.gap(1))
+            .on_press(msg(ReaderMsg::SaveAttachment(i)))
+            .style(style::flat_button(p, t.radius.small));
+        list = list.push(row![open, save].spacing(2).align_y(Alignment::Center));
+    }
+    let list: Element<'a, Message> = if count > FILES_SCROLL {
+        container(ui.grip(iced::widget::scrollable(list).width(Length::Fill)))
+            .max_height((height + 2.0 * ui.gap(1) + 2.0) * FILES_SCROLL as f32)
+            .into()
+    } else {
+        list.into()
+    };
+    let card = container(list)
+        .padding(ui.gap(1))
+        .width(Length::Fill)
+        .style(style::card(p.background, p.border, t.radius.medium));
+    MenuButton::new(face, card, reader.files, move |open| {
+        msg(ReaderMsg::Files(open))
+    })
+    .width(FILES_WIDTH)
+    .hover(p.field, t.radius.medium)
+    .left()
+    .id(ATTACHMENTS_BUTTON)
+    .into()
+}
+
+fn attachments<'a>(
+    ui: Ui<'a>,
+    reader: &'a Reader,
+    l: &'a Loaded,
+    pane: Pane,
+    html: bool,
+) -> Element<'a, Message> {
+    let p = ui.p;
+    let t = ui.t;
+    let scale = &t.typography.scale;
+    let msg = move |m: ReaderMsg| Message::Reader(pane, m);
+    let mut bar = row![].spacing(ui.gap(2)).align_y(Alignment::Center);
+    // In der HTML-Fassung sichtbare Bilder nicht doppelt als Anhang zeigen.
+    let shown: Vec<_> = l
+        .mail
+        .attachments
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !(html && l.is_embedded_image(*i)))
+        .collect();
+    let (in_row, in_menu) = if shown.len() > ATTACHMENTS_IN_ROW {
+        (Vec::new(), shown)
+    } else {
+        (shown, Vec::new())
+    };
+    if !in_menu.is_empty() {
+        bar = bar.push(attachment_menu(ui, reader, in_menu, pane));
+    }
+    for (i, a) in in_row {
+        let size = ui.text(human_size(a.data.len()), scale.meta, p.text_tertiary);
+        let face: Element<'a, Message> = if has_thumbnail(a) {
+            // Der Platz steht von Anfang an fest, damit beim Eintreffen nichts springt.
+            let (width, height) = THUMB_SIZE;
+            let picture: Element<'a, Message> = match reader.thumbs.get(&i) {
+                Some(handle) => iced::widget::image(handle.clone())
+                    .content_fit(iced::ContentFit::ScaleDown)
+                    .width(width)
+                    .height(height)
+                    .into(),
+                None => container(ui.icon(Icon::Image, t.size.icon_regular, p.text_tertiary))
+                    .center_x(width)
+                    .center_y(height)
+                    .into(),
+            };
+            let name = ui
+                .text(a.name.as_str(), scale.meta, p.text)
+                .wrapping(iced::widget::text::Wrapping::None);
+            column![
+                picture,
+                row![super::main_window::clipped(name), size]
+                    .spacing(ui.gap(1))
+                    .width(width)
+                    .align_y(Alignment::Center),
+            ]
+            .spacing(ui.gap(1))
+            .into()
+        } else {
             row![
                 ui.icon(Icon::Paperclip, t.size.icon_small, p.text_secondary),
                 ui.text(a.name.as_str(), scale.list, p.text),
-                ui.text(human_size(a.data.len()), scale.meta, p.text_tertiary),
+                size,
             ]
             .spacing(ui.gap(1))
-            .align_y(Alignment::Center),
-        )
-        .padding([ui.gap(1), ui.gap(2)])
-        .on_press(msg(ReaderMsg::OpenAttachment(i)))
-        .style(style::secondary_button(p, t.radius.medium));
+            .align_y(Alignment::Center)
+            .into()
+        };
+        let open = button(face)
+            .padding([ui.gap(1), ui.gap(2)])
+            .on_press(msg(ReaderMsg::OpenAttachment(i)))
+            .style(style::secondary_button(p, t.radius.medium));
         let save = ui.tip(
             button(ui.icon(Icon::Download, t.size.icon_small, p.text_secondary))
                 .padding(ui.gap(1))
@@ -607,6 +756,12 @@ fn attachments<'a>(ui: Ui<'a>, l: &'a Loaded, pane: Pane, html: bool) -> Element
                 .style(style::flat_button(p, t.radius.small)),
             tr("Speichern unter …"),
         );
+        // Der Name ist unter dem Bild gekürzt; ganz steht er im Hinweis.
+        let open: Element<'a, Message> = if has_thumbnail(a) {
+            ui.tip(open, a.name.as_str())
+        } else {
+            open.into()
+        };
         bar = bar.push(row![open, save].spacing(2).align_y(Alignment::Center));
     }
     if l.mail.attachments.len() > 1 {

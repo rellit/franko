@@ -11,6 +11,7 @@ use std::time::Duration;
 use franko_core::account::{EditorMode, Protocol};
 use franko_core::action::Action;
 use franko_core::i18n::{tr, trf};
+use franko_core::mailto::Mailto;
 use franko_core::richtext::{self, Document};
 use franko_core::signature;
 use franko_mime::compose::{self as mime, Purpose};
@@ -379,6 +380,10 @@ impl Franko {
 
     /// Strg+N: leeres Fenster.
     pub(super) fn new_mail(&mut self) -> Task<Message> {
+        self.new_mail_with(&Mailto::default())
+    }
+
+    fn new_mail_with(&mut self, mail: &Mailto) -> Task<Message> {
         let account = self.current_account();
         let (id, mode) = match account.and_then(|i| self.settings.accounts.get(i)) {
             Some(a) => (
@@ -388,9 +393,27 @@ impl Franko {
             None => (None, EditorMode::default()),
         };
         let mut draft = Draft::new(compose::unique(), id, 0, mode);
+        draft.recipients = [mail.to.clone(), mail.cc.clone(), mail.bcc.clone()];
+        draft.show_cc = !mail.cc.is_empty() || !mail.bcc.is_empty();
+        draft.subject.clone_from(&mail.subject);
+        if !mail.body.is_empty() {
+            draft.text.clone_from(&mail.body);
+            if mode == EditorMode::Formatted {
+                draft.rich = Some(compose::rich_from_text(&mail.body, None, false));
+            }
+        }
         let files = self.sign(&mut draft, signature::Use::New);
         self.crypto_defaults(&mut draft, false);
         self.open_composer(draft, files, None)
+    }
+
+    /// Neue Mail mit den Angaben aus einem `mailto:`-Link. Ohne Konto geschieht nichts (dann ist
+    /// der Assistent offen).
+    pub(super) fn mail_to(&mut self, mail: &Mailto) -> Task<Message> {
+        if self.settings.accounts.is_empty() {
+            return Task::none();
+        }
+        self.new_mail_with(mail)
     }
 
     /// Antworten, Allen antworten, Weiterleiten auf die angezeigte Mail (Vorschau oder Fenster);
@@ -1009,7 +1032,11 @@ impl Franko {
             signature::Use::New => identity.signature_new.clone(),
             signature::Use::Reply => identity.signature_reply.clone(),
         };
-        let below = use_ == signature::Use::Reply && identity.reply_below;
+        // Bringt eine neue Mail schon Text mit (`mailto:`), gehört die Signatur darunter.
+        let below = match use_ {
+            signature::Use::Reply => identity.reply_below,
+            signature::Use::New => !draft.text.is_empty(),
+        };
         let mut files = Vec::new();
         if let Some(block) = self.settings.signatures.block(id.as_deref()) {
             draft.text = signature::insert(&draft.text, &block, below);
@@ -1160,6 +1187,11 @@ impl Franko {
             return Task::none();
         };
         match key.as_ref() {
+            _ if super::is_menu_key(&key, modifiers)
+                && c.draft.mode != franko_core::account::EditorMode::Formatted =>
+            {
+                self.spell_context(window, None)
+            }
             Key::Named(Named::Enter) if modifiers.command() => {
                 self.compose_update(window, ComposeMsg::Send)
             }

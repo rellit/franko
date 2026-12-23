@@ -17,6 +17,7 @@ pub mod drag;
 pub mod folders;
 pub mod help;
 pub mod icons;
+pub mod instance;
 pub mod logging;
 pub mod paths;
 pub mod reader;
@@ -56,6 +57,13 @@ pub fn iced_settings(tokens: &theme::Tokens) -> iced::Settings {
 /// Startet Franko.
 pub fn run(started: Instant) -> anyhow::Result<()> {
     let paths = paths::AppPaths::detect().context("Verzeichnisse ermitteln")?;
+    // Ein laufendes Franko öffnet den Link; dann ist hier nichts weiter zu tun.
+    let link = instance::link(std::env::args_os().skip(1));
+    if let Some(url) = &link
+        && instance::hand_over(&paths.data_dir, url)
+    {
+        return Ok(());
+    }
     let _log_guard = logging::init(&paths.log_dir());
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
@@ -90,7 +98,11 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
 
     iced::daemon(
         move || match app::Franko::new(config.clone()) {
-            Ok(state) => state.with_update_check(true).with_desktop(true).boot(),
+            Ok(state) => state
+                .with_update_check(true)
+                .with_desktop(true)
+                .with_mailto(link.as_deref())
+                .boot(),
             // Oben bereits geprüft; derselbe Aufruf kann hier nicht scheitern.
             Err(e) => unreachable!("Theme-Prüfung vor dem Start: {e}"),
         },

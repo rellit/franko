@@ -290,6 +290,22 @@ fn image_by_button_resized_at_the_handle_set_small_from_the_menu_and_undone() {
     send_all(&mut h, messages);
     assert_eq!(h.app.composers[&w].rich.doc().image_width(b), Some(580));
 
+    // Menütaste am gewählten Bild: dasselbe Menü ohne Maus.
+    let messages: Vec<Message> = {
+        let mut ui = ui(&h.app, w);
+        let at = editor_bounds(&mut ui);
+        ui.point_at(Point::new(at.x + 100.0, at.y + 100.0));
+        ui.simulate(iced_test::simulator::click());
+        ui.tap_key(iced::keyboard::key::Named::ContextMenu);
+        ui.into_messages().collect()
+    };
+    send_all(&mut h, messages);
+    assert_eq!(
+        h.app.composers[&w].rich_menu.clone().expect("Menü").image,
+        Some(b)
+    );
+    h.send(Message::Compose(w, ComposeMsg::Rich(RichMsg::CloseMenu)));
+
     // Rechtsklick ins Bild: Menü mit den Größen; „Klein“ setzt 240 px.
     let messages: Vec<Message> = {
         let mut ui = ui(&h.app, w);

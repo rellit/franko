@@ -260,6 +260,7 @@ impl Franko {
                     return Task::none();
                 };
                 r.menu = false;
+                r.files = false;
                 if r.format == format {
                     return Task::none();
                 }

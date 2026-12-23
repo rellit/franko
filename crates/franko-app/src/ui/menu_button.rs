@@ -6,16 +6,26 @@
 //! ganzen Fenster. Ob es offen ist, bestimmt die App. Solange es offen ist, gehören alle Klicks
 //! dieser Ebene: Ein Klick daneben schließt das Menü und wirkt sonst nirgends (er wird
 //! verschluckt), Esc schließt es in der App.
+//!
+//! Ein offenes Menü lässt sich mit den Tasten bedienen: ↑/↓, Pos1/Ende und Tab wählen einen
+//! Eintrag, Enter oder Leertaste führt ihn aus. Dafür steht ein gedachter Zeiger auf dem Eintrag;
+//! Knöpfe zeichnen sich dadurch wie überfahren und reagieren wie auf einen Klick. So funktioniert
+//! es mit jeder Menükarte, ohne dass die Einträge davon wissen.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::overlay;
 use iced::advanced::renderer::{self, Quad};
-use iced::advanced::widget::{Id, Operation, Tree, Widget};
+use iced::advanced::widget::{Id, Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell};
+use iced::keyboard::{self, Key, key::Named};
 use iced::{
     Background, Border, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme,
     Vector, mouse, touch,
 };
+
+/// Mit den Tasten gewählter Eintrag des offenen Menüs.
+#[derive(Debug, Default)]
+struct Chosen(Option<usize>);
 
 /// Knopf mit aufklappbarem Menü.
 pub struct MenuButton<'a, Message> {
@@ -28,6 +38,7 @@ pub struct MenuButton<'a, Message> {
     /// Hintergrund beim Überfahren und bei offenem Menü, mit Eckenradius.
     hover: Option<(Color, f32)>,
     id: Option<Id>,
+    placement: Placement,
 }
 
 impl<'a, Message: Clone + 'a> MenuButton<'a, Message> {
@@ -45,12 +56,19 @@ impl<'a, Message: Clone + 'a> MenuButton<'a, Message> {
             gap: 4.0,
             hover: None,
             id: None,
+            placement: Placement::BelowRight,
         }
     }
 
     /// Breite des Menüs.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+
+    /// Menü linksbündig unter dem Knopf statt rechtsbündig.
+    pub fn left(mut self) -> Self {
+        self.placement = Placement::BelowLeft;
         self
     }
 
@@ -68,6 +86,14 @@ impl<'a, Message: Clone + 'a> MenuButton<'a, Message> {
 }
 
 impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for MenuButton<'a, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Chosen>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Chosen::default())
+    }
+
     fn children(&self) -> Vec<Tree> {
         self.items.iter().map(Tree::new).collect()
     }
@@ -215,7 +241,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for MenuButton<'a
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         let [face, menu] = &mut self.items;
         let (face_tree, menu_tree) = tree.children.split_at_mut(1);
+        let chosen = tree.state.downcast_mut::<Chosen>();
         if !self.open {
+            chosen.0 = None;
             return face.as_widget_mut().overlay(
                 &mut face_tree[0],
                 layout,
@@ -227,10 +255,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for MenuButton<'a
         Some(overlay::Element::new(Box::new(Menu {
             menu,
             tree: &mut menu_tree[0],
+            chosen: &mut chosen.0,
             anchor: layout.bounds() + translation,
             width: self.width,
             gap: self.gap,
-            placement: Placement::BelowRight,
+            placement: self.placement,
             on_close: (self.on_toggle)(false),
         })))
     }
@@ -297,6 +326,14 @@ impl<'a, Message: Clone + 'a> ContextMenu<'a, Message> {
 }
 
 impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for ContextMenu<'a, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Chosen>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Chosen::default())
+    }
+
     fn children(&self) -> Vec<Tree> {
         self.items.iter().map(Tree::new).collect()
     }
@@ -407,7 +444,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for ContextMenu<'
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         let [content, menu] = &mut self.items;
         let (content_tree, menu_tree) = tree.children.split_at_mut(1);
+        let chosen = tree.state.downcast_mut::<Chosen>();
         if !self.open {
+            chosen.0 = None;
             return content.as_widget_mut().overlay(
                 &mut content_tree[0],
                 layout,
@@ -419,6 +458,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, Renderer> for ContextMenu<'
         Some(overlay::Element::new(Box::new(Menu {
             menu,
             tree: &mut menu_tree[0],
+            chosen: &mut chosen.0,
             anchor: layout.bounds() + translation,
             width: self.width,
             gap: self.gap,
@@ -438,6 +478,7 @@ impl<'a, Message: Clone + 'a> From<ContextMenu<'a, Message>> for Element<'a, Mes
 struct Menu<'a, 'b, Message> {
     menu: &'a mut Element<'b, Message>,
     tree: &'a mut Tree,
+    chosen: &'a mut Option<usize>,
     /// Grenzen des Knopfs bzw. Elements im Fenster.
     anchor: Rectangle,
     width: f32,
@@ -445,6 +486,51 @@ struct Menu<'a, 'b, Message> {
     placement: Placement,
     /// Klick neben das Menü.
     on_close: Message,
+}
+
+impl<Message> Menu<'_, '_, Message> {
+    /// Mitte jedes Eintrags, der sich ausführen lässt (ausgegraute und Trennlinien nicht).
+    fn entries(&self, menu: Layout<'_>, renderer: &Renderer) -> Vec<Point> {
+        let Some(column) = menu.children().next() else {
+            return Vec::new();
+        };
+        let bounds = menu.bounds();
+        column
+            .children()
+            .map(|entry| entry.bounds().center())
+            .filter(|at| {
+                self.menu.as_widget().mouse_interaction(
+                    self.tree,
+                    menu,
+                    mouse::Cursor::Available(*at),
+                    &bounds,
+                    renderer,
+                ) == mouse::Interaction::Pointer
+            })
+            .collect()
+    }
+
+    /// Der Zeiger für das Menü: auf dem mit den Tasten gewählten Eintrag, sonst der echte.
+    fn cursor(&self, menu: Layout<'_>, renderer: &Renderer, real: mouse::Cursor) -> mouse::Cursor {
+        self.chosen
+            .and_then(|i| self.entries(menu, renderer).get(i).copied())
+            .map_or(real, mouse::Cursor::Available)
+    }
+}
+
+/// Nächster Eintrag zu einer Taste (im Kreis); `None`: Die Taste wählt nichts.
+fn choose(key: &Key, shift: bool, chosen: Option<usize>, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let down = chosen.map_or(0, |i| if i >= last { 0 } else { i + 1 });
+    let up = chosen.map_or(last, |i| if i == 0 { last } else { (i - 1).min(last) });
+    match key.as_ref() {
+        Key::Named(Named::ArrowDown) => Some(down),
+        Key::Named(Named::ArrowUp) => Some(up),
+        Key::Named(Named::Tab) => Some(if shift { up } else { down }),
+        Key::Named(Named::Home) => Some(0),
+        Key::Named(Named::End) => Some(last),
+        _ => None,
+    }
 }
 
 impl<Message: Clone> overlay::Overlay<Message, Theme, Renderer> for Menu<'_, '_, Message> {
@@ -479,6 +565,7 @@ impl<Message: Clone> overlay::Overlay<Message, Theme, Renderer> for Menu<'_, '_,
         let Some(menu) = layout.children().next() else {
             return;
         };
+        let cursor = self.cursor(menu, renderer, cursor);
         self.menu.as_widget().draw(
             self.tree,
             renderer,
@@ -511,8 +598,48 @@ impl<Message: Clone> overlay::Overlay<Message, Theme, Renderer> for Menu<'_, '_,
             return;
         };
         let bounds = menu.bounds();
+        if let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event {
+            let entries = self.entries(menu, renderer);
+            if let Some(next) = choose(key, modifiers.shift(), *self.chosen, entries.len()) {
+                *self.chosen = Some(next);
+                shell.request_redraw();
+                shell.capture_event();
+                return;
+            }
+            if matches!(key.as_ref(), Key::Named(Named::Enter | Named::Space)) {
+                // Ein Klick auf den gewählten Eintrag; ohne Wahl geschieht nichts.
+                if let Some(at) = self.chosen.and_then(|i| entries.get(i).copied()) {
+                    for click in [
+                        mouse::Event::ButtonPressed(mouse::Button::Left),
+                        mouse::Event::ButtonReleased(mouse::Button::Left),
+                    ] {
+                        // Je Hälfte eine eigene Shell: Knöpfe übergehen verbrauchte Ereignisse.
+                        let mut messages = Vec::new();
+                        let mut half = Shell::new(&mut messages);
+                        self.menu.as_widget_mut().update(
+                            self.tree,
+                            &Event::Mouse(click),
+                            menu,
+                            mouse::Cursor::Available(at),
+                            renderer,
+                            clipboard,
+                            &mut half,
+                            &bounds,
+                        );
+                        shell.merge(half, std::convert::identity);
+                    }
+                }
+                shell.capture_event();
+                return;
+            }
+        }
+        // Wer die Maus bewegt, wählt wieder mit ihr.
+        if matches!(event, Event::Mouse(_) | Event::Touch(_)) && self.chosen.take().is_some() {
+            shell.request_redraw();
+        }
+        let shown = self.cursor(menu, renderer, cursor);
         self.menu.as_widget_mut().update(
-            self.tree, event, menu, cursor, renderer, clipboard, shell, &bounds,
+            self.tree, event, menu, shown, renderer, clipboard, shell, &bounds,
         );
         match event {
             // Daneben gedrückt (welche Taste auch immer): schließen und verschlucken.
@@ -607,6 +734,22 @@ mod tests {
             clamp(Point::new(-5.0, 590.0), Size::new(100.0, 50.0), WINDOW),
             Point::new(0.0, 550.0)
         );
+    }
+
+    #[test]
+    fn keys_walk_the_entries_in_a_circle() {
+        let key = Key::Named;
+        assert_eq!(choose(&key(Named::ArrowDown), false, None, 3), Some(0));
+        assert_eq!(choose(&key(Named::ArrowUp), false, None, 3), Some(2));
+        assert_eq!(choose(&key(Named::ArrowDown), false, Some(2), 3), Some(0));
+        assert_eq!(choose(&key(Named::ArrowUp), false, Some(0), 3), Some(2));
+        assert_eq!(choose(&key(Named::Tab), true, Some(2), 3), Some(1));
+        assert_eq!(choose(&key(Named::Home), false, Some(2), 3), Some(0));
+        assert_eq!(choose(&key(Named::End), false, None, 3), Some(2));
+        // Weniger Einträge als vorher, gar keine, andere Tasten.
+        assert_eq!(choose(&key(Named::ArrowUp), false, Some(9), 3), Some(2));
+        assert_eq!(choose(&key(Named::ArrowDown), false, None, 0), None);
+        assert_eq!(choose(&key(Named::Escape), false, Some(1), 3), None);
     }
 
     const WINDOW: Size = Size::new(800.0, 600.0);
