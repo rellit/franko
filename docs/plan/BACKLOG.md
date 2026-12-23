@@ -2,7 +2,7 @@
 
 Sammelliste für die nächste kleine Version. Tim sagt an, Claude trägt ein: der Wunsch in Tims Worten, was der Code heute tut (mit Fundstelle) und wie die Umsetzung aussehen könnte. **Umgesetzt wird erst, wenn Tim „jetzt umsetzen“ sagt**; bis dahin nur ergänzen. Beim Umsetzen gelten die Regeln aus `CLAUDE.md` (Tests zuerst für Logik, Hilfe de/en, Changelog, englischer Katalog), erledigte Punkte werden abgehakt.
 
-Stand: 21.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), F5 und F6 umgesetzt (0.10.1), B7 teilweise umgesetzt (Rückfall auf die breite Fassung mit waagerechter Bildlaufleiste, noch unveröffentlicht).
+Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), F5 und F6 umgesetzt (0.10.1), B7 teilweise umgesetzt (Rückfall auf die breite Fassung mit waagerechter Bildlaufleiste, 0.11.0).
 
 ## Übersicht
 
