@@ -139,6 +139,12 @@ fn list_preview_and_seen_sync() {
     h.until("Vorschau", |app| ready(app, Pane::Preview));
     assert!(h.app.list.rows[&quotes].seen, "sofort in der Liste");
     h.eventually("\\Seen am Server", |_| server_seen(&server, uids.quotes));
+    // Eine Liste, die vor dem Schreiben in den Cache geladen wurde, kann die Zeile kurz wieder
+    // als ungelesen zeigen, bis `FlagsWritten` neu lädt. M richtet sich nach der Zeile; drückt
+    // der Test es in dieser Lücke, schaltet es auf gelesen (CI unter Windows und macOS).
+    h.until("Liste zeigt gelesen", |app| {
+        !app.list.loading && app.list.rows.get(&quotes).is_some_and(|r| r.seen)
+    });
 
     // M schaltet zurück.
     h.send(Message::ToggleSeen);

@@ -83,7 +83,7 @@ impl Harness {
             let m = self
                 .rt
                 .block_on(async { tokio::time::timeout(left, rx.recv()).await })
-                .unwrap_or_else(|_| panic!("Zeitüberschreitung: {what}"))
+                .unwrap_or_else(|_| panic!("Zeitüberschreitung: {what}\n{}", describe(&self.app)))
                 .expect("Kanal offen");
             self.send(m);
         }
@@ -94,7 +94,11 @@ impl Harness {
     pub fn eventually(&mut self, what: &str, done: impl Fn(&Franko) -> bool) {
         let deadline = Instant::now() + DEADLINE;
         while !done(&self.app) {
-            assert!(Instant::now() < deadline, "Zeitüberschreitung: {what}");
+            assert!(
+                Instant::now() < deadline,
+                "Zeitüberschreitung: {what}\n{}",
+                describe(&self.app)
+            );
             let rx = &mut self.rx;
             let next = self.rt.block_on(async {
                 tokio::time::timeout(Duration::from_millis(50), rx.recv()).await
@@ -113,6 +117,38 @@ impl Harness {
             self.app.main_view(),
         )
     }
+}
+
+/// Zustand der Liste für die Meldung einer Zeitüberschreitung: Was die CI zeigt, muss reichen,
+/// um einen Hänger zu verstehen.
+pub fn describe(app: &Franko) -> String {
+    let l = &app.list;
+    let rows: Vec<String> = l
+        .ids
+        .iter()
+        .map(|id| match l.rows.get(id) {
+            Some(r) => format!(
+                "{id} {:?} Ordner {:?} seen={}",
+                r.subject_text, r.folder, r.seen
+            ),
+            None => format!("{id} (Zeile fehlt)"),
+        })
+        .collect();
+    format!(
+        "Liste: Quelle {:?}, geladen {}, lädt {}, veraltet {}, Zeilen ausstehend {}, Generation {}, \
+         Ladevorgänge {}, gewählt {:?}, Vorschau {:?}, Hinweis {:?}\n  {}",
+        l.source,
+        l.loaded,
+        l.loading,
+        l.stale,
+        l.rows_pending,
+        l.generation,
+        l.loads,
+        l.selected,
+        app.preview.as_ref().map(|r| r.id),
+        app.toast.as_ref().map(|t| t.text.as_str()),
+        rows.join("\n  ")
+    )
 }
 
 pub fn save_snapshot(app: &Franko, ui: &mut Simulator<'_, Message>, name: &str) {
