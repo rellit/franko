@@ -20,6 +20,7 @@ fn ctx<'a>(
         keys,
         anchors,
         now: NOW,
+        offers: franko_core::settings::KeyOffers::Ask,
     }
 }
 
@@ -131,10 +132,19 @@ fn tofu_first_seen_then_known_then_changed() {
         "addr=ed@example.org; prefer-encrypt=mutual; keydata={keydata}"
     ))
     .unwrap();
-    let info = store
-        .import_autocrypt(&header, Some("<pgp-signed-ed@example.org>"))
+    // „Automatisch übernehmen“: der erste Schlüssel gilt (Trust on first use).
+    let received = store
+        .receive_autocrypt(
+            &header,
+            Some("<pgp-signed-ed@example.org>"),
+            NOW,
+            franko_core::settings::KeyOffers::Accept,
+        )
         .unwrap();
+    assert_eq!(received, franko_crypto::Received::Accepted);
+    let info = store.find_for(Method::OpenPgp, "ed@example.org").unwrap();
     assert!(info.has_email("ed@example.org"));
+    assert!(store.prefers_encryption("ed@example.org"));
 
     // Erste Mail: gültig, aber neu (gelb) – auch beim zweiten Öffnen.
     for _ in 0..2 {
@@ -176,6 +186,8 @@ fn tofu_first_seen_then_known_then_changed() {
             sign: Some(&unlocked),
             encrypt_to: None,
             own: None,
+            protect_headers: false,
+            gossip: false,
         },
     )
     .unwrap();
@@ -477,6 +489,7 @@ fn smime_tampered_expired_and_expiring() {
         keys: &[],
         anchors: &anchors,
         now: not_after - 10 * 86_400,
+        offers: franko_core::settings::KeyOffers::Ask,
     };
     let opened = open_message(&raw, &mut store, &late).unwrap();
     let sig = &opened.signatures[0];

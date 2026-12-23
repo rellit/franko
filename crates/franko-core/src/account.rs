@@ -290,7 +290,7 @@ pub fn endpoint_ok(url: &str) -> bool {
 }
 
 /// Absender-Identität.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Identity {
     pub name: String,
@@ -316,6 +316,43 @@ pub struct Identity {
     /// Neue Mails standardmäßig signieren (M12).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sign: bool,
+    /// Den eigenen OpenPGP-Schlüssel per `Autocrypt:` mitschicken (ADR 0023, Standard an).
+    #[serde(skip_serializing_if = "is_true")]
+    pub autocrypt: bool,
+    /// `prefer-encrypt=mutual` in der Autocrypt-Kopfzeile: lieber verschlüsselt.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub prefer_encrypt: bool,
+    /// *Verschlüsseln* von selbst einschalten, sobald alle Empfänger einen Schlüssel haben.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub encrypt_when_possible: bool,
+    /// Den öffentlichen OpenPGP-Schlüssel als Anhang mitsenden.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub attach_key: bool,
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
+impl Default for Identity {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            address: String::new(),
+            reply_to: None,
+            editor: EditorMode::default(),
+            reply_below: false,
+            signature_new: None,
+            signature_reply: None,
+            spell_language: None,
+            crypto: CryptoMethod::default(),
+            sign: false,
+            autocrypt: true,
+            prefer_encrypt: false,
+            encrypt_when_possible: false,
+            attach_key: false,
+        }
+    }
 }
 
 /// Verfahren für Signatur und Verschlüsselung einer Identität.
@@ -586,6 +623,37 @@ mod tests {
         let text = toml::to_string(&id).unwrap();
         assert!(text.contains("crypto = \"smime\""), "{text}");
         assert!(text.contains("sign = true"), "{text}");
+        let back: Identity = toml::from_str(&text).unwrap();
+        assert_eq!(back, id);
+    }
+
+    #[test]
+    fn identity_openpgp_options_default_and_round_trip() {
+        // Autocrypt ist an, auch wenn die Zeile fehlt (Einstellungen aus 0.10).
+        let old: Identity = toml::from_str("name = \"A\"\naddress = \"a@example.org\"\n").unwrap();
+        assert!(old.autocrypt);
+        assert!(!old.prefer_encrypt && !old.encrypt_when_possible && !old.attach_key);
+        let plain = toml::to_string(&Identity::default()).unwrap();
+        for key in [
+            "autocrypt",
+            "prefer-encrypt",
+            "encrypt-when-possible",
+            "attach-key",
+        ] {
+            assert!(!plain.contains(key), "{plain}");
+        }
+        let id = Identity {
+            autocrypt: false,
+            prefer_encrypt: true,
+            encrypt_when_possible: true,
+            attach_key: true,
+            ..Identity::default()
+        };
+        let text = toml::to_string(&id).unwrap();
+        assert!(text.contains("autocrypt = false"), "{text}");
+        assert!(text.contains("prefer-encrypt = true"), "{text}");
+        assert!(text.contains("encrypt-when-possible = true"), "{text}");
+        assert!(text.contains("attach-key = true"), "{text}");
         let back: Identity = toml::from_str(&text).unwrap();
         assert_eq!(back, id);
     }

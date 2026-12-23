@@ -6,6 +6,7 @@ Nur für die Tests von `franko-crypto` (M12). Schlüssel, Zertifikate und Mails 
 | --- | --- |
 | `pgp-ed.*` | GnuPG-Schlüssel `ed@example.org`: Ed25519 (signieren) + Cv25519 (verschlüsseln); `.pub.asc`/`.pub.gpg` öffentlich (Armor/binär), `.sec.asc` geheim (geschützt) |
 | `pgp-rsa.*` | GnuPG-Schlüssel `rsa@example.org`: RSA 3072 + RSA 3072 |
+| `pgp-multi.pub.asc` | Öffentlicher Schlüssel mit zwei User-IDs (`multi@`, `zweit@example.org`), beide von `rsa@example.org` beglaubigt – für die Import-Hygiene (ADR 0023) |
 | `pgp-signed-{ed,rsa}.eml` | PGP/MIME signiert (abgetrennt, SHA-256) |
 | `pgp-signed-ed-tampered.eml` | wie oben, ein Wort im signierten Teil geändert → „ungültig“ |
 | `pgp-encrypted-{ed,rsa}.eml` | PGP/MIME verschlüsselt an Ed bzw. RSA |

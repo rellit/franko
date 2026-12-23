@@ -44,6 +44,13 @@ for k in ed rsa; do
   q --armor --export-secret-keys "$k@example.org" > "$OUT/pgp-$k.sec.asc"
 done
 
+# Zwei User-IDs und eine Beglaubigung von RSA (Import-Hygiene, ADR 0023).
+q --quick-gen-key "Franko Multi <multi@example.org>" ed25519 sign never
+q --quick-add-key "$(fpr multi@example.org)" cv25519 encr never
+q --quick-add-uid "multi@example.org" "Franko Zweit <zweit@example.org>"
+q --yes -u rsa@example.org --quick-sign-key "$(fpr multi@example.org)"
+gpg --armor --export multi@example.org > "$OUT/pgp-multi.pub.asc"
+
 # PGP/MIME signiert (RFC 3156, Kap. 5): Signatur über die Entität, CRLF wie übertragen.
 name_of() { case $1 in ed) echo "Franko Ed <ed@example.org>" ;; *) echo "Franko RSA <rsa@example.org>" ;; esac; }
 pgp_signed() { # $1 Schlüssel, $2 Datei

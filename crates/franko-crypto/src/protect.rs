@@ -33,12 +33,57 @@ pub struct Protection<'a> {
     /// Eigener Schlüssel bzw. eigenes Zertifikat zum Mitverschlüsseln; ohne Angabe der
     /// Signaturschlüssel.
     pub own: Option<&'a KeyRef>,
+    /// Beim Verschlüsseln die Kopfzeilen schützen (RFC 9788): innen alle, außen Betreff „[...]“.
+    pub protect_headers: bool,
+    /// Beim OpenPGP-Verschlüsseln an mehrere (An, Kopie) deren Schlüssel als
+    /// `Autocrypt-Gossip:` in den verschlüsselten Teil legen, damit alle einander antworten
+    /// können. Blindkopien bleiben außen vor.
+    pub gossip: bool,
+}
+
+impl<'a> Protection<'a> {
+    /// Signieren und/oder verschlüsseln, ohne geschützte Kopfzeilen und Gossip.
+    pub fn new(
+        method: Method,
+        sign: Option<&'a UnlockedKey>,
+        encrypt_to: Option<&'a [String]>,
+        own: Option<&'a KeyRef>,
+    ) -> Self {
+        Self {
+            method,
+            sign,
+            encrypt_to,
+            own,
+            protect_headers: false,
+            gossip: false,
+        }
+    }
 }
 
 /// Schützt eine vollständige Mail (wie `franko_mime::compose::build` sie liefert): äußere
 /// Kopfzeilen bleiben, die MIME-Entität wird signiert und/oder verschlüsselt.
+///
+/// Beim Verschlüsseln mit [`Protection::protect_headers`] sieht man außen nur noch „[...]“ als
+/// Betreff ([`mime::protect_headers`]); die Kopie für „Gesendet“ bekommt dann
+/// [`mime::obscure_outer`] auf ihre äußeren Kopfzeilen.
 pub fn protect_message(raw: &[u8], store: &KeyStore, p: &Protection<'_>) -> Result<Vec<u8>> {
-    let (outer, entity) = mime::split_message(raw);
+    let (mut outer, mut entity) = mime::split_message(raw);
+    if p.encrypt_to.is_some() {
+        if p.gossip && p.method == Method::OpenPgp {
+            let rcpts = mime::visible_recipients(&outer);
+            if rcpts.len() >= 2 {
+                let extra: Vec<(String, String)> = rcpts
+                    .iter()
+                    .filter_map(|a| store.gossip_for(a))
+                    .map(|g| ("Autocrypt-Gossip".to_owned(), g.to_gossip_value()))
+                    .collect();
+                entity = mime::prepend_fields(&entity, &extra);
+            }
+        }
+        if p.protect_headers {
+            (outer, entity) = mime::protect_headers(&outer, &entity);
+        }
+    }
     let protected = protect_entity(&entity, store, p)?;
     Ok(mime::join_message(&outer, &protected))
 }

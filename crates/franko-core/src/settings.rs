@@ -132,6 +132,8 @@ pub struct Settings {
     pub signatures: crate::signature::Signatures,
     /// Kontakte (ADR 0015).
     pub contacts: Contacts,
+    /// OpenPGP-Schlüssel anderer und Verschlüsseln (Seite „Schlüssel & Zertifikate“, ADR 0023).
+    pub crypto: CryptoSettings,
     /// Konten in der Reihenfolge des Ordnerbaums. Passwörter stehen nie hier, sondern im
     /// Schlüsselbund.
     #[serde(rename = "account", skip_serializing_if = "Vec::is_empty")]
@@ -152,6 +154,7 @@ impl Default for Settings {
             keys: crate::keys::KeyOverrides::new(),
             signatures: crate::signature::Signatures::default(),
             contacts: Contacts::default(),
+            crypto: CryptoSettings::default(),
             accounts: Vec::new(),
         }
     }
@@ -267,6 +270,39 @@ impl Appearance {
     /// Zeigt die Liste einzeilige Zeilen mit Spalten?
     pub fn one_line(&self) -> bool {
         self.list_rows.one_line(self.reading_pane)
+    }
+}
+
+/// Was mit OpenPGP-Schlüsseln geschieht, die in Mails mitkommen (Autocrypt, Gossip, Anhang;
+/// ADR 0023).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyOffers {
+    /// Als Angebot merken; gilt erst nach **Schlüssel übernehmen**.
+    #[default]
+    Ask,
+    /// Sofort übernehmen (Trust on first use, wie Autocrypt es vorsieht).
+    Accept,
+    /// Nicht merken.
+    Never,
+}
+
+/// Seite „Schlüssel & Zertifikate“: Einstellungen, die nicht an einem Schlüssel hängen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct CryptoSettings {
+    /// Schlüssel aus Mails: nachfragen, automatisch übernehmen oder nie.
+    pub key_offers: KeyOffers,
+    /// Beim Verschlüsseln den Betreff mit verschlüsseln (RFC 9788, außen „[...]“).
+    pub encrypt_subject: bool,
+}
+
+impl Default for CryptoSettings {
+    fn default() -> Self {
+        Self {
+            key_offers: KeyOffers::Ask,
+            encrypt_subject: true,
+        }
     }
 }
 
@@ -418,6 +454,24 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.version, SETTINGS_VERSION);
         assert_eq!(s.appearance.color_scheme, ColorScheme::System);
+    }
+
+    #[test]
+    fn crypto_section_defaults_and_round_trip() {
+        let s = Settings::default();
+        assert_eq!(s.crypto.key_offers, KeyOffers::Ask);
+        assert!(s.crypto.encrypt_subject);
+        // Fehlt der Abschnitt (Einstellungen aus 0.10), gelten die Vorgaben.
+        let old = Settings::from_toml("version = 1\n").unwrap();
+        assert_eq!(old.crypto, CryptoSettings::default());
+        let mut s = Settings::default();
+        s.crypto.key_offers = KeyOffers::Never;
+        s.crypto.encrypt_subject = false;
+        let text = s.to_toml().unwrap();
+        assert!(text.contains("[crypto]"), "{text}");
+        assert!(text.contains("key-offers = \"never\""), "{text}");
+        assert!(text.contains("encrypt-subject = false"), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap(), s);
     }
 
     #[test]

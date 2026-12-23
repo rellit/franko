@@ -187,6 +187,8 @@ pub struct Notes {
     pub first_seen: bool,
     /// OpenPGP: Für diese Adresse war ein anderer Schlüssel bekannt.
     pub key_changed: bool,
+    /// OpenPGP: Der Schlüssel ist nur angeboten (kam mit einer Mail), noch nicht übernommen.
+    pub not_accepted: bool,
     /// S/MIME: Kette endet nicht bei einer vertrauenswürdigen Stelle.
     pub untrusted_chain: bool,
     /// Schlüssel/Zertifikat abgelaufen.

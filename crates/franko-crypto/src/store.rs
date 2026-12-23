@@ -6,8 +6,13 @@
 //! <ordner>/openpgp/<FPR>.sec.asc   eigener geheimer Schlüssel, S2K-geschützt (AES-256)
 //! <ordner>/smime/<SHA256>.crt      Zertifikat (PEM)
 //! <ordner>/smime/<SHA256>.key      eigener privater Schlüssel, verschlüsseltes PKCS#8
-//! <ordner>/state.toml              TOFU-Einträge, vertraute Zertifikate
+//! <ordner>/state.toml              TOFU-Einträge, Angebote, Autocrypt-Zustand, vertraute
+//!                                   Zertifikate
 //! ```
+//!
+//! Fremde OpenPGP-Schlüssel haben je Adresse einen Zustand (ADR 0023): **angeboten** (aus einer
+//! Mail, noch nicht bestätigt – prüft Signaturen, verschlüsselt wird nicht daran), **angenommen**
+//! (TOFU-Eintrag) und **überprüft** (TOFU-Eintrag mit bestätigtem Fingerprint).
 //!
 //! Private Schlüssel liegen nie ungeschützt auf der Platte. Die Passphrase kennt die App: der
 //! Nutzer tippt sie, oder die App erzeugt eine ([`generate_passphrase`]) und legt sie im
@@ -28,6 +33,7 @@ use crate::pkcs;
 use crate::smime::Cert;
 use crate::trust;
 use crate::types::{KeyInfo, KeyRef, Method};
+use franko_core::settings::KeyOffers;
 
 /// Woher ein fremder OpenPGP-Schlüssel stammt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,7 +49,56 @@ pub enum KeySource {
     Import,
     /// Eigener Schlüssel.
     Own,
+    /// `Autocrypt-Gossip:` in einer verschlüsselten Mail an mehrere.
+    Gossip,
+    /// Als Anhang einer Mail mitgeschickt.
+    Attachment,
 }
+
+/// Ein Schlüssel, der in einer Mail mitkam und noch nicht übernommen ist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offer {
+    /// Adresse in Kleinbuchstaben.
+    pub email: String,
+    pub fingerprint: String,
+    pub source: KeySource,
+    /// Zuletzt angeboten (Unix-Sekunden).
+    pub seen: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+}
+
+/// Was Autocrypt über eine Adresse weiß (Autocrypt Level 1, 2.3, verkürzt).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peer {
+    pub email: String,
+    /// Schlüssel der letzten Autocrypt-Kopfzeile.
+    pub fingerprint: String,
+    /// `prefer-encrypt=mutual`.
+    #[serde(default)]
+    pub prefer_encrypt: bool,
+    /// Datum der Mail mit dieser Kopfzeile (Unix-Sekunden).
+    pub timestamp: i64,
+}
+
+/// Was aus einem mitgeschickten Schlüssel wurde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Received {
+    /// Nichts (kein passender Schlüssel, abgelehnt, eigener Schlüssel oder *Nie*).
+    Nothing,
+    /// Ein angenommener Schlüssel wurde aktualisiert (gleicher Fingerprint).
+    Updated,
+    /// Liegt jetzt als Angebot vor.
+    Offered,
+    /// Gleich angenommen (*Automatisch übernehmen*).
+    Accepted,
+}
+
+/// Höchstens so groß darf ein Schlüssel sein, den Franko übernimmt (Schutz vor Key-Flooding).
+pub const MAX_KEY_SIZE: usize = 256 * 1024;
+
+/// Höchstens so groß darf `keydata` einer Autocrypt-Kopfzeile sein.
+pub const MAX_HEADER_KEY_SIZE: usize = 32 * 1024;
 
 /// Trust on first use: welcher OpenPGP-Schlüssel für eine Adresse gilt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +125,15 @@ struct State {
     /// Ausdrücklich vertraute S/MIME-Zertifikate (Fingerprints).
     #[serde(default)]
     trusted: Vec<String>,
+    /// Angebotene, noch nicht übernommene Schlüssel (eins je Adresse).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    offers: Vec<Offer>,
+    /// Mit **Nicht übernehmen** abgelehnt: werden nicht wieder angeboten.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rejected: Vec<Offer>,
+    /// Autocrypt-Zustand je Adresse.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    peers: Vec<Peer>,
 }
 
 /// Liefert Passphrasen für eigene Schlüssel – etwa aus dem Schlüsselbund des Systems unter
@@ -372,7 +436,8 @@ impl KeyStore {
     }
 
     /// Schlüssel bzw. Zertifikat, mit dem an `email` verschlüsselt werden kann (gültig, nicht
-    /// widerrufen). Bei OpenPGP gewinnt der Schlüssel aus dem TOFU-Eintrag, sonst der neueste.
+    /// widerrufen). Bei OpenPGP nur der angenommene Schlüssel (TOFU-Eintrag) – angebotene gelten
+    /// nicht (ADR 0023).
     pub fn find_for(&self, method: Method, email: &str) -> Option<KeyInfo> {
         self.find_for_at(method, email, now_unix())
     }
@@ -381,22 +446,10 @@ impl KeyStore {
         let email = email.trim().to_ascii_lowercase();
         match method {
             Method::OpenPgp => {
-                let candidates: Vec<KeyInfo> = self
-                    .pgp
-                    .values()
-                    .map(|e| self.pgp_info(e, now))
-                    .filter(|k| {
-                        k.has_email(&email) && k.can_encrypt && !k.revoked && !k.expired_at(now)
-                    })
-                    .collect();
-                if let Some(r) = self.tofu(&email)
-                    && let Some(k) = candidates
-                        .iter()
-                        .find(|k| k.key.fingerprint == r.fingerprint)
-                {
-                    return Some(k.clone());
-                }
-                candidates.into_iter().max_by_key(|k| k.created)
+                let r = self.tofu(&email)?;
+                let k = self.pgp_info(self.pgp.get(&r.fingerprint)?, now);
+                (k.has_email(&email) && k.can_encrypt && !k.revoked && !k.expired_at(now))
+                    .then_some(k)
             }
             Method::Smime => self
                 .certs
@@ -502,6 +555,9 @@ impl KeyStore {
                 remove_if_exists(&self.pgp_path(fpr, true))?;
                 remove_if_exists(&self.pgp_path(fpr, false))?;
                 self.state.tofu.retain(|r| r.fingerprint != *fpr);
+                self.state.offers.retain(|o| o.fingerprint != *fpr);
+                self.state.rejected.retain(|o| o.fingerprint != *fpr);
+                self.state.peers.retain(|o| o.fingerprint != *fpr);
             }
             Method::Smime => {
                 if self.certs.remove(fpr).is_none() {
@@ -581,7 +637,19 @@ impl KeyStore {
 
     fn put_tofu(&mut self, record: TofuRecord) {
         self.state.tofu.retain(|r| r.email != record.email);
+        self.state
+            .offers
+            .retain(|o| o.email != record.email || o.fingerprint != record.fingerprint);
         self.state.tofu.push(record);
+    }
+
+    /// Wurde dieser Schlüssel für die Adresse mit **Nicht übernehmen** abgelehnt?
+    pub fn is_rejected(&self, email: &str, fingerprint: &str) -> bool {
+        let email = email.trim().to_ascii_lowercase();
+        self.state
+            .rejected
+            .iter()
+            .any(|o| o.email == email && o.fingerprint == fingerprint)
     }
 
     /// Legt einen TOFU-Eintrag an, wenn es für die Adresse noch keinen gibt. `true`: neu.
@@ -664,6 +732,11 @@ impl KeyStore {
 
     fn put_pgp_public(&mut self, public: SignedPublicKey) -> Result<KeyInfo> {
         let fpr = openpgp::fingerprint_hex(&public.primary_key);
+        // Gleicher Schlüssel schon da: zusammenführen, damit nichts verloren geht.
+        let public = match self.pgp.get(&fpr) {
+            Some(old) => openpgp::merge(&old.public, &public),
+            None => public,
+        };
         write_atomic(
             &self.pgp_path(&fpr, false),
             openpgp::armored_public(&public)?.as_bytes(),
@@ -687,6 +760,9 @@ impl KeyStore {
         source: KeySource,
         message_id: Option<&str>,
     ) -> Result<Vec<KeyInfo>> {
+        if data.len() > MAX_KEY_SIZE * 4 {
+            return Err(CryptoError::InvalidKey("key too large".into()));
+        }
         let keys = openpgp::parse_keys(data)?;
         let mut out = Vec::new();
         let now = now_unix();
@@ -695,9 +771,25 @@ impl KeyStore {
                 PublicOrSecret::Public(p) => p,
                 PublicOrSecret::Secret(s) => s.to_public_key(),
             };
-            let info = self.put_pgp_public(public)?;
-            // Bewusst importiert: bekannt (grün). Aus Mails: neu bis zur nächsten Mail.
+            let info = self.put_pgp_public(openpgp::clean(&public))?;
+            // Bewusst importiert: bekannt (grün). Ein bewusst importierter Schlüssel ersetzt einen
+            // bisherigen, der nicht mehr taugt (abgelaufen, widerrufen, fehlt).
             for email in &info.emails {
+                let stale = source == KeySource::Import
+                    && self.tofu(email).is_some_and(|r| {
+                        r.fingerprint != info.key.fingerprint
+                            && self
+                                .pgp
+                                .get(&r.fingerprint)
+                                .map(|e| self.pgp_info(e, now))
+                                .is_none_or(|k| k.revoked || k.expired_at(now) || !k.can_encrypt)
+                    });
+                if stale {
+                    self.state.tofu.retain(|r| r.email != *email);
+                }
+                self.state
+                    .offers
+                    .retain(|o| o.email != *email || o.fingerprint != info.key.fingerprint);
                 if self.tofu(email).is_none() {
                     self.put_tofu(TofuRecord {
                         email: email.clone(),
@@ -763,36 +855,289 @@ impl KeyStore {
         openpgp::binary_public(&e.public)
     }
 
-    /// Übernimmt den Schlüssel aus einer Autocrypt-Kopfzeile (Quelle „Autocrypt“; die Mail
-    /// selbst bleibt beim ersten Mal gelb).
-    pub fn import_autocrypt(
+    // --------------------------------------------------------------------------------------------
+    // Schlüssel aus Mails: Angebote (ADR 0023)
+
+    /// Ein Schlüssel kam in einer Mail für `email` mit (Autocrypt, Gossip, Anhang). Je nach
+    /// `policy` wird er angeboten, gleich angenommen oder verworfen; ein angenommener Schlüssel
+    /// mit gleichem Fingerprint wird immer aktualisiert. Ein *anderer* Schlüssel für eine Adresse
+    /// mit angenommenem Schlüssel wird nur angeboten (nie still ersetzt), aus Gossip gar nicht.
+    /// Eigene Schlüssel ändert nichts von außen.
+    pub fn receive_key(
+        &mut self,
+        email: &str,
+        data: &[u8],
+        source: KeySource,
+        message_id: Option<&str>,
+        policy: KeyOffers,
+    ) -> Result<Received> {
+        let keys = self.parse_for(email, data)?;
+        let r = self.receive_parsed(email, keys, source, message_id, policy)?;
+        self.save_state()?;
+        Ok(r)
+    }
+
+    /// Schlüssel mit User-ID für `email`, aufgeräumt (siehe [`openpgp::clean`]).
+    fn parse_for(&self, email: &str, data: &[u8]) -> Result<Vec<SignedPublicKey>> {
+        if data.len() > MAX_KEY_SIZE {
+            return Err(CryptoError::InvalidKey("key too large".into()));
+        }
+        Ok(openpgp::parse_keys(data)?
+            .into_iter()
+            .map(|k| match k {
+                PublicOrSecret::Public(p) => p,
+                PublicOrSecret::Secret(s) => s.to_public_key(),
+            })
+            .filter_map(|k| openpgp::only_email(&openpgp::clean(&k), email))
+            .collect())
+    }
+
+    fn receive_parsed(
+        &mut self,
+        email: &str,
+        keys: Vec<SignedPublicKey>,
+        source: KeySource,
+        message_id: Option<&str>,
+        policy: KeyOffers,
+    ) -> Result<Received> {
+        let email = email.trim().to_ascii_lowercase();
+        let now = now_unix();
+        for public in keys {
+            let fpr = openpgp::fingerprint_hex(&public.primary_key);
+            if self.has_secret(&KeyRef::openpgp(fpr.clone())) {
+                continue;
+            }
+            let accepted = self.tofu(&email).map(|r| r.fingerprint.clone());
+            if accepted.as_deref() == Some(fpr.as_str()) {
+                self.put_pgp_public(public)?;
+                return Ok(Received::Updated);
+            }
+            if policy == KeyOffers::Never || self.is_rejected(&email, &fpr) {
+                continue;
+            }
+            if accepted.is_some() && source == KeySource::Gossip {
+                continue;
+            }
+            self.put_pgp_public(public)?;
+            if accepted.is_none() && policy == KeyOffers::Accept {
+                self.put_tofu(TofuRecord {
+                    email: email.clone(),
+                    fingerprint: fpr,
+                    first_seen: now,
+                    first_message: message_id.map(str::to_owned),
+                    verified: false,
+                    source,
+                });
+                return Ok(Received::Accepted);
+            }
+            self.state.offers.retain(|o| o.email != email);
+            self.state.offers.push(Offer {
+                email: email.clone(),
+                fingerprint: fpr,
+                source,
+                seen: now,
+                message_id: message_id.map(str::to_owned),
+            });
+            tracing::debug!(email = %short(&email), ?source, "Schlüssel angeboten");
+            return Ok(Received::Offered);
+        }
+        Ok(Received::Nothing)
+    }
+
+    /// Wertet eine `Autocrypt:`-Kopfzeile aus: merkt sich den Autocrypt-Zustand der Adresse
+    /// (`date`: Datum der Mail, Unix-Sekunden; ältere Mails ändern ihn nicht) und behandelt den
+    /// Schlüssel wie [`KeyStore::receive_key`].
+    pub fn receive_autocrypt(
         &mut self,
         header: &Autocrypt,
         message_id: Option<&str>,
-    ) -> Result<KeyInfo> {
-        let infos = self.import_openpgp_from(&header.keydata, KeySource::Autocrypt, message_id)?;
-        infos
-            .into_iter()
-            .find(|k| k.has_email(&header.addr))
-            .ok_or_else(|| CryptoError::InvalidKey("Autocrypt key without matching address".into()))
+        date: i64,
+        policy: KeyOffers,
+    ) -> Result<Received> {
+        if header.keydata.len() > MAX_HEADER_KEY_SIZE {
+            return Err(CryptoError::InvalidKey("Autocrypt key too large".into()));
+        }
+        let keys = self.parse_for(&header.addr, &header.keydata)?;
+        if let Some(k) = keys.first() {
+            let fpr = openpgp::fingerprint_hex(&k.primary_key);
+            let newer = self.peer(&header.addr).is_none_or(|p| p.timestamp <= date);
+            if newer {
+                self.state.peers.retain(|p| p.email != header.addr);
+                self.state.peers.push(Peer {
+                    email: header.addr.clone(),
+                    fingerprint: fpr,
+                    prefer_encrypt: header.prefer_encrypt,
+                    timestamp: date,
+                });
+            }
+        }
+        let r =
+            self.receive_parsed(&header.addr, keys, KeySource::Autocrypt, message_id, policy)?;
+        self.save_state()?;
+        Ok(r)
+    }
+
+    /// Autocrypt-Zustand einer Adresse.
+    pub fn peer(&self, email: &str) -> Option<&Peer> {
+        let email = email.trim().to_ascii_lowercase();
+        self.state.peers.iter().find(|p| p.email == email)
+    }
+
+    /// Will die Adresse verschlüsselt (`prefer-encrypt=mutual`, mit dem angenommenen Schlüssel)?
+    pub fn prefers_encryption(&self, email: &str) -> bool {
+        match (self.peer(email), self.tofu(email)) {
+            (Some(p), Some(r)) => p.prefer_encrypt && p.fingerprint == r.fingerprint,
+            _ => false,
+        }
+    }
+
+    /// Angebotene Schlüssel, neueste zuerst.
+    pub fn offers(&self) -> Vec<Offer> {
+        let mut out = self.state.offers.clone();
+        out.sort_by(|a, b| b.seen.cmp(&a.seen));
+        out
+    }
+
+    /// Das Angebot für eine Adresse.
+    pub fn offer_for(&self, email: &str) -> Option<&Offer> {
+        let email = email.trim().to_ascii_lowercase();
+        self.state.offers.iter().find(|o| o.email == email)
+    }
+
+    /// Übernimmt einen angebotenen Schlüssel für die Adresse (ersetzt einen bisherigen
+    /// angenommenen). Die Mail, mit der er kam, gilt danach nicht mehr als „neu“.
+    pub fn accept_offer(&mut self, email: &str, fingerprint: &str) -> Result<()> {
+        let email = email.trim().to_ascii_lowercase();
+        if !self.pgp.contains_key(fingerprint) {
+            return Err(CryptoError::KeyNotFound);
+        }
+        let source = self
+            .state
+            .offers
+            .iter()
+            .chain(&self.state.rejected)
+            .find(|o| o.email == email && o.fingerprint == fingerprint)
+            .map_or(KeySource::Import, |o| o.source);
+        self.state.offers.retain(|o| o.email != email);
+        self.state
+            .rejected
+            .retain(|o| o.email != email || o.fingerprint != fingerprint);
+        self.put_tofu(TofuRecord {
+            email,
+            fingerprint: fingerprint.to_owned(),
+            first_seen: now_unix(),
+            first_message: None,
+            verified: false,
+            source,
+        });
+        self.save_state()
+    }
+
+    /// **Nicht übernehmen**: Das Angebot verschwindet und kommt für diesen Schlüssel nicht wieder.
+    pub fn reject_offer(&mut self, email: &str, fingerprint: &str) -> Result<()> {
+        let email = email.trim().to_ascii_lowercase();
+        let Some(pos) = self
+            .state
+            .offers
+            .iter()
+            .position(|o| o.email == email && o.fingerprint == fingerprint)
+        else {
+            return Err(CryptoError::KeyNotFound);
+        };
+        let offer = self.state.offers.remove(pos);
+        self.state.rejected.push(offer);
+        self.save_state()
+    }
+
+    /// **Rückgängig** nach [`KeyStore::reject_offer`].
+    pub fn restore_offer(&mut self, email: &str, fingerprint: &str) -> Result<()> {
+        let email = email.trim().to_ascii_lowercase();
+        let Some(pos) = self
+            .state
+            .rejected
+            .iter()
+            .position(|o| o.email == email && o.fingerprint == fingerprint)
+        else {
+            return Err(CryptoError::KeyNotFound);
+        };
+        let offer = self.state.rejected.remove(pos);
+        self.state.offers.retain(|o| o.email != email);
+        self.state.offers.push(offer);
+        self.save_state()
+    }
+
+    /// Liegt der Schlüssel nur als Angebot (oder abgelehnt) vor – kein eigener, für keine Adresse
+    /// angenommen? Solche Schlüssel zeigt die Seite **Schlüssel & Zertifikate** nicht unter
+    /// „Schlüssel anderer“.
+    pub fn is_offered_only(&self, key: &KeyRef) -> bool {
+        key.method == Method::OpenPgp
+            && !self.has_secret(key)
+            && !self
+                .state
+                .tofu
+                .iter()
+                .any(|r| r.fingerprint == key.fingerprint)
+            && self
+                .state
+                .offers
+                .iter()
+                .chain(&self.state.rejected)
+                .any(|o| o.fingerprint == key.fingerprint)
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Schlüssel in ausgehenden Mails (ADR 0023)
+
+    /// `Autocrypt:` für eine ausgehende Mail von `addr` mit dem eigenen Schlüssel `own`
+    /// (verkleinert, siehe [`openpgp::minimize`]).
+    pub fn autocrypt_for(
+        &self,
+        own: &KeyRef,
+        addr: &str,
+        prefer_encrypt: bool,
+    ) -> Result<Autocrypt> {
+        let e = self
+            .pgp
+            .get(&own.fingerprint)
+            .filter(|e| e.secret.is_some())
+            .ok_or(CryptoError::NoOwnKey)?;
+        let min = openpgp::minimize(&e.public, addr, now_unix())
+            .ok_or_else(|| CryptoError::InvalidKey("no usable key for this address".into()))?;
+        Ok(Autocrypt {
+            addr: addr.trim().to_ascii_lowercase(),
+            prefer_encrypt,
+            keydata: openpgp::binary_public(&min)?,
+        })
+    }
+
+    /// `Autocrypt-Gossip:` für einen Empfänger mit angenommenem Schlüssel.
+    pub fn gossip_for(&self, addr: &str) -> Option<Autocrypt> {
+        let info = self.find_for(Method::OpenPgp, addr)?;
+        let public = self.pgp_public(&info.key.fingerprint)?;
+        let min = openpgp::minimize(public, addr, now_unix())?;
+        Some(Autocrypt {
+            addr: addr.trim().to_ascii_lowercase(),
+            prefer_encrypt: false,
+            keydata: openpgp::binary_public(&min).ok()?,
+        })
+    }
+
+    /// Key-ID des Primärschlüssels (16 Hex-Zeichen), etwa für den Dateinamen des angehängten
+    /// Schlüssels (`OpenPGP_0x….asc`).
+    pub fn openpgp_key_id(&self, key: &KeyRef) -> Option<String> {
+        self.pgp
+            .get(&key.fingerprint)
+            .map(|e| openpgp::primary_key_id(&e.public))
     }
 
     /// Übernimmt einen per WKD geholten Schlüssel; nur Schlüssel mit User-ID für `email`.
     pub fn import_wkd(&mut self, email: &str, data: &[u8]) -> Result<KeyInfo> {
         let email = email.trim().to_ascii_lowercase();
-        let keys = openpgp::parse_keys(data)?;
-        let mut found = None;
-        for k in keys {
-            let public = match k {
-                PublicOrSecret::Public(p) => p,
-                PublicOrSecret::Secret(s) => s.to_public_key(),
-            };
-            if openpgp::emails(&public).contains(&email) {
-                found = Some(public);
-                break;
-            }
-        }
-        let public = found
+        // Nur die User-ID mit dieser Adresse: Die anderen bestätigt das Verzeichnis nicht.
+        let public = self
+            .parse_for(&email, data)?
+            .into_iter()
+            .next()
             .ok_or_else(|| CryptoError::InvalidKey(format!("WKD key without {}", short(&email))))?;
         let info = self.put_pgp_public(public)?;
         if self.tofu(&email).is_none() {

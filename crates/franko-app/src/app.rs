@@ -729,6 +729,7 @@ impl Franko {
         self.crypto.clone().map(|crypto| crate::crypto::Opener {
             crypto,
             secrets: self.secrets.clone(),
+            offers: self.settings.crypto.key_offers,
         })
     }
 

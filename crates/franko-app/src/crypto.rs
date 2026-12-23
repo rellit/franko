@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use franko_core::i18n::{tr, trf};
 use franko_core::secret::Secret;
+use franko_core::settings::KeyOffers;
 use franko_crypto::{
     CryptoError, CryptoKind, KeyInfo, KeyRef, KeyStore, Method, OpenContext, PassphraseSource,
     Protection, SignatureReport, TofuRecord, TrustAnchors, UnlockedKey,
@@ -225,6 +226,7 @@ impl Crypto {
         &self,
         raw: &[u8],
         secrets: Option<&dyn SecretStore>,
+        offers: KeyOffers,
     ) -> Result<OpenedMail, OpenError> {
         let needed = {
             let store = locked_err(self.inner.store.lock());
@@ -238,6 +240,7 @@ impl Crypto {
         let refs: Vec<&UnlockedKey> = keys.iter().map(|k| k.as_ref()).collect();
         let mut ctx = OpenContext::new(&refs, self.anchors());
         ctx.now = now();
+        ctx.offers = offers;
         let opened = {
             let mut store = locked_err(self.inner.store.lock());
             franko_crypto::open_message(raw, &mut store, &ctx)
@@ -306,12 +309,7 @@ impl Crypto {
             None => None,
         };
         let store = locked_err(self.inner.store.lock());
-        let p = Protection {
-            method,
-            sign: signer.as_deref(),
-            encrypt_to,
-            own,
-        };
+        let p = Protection::new(method, signer.as_deref(), encrypt_to, own);
         franko_crypto::protect_message(raw, &store, &p).map_err(|e| match e {
             CryptoError::MissingKeys(list) => ProtectError::MissingKeys(list),
             other => ProtectError::Failed(other.to_string()),
@@ -476,19 +474,11 @@ impl Crypto {
             .map_err(|e| e.to_string())
     }
 
-    /// Autocrypt-Kopfzeile einer Mail übernehmen (falls vorhanden und neu). Blockierend.
-    pub fn take_autocrypt(&self, raw: &[u8]) {
-        let Some(header) = franko_crypto::Autocrypt::from_message(raw) else {
-            return;
-        };
-        let message_id = header_value(raw, "message-id");
+    /// Schlüssel, die eine Mail offen mitbringt (`Autocrypt:`, Anhang), nach der Einstellung
+    /// **Schlüssel aus Mails** anbieten oder übernehmen (ADR 0023). Blockierend.
+    pub fn take_keys(&self, raw: &[u8], offers: KeyOffers) {
         let mut store = locked_err(self.inner.store.lock());
-        if store.find_for(Method::OpenPgp, &header.addr).is_some() {
-            return;
-        }
-        if let Err(e) = store.import_autocrypt(&header, message_id.as_deref()) {
-            tracing::debug!(error = %e, "Autocrypt-Schlüssel nicht übernommen");
-        }
+        franko_crypto::receive_keys(raw, &mut store, offers, now());
     }
 
     /// Verschlüsselt Daten an einen eigenen Schlüssel (Entwürfe verschlüsselter Mails im Cache,
@@ -505,12 +495,7 @@ impl Crypto {
             entity.extend_from_slice(b"\r\n");
         }
         let store = locked_err(self.inner.store.lock());
-        let p = Protection {
-            method: own.method,
-            sign: None,
-            encrypt_to: Some(&[]),
-            own: Some(own),
-        };
+        let p = Protection::new(own.method, None, Some(&[]), Some(own));
         let protected =
             franko_crypto::protect_entity(&entity, &store, &p).map_err(|e| e.to_string())?;
         let mut out = SEALED_MAGIC.to_vec();
@@ -530,11 +515,13 @@ impl Crypto {
         let Some(sealed) = data.strip_prefix(SEALED_MAGIC) else {
             return Ok(Zeroizing::new(data.to_vec()));
         };
-        let opened = self.open_message(sealed, secrets).map_err(|e| match e {
-            OpenError::Locked(_) => tr("Der private Schlüssel ist gesperrt").to_owned(),
-            OpenError::NoKey => tr("Kein passender privater Schlüssel").to_owned(),
-            OpenError::Failed(e) => e,
-        })?;
+        let opened = self
+            .open_message(sealed, secrets, KeyOffers::Never)
+            .map_err(|e| match e {
+                OpenError::Locked(_) => tr("Der private Schlüssel ist gesperrt").to_owned(),
+                OpenError::NoKey => tr("Kein passender privater Schlüssel").to_owned(),
+                OpenError::Failed(e) => e,
+            })?;
         let message = &opened.message;
         let body = message
             .windows(4)
@@ -586,22 +573,6 @@ impl Crypto {
         }
         found
     }
-}
-
-/// Wert einer Kopfzeile (ohne Faltung, für die Message-ID genügt das).
-fn header_value(raw: &[u8], name: &str) -> Option<String> {
-    let head_end = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .or_else(|| raw.windows(2).position(|w| w == b"\n\n"))
-        .unwrap_or(raw.len());
-    let head = String::from_utf8_lossy(&raw[..head_end]);
-    head.lines().find_map(|line| {
-        let (key, value) = line.split_once(':')?;
-        key.trim()
-            .eq_ignore_ascii_case(name)
-            .then(|| value.trim().to_owned())
-    })
 }
 
 fn looks_like_openpgp_binary(data: &[u8]) -> bool {
@@ -659,6 +630,8 @@ impl ImportError {
 pub struct Opener {
     pub crypto: Crypto,
     pub secrets: Option<Arc<dyn SecretStore>>,
+    /// Einstellung **Schlüssel aus Mails** (ADR 0023).
+    pub offers: KeyOffers,
 }
 
 impl std::fmt::Debug for Opener {
@@ -713,11 +686,11 @@ pub fn open_raw(raw: &[u8], opener: Option<&Opener>) -> (Option<Zeroizing<Vec<u8
             },
         );
     };
-    o.crypto.take_autocrypt(raw);
+    o.crypto.take_keys(raw, o.offers);
     if kind == CryptoKind::None {
         return (None, Crypt::None);
     }
-    match o.crypto.open_message(raw, o.secrets.as_deref()) {
+    match o.crypto.open_message(raw, o.secrets.as_deref(), o.offers) {
         Ok(opened) => (Some(opened.message), Crypt::Opened(opened.status)),
         Err(OpenError::Locked(keys)) => (None, Crypt::Locked(keys)),
         Err(OpenError::NoKey) => (None, Crypt::NoKey),
@@ -797,6 +770,7 @@ Content-Type: text/plain; charset=utf-8\r\n\r\nUnveraendert bleibt das hier.\r\n
         let opener = Opener {
             crypto,
             secrets: Some(secrets),
+            offers: KeyOffers::Ask,
         };
         let back = crate::compose::parse_draft(&json, Some(&opener)).unwrap();
         assert_eq!(back, draft);
@@ -834,6 +808,7 @@ Content-Type: text/plain; charset=utf-8\r\n\r\nUnveraendert bleibt das hier.\r\n
         let opener = Opener {
             crypto: tim,
             secrets: None,
+            offers: KeyOffers::Ask,
         };
         let loaded = crate::reader::Loaded::open(tampered, Some(&opener));
         let Crypt::Opened(status) = &loaded.crypt else {
@@ -907,6 +882,7 @@ Content-Type: text/plain; charset=utf-8\r\n\r\nUnveraendert bleibt das hier.\r\n
         let opener = Opener {
             crypto: tim.clone(),
             secrets: None,
+            offers: KeyOffers::Ask,
         };
         let (_, crypt) = open_raw(&encrypted, Some(&opener));
         assert!(matches!(crypt, Crypt::Locked(ref keys) if keys[0].key == tim_key.key));

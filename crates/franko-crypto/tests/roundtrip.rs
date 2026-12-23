@@ -51,6 +51,7 @@ fn ctx<'a>(keys: &'a [&'a UnlockedKey], anchors: &'a TrustAnchors) -> OpenContex
         keys,
         anchors,
         now: NOW,
+        offers: franko_core::settings::KeyOffers::Ask,
     }
 }
 
@@ -60,6 +61,8 @@ fn sign_only<'a>(method: Method, key: &'a UnlockedKey) -> Protection<'a> {
         sign: Some(key),
         encrypt_to: None,
         own: None,
+        protect_headers: false,
+        gossip: false,
     }
 }
 
@@ -144,6 +147,8 @@ fn pgp_encrypted_roundtrip_with_sent_copy() {
         sign: Some(&key),
         encrypt_to: Some(&rcpts),
         own: None,
+        protect_headers: false,
+        gossip: false,
     };
     let sent = protect_message(&build(&mail, Purpose::Send).unwrap(), &store, &protection).unwrap();
     assert_eq!(franko_crypto::detect(&sent), CryptoKind::PgpEncrypted);
@@ -204,6 +209,8 @@ fn pgp_encrypted_roundtrip_with_sent_copy() {
             sign: Some(&key),
             encrypt_to: Some(&rcpts),
             own: None,
+            protect_headers: false,
+            gossip: false,
         };
         let sent =
             protect_message(&build(&mail, Purpose::Send).unwrap(), &store, &protection).unwrap();
@@ -238,6 +245,8 @@ fn pgp_encryption_needs_all_keys_and_an_own_key() {
             sign: Some(&key),
             encrypt_to: Some(&rcpts),
             own: None,
+            protect_headers: false,
+            gossip: false,
         },
     )
     .unwrap_err();
@@ -261,6 +270,8 @@ fn pgp_encryption_needs_all_keys_and_an_own_key() {
                 sign: None,
                 encrypt_to: Some(&own_only),
                 own: None,
+                protect_headers: false,
+                gossip: false,
             },
         )
         .unwrap_err(),
@@ -275,6 +286,8 @@ fn pgp_encryption_needs_all_keys_and_an_own_key() {
             sign: None,
             encrypt_to: Some(&own_only),
             own: Some(&info.key),
+            protect_headers: false,
+            gossip: false,
         },
     )
     .unwrap();
@@ -345,6 +358,8 @@ fn smime_encrypted_roundtrip_with_sent_copy() {
         sign: Some(&key),
         encrypt_to: Some(&rcpts),
         own: None,
+        protect_headers: false,
+        gossip: false,
     };
     let sent = protect_message(&build(&mail, Purpose::Send).unwrap(), &store, &protection).unwrap();
     assert_eq!(franko_crypto::detect(&sent), CryptoKind::SmimeEncrypted);

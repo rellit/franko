@@ -8,8 +8,8 @@ use std::io::Cursor;
 
 use pgp::composed::{
     ArmorOptions, DecryptionOptions, Deserializable, DetachedSignature, EncryptionCaps, Esk,
-    KeyType, Message, MessageBuilder, PublicOrSecret, SecretKeyParamsBuilder, SignedPublicKey,
-    SignedPublicSubKey, SignedSecretKey, SubkeyParamsBuilder, TheRing,
+    KeyType, Message, MessageBuilder, PublicOrSecret, SecretKeyParamsBuilder, SignedKeyDetails,
+    SignedPublicKey, SignedPublicSubKey, SignedSecretKey, SubkeyParamsBuilder, TheRing,
 };
 use pgp::crypto::ecc_curve::ECCCurve;
 use pgp::crypto::hash::HashAlgorithm;
@@ -17,7 +17,7 @@ use pgp::crypto::sym::SymmetricKeyAlgorithm;
 use pgp::packet::{PublicKeyEncryptedSessionKey, Signature};
 use pgp::types::{
     CompressionAlgorithm, EcdhPublicParams, ExpirationDuration, KeyDetails, Password, PublicParams,
-    S2kParams, SigningKey, StringToKey,
+    S2kParams, SignedUser, SigningKey, StringToKey,
 };
 use smallvec_shim::smallvec;
 use zeroize::Zeroizing;
@@ -79,7 +79,8 @@ fn io_err(e: std::io::Error) -> CryptoError {
 // Schlüssel lesen
 
 /// Liest öffentliche und geheime Schlüssel: binär oder ASCII-Armor, auch mehrere Blöcke
-/// hintereinander. Bindungssignaturen werden geprüft; ungültige Schlüssel sind ein Fehler.
+/// hintereinander. Aufgeräumt wie bei [`clean`], dann werden die Bindungssignaturen geprüft;
+/// ungültige Schlüssel sind ein Fehler.
 pub(crate) fn parse_keys(data: &[u8]) -> Result<Vec<PublicOrSecret>> {
     let mut out = Vec::new();
     let blocks = armor_blocks(data);
@@ -101,7 +102,13 @@ pub(crate) fn parse_keys(data: &[u8]) -> Result<Vec<PublicOrSecret>> {
     if out.is_empty() {
         return Err(CryptoError::InvalidKey("no OpenPGP key found".into()));
     }
-    for k in &out {
+    for k in &mut out {
+        match k {
+            PublicOrSecret::Public(p) => *p = clean(p),
+            PublicOrSecret::Secret(s) => {
+                s.details = clean_details(&s.details, &Owner::of(&s.primary_key));
+            }
+        }
         k.verify_bindings().map_err(CryptoError::invalid_key)?;
     }
     Ok(out)
@@ -283,6 +290,223 @@ pub(crate) fn key_info(key: &SignedPublicKey, has_secret: bool, now: i64) -> Key
         revoked: revoked(key),
         cert: None,
     }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Aufräumen, verkleinern, zusammenführen (ADR 0023)
+
+/// Fingerprint und Key-ID eines Primärschlüssels, um Eigensignaturen zu erkennen.
+struct Owner {
+    fpr: String,
+    id: String,
+}
+
+impl Owner {
+    fn of(primary: &impl KeyDetails) -> Self {
+        Self {
+            fpr: fingerprint_hex(primary),
+            id: key_id_hex(primary),
+        }
+    }
+
+    /// Hat dieser Schlüssel die Signatur selbst ausgestellt (Eigensignatur)?
+    fn issued(&self, sig: &Signature) -> bool {
+        sig.issuer_fingerprint()
+            .iter()
+            .any(|f| format!("{f:X}") == self.fpr)
+            || sig
+                .issuer_key_id()
+                .iter()
+                .any(|k| hex_upper(k.as_ref()) == self.id)
+    }
+}
+
+fn is_self_signature(sig: &Signature, key: &SignedPublicKey) -> bool {
+    Owner::of(&key.primary_key).issued(sig)
+}
+
+fn sig_time(sig: &Signature) -> u32 {
+    sig.created().map(|t| t.as_secs()).unwrap_or(0)
+}
+
+/// Nur Eigensignaturen; User-IDs ohne Eigensignatur und User-Attribute fallen weg.
+fn clean_details(details: &SignedKeyDetails, issuer: &Owner) -> SignedKeyDetails {
+    let own = |s: &&Signature| issuer.issued(s);
+    SignedKeyDetails {
+        revocation_signatures: details
+            .revocation_signatures
+            .iter()
+            .filter(own)
+            .cloned()
+            .collect(),
+        direct_signatures: details
+            .direct_signatures
+            .iter()
+            .filter(own)
+            .cloned()
+            .collect(),
+        users: details
+            .users
+            .iter()
+            .map(|u| SignedUser {
+                id: u.id.clone(),
+                signatures: u.signatures.iter().filter(own).cloned().collect(),
+            })
+            .filter(|u| !u.signatures.is_empty())
+            .collect(),
+        user_attributes: Vec::new(),
+    }
+}
+
+/// Import-Hygiene: Beglaubigungen Dritter und User-Attribute (Fotos) fallen weg, ebenso
+/// User-IDs ohne Eigensignatur und Widerrufe fremder Schlüssel. Schützt vor aufgeblähten
+/// Schlüsseln (Key-Flooding), hält die Ablage klein – und rPGP prüft beim Lesen alle
+/// Beglaubigungen gegen den Schlüssel selbst, fremde würden den Import scheitern lassen.
+pub(crate) fn clean(key: &SignedPublicKey) -> SignedPublicKey {
+    SignedPublicKey {
+        primary_key: key.primary_key.clone(),
+        details: clean_details(&key.details, &Owner::of(&key.primary_key)),
+        public_subkeys: key.public_subkeys.clone(),
+    }
+}
+
+/// Nur die User-IDs mit dieser Adresse (für Schlüssel aus Verzeichnissen und Mails: die übrigen
+/// Adressen bestätigt die Quelle nicht). `None`, wenn keine passt.
+pub(crate) fn only_email(key: &SignedPublicKey, email: &str) -> Option<SignedPublicKey> {
+    let email = email.trim().to_ascii_lowercase();
+    let mut out = key.clone();
+    out.details.users.retain(|u| {
+        crate::mime::address_of(&String::from_utf8_lossy(u.id.id())).as_deref()
+            == Some(email.as_str())
+    });
+    (!out.details.users.is_empty()).then_some(out)
+}
+
+/// Unterschlüssel zum Signieren: gültig, nicht widerrufen, mit Key-Flag „signieren“; der
+/// jüngste gewinnt.
+fn signing_subkey(key: &SignedPublicKey, now: i64) -> Option<&SignedPublicSubKey> {
+    key.public_subkeys
+        .iter()
+        .filter(|s| s.key.algorithm().can_sign())
+        .filter(|s| s.signatures.iter().any(|g| g.key_flags().sign()))
+        .filter(|s| !subkey_revoked(s))
+        .filter(|s| subkey_expiry(s).is_none_or(|e| e > now))
+        .max_by_key(|s| s.key.created_at().as_secs())
+}
+
+/// Verkleinerter Schlüssel für die `Autocrypt:`-Kopfzeile (Autocrypt Level 1, 2.1.1):
+/// Primärschlüssel, aktueller Signier- und Verschlüsselungsunterschlüssel, nur die User-ID mit
+/// `email`, jeweils mit der neuesten Eigensignatur. `None` ohne passende User-ID oder ohne
+/// gültigen Verschlüsselungsunterschlüssel.
+pub(crate) fn minimize(key: &SignedPublicKey, email: &str, now: i64) -> Option<SignedPublicKey> {
+    let newest = |sigs: &[Signature]| {
+        sigs.iter()
+            .filter(|s| is_self_signature(s, key))
+            .max_by_key(|s| sig_time(s))
+            .cloned()
+    };
+    let email = email.trim().to_ascii_lowercase();
+    let user = key.details.users.iter().find(|u| {
+        crate::mime::address_of(&String::from_utf8_lossy(u.id.id())).as_deref()
+            == Some(email.as_str())
+    })?;
+    let user = SignedUser {
+        id: user.id.clone(),
+        signatures: vec![newest(&user.signatures)?],
+    };
+    let mut subkeys = Vec::new();
+    let enc = encryption_subkey(key, now)?;
+    if let Some(sign) = signing_subkey(key, now)
+        && fingerprint_hex(&sign.key) != fingerprint_hex(&enc.key)
+    {
+        subkeys.push(sign);
+    }
+    subkeys.push(enc);
+    let public_subkeys = subkeys
+        .into_iter()
+        .map(|s| SignedPublicSubKey {
+            key: s.key.clone(),
+            signatures: s
+                .signatures
+                .iter()
+                .filter(|g| g.typ() == Some(pgp::packet::SignatureType::SubkeyBinding))
+                .max_by_key(|g| sig_time(g))
+                .cloned()
+                .into_iter()
+                .collect(),
+        })
+        .collect();
+    Some(SignedPublicKey {
+        primary_key: key.primary_key.clone(),
+        details: SignedKeyDetails {
+            revocation_signatures: key
+                .details
+                .revocation_signatures
+                .iter()
+                .filter(|s| is_self_signature(s, key))
+                .cloned()
+                .collect(),
+            direct_signatures: newest(&key.details.direct_signatures).into_iter().collect(),
+            users: vec![user],
+            user_attributes: Vec::new(),
+        },
+        public_subkeys,
+    })
+}
+
+/// Führt zwei Fassungen desselben Schlüssels zusammen (gleicher Fingerprint): alle User-IDs,
+/// Unterschlüssel und Signaturen beider, ohne Doppelte. So kommen verlängerte Ablaufzeiten,
+/// neue Unterschlüssel und Widerrufe an, ohne dass etwas verloren geht.
+pub(crate) fn merge(old: &SignedPublicKey, new: &SignedPublicKey) -> SignedPublicKey {
+    use pgp::ser::Serialize as _;
+    fn union(a: &[Signature], b: &[Signature]) -> Vec<Signature> {
+        let mut out: Vec<Signature> = a.to_vec();
+        let mut seen: Vec<Vec<u8>> = a.iter().filter_map(|s| s.to_bytes().ok()).collect();
+        for s in b {
+            let Ok(bytes) = s.to_bytes() else { continue };
+            if !seen.contains(&bytes) {
+                seen.push(bytes);
+                out.push(s.clone());
+            }
+        }
+        out
+    }
+    let mut users = old.details.users.clone();
+    for u in &new.details.users {
+        match users.iter_mut().find(|o| o.id.id() == u.id.id()) {
+            Some(o) => o.signatures = union(&o.signatures, &u.signatures),
+            None => users.push(u.clone()),
+        }
+    }
+    let mut subkeys = old.public_subkeys.clone();
+    for s in &new.public_subkeys {
+        let fpr = fingerprint_hex(&s.key);
+        match subkeys.iter_mut().find(|o| fingerprint_hex(&o.key) == fpr) {
+            Some(o) => o.signatures = union(&o.signatures, &s.signatures),
+            None => subkeys.push(s.clone()),
+        }
+    }
+    SignedPublicKey {
+        primary_key: old.primary_key.clone(),
+        details: SignedKeyDetails {
+            revocation_signatures: union(
+                &old.details.revocation_signatures,
+                &new.details.revocation_signatures,
+            ),
+            direct_signatures: union(
+                &old.details.direct_signatures,
+                &new.details.direct_signatures,
+            ),
+            users,
+            user_attributes: old.details.user_attributes.clone(),
+        },
+        public_subkeys: subkeys,
+    }
+}
+
+/// Key-ID des Primärschlüssels (16 Hex-Zeichen), etwa für `OpenPGP_0x….asc`.
+pub(crate) fn primary_key_id(key: &SignedPublicKey) -> String {
+    key_id_hex(&key.primary_key)
 }
 
 /// Passt eine Signatur (Aussteller-Fingerprint oder Key-ID) zu diesem Schlüssel oder einem
@@ -797,6 +1021,85 @@ pub(crate) fn verify_cleartext(
 mod tests {
     use super::*;
     use franko_core::secret::Secret as Pass;
+
+    fn fixture_bytes(name: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/crypto")
+            .join(name);
+        std::fs::read(path).unwrap()
+    }
+
+    /// Über [`parse_keys`], also schon aufgeräumt.
+    fn public_fixture(name: &str) -> SignedPublicKey {
+        match parse_keys(&fixture_bytes(name)).unwrap().remove(0) {
+            PublicOrSecret::Public(p) => p,
+            PublicOrSecret::Secret(s) => s.to_public_key(),
+        }
+    }
+
+    fn third_party(key: &SignedPublicKey) -> usize {
+        key.details
+            .users
+            .iter()
+            .flat_map(|u| &u.signatures)
+            .filter(|s| !is_self_signature(s, key))
+            .count()
+    }
+
+    #[test]
+    fn clean_drops_third_party_certifications_and_only_email_filters() {
+        // Roh gelesen: zwei Beglaubigungen von rsa@example.org.
+        let (raw, _) =
+            SignedPublicKey::from_armor_single(Cursor::new(fixture_bytes("pgp-multi.pub.asc")))
+                .unwrap();
+        assert_eq!(third_party(&raw), 2);
+        let cleaned = clean(&raw);
+        assert_eq!(third_party(&cleaned), 0);
+        assert_eq!(cleaned.details.users.len(), 2);
+        // Der Import räumt vor der Prüfung auf (sonst scheitert rPGP an den fremden Signaturen).
+        assert_eq!(third_party(&public_fixture("pgp-multi.pub.asc")), 0);
+        let one = only_email(&cleaned, "Multi@Example.org").unwrap();
+        assert_eq!(emails(&one), vec!["multi@example.org"]);
+        assert!(only_email(&cleaned, "nobody@example.org").is_none());
+    }
+
+    #[test]
+    fn minimize_keeps_one_user_id_and_current_subkeys() {
+        let pw = Pass::new("geheim");
+        let key = generate("Test", "test@example.org", &pw, KdfStrength::Weak)
+            .unwrap()
+            .to_public_key();
+        let min = minimize(&key, "TEST@example.org", 0).unwrap();
+        assert_eq!(min.details.users.len(), 1);
+        assert_eq!(min.details.users[0].signatures.len(), 1);
+        assert_eq!(min.public_subkeys.len(), 1);
+        assert!(encryption_subkey(&min, 0).is_some());
+        assert!(minimize(&key, "other@example.org", 0).is_none());
+
+        let multi = public_fixture("pgp-multi.pub.asc");
+        let min = minimize(&multi, "zweit@example.org", 1_800_000_000).unwrap();
+        assert_eq!(emails(&min), vec!["zweit@example.org"]);
+        assert_eq!(third_party(&min), 0);
+        assert!(binary_public(&min).unwrap().len() < binary_public(&multi).unwrap().len());
+    }
+
+    #[test]
+    fn merge_unites_without_duplicates() {
+        let multi = clean(&public_fixture("pgp-multi.pub.asc"));
+        let min = minimize(&multi, "zweit@example.org", 1_800_000_000).unwrap();
+        let merged = merge(&min, &multi);
+        assert_eq!(merged.details.users.len(), 2);
+        assert_eq!(merged.public_subkeys.len(), multi.public_subkeys.len());
+        let sigs = |k: &SignedPublicKey| -> usize {
+            k.details.users.iter().map(|u| u.signatures.len()).sum()
+        };
+        assert_eq!(sigs(&merged), sigs(&multi));
+        let twice = merge(&multi, &multi);
+        assert_eq!(
+            binary_public(&twice).unwrap(),
+            binary_public(&multi).unwrap()
+        );
+    }
 
     #[test]
     fn generate_sign_encrypt_roundtrip() {

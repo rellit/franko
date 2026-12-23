@@ -432,13 +432,13 @@ const PROTECTED: [&str; 9] = [
 
 /// Setzt äußere Kopfzeilen und eine Entität zu einer Mail zusammen (mit `MIME-Version: 1.0`).
 /// Andere Kopfzeilen als `Content-*` in der Entität fallen weg – außer bei geschützten Kopfzeilen
-/// (`protected-headers` am Content-Type, RFC 9788): dann ersetzen Betreff, Absender usw. aus der
-/// Entität die äußeren.
+/// (`hp` nach RFC 9788 oder `protected-headers` nach dem älteren Entwurf am Content-Type): dann
+/// ersetzen Betreff, Absender usw. aus der Entität die äußeren.
 pub fn join_message(outer: &[u8], entity: &[u8]) -> Vec<u8> {
     let outer = normalize_crlf(outer);
     let entity_data = normalize_crlf(entity);
     let e = self::entity(&entity_data);
-    let protected = e.ctype.param("protected-headers").is_some();
+    let protected = e.ctype.param("protected-headers").is_some() || e.ctype.param("hp").is_some();
     let inner_protected: Vec<&Field<'_>> = if protected {
         e.fields
             .iter()
@@ -488,6 +488,236 @@ pub fn with_entity_of(headers_from: &[u8], entity_from: &[u8]) -> Vec<u8> {
     let (outer, _) = split_message(headers_from);
     let (_, entity) = split_message(entity_from);
     join_message(&outer, &entity)
+}
+
+/// Datum einer `Date:`-Kopfzeile (RFC 5322, 3.3, auch die alten Zonennamen) als
+/// Unix-Sekunden. `None`, wenn es sich nicht lesen lässt.
+pub fn parse_date(value: &str) -> Option<i64> {
+    let v = value.split('(').next()?.trim();
+    let v = v.split_once(',').map_or(v, |(_, rest)| rest.trim());
+    let mut it = v.split_whitespace();
+    let day: i64 = it.next()?.parse().ok()?;
+    let month = match it.next()?.get(..3)?.to_ascii_lowercase().as_str() {
+        "jan" => 1,
+        "feb" => 2,
+        "mar" => 3,
+        "apr" => 4,
+        "may" => 5,
+        "jun" => 6,
+        "jul" => 7,
+        "aug" => 8,
+        "sep" => 9,
+        "oct" => 10,
+        "nov" => 11,
+        "dec" => 12,
+        _ => return None,
+    };
+    let mut year: i64 = it.next()?.parse().ok()?;
+    if year < 50 {
+        year += 2000;
+    } else if year < 1000 {
+        year += 1900;
+    }
+    let mut t = it.next()?.split(':');
+    let h: i64 = t.next()?.parse().ok()?;
+    let m: i64 = t.next()?.parse().ok()?;
+    let s: i64 = match t.next() {
+        Some(x) => x.parse().ok()?,
+        None => 0,
+    };
+    let offset = match it.next().unwrap_or("+0000") {
+        z if (z.starts_with('+') || z.starts_with('-')) && z.len() == 5 => {
+            let n: i64 = z[1..].parse().ok()?;
+            let o = (n / 100) * 3600 + (n % 100) * 60;
+            if z.starts_with('-') { -o } else { o }
+        }
+        "EDT" => -4 * 3600,
+        "EST" | "CDT" => -5 * 3600,
+        "CST" | "MDT" => -6 * 3600,
+        "MST" | "PDT" => -7 * 3600,
+        "PST" => -8 * 3600,
+        _ => 0,
+    };
+    if !(1..=31).contains(&day) || h > 23 || m > 59 || s > 60 {
+        return None;
+    }
+    Some(days_from_civil(year, month, day) * 86_400 + h * 3600 + m * 60 + s - offset)
+}
+
+/// Tage seit 1970-01-01 (Howard Hinnant, `days_from_civil`).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Fügt am Ende des Kopfs einer Mail eine Kopfzeile ein (`value` darf schon gefaltet sein).
+pub fn add_header(raw: &[u8], name: &str, value: &str) -> Vec<u8> {
+    let data = normalize_crlf(raw);
+    let (head, body) = split_head(&data);
+    let mut out = Vec::with_capacity(data.len() + name.len() + value.len() + 8);
+    out.extend_from_slice(head);
+    if !head.is_empty() && !head.ends_with(b"\r\n") {
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(format!("{name}: {value}\r\n\r\n").as_bytes());
+    out.extend_from_slice(body);
+    out
+}
+
+/// Platzhalter für den äußeren Betreff verschlüsselter Mails (RFC 9788, `hcp_baseline`).
+pub const OBSCURED_SUBJECT: &str = "[...]";
+
+/// Äußere Kopfzeilen nach der Richtlinie `hcp_baseline` (RFC 9788, 3.2.1): Betreff wird
+/// „[...]“, `Comments` und `Keywords` fallen weg, alles andere bleibt. `None`: Feld entfällt.
+fn hcp_baseline(name: &str, raw: &[u8]) -> Option<Vec<u8>> {
+    match name.to_ascii_lowercase().as_str() {
+        "subject" => Some(format!("Subject: {OBSCURED_SUBJECT}\r\n").into_bytes()),
+        "comments" | "keywords" => None,
+        _ => {
+            let mut v = raw.to_vec();
+            if !v.ends_with(b"\r\n") {
+                v.extend_from_slice(b"\r\n");
+            }
+            Some(v)
+        }
+    }
+}
+
+/// Wendet `hcp_baseline` auf die äußeren Kopfzeilen einer ganzen Mail an (für die Kopie in
+/// „Gesendet“, deren Kopf aus der unverschlüsselten Fassung stammt).
+pub fn obscure_outer(raw: &[u8]) -> Vec<u8> {
+    let data = normalize_crlf(raw);
+    let (head, body) = split_head(&data);
+    let mut out = Vec::with_capacity(data.len());
+    for f in fields(head) {
+        if let Some(v) = hcp_baseline(&f.name, f.raw) {
+            out.extend_from_slice(&v);
+        }
+    }
+    out.extend_from_slice(b"\r\n");
+    out.extend_from_slice(body);
+    out
+}
+
+/// Geschützte Kopfzeilen für eine zu verschlüsselnde Mail (RFC 9788, 5.2): Die Entität bekommt
+/// alle äußeren Kopfzeilen als Kopie, dazu je eine `HP-Outer:`-Zeile mit dem, was außen sichtbar
+/// bleibt, und am `Content-Type` die Parameter `hp="cipher"` und – für Thunderbird und andere
+/// Programme nach dem älteren Entwurf – `protected-headers="v1"`. Außen gilt `hcp_baseline`.
+/// Liefert (äußere Kopfzeilen, Entität).
+pub fn protect_headers(outer: &[u8], entity: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let outer = normalize_crlf(outer);
+    let entity = normalize_crlf(entity);
+    let (outer_head, _) = split_head(&outer);
+    let outer_fields = fields(outer_head);
+    let mut new_outer = Vec::with_capacity(outer.len());
+    let mut copies = Vec::with_capacity(outer.len() * 2);
+    let mut hp_outer = Vec::new();
+    for f in &outer_fields {
+        let mut raw = f.raw.to_vec();
+        if !raw.ends_with(b"\r\n") {
+            raw.extend_from_slice(b"\r\n");
+        }
+        copies.extend_from_slice(&raw);
+        if let Some(v) = hcp_baseline(&f.name, f.raw) {
+            hp_outer.extend_from_slice(b"HP-Outer: ");
+            hp_outer.extend_from_slice(&v);
+            new_outer.extend_from_slice(&v);
+        }
+    }
+    let (head, body) = split_head(&entity);
+    let mut new_entity = Vec::with_capacity(entity.len() + copies.len() + hp_outer.len() + 64);
+    new_entity.extend_from_slice(&copies);
+    new_entity.extend_from_slice(&hp_outer);
+    let mut has_type = false;
+    for f in fields(head) {
+        if f.name.eq_ignore_ascii_case("content-type") {
+            has_type = true;
+            let mut raw = f.raw.to_vec();
+            while raw.ends_with(b"\r\n") {
+                raw.truncate(raw.len() - 2);
+            }
+            raw.extend_from_slice(b";\r\n hp=\"cipher\"; protected-headers=\"v1\"\r\n");
+            new_entity.extend_from_slice(&raw);
+        } else {
+            new_entity.extend_from_slice(f.raw);
+            if !f.raw.ends_with(b"\r\n") {
+                new_entity.extend_from_slice(b"\r\n");
+            }
+        }
+    }
+    if !has_type {
+        new_entity.extend_from_slice(
+            b"Content-Type: text/plain; charset=us-ascii;\r\n hp=\"cipher\"; protected-headers=\"v1\"\r\n",
+        );
+    }
+    new_entity.extend_from_slice(b"\r\n");
+    new_entity.extend_from_slice(body);
+    (new_outer, new_entity)
+}
+
+/// Fügt einer Entität Kopfzeilen vor den `Content-*`-Zeilen hinzu (z. B. `Autocrypt-Gossip`).
+pub(crate) fn prepend_fields(entity: &[u8], extra: &[(String, String)]) -> Vec<u8> {
+    let data = normalize_crlf(entity);
+    let mut out = Vec::with_capacity(data.len() + extra.len() * 512);
+    for (name, value) in extra {
+        out.extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
+    }
+    // Auch eine Entität ohne Kopf (beginnt mit der Leerzeile) bekommt so einen.
+    out.extend_from_slice(&data);
+    out
+}
+
+/// Adressen einer Adressliste (`To`, `Cc`): Kommas in Anführungszeichen oder spitzen Klammern
+/// trennen nicht. Kleinbuchstaben, ohne Doppelte.
+pub(crate) fn address_list(value: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let (mut quoted, mut angle) = (false, false);
+    let push = |s: &str, out: &mut Vec<String>| {
+        if let Some(a) = address_of(s)
+            && !out.contains(&a)
+        {
+            out.push(a);
+        }
+    };
+    for c in value.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '<' if !quoted => angle = true,
+            '>' if !quoted => angle = false,
+            ',' if !quoted && !angle => {
+                push(&current, &mut out);
+                current.clear();
+                continue;
+            }
+            _ => {}
+        }
+        current.push(c);
+    }
+    push(&current, &mut out);
+    out
+}
+
+/// Adressen aus `To` und `Cc` eines Kopfs (ohne `Bcc`).
+pub(crate) fn visible_recipients(head_or_message: &[u8]) -> Vec<String> {
+    let data = normalize_crlf(head_or_message);
+    let (head, _) = split_head(&data);
+    let mut out: Vec<String> = Vec::new();
+    for f in fields(head) {
+        if f.name.eq_ignore_ascii_case("to") || f.name.eq_ignore_ascii_case("cc") {
+            for a in address_list(&f.value) {
+                if !out.contains(&a) {
+                    out.push(a);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Bringt eine ausgehende Entität in eine Form, die den Transport unverändert übersteht
@@ -609,6 +839,81 @@ pub fn sender_address(raw: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_from_headers() {
+        let t = 1_797_498_000;
+        assert_eq!(parse_date("Thu, 17 Dec 2026 10:00:00 +0100"), Some(t));
+        assert_eq!(parse_date("17 Dec 2026 09:00 GMT"), Some(t));
+        assert_eq!(
+            parse_date("Thu, 17 Dec 2026 04:00:00 EST (Ostküste)"),
+            Some(t)
+        );
+        assert_eq!(parse_date("Thu, 1 Jan 70 00:00:00 +0000"), Some(0));
+        assert_eq!(parse_date("gestern"), None);
+        assert_eq!(parse_date("Thu, 32 Dec 2026 10:00:00 +0100"), None);
+    }
+
+    #[test]
+    fn header_protection_copies_and_obscures() {
+        let outer = b"From: Anna <anna@example.org>\r\nTo: bob@example.org\r\nSubject: Geheimes Treffen\r\nKeywords: x\r\nMessage-ID: <m@example.org>\r\n";
+        let inner = b"Content-Type: text/plain; charset=utf-8\r\n\r\nHallo\r\n";
+        let (o, e) = protect_headers(outer, inner);
+        let o = String::from_utf8(o).unwrap();
+        let e = String::from_utf8(e).unwrap();
+        assert!(o.contains("Subject: [...]\r\n"), "{o}");
+        assert!(!o.contains("Geheimes") && !o.contains("Keywords"), "{o}");
+        assert!(o.contains("From: Anna <anna@example.org>\r\n"), "{o}");
+        assert!(e.contains("Subject: Geheimes Treffen\r\n"), "{e}");
+        assert!(e.contains("Keywords: x\r\n"), "{e}");
+        assert!(e.contains("HP-Outer: Subject: [...]\r\n"), "{e}");
+        assert!(
+            e.contains("HP-Outer: From: Anna <anna@example.org>\r\n"),
+            "{e}"
+        );
+        assert!(!e.contains("HP-Outer: Keywords"), "{e}");
+        let ct = entity(e.as_bytes()).ctype;
+        assert_eq!(ct.param("hp"), Some("cipher"));
+        assert_eq!(ct.param("protected-headers"), Some("v1"));
+        assert_eq!(ct.param("charset"), Some("utf-8"));
+        // Beim Lesen ersetzt der innere Betreff den äußeren.
+        let joined = String::from_utf8(join_message(o.as_bytes(), e.as_bytes())).unwrap();
+        assert!(joined.contains("Subject: Geheimes Treffen\r\n"), "{joined}");
+        assert!(
+            !joined.contains("[...]") && !joined.contains("HP-Outer"),
+            "{joined}"
+        );
+        // Die Kopie für „Gesendet“.
+        assert_eq!(
+            obscure_outer(b"Subject: Geheim\r\nBcc: c@example.org\r\nComments: y\r\n\r\nText"),
+            b"Subject: [...]\r\nBcc: c@example.org\r\n\r\nText"
+        );
+    }
+
+    #[test]
+    fn headers_added_and_recipients_listed() {
+        let raw = b"From: a@example.org\r\nTo: \"Bob, B\" <bob@example.org>, carol@example.org\r\nCc: Bob@example.org, Dave <dave@example.org>\r\nBcc: eve@example.org\r\n\r\nText";
+        assert_eq!(
+            visible_recipients(raw),
+            ["bob@example.org", "carol@example.org", "dave@example.org"]
+        );
+        let with = add_header(raw, "OpenPGP", "id=AB");
+        assert!(
+            String::from_utf8_lossy(&with)
+                .contains("Bcc: eve@example.org\r\nOpenPGP: id=AB\r\n\r\nText")
+        );
+        let e = prepend_fields(
+            b"Content-Type: text/plain\r\n\r\nx",
+            &[(
+                "Autocrypt-Gossip".into(),
+                "addr=b@example.org; keydata=AA".into(),
+            )],
+        );
+        assert_eq!(
+            e,
+            b"Autocrypt-Gossip: addr=b@example.org; keydata=AA\r\nContent-Type: text/plain\r\n\r\nx"
+        );
+    }
 
     #[test]
     fn crlf_normalization() {

@@ -19,6 +19,7 @@ use franko_app::theme::Tokens;
 use franko_app::ui::compose_window;
 use franko_core::account::{Protocol, Security, ServerConfig};
 use franko_core::secret::Secret;
+use franko_core::settings::KeyOffers;
 use franko_crypto::{KeyInfo, Method, Seal, TrustAnchors};
 use franko_imap::testing::{MockConfig as ImapConfig, MockServer as Imap};
 use franko_net::fingerprint;
@@ -405,7 +406,9 @@ fn encrypted_mail_goes_out_encrypted_and_the_sent_copy_opens_with_the_own_key() 
     assert!(text.contains("multipart/encrypted"), "{text}");
     assert!(!text.contains(SECRET), "Klartext auf der Leitung");
     // Anna kann lesen.
-    let opened = anna.open_message(&sent, Some(&*anna_secrets)).unwrap();
+    let opened = anna
+        .open_message(&sent, Some(&*anna_secrets), KeyOffers::Ask)
+        .unwrap();
     assert!(String::from_utf8_lossy(&opened.message).contains(SECRET));
     assert_eq!(opened.status.signatures.len(), 1, "signiert");
     assert_ne!(opened.status.seal(), Some(Seal::Red));
@@ -417,7 +420,9 @@ fn encrypted_mail_goes_out_encrypted_and_the_sent_copy_opens_with_the_own_key() 
     let copy = imap.with_mailstore(|m| m.folder("Gesendet").unwrap().messages[0].raw.to_vec());
     assert!(!String::from_utf8_lossy(&copy).contains(SECRET));
     let secrets = h.app.secrets().cloned();
-    let mine = crypto.open_message(&copy, secrets.as_deref()).unwrap();
+    let mine = crypto
+        .open_message(&copy, secrets.as_deref(), KeyOffers::Ask)
+        .unwrap();
     assert!(String::from_utf8_lossy(&mine.message).contains(SECRET));
     assert!(mine.status.encrypted.is_some());
 }
