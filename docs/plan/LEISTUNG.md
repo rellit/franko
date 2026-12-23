@@ -4,13 +4,13 @@ Die Zielwerte stehen im Konzept (Abschnitt „Zielwerte“) und in `meilensteine
 
 ## Überblick
 
-| Ziel | Zielwert | Stand (17.12.2026, Linux) |
+| Ziel | Zielwert | Stand (23.12.2026) |
 | --- | --- | --- |
-| Start bis erstes Bild | < 500 ms | **erfüllt** ohne Konto: 151–162 ms ab `exec` (Datei im Seitencache); einmalig 803 ms beim ersten Start nach dem Bauen. Echter Kaltstart nach Neustart und Start mit drei Konten **noch zu messen** |
-| Ordnerwechsel aus dem Cache | < 100 ms | **erfüllt** für die flache Liste: 32–56 ms bei 100 000 Mails. **Abweichung:** als Konversationen 307–322 ms (bekannt seit M06) |
+| Start bis erstes Bild | < 500 ms | **erfüllt** ohne Konto: 151–162 ms ab `exec` (Datei im Seitencache); einmalig 803 ms beim ersten Start nach dem Bauen. Echter Kaltstart und Start mit drei Konten von Tim im Alltag abgenommen, ohne Zahlen |
+| Ordnerwechsel aus dem Cache | < 100 ms | **erfüllt** für die flache Liste: 32–56 ms bei 100 000 Mails. Als Konversationen 90–95 ms (bis 0.11.0: 307–322 ms) |
 | Mail aus dem Cache anzeigen | < 50 ms | **erfüllt**: 0,16–0,18 ms (Laden und Parsen) |
-| Speicher im Leerlauf mit 3 Konten | notieren | **noch zu messen** |
-| Windows und macOS | wie oben | **noch zu messen** |
+| Speicher im Leerlauf mit 3 Konten | notieren | von Tim abgenommen, ohne Zahlen |
+| Windows und macOS | wie oben | von Tim abgenommen, ohne Zahlen |
 
 ## Messrechner
 
@@ -44,7 +44,7 @@ done
 
 Ein neues Profil (Cache-Datenbank anlegen, sechs Schema-Stufen) kostet keine messbare Zeit. Der Ausreißer von 803 ms trat nur beim allerersten Start der frisch gebauten Binary auf; die Ursache ist nicht untersucht (Kandidaten außerhalb von Franko: Shader-Cache des Grafiktreibers, Seitencache, Schrift-Cache). Zum Vergleich M00: 136–156 ms ab `exec`.
 
-**Noch zu messen:**
+**So lässt es sich nachmessen** (abgenommen, Zahlen fehlen):
 
 - *Echter Kaltstart* nach Neustart bzw. mit geleertem Seitencache (braucht root): `sync; echo 3 | sudo tee /proc/sys/vm/drop_caches`, dann ein Lauf wie oben. Mehrmals wiederholen, Median notieren.
 - *Start mit Cache und drei Konten* (das eigentliche Ziel „Start bis bedienbar mit Cache“): dieselbe Messung mit einem Profil, in dem drei Konten eingerichtet und abgeglichen sind (z. B. gegen die Testserver aus `tests/docker-compose.yml`, siehe `TESTSTRATEGIE.md`). Das erste Bild zeigt dann Ordner und Liste aus dem Cache.
@@ -65,17 +65,18 @@ cargo test --release -p franko-app --test reading -- --ignored --nocapture list_
 | Ordnerwechsel, sortiert nach Datum | 42,0 ms | 41,9 ms | 41,9 ms | < 100 ms |
 | Ordnerwechsel, sortiert nach Absender | 56,4 ms | 56,3 ms | 56,2 ms | < 100 ms |
 | Ordnerwechsel, nach Betreff, nur ungelesen | 31,8 ms | 31,8 ms | 31,9 ms | < 100 ms |
-| Ordnerwechsel als Konversationen | 321,7 ms | 306,7 ms | 306,8 ms | < 100 ms (M06: < 1 s) |
+| Ordnerwechsel als Konversationen (bis 0.11.0) | 321,7 ms | 306,7 ms | 306,8 ms | < 100 ms (M06: < 1 s) |
+| Ordnerwechsel als Konversationen (23.12.2026) | 90,5 ms | 91,6 ms | 92,1 ms | < 100 ms |
 | Scrollen, Zeilen nachladen (p95) | 0,27 ms | 0,27 ms | 0,27 ms | < 16 ms |
 | Mail anzeigen (Laden und Parsen) | 0,16 ms | 0,18 ms | 0,17 ms | < 50 ms |
 
 **Grenzen der Messung.** Gemessen sind Cache-Zugriff und Aufbereitung, nicht das Zeichnen der Liste bzw. der Mail. Ende-zu-Ende (Klick bis Bild) ist **noch zu messen**. HTML-Mails (Blitz) sind im Benchmark nicht enthalten; die Mail mit Anhang ist eine Text-Mail.
 
-**Abweichung.** Mit Konversationen braucht der Ordnerwechsel bei 100 000 Mails etwa 310 ms. Das ist seit M06 bekannt (`meilensteine/M06-threads.md`, Offene Punkte): Die Zeit steckt im Lesen der Thread-Zeilen und im Gruppieren. Weg: Thread-Zuordnung beim Abgleich im Cache vorberechnen. Für die Abnahme von M15 als Issue erfassen (Maintainer); bei Ordnern üblicher Größe (einige tausend Mails) liegt der Wert weit unter der Grenze, gemessen ist das aber noch nicht.
+**Konversationen.** Bis 0.11.0 brauchte der Ordnerwechsel als Konversationen etwa 310 ms, weil Franko sie jedes Mal neu berechnete. Seitdem steht die Zuordnung im Cache (Migration 7, `meilensteine/M06-threads.md`). Sechs Läufe am 23.12.2026: 90,3 bis 94,6 ms, der Abstand zum Ziel ist also klein. Das Schreiben von 100 000 Kopfdaten samt Zuordnung dauert 1,7 s.
 
 ## Speicher im Leerlauf mit drei Konten
 
-**Noch zu messen.** Verfahren:
+Von Tim abgenommen (23.12.2026), Zahlen fehlen. Verfahren zum Nachmessen:
 
 1. Release-Build mit einem Profil starten, in dem drei Konten eingerichtet sind (`FRANKO_PROFILE_DIR=<Profil>`), und warten, bis die Statusleiste **Alles aktuell** zeigt.
 2. Eine Minute nichts tun, dann ablesen; nach zehn Minuten noch einmal.

@@ -33,7 +33,7 @@ Sanitizer-Unit-Tests, Snapshot-Tests der Engine, lokaler Test-HTTP-Server.
 
 ## Offene Punkte
 
-- **Engine:** Blitz 0.3.0-beta.7 (ADR 0002, angenommen); MPL-2.0 nur für die Stylo-Familie freigegeben (`deny.toml`, `about.toml`). Der Praxistest mit echten Mails des Maintainers steht noch aus (ADR 0002).
+- **Engine:** Blitz 0.3.0-beta.7 (ADR 0002, angenommen); MPL-2.0 nur für die Stylo-Familie freigegeben (`deny.toml`, `about.toml`). Praxistest: 1282 HTML-Mails aus dem Cache des Maintainers, seit dem Fix zu B7 verliert keine mehr Text (23.12.2026).
 - **„Nie automatisch“:** Ausdrücklich freigegebene Absender/Domains laden auch bei „Nie“ – sonst wären „Immer für diesen Absender/diese Domain“ bei der Standardregel wirkungslos. In Hilfe und HILFE-ANNAHMEN so beschrieben.
 - **Regel pro Konto:** wirkt (`[account] images`, Standard „wie global“), die Einstellungsseite dafür kommt mit M14.
 - **Netz:** kein System-Proxy, keine Sperre für Adressen im lokalen Netz; Zeitlimit 20 s, 8 MB je Inhalt, höchstens 64 Adressen und 3 Abrufrunden je Mail.

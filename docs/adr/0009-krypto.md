@@ -1,6 +1,6 @@
 # 0009 – OpenPGP mit rPGP, S/MIME mit RustCrypto `cms`
 
-- **Status:** angenommen – offen: RSA-Advisory (Wechsel auf `rsa` 0.10); die bzip2-Lizenz ist erledigt (rPGP ohne das Feature `bzip2`, M12)
+- **Status:** angenommen; `rsa` 0.9 bleibt bis auf Weiteres (Entscheidung Tim, 23.12.2026); bzip2 ist mit einer Lizenz-Einzelausnahme eingeschaltet (Entscheidung Tim, 23.12.2026)
 - **Datum:** 2026-12-15
 - **Meilenstein:** M01
 
@@ -57,19 +57,25 @@ Befunde aus `cargo deny` über den Spike:
 
 ## Entscheidung
 
-**A:** OpenPGP mit `pgp` (rPGP) **ohne das Feature `bzip2`**, S/MIME mit `cms` und eigener
+**A:** OpenPGP mit `pgp` (rPGP), seit dem 23.12.2026 **mit dem Feature `bzip2`**, S/MIME mit `cms` und eigener
 MIME-/Prüfschicht in `franko-crypto`. Wechsel auf `cms` 0.3 und eine `pgp`-Version mit `rsa` 0.10, sobald
-diese stabil sind – spätestens vor der Phase „Signieren und Verschlüsseln“.
+beide stabil sind.
 
 ## Folgen
 
-- Bzip2-komprimierte OpenPGP-Nachrichten (selten; GnuPG nutzt ZIP/ZLIB) werden ohne das Feature nicht
-  gelesen und mit einem klaren Hinweis angezeigt. So umgesetzt in M12; eine Einzelfreigabe der
-  Lizenz `bzip2-1.0.6` für `libbz2-rs-sys` ist damit nicht nötig.
+- Bzip2-komprimierte OpenPGP-Nachrichten (selten; GnuPG nutzt meist ZIP/ZLIB) liest Franko. M12 hatte
+  das Feature noch abgeschaltet und nur einen Hinweis gezeigt; am 23.12.2026 hat Tim die Lizenz
+  `bzip2-1.0.6` als Einzelausnahme nur für `libbz2-rs-sys` freigegeben (`deny.toml`, `about.toml`).
+  Sie ist permissiv und BSD-artig; der Lizenztext steht im About-Dialog. Eigene Schlüssel nennen
+  weiterhin nur ZLIB und ZIP als bevorzugte Kompression.
+- Entpackte OpenPGP-Nachrichten sind auf 256 MB begrenzt, für jede Kompression: Mit bzip2 genügen
+  wenige hundert Byte, um Gigabytes zu erzeugen. Darüber zeigt Franko einen Fehler statt des Inhalts.
 - RUSTSEC-2023-0071: Bis zum Wechsel auf `rsa` 0.10 wird das Advisory in `deny.toml` mit Begründung
   ausgenommen, sobald die Krypto-Crates in den Workspace kommen. Risiko-Einschätzung: Franko
   entschlüsselt lokal und nur auf Aktion des Nutzers; ein Angreifer kann die Zeit nicht in großer Zahl
-  messen. Vor Release muss die Ausnahme weg sein.
+  messen. Die Ausnahme darf auch in 1.0 stehen bleiben (Entscheidung Tim, 23.12.2026). Stand damals:
+  `pgp` 0.23 nutzt schon `rsa` 0.10, `cms` stabil (0.2.3) noch 0.9; ein Wechsel nur bei `pgp` brächte
+  beide Fassungen in den Baum und beseitigte die Meldung nicht.
 - Interop-Tests aus dem Spike wandern als Integrationstests nach `franko-crypto` (Fixtures mit
   Test-Schlüsseln ohne Wert); ergänzt um echte Mails aus Thunderbird und Outlook (Aufgabe für den
   Maintainer, siehe Teststrategie).

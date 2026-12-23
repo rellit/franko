@@ -477,7 +477,8 @@ Das Projekt steht unter MIT. Erlaubt sind nur Abhängigkeiten mit permissiven Li
 | MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, 0BSD, Unicode-3.0, CDLA-Permissive-2.0 | Erlaubt | Permissiv, mit MIT-Distribution vereinbar |
 | OFL-1.1 | Erlaubt, nur für Schriften | Schrift darf gebündelt werden, bleibt selbst OFL |
 | CC0-1.0 | Einzelfreigabe | Gemeinfreiheits-Widmung ohne Pflichten; zugelassen nur für `hexf-parse` (über Iced → wgpu → naga), ADR 0004 |
-| MPL-2.0 | Einzelfreigabe | Datei-Copyleft: Quellen geänderter MPL-Dateien müssen offen bleiben; freigegeben für die Stylo-Familie in Blitz (ADR 0002), offen für spellbook (Rechtschreibprüfung unter Linux) |
+| bzip2-1.0.6 | Einzelfreigabe | Permissiv, BSD-artig; zugelassen nur für `libbz2-rs-sys` (über rPGP), ADR 0009 |
+| MPL-2.0 | Einzelfreigabe | Datei-Copyleft: Quellen geänderter MPL-Dateien müssen offen bleiben; freigegeben für die Stylo-Familie in Blitz (ADR 0002), nicht nötig für `spellbook`, weil Franko unter Linux die `libhunspell` des Systems nutzt (ADR 0008) |
 | LGPL, GPL, AGPL, SSPL, proprietär | Verboten | Nicht MIT-kompatibel bzw. Pflichten beim Verlinken; betrifft z. B. Sequoia (OpenPGP). Rechtschreib-Wörterbücher liefert Franko deshalb nicht mit, sondern nutzt die des Systems. Einzige Ausnahme: die AppImage-Laufzeit (eigenes Programm im Kopf der AppImage, darin libfuse unter LGPL-2.1), freigegeben am 17.12.2026 ([ADR 0019](../adr/0019-pakete-und-release.md)) |
 
 ### Durchsetzung im Build
@@ -505,7 +506,7 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 | Risiko | Auswirkung | Gegenmaßnahme |
 | --- | --- | --- |
 | HTML-Engine: litehtml kann kein CSS-Grid und beachtet alte Tabellen-Attribute nur teilweise, braucht C++-Tooling; Blitz ist Beta und bringt 14 Crates unter MPL-2.0 mit (Spike, ADR 0002) | Newsletter und Firmen-Mails sehen falsch aus | Spike mit synthetischem Korpus erledigt; Test mit ca. 200 echten Mails beim Maintainer; Engine hinter eigenem Trait kapseln |
-| Kryptografie ist sicherheitskritisch; rPGP und die RustCrypto-CMS-Crates sind jünger als GnuPG oder OpenSSL; `rsa` 0.9 hat ein offenes Seitenkanal-Advisory (RUSTSEC-2023-0071) | Falsch angezeigte Signaturen oder Klartext-Lecks | Interop mit GnuPG und OpenSSL im Spike grün (ADR 0009); Tests mit Mails aus Thunderbird und Outlook; Klartext nie cachen; Wechsel auf `rsa` 0.10 steht noch aus (M12 nutzt 0.9, Meldung in `deny.toml` ausgenommen); externer Review vor dem Release |
+| Kryptografie ist sicherheitskritisch; rPGP und die RustCrypto-CMS-Crates sind jünger als GnuPG oder OpenSSL; `rsa` 0.9 hat ein offenes Seitenkanal-Advisory (RUSTSEC-2023-0071) | Falsch angezeigte Signaturen oder Klartext-Lecks | Interop mit GnuPG und OpenSSL im Spike grün (ADR 0009); Tests mit Mails aus Thunderbird und Outlook; Klartext nie cachen; `rsa` 0.9 bleibt für 1.0, die Meldung ist in `deny.toml` mit Begründung ausgenommen (ADR 0009) |
 | Kein formatierter Rich-Text-Editor in Iced | WYSIWYG muss selbst gebaut werden; Pflege bei Iced-Upgrades | Eigenes Widget auf cosmic-text, Spike `spikes/wysiwyg` grün (ADR 0021); Iced-Interna in einem Modul gekapselt; eigener Meilenstein M16 |
 | Rechtschreib-Markierung: Der Iced-Editor kann keine Wellenlinien zeichnen (ADR 0007) | Weniger gewohnte Darstellung | Farbige Hervorhebung in *Nur Text*; im eigenen Editor (*Formatiert*, M16) Wellenlinien |
 | Drag-out aus der App ins Betriebssystem fehlt in Iced/winit | Anhänge nicht auf den Desktop ziehbar | *Speichern unter*, *Alle speichern* |
@@ -527,6 +528,7 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 | S/MIME und OpenPGP | In V1: prüfen, entschlüsseln, signieren, verschlüsseln |
 | OpenPGP-Schlüssel verteilen und finden | In V1 (M17, ADR 0023): Autocrypt in jeder Mail, Übernahme nach Bestätigung, WKD/DANE/keys.openpgp.org, Veröffentlichen auf Klick |
 | GSSAPI/Kerberos | Nicht in V1 |
+| `mailto:`-Links | Franko meldet sich unter Linux und Windows dafür an, Standard wird es nur durch den Nutzer; macOS später (ADR 0024) |
 | Designsprache | Eigenständig, nicht an Strax gekoppelt |
 | macOS-Signatur | Vorerst keine |
 | Projektfarbe | Petrol |
@@ -534,12 +536,12 @@ Das größte Risiko ist die HTML-Darstellung: Iced hat keine eigene HTML-Engine,
 ### Offene Fragen
 
 - [x] HTML-Engine: Blitz (ADR 0002, entschieden 2026-12-16); Test mit echten Mails bleibt empfohlen.
-- [~] MPL-2.0 als Einzelfreigabe: für Blitz/Stylo (14 Crates) freigegeben (ADR 0002); `spellbook` für Linux (ADR 0008) noch offen, aber nicht nötig: Franko nutzt dort die `libhunspell` des Systems (M11).
-- [x] Lizenz `bzip2-1.0.6` für `libbz2-rs-sys`: nicht nötig, rPGP wird ohne das Feature `bzip2` gebaut (ADR 0009, M12).
-- [ ] Markenrecherche für „Franko“ in TMview: war vor der ersten öffentlichen Version vorgesehen, steht noch aus (0.9.0 bis 0.10.2 sind veröffentlicht).
+- [x] MPL-2.0 als Einzelfreigabe: für Blitz/Stylo (14 Crates) freigegeben (ADR 0002). Für `spellbook` (ADR 0008) nicht nötig: Franko nutzt unter Linux die `libhunspell` des Systems (M11).
+- [x] Lizenz `bzip2-1.0.6` für `libbz2-rs-sys`: als Einzelausnahme freigegeben, Franko liest bzip2-komprimierte OpenPGP-Nachrichten (ADR 0009, 23.12.2026).
+- [x] Markenrecherche für „Franko“: von Tim erledigt, nichts gefunden, der Name steht (23.12.2026).
 - [x] Eigene Domain: <https://franko-mail.org/>, ausgeliefert über GitHub Pages.
-- [ ] Lokale Filterregeln oder Sieve-Verwaltung als erstes Thema nach V1?
-- [ ] OpenPGP-Smartcards bzw. GnuPG-Anbindung nach V1?
+- [x] Lokale Filterregeln oder Sieve-Verwaltung: nach V1 (23.12.2026).
+- [x] OpenPGP-Smartcards bzw. GnuPG-Anbindung: nach V1 (23.12.2026).
 
 ### Phasen
 

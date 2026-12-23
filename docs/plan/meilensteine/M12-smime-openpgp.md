@@ -27,7 +27,7 @@ Smartcards/Hardware-Token (nach V1), Autocrypt-Schreiben (kommt mit [M17](M17-op
 - [x] Entschlüsselter Text taucht weder im Cache noch im Log auf – `tests/crypto.rs::decrypted_text_is_shown_but_never_cached_indexed_or_logged`: Plattencache, Volltextindex abgearbeitet, alle Dateien im Profil und das mitgeschnittene `tracing`-Protokoll (bis TRACE) werden nach dem Klartext durchsucht.
 - [x] Fehlender Empfängerschlüssel → Chip markiert, Verschlüsseln nicht möglich, kein stiller Versand im Klartext bei eingeschaltetem *Verschlüsseln* – `tests/crypto.rs::missing_recipient_key_marks_the_chip_and_never_sends_plaintext` (Postausgang und SMTP bleiben leer; „Nur signieren“ sendet signiert).
 - [x] Die Kopie in Gesendet ist mit dem eigenen Schlüssel lesbar – `tests/crypto.rs::encrypted_mail_goes_out_encrypted_and_the_sent_copy_opens_with_the_own_key` (App, gegen Mock-IMAP/SMTP) sowie `roundtrip.rs` für OpenPGP und S/MIME.
-- [x] `cargo deny check` bleibt grün (kein `sequoia-openpgp`; rPGP ohne `bzip2`).
+- [x] `cargo deny check` bleibt grün (kein `sequoia-openpgp`; `bzip2-1.0.6` seit 23.12.2026 als Einzelausnahme für `libbz2-rs-sys`, ADR 0009).
 
 ## Tests
 
@@ -39,8 +39,8 @@ Interop-Fixtures, Round-Trip-Tests, Negativtests (manipuliert, abgelaufen, falsc
 
 ## Offene Punkte
 
-- **Interop mit echten Clients:** Fixtures aus Thunderbird (RNP) und Outlook (S/MIME) fehlen; bisher nur GnuPG/OpenSSL. Vor 1.0 mit echten Mails nachziehen.
-- **`rsa` 0.10 und Advisories:** ADR 0009 verlangt den Wechsel auf `rsa` 0.10; `deny.toml` ignoriert bis dahin RUSTSEC-2023-0071 (Marvin, Timing bei RSA-Entschlüsselung) und die zugehörigen Meldungen. Entscheidung offen (Tim).
+- **Interop mit echten Clients:** von Tim mit echten Mails aus Thunderbird und Outlook bestätigt (tägliche Nutzung seit 0.9, 23.12.2026). Automatische Tests laufen weiter nur gegen GnuPG und OpenSSL; eigene Fixtures aus beiden Programmen gibt es nicht.
+- **`rsa` 0.10 und Advisories – entschieden (Tim, 23.12.2026):** bleibt für jetzt bei `rsa` 0.9, die Ausnahmen in `deny.toml` dürfen auch in 1.0 stehen (ADR 0009). Ein externer Krypto-Review findet nicht statt.
 - **Keine Sperrprüfung:** S/MIME ohne CRL/OCSP. Eigene S/MIME-Schlüssel nur RSA.
 - **Erkennung nur auf oberster MIME-Ebene:** Eine signierte oder verschlüsselte Mail als Anhang einer anderen prüft Franko nicht.
 - **Bcc und Verschlüsselung:** Bcc-Empfänger bekommen dieselbe verschlüsselte Mail; ihre Schlüsselkennungen sind für alle Empfänger sichtbar. Die Hilfe sagt das; getrennter Versand an Bcc wäre eine spätere Option.

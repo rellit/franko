@@ -2,7 +2,7 @@
 
 Sammelliste für die nächste kleine Version. Tim sagt an, Claude trägt ein: der Wunsch in Tims Worten, was der Code heute tut (mit Fundstelle) und wie die Umsetzung aussehen könnte. **Umgesetzt wird erst, wenn Tim „jetzt umsetzen“ sagt**; bis dahin nur ergänzen. Beim Umsetzen gelten die Regeln aus `CLAUDE.md` (Tests zuerst für Logik, Hilfe de/en, Changelog, englischer Katalog), erledigte Punkte werden abgehakt.
 
-Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), F5 und F6 umgesetzt (0.10.1), B7 teilweise umgesetzt (Rückfall auf die breite Fassung mit waagerechter Bildlaufleiste, 0.11.0).
+Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M16, ADR 0021) umgesetzt (0.10.0), F5 und F6 umgesetzt (0.10.1), B7 und B13 umgesetzt (nach 0.11.0).
 
 ## Übersicht
 
@@ -18,7 +18,7 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 | F3 | Wunsch | Version und Build im Reiter „Info“ von „Über Franko“ | erledigt (0.9.2) |
 | B6 | Bug | HTML-Mails gehen kaputt, wenn die Einstellungen darüber liegen | erledigt (0.9.2) |
 | F4 | Wunsch | Echtes WYSIWYG-Schreiben mit Bildern und Bildgröße, vor 1.0 | erledigt (0.10.0, M16) |
-| B7 | Bug | HTML-Mails verlieren Inhalt: Blitz verwirft Tabellenzellen mit `display:block` (37 % der Mails bei 480 px, 16 % bei 800 px) | teilweise: schmale Vorschau mit Rückfall und Bildlaufleiste; offen für Mails, die in jeder Breite Inhalt verlieren |
+| B7 | Bug | HTML-Mails verlieren Inhalt: Blitz verwirft Tabellenzellen mit `display:block` (37 % der Mails bei 480 px, 16 % bei 800 px) | erledigt (nach 0.11.0) |
 | B8 | Bug | Zielordner beim Verschieben per Drag & Drop hat keinen sichtbaren Akzentrahmen (B1 wird vom Hover übermalt); Ordnerzeilen laufen unter der Bildlaufleiste durch | erledigt (0.10.0) |
 | B9 | Bug | Mail-Fenster ohne eigene Verschiebe-Knöpfe („Sonderaktionsleiste“), Alt+1…9 wirkungslos | erledigt (0.10.0) |
 | B10 | Wunsch | Linux: „Kein Wörterbuch installiert“ ohne Hinweis, was zu installieren ist; Sprache im Verfassen-Fenster nicht umstellbar | erledigt (0.10.0) |
@@ -26,6 +26,7 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 | B12 | Bug | Formatiert schreiben: fett, kursiv, unterstrichen wirken nicht, wenn nur ein Teil eines Worts markiert ist | erledigt (0.10.0) |
 | F5 | Wunsch | Gemeinsame Ansicht unter **Allgemein** ein- und ausschalten und ihre Ordner wählen; je Konto nur noch, ob es dazugehört | erledigt (0.10.1) |
 | F6 | Wunsch | Kontoname in den Einstellungen nachträglich ändern (Stift neben dem Namen) | erledigt (0.10.1) |
+| B13 | Bug | Zahl am Symbol in der Taskleiste zählt dauerhaft hoch | erledigt (nach 0.11.0) |
 
 ## B1 – Drop-Ziel mit Akzentfarbe umranden
 
@@ -156,7 +157,7 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 
 ## B7 – HTML-Mails verlieren Inhalt (Tabellenzellen mit `display:block`)
 
-- [ ] **Tim:** „Check mal die HTML-Ansicht, diese Mail kann nicht als HTML gerendert werden.“ (Newsletter eines US-Dienstes, 18.12.2026) – „Liegt an der Größe.“ Bildschirmfotos: Bei schmaler Vorschau zeigt die HTML-Fassung nur einen blauen Balken und die Fußzeile (Logo, Website, Blog, FAQ); bei breiterer Vorschau ist alles da.
+- [x] **Tim:** „Check mal die HTML-Ansicht, diese Mail kann nicht als HTML gerendert werden.“ (Newsletter eines US-Dienstes, 18.12.2026) – „Liegt an der Größe.“ Bildschirmfotos: Bei schmaler Vorschau zeigt die HTML-Fassung nur einen blauen Balken und die Fußzeile (Logo, Website, Blog, FAQ); bei breiterer Vorschau ist alles da.
 - **Nachgeprüft:** Die Mail ist sauber (`multipart/alternative`, Text base64 + HTML quoted-printable); `franko-mime` liefert das HTML unverändert, der Cache-Blob gleicht der Rohmail, die Engine stürzt nicht ab (Protokoll ohne Warnung). Blitz-Adapter allein: bei 640 px und breiter 1076 px hoch (mit Bildern 1574 px) und vollständig, bei 320–560 px nur noch rund 260 px – unabhängig von Skalierung (1–2) und Schriften.
 - **Ursache:** Die Mail ist ein übliches Newsletter-Template (Beefree). Unter 620 px schaltet eine Media-Query die Spalten auf Stapeln um: `@media (max-width:620px){ .stack .column{display:block} … }` – die Spalten sind `<td class="column …">`. Browser packen Kinder einer Tabellenzeile, die keine Zellen sind, in eine **anonyme Zelle** (CSS 2.1, 17.2.1) und stapeln sie. Blitz baut keine anonymen Tabellenboxen: `collect_table_cells` in `blitz-dom` (`src/layout/table.rs`, Zweig `DisplayInside::Flow | …` mit dem Kommentar „Probably a table caption: ignore“) lässt solche Kinder samt Inhalt weg. Gegenprobe: nur die Regel `.stack .column{display:block}` entfernt → bei 560 px wieder vollständig (1534 px). In 0.3.0-beta.7 wie auf Blitz `main` (18.12.2026) unverändert; ein Blitz-Update hilft nicht.
 - **Betrifft** viele Mails, nicht nur Newsletter. Scan aller 1098 HTML-Mails im lokalen Cache (18.12.2026, Blitz-Adapter ohne externe Inhalte, Sonde zählt Text in Tabellenkindern, die Blitz verwirft):
@@ -178,7 +179,8 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
   - **Breite des Inhalts:** `Measured::width` bzw. `Layout::content_width` (Überlauf des Wurzelelements, höchstens `MAX_WIDTH` = 4000 px); so breit sind die Kacheln. Ragt eine Mail über den Rand, wird sie nicht mehr abgeschnitten (Korpus `10-lange-urls-pre` bei 700 px: 922 px breit, Snapshot erneuert). Das deckt auch den Nebenbefund mit dem Stripo-Template ab, soweit er Überlauf ist.
   - **Anzeige** (`crates/franko-app/src/ui/html_view.rs`): scrollt selbst waagerecht – Griff wie bei der senkrechten Leiste (Farben über `Ui::grip_colors`) am unteren Rand des sichtbaren Teils, Klick in die Leiste, Umschalt+Mausrad, waagerechtes Wischen (schräg: den senkrechten Teil übernimmt der umgebende Bildlauf). Gemeldete Punkte (Links, Auswahl) sind Punkte im Dokument; eine neue Mail steht wieder am linken Rand. Die Kacheln liegen in einer eigenen Ebene, weil tiny-skia den `clip` von `draw_image` nicht beachtet. Im Editor wird ein breiteres zitiertes Original abgeschnitten statt gestaucht.
   - **Tests:** `franko-html/tests/engine.rs` (`mail_that_falls_apart_when_narrow_is_laid_out_wide`, `text_the_mail_hides_when_narrow_keeps_the_narrow_layout`, `content_wider_than_the_view_widens_the_tiles`), `ui/html_view.rs` (Leiste, Mausrad), `tests/html.rs` (`html_view_scrolls_sideways`). Hilfe de/en: `lesen/mails-lesen.md`.
-- **Weiter offen:** Mails, die in jeder Breite Inhalt verlieren (GitHub-Benachrichtigungen, „Really Simple Responsive HTML Email“, inline `display: block` ohne `@media`) – dort hilft die breite Fassung nicht, dafür bleibt der Vorschlag oben (anonyme Tabellenboxen). Media-Queries für 680 px und breiter fängt der Rückfall ebenfalls nicht.
+- **Umgesetzt (Rest, 23.12.2026):** `crates/franko-html/src/tables.rs` hüllt Kinder einer Tabellenzeile, die keine Zellen sind, nach dem Stylen in eine eigene Zelle – der Vorschlag oben. Geprüft an 1282 HTML-Mails aus dem lokalen Cache: Bei 380, 480 und 800 px verliert keine mehr Text.
+- **Mindestbreite (Tims Idee):** Den Rückfall auf 680 px mit waagerechter Leiste gibt es weiter als Sicherheitsnetz. Eine feste Mindestbreite für alle Mails wäre schlechter: Mails, die sich sauber anpassen, müsste man dann auch seitlich scrollen. Von den 1282 Mails sind 119 (380 px), 128 (480 px) bzw. 32 (800 px) breiter als die Vorschau und bekommen die Leiste.
 
 ## B8 – Zielordner beim Verschieben sichtbar mit Akzentfarbe umranden
 
@@ -305,3 +307,9 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
   - Stift ist das vorhandene Lucide-Symbol `square-pen` (kein neues Icon nötig). `system_pages::account_name`: Überschrift mit Stift (`RENAME_BUTTON`), sonst Feld `RENAME_INPUT` mit ✓/✕; Zustand `Franko::rename`, Nachrichten `SystemMsg::RenameStart`/`RenameInput`/`RenameSave`/`RenameCancel`. Esc im Einstellungsfenster und ein Seitenwechsel verwerfen.
   - Nur in den Einstellungen, kein Eintrag im Kontextmenü; die Beschriftung im Schlüsselbund bleibt beim alten Namen (wie vorgeschlagen).
   - **Tests:** `tests/settings_window.rs` (`account_name_is_renamed_with_the_pencil`), `tests/english.rs` (Bild „Konto umbenennen“).
+
+## B13 – Zahl in der Taskleiste zählt hoch
+
+- [x] **Tim:** „Die Nummer im Taskleisten-Overlay zählt dauerhaft hoch. Erste Mail: 1, Mail gelesen, Overlay weg. Nächste Mail: 2.“ (23.12.2026)
+- **Ursache:** Die Zahl kam nicht von Franko, sondern vom Desktop, der liegen gebliebene Benachrichtigungen zählt. Franko nahm sie nach dem Lesen nicht zurück.
+- **Umgesetzt:** Gelesene Mails nehmen ihre Benachrichtigung zurück; unter Linux meldet Franko die Zahl der ungelesenen Mails selbst (`com.canonical.Unity.LauncherEntry`). Tests in `tests/desktop.rs`.

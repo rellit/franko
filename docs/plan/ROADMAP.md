@@ -37,8 +37,8 @@ flowchart LR
 | --- | --- | --- | --- |
 | [M00](meilensteine/M00-fundament.md) | Fundament | Leeres Franko-Fenster mit Drei-Bereiche-Layout und Theme startet auf allen drei Plattformen; CI und Lizenzcheck grün; Pages online | fertig |
 | [M01](meilensteine/M01-spikes.md) | Spikes | Entscheidungen zu HTML-Engine, IMAP-Bibliothek, Liste, Drag & Drop, Mehrfenster, Rechtschreib-APIs, Krypto als ADRs | fertig (HTML-Engine und MPL-Fragen warten auf Entscheidung des Maintainers) |
-| [M02](meilensteine/M02-konten-verbindung.md) | Konten & Verbindung | Konto anlegen, Verbindung testen (TLS, STARTTLS, SASL), Passwort im Schlüsselbund, Zertifikatsdialog | fertig (manuelle Prüfung mit echten Konten steht aus) |
-| [M03](meilensteine/M03-sync-cache.md) | Sync & Cache | Ordner und Mails landen im Cache, Push per IDLE, Offline-Start aus dem Cache | fertig (manuelle Prüfung mit echtem Konto steht aus) |
+| [M02](meilensteine/M02-konten-verbindung.md) | Konten & Verbindung | Konto anlegen, Verbindung testen (TLS, STARTTLS, SASL), Passwort im Schlüsselbund, Zertifikatsdialog | fertig |
+| [M03](meilensteine/M03-sync-cache.md) | Sync & Cache | Ordner und Mails landen im Cache, Push per IDLE, Offline-Start aus dem Cache | fertig |
 | [M04](meilensteine/M04-lesen.md) | Lesen | Ordnerbaum, Liste, Vorschau für Text-Mails, Anhänge, Quelltext, Mail im eigenen Fenster | fertig |
 | [M05](meilensteine/M05-html.md) | HTML & externe Inhalte | HTML-Mails sicher dargestellt, Bilder nur nach Freigabe | fertig |
 | [M06](meilensteine/M06-threads.md) | Threads | Konversationen in der Liste und in der Vorschau | fertig |
@@ -47,12 +47,12 @@ flowchart LR
 | [M09](meilensteine/M09-suche.md) | Suche | Volltextsuche lokal und am Server, Filter-Chips | fertig |
 | [M10](meilensteine/M10-versand-verfassen.md) | Versand & Verfassen | Schreiben, Antworten, Weiterleiten, Markdown, Entwürfe, Postausgang | fertig |
 | [M11](meilensteine/M11-signaturen-rechtschreibung.md) | Signaturen & Rechtschreibung | Identitäten mit Signaturen, Rechtschreibprüfung auf allen Plattformen | fertig |
-| [M12](meilensteine/M12-smime-openpgp.md) | S/MIME & OpenPGP | Signaturen prüfen, entschlüsseln, signieren, verschlüsseln, Schlüssel verwalten | fertig (offen: Fixtures aus Thunderbird/Outlook, `rsa` 0.10) |
-| [M13](meilensteine/M13-einrichten-komfort.md) | Einrichten-Komfort | Autodiscovery, OAuth2, Client-Zertifikate | fertig (offen: Dovecot-Zertifikatstest, Prüfung mit echten Anbietern, Client-IDs) |
-| [M14](meilensteine/M14-desktop-einstellungen.md) | Desktop & Einstellungen | Layout-Varianten, Benachrichtigungen, Tray, vollständige Einstellungen, About mit Lizenzen, Hilfe-Menü | fertig (offen: Tastatur in Menüs, Prüfung Windows/macOS) |
-| [M16](meilensteine/M16-wysiwyg-editor.md) | WYSIWYG-Editor | Im Modus *Formatiert* direkt formatiert schreiben, Bilder einfügen und am Bild vergrößern; Versand als HTML mit eingebetteten Bildern | fertig (offen: manuelle IME-Prüfung auf Windows, macOS, Linux) |
+| [M12](meilensteine/M12-smime-openpgp.md) | S/MIME & OpenPGP | Signaturen prüfen, entschlüsseln, signieren, verschlüsseln, Schlüssel verwalten | fertig |
+| [M13](meilensteine/M13-einrichten-komfort.md) | Einrichten-Komfort | Autodiscovery, OAuth2, Client-Zertifikate | fertig (offen: Dovecot-Zertifikatstest, Client-IDs) |
+| [M14](meilensteine/M14-desktop-einstellungen.md) | Desktop & Einstellungen | Layout-Varianten, Benachrichtigungen, Tray, vollständige Einstellungen, About mit Lizenzen, Hilfe-Menü | fertig (offen: Prüfung macOS, Tastatur für Knöpfe in Einstellungen) |
+| [M16](meilensteine/M16-wysiwyg-editor.md) | WYSIWYG-Editor | Im Modus *Formatiert* direkt formatiert schreiben, Bilder einfügen und am Bild vergrößern; Versand als HTML mit eingebetteten Bildern | fertig |
 | [M17](meilensteine/M17-openpgp-vollstaendig.md) | OpenPGP vollständig | Eigener Schlüssel geht per Autocrypt mit jeder Mail hinaus, fremde Schlüssel nach Bestätigung übernehmen und am Kontakt sehen, Suche in WKD, DNS und keys.openpgp.org, Schlüssel veröffentlichen, verlängern und widerrufen | fertig (0.11.0; Web Key Service gegen lokalen `gpg-wks-server` statt Docker, siehe Offene Punkte) |
-| [M15](meilensteine/M15-release.md) | Release 1.0 | Pakete für winget, AUR, AppImage, macOS; Zielwerte erreicht; Hilfe vollständig | in Arbeit: 0.9.0 (17.12.2026) bis 0.11.0 (23.12.2026) veröffentlicht, AUR `franko-bin`, winget-PR [microsoft/winget-pkgs#515339](https://github.com/microsoft/winget-pkgs/pull/515339) für 0.11.0 offen; offen bis 1.0: Installation auf frischen Systemen, restliche Leistungsmessungen, Durchsicht der Hilfe, Markenrecherche, Entscheidung zum mailto-Handler, Tag `v1.0.0` |
+| [M15](meilensteine/M15-release.md) | Release 1.0 | Pakete für winget, AUR, AppImage, macOS; Zielwerte erreicht; Hilfe vollständig | in Arbeit: 0.9.0 (17.12.2026) bis 0.11.0 (23.12.2026) veröffentlicht, AUR `franko-bin`, winget-PR [microsoft/winget-pkgs#515339](https://github.com/microsoft/winget-pkgs/pull/515339) für 0.11.0 wartet auf einen Moderator; offen bis 1.0: Prüfung unter macOS, Durchsicht der Hilfe, Tag `v1.0.0` |
 
 Status-Werte: offen · in Arbeit · fertig. Die Status-Spalte pflegt Claude Code beim Start und bei der Abnahme eines Meilensteins.
 
