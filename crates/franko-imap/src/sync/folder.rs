@@ -7,7 +7,7 @@ use franko_store::{FlagUpdate, Folder, FolderInfo, FolderState, MessageHeader, S
 
 use super::{Caps, SyncError};
 use crate::command::Command;
-use crate::proto::{self, SelectInfo, uid_set};
+use crate::proto::{self, SelectInfo, StatusInfo, uid_set};
 use crate::response::Status;
 use crate::session::Session;
 
@@ -25,8 +25,68 @@ pub(crate) async fn sync_list(
     account: &AccountId,
     caps: Caps,
 ) -> Result<bool, SyncError> {
+    let entries = list(s, caps, None).await?;
+    Ok(store.sync_folder_list(account, &entries)?)
+}
+
+/// Stand der Ordner laut `LIST … RETURN (STATUS …)`; leer, wenn der Server das nicht kann.
+pub(crate) type Stand = HashMap<String, StatusInfo>;
+
+/// Wie [`sync_list`], fragt aber in derselben Runde auch den Stand jedes Ordners ab.
+pub(crate) async fn sync_list_status(
+    s: &mut Session,
+    store: &Store,
+    account: &AccountId,
+    caps: Caps,
+) -> Result<(bool, Stand), SyncError> {
+    let mut stand = Stand::new();
+    let entries = if caps.list_status {
+        match list(s, caps, Some(&mut stand)).await {
+            // Manche Server bieten es an und lehnen es doch ab.
+            Err(SyncError::Imap(crate::ImapError::Command { .. })) => {
+                stand.clear();
+                list(s, caps, None).await?
+            }
+            other => other?,
+        }
+    } else {
+        list(s, caps, None).await?
+    };
+    Ok((store.sync_folder_list(account, &entries)?, stand))
+}
+
+/// Zeigt der Stand aus der Ordnerliste, dass der Cache nichts verpasst hat? HIGHESTMODSEQ steigt
+/// mit jeder Flag-Änderung, UIDNEXT mit jeder neuen Mail; Löschungen zeigt die Anzahl.
+pub(crate) fn unchanged(
+    store: &Store,
+    folder: &Folder,
+    info: &StatusInfo,
+) -> Result<bool, SyncError> {
+    let state = store.folder_state(folder.id)?;
+    Ok(state.uidvalidity.is_some()
+        && info.uidvalidity == state.uidvalidity
+        && info.uidnext.is_some()
+        && info.uidnext == state.uidnext
+        && info.highestmodseq.is_some_and(|m| m > 0)
+        && info.highestmodseq == state.highestmodseq
+        && info.messages == Some(folder.total))
+}
+
+/// Fragt die Ordnerliste ab, mit `stand` auch die Zahlen dazu.
+async fn list(
+    s: &mut Session,
+    caps: Caps,
+    mut stand: Option<&mut Stand>,
+) -> Result<Vec<FolderInfo>, SyncError> {
     let mut entries: Vec<FolderInfo> = Vec::new();
+    let with_status = stand.is_some();
     let mut take = |r: crate::Response| {
+        if let Some(stand) = &mut stand
+            && let Some((name, info)) = proto::status(&r)
+        {
+            stand.insert(name, info);
+            return;
+        }
         if let Some(f) = proto::list_entry(&r)
             && !entries.iter().any(|e| e.name == f.name)
         {
@@ -37,6 +97,9 @@ pub(crate) async fn sync_list(
         let mut ret = vec!["SUBSCRIBED"];
         if caps.special_use {
             ret.push("SPECIAL-USE");
+        }
+        if with_status {
+            ret.push("STATUS (MESSAGES UIDNEXT UIDVALIDITY HIGHESTMODSEQ)");
         }
         let cmd = Command::new("LIST")
             .astring("")
@@ -63,7 +126,7 @@ pub(crate) async fn sync_list(
             e.subscribed = true;
         }
     }
-    Ok(store.sync_folder_list(account, &entries)?)
+    Ok(entries)
 }
 
 /// Ordner, die Franko abgleicht: abonniert (oder Posteingang) und auswählbar, Posteingang zuerst.
@@ -103,7 +166,7 @@ pub(crate) async fn sync_folder(
     let known_modseq = state.highestmodseq.filter(|m| *m > 0);
     let qresync = caps.qresync && state.uidvalidity.is_some() && known_modseq.is_some();
 
-    let mut cmd = Command::new("EXAMINE").astring(&folder.info.name);
+    let mut cmd = Command::new("EXAMINE").mailbox(&folder.info.name);
     if qresync {
         let mut arg = format!(
             "(QRESYNC ({} {}",
@@ -389,7 +452,7 @@ pub(crate) async fn fetch_bodies(
         return Ok(0);
     }
     if examine {
-        s.run_ok(Command::new("EXAMINE").astring(&folder.info.name))
+        s.run_ok(Command::new("EXAMINE").mailbox(&folder.info.name))
             .await?;
     }
     uids.sort_unstable();
@@ -422,7 +485,7 @@ pub(crate) async fn fetch_body(
     folder: &Folder,
     uid: u32,
 ) -> Result<bool, SyncError> {
-    s.run_ok(Command::new("EXAMINE").astring(&folder.info.name))
+    s.run_ok(Command::new("EXAMINE").mailbox(&folder.info.name))
         .await?;
     let mut found = false;
     let mut store_error = None;

@@ -1,4 +1,4 @@
-//! OpenPGP mit rPGP (`pgp`, ohne das Feature `bzip2`, ADR 0009): Schlüssel erzeugen, lesen,
+//! OpenPGP mit rPGP (`pgp`, ADR 0009): Schlüssel erzeugen, lesen,
 //! schützen; signieren, verschlüsseln, entschlüsseln und Signaturen prüfen.
 //!
 //! Hier fällt nur das technische Ergebnis; das Vertrauensurteil (Siegel) trifft
@@ -58,21 +58,11 @@ pub(crate) fn hex_upper(bytes: &[u8]) -> String {
 }
 
 fn pgp_err(e: pgp::errors::Error) -> CryptoError {
-    let text = e.to_string();
-    if text.contains("BZip2") {
-        CryptoError::Bzip2
-    } else {
-        CryptoError::Malformed(text)
-    }
+    CryptoError::Malformed(e.to_string())
 }
 
 fn io_err(e: std::io::Error) -> CryptoError {
-    let text = e.to_string();
-    if text.contains("BZip2") {
-        CryptoError::Bzip2
-    } else {
-        CryptoError::Malformed(text)
-    }
+    CryptoError::Malformed(e.to_string())
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -934,12 +924,26 @@ fn parse_message(data: &[u8]) -> Result<Message<'static>> {
     }
 }
 
+/// Obergrenze für den entpackten Inhalt einer Nachricht. Wenige hundert Byte bzip2 können sich zu
+/// Gigabytes entpacken; ohne Grenze ginge dabei der Speicher aus.
+const MAX_PLAIN: u64 = 256 * 1024 * 1024;
+
 /// Liest eine OpenPGP-Nachricht: entschlüsselt (falls nötig, mit einem der Schlüssel),
-/// entpackt und prüft eingebettete Signaturen. Der Klartext bleibt im Speicher.
+/// entpackt (höchstens [`MAX_PLAIN`]) und prüft eingebettete Signaturen. Der Klartext bleibt im
+/// Speicher.
 pub(crate) fn read_message(
     data: &[u8],
     keys: &[Secret<'_>],
     lookup: Lookup<'_>,
+) -> Result<(Zeroizing<Vec<u8>>, Vec<PgpCheck>, bool)> {
+    read_message_up_to(data, keys, lookup, MAX_PLAIN)
+}
+
+fn read_message_up_to(
+    data: &[u8],
+    keys: &[Secret<'_>],
+    lookup: Lookup<'_>,
+    max: u64,
 ) -> Result<(Zeroizing<Vec<u8>>, Vec<PgpCheck>, bool)> {
     let mut msg = parse_message(data)?;
     let encrypted = msg.is_encrypted();
@@ -974,18 +978,21 @@ pub(crate) fn read_message(
     let mut plain = Zeroizing::new(Vec::new());
     {
         use std::io::Read as _;
-        msg.read_to_end(&mut plain).map_err(|e| {
-            if encrypted {
-                let text = e.to_string();
-                if text.contains("BZip2") {
-                    CryptoError::Bzip2
+        // Ein Byte mehr als erlaubt: So endet eine Nachricht mit genau `max` Bytes regulär (die
+        // Prüfung am Ende des Datenstroms läuft mit), eine größere fällt auf.
+        (&mut msg)
+            .take(max.saturating_add(1))
+            .read_to_end(&mut plain)
+            .map_err(|e| {
+                if encrypted {
+                    CryptoError::Decrypt(e.to_string())
                 } else {
-                    CryptoError::Decrypt(text)
+                    io_err(e)
                 }
-            } else {
-                io_err(e)
-            }
-        })?;
+            })?;
+    }
+    if plain.len() as u64 > max {
+        return Err(CryptoError::TooLarge);
     }
     let mut checks = Vec::new();
     if let Message::Signed { reader, .. } = &msg {
@@ -1171,6 +1178,24 @@ mod tests {
         assert!(matches!(
             read_message(&enc, &[], &lookup),
             Err(CryptoError::NoSecretKey)
+        ));
+    }
+
+    #[test]
+    fn unpacking_stops_at_the_limit() {
+        let data = vec![0u8; 100_000];
+        let mut builder = MessageBuilder::from_bytes("", data.clone());
+        builder.compression(CompressionAlgorithm::BZip2);
+        let packed = builder.to_vec(rand::thread_rng()).unwrap();
+        assert!(packed.len() < 500, "{}", packed.len());
+
+        let lookup = |_: &Issuer| None;
+        let (plain, _, encrypted) = read_message_up_to(&packed, &[], &lookup, 100_000).unwrap();
+        assert!(!encrypted);
+        assert_eq!(plain.as_slice(), data);
+        assert!(matches!(
+            read_message_up_to(&packed, &[], &lookup, 99_999),
+            Err(CryptoError::TooLarge)
         ));
     }
 

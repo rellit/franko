@@ -65,6 +65,13 @@ impl Framer {
         self.sync_pending = false;
     }
 
+    /// Nimmt alles Gepufferte heraus (nach `COMPRESS` ist es schon gepackt).
+    pub fn take_rest(&mut self) -> Vec<u8> {
+        let rest = std::mem::take(&mut self.buf);
+        self.clear();
+        rest
+    }
+
     /// `true`, wenn die Gegenseite auf eine Fortsetzung (`+`) wartet, bevor sie das angekündigte
     /// Literal sendet. Wird beim Lesen zurückgesetzt.
     pub fn take_sync_request(&mut self) -> bool {

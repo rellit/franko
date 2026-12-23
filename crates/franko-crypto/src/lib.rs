@@ -1,6 +1,6 @@
 //! OpenPGP, S/MIME, Schlüsselverwaltung (M12, ADR 0009).
 //!
-//! OpenPGP mit rPGP (`pgp`, ohne bzip2), S/MIME mit RustCrypto `cms` und eigener MIME- und
+//! OpenPGP mit rPGP (`pgp`), S/MIME mit RustCrypto `cms` und eigener MIME- und
 //! Prüfschicht. Kein Netz: WKD-Abruf und Schlüsselbund macht die App.
 //!
 //! - **Erkennen:** [`detect`] liefert den [`CryptoKind`] einer Mail.
@@ -28,7 +28,7 @@
 //!   Web-Key-Service- und Setup-Mails ([`wks`]).
 //!
 //! Grenzen (V1): keine Sperrlisten/OCSP; eigene S/MIME-Schlüssel nur RSA; keine ECDH-Empfänger
-//! und kein AuthEnvelopedData (AES-GCM) bei S/MIME; kein bzip2, kein PBMAC1 bei PKCS#12; Krypto
+//! und kein AuthEnvelopedData (AES-GCM) bei S/MIME; kein PBMAC1 bei PKCS#12; Krypto
 //! wird nur in der obersten MIME-Ebene erkannt; geschützte Kopfzeilen (RFC 9788) nur beim
 //! Verschlüsseln, ohne Legacy Display.
 

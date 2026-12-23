@@ -2,10 +2,9 @@
 
 use std::io;
 
-use tokio::io::AsyncWriteExt;
 use tokio::sync::broadcast;
 
-use super::mailstore::{body_structure, envelope, mailbox as mbox, same_name};
+use super::mailstore::{body_structure, envelope, same_name};
 use super::{Conn, EventKind, MockEvent};
 use crate::proto::{format_internal_date, parse_internal_date, parse_set, uid_set};
 
@@ -199,8 +198,7 @@ fn number_after(text: &str, key: &str) -> Option<u64> {
 }
 
 async fn send_bytes(c: &mut Conn, bytes: &[u8]) -> io::Result<()> {
-    c.stream.write_all(bytes).await?;
-    c.stream.flush().await
+    c.send_bytes(bytes).await
 }
 
 pub(super) async fn mailbox(
@@ -209,6 +207,23 @@ pub(super) async fn mailbox(
     name: &str,
     args: &[Vec<u8>],
 ) -> io::Result<()> {
+    // In einer UTF-8-Sitzung kommen Ordnernamen als UTF-8.
+    let mut args = args.to_vec();
+    if c.utf8 {
+        let names: &[usize] = match name {
+            "SELECT" | "EXAMINE" | "STATUS" | "CREATE" | "DELETE" | "SUBSCRIBE" | "UNSUBSCRIBE"
+            | "APPEND" | "SETMETADATA" => &[0],
+            "RENAME" => &[0, 1],
+            "UID MOVE" | "UID COPY" => &[1],
+            _ => &[],
+        };
+        for i in names {
+            if let Some(a) = args.get_mut(*i) {
+                *a = franko_core::mailbox::encode_mutf7(&text(a)).into_bytes();
+            }
+        }
+    }
+    let args = args.as_slice();
     let arg = |i: usize| args.get(i).map(|a| text(a)).unwrap_or_default();
     let rest = |from: usize| {
         args.get(from..)
@@ -226,6 +241,9 @@ pub(super) async fn mailbox(
                 if a == "QRESYNC" && c.cfg.qresync {
                     c.qresync = true;
                     enabled.push(a);
+                } else if a == "UTF8=ACCEPT" && c.cfg.utf8 {
+                    c.utf8 = true;
+                    enabled.push(a);
                 } else if a == "CONDSTORE" && c.cfg.condstore {
                     enabled.push(a);
                 }
@@ -242,7 +260,18 @@ pub(super) async fn mailbox(
                 return c.finish(tag, "BAD RETURN unbekannt").await;
             }
             let subscribed = extra.contains("SUBSCRIBED");
-            let out = list_lines(c, "LIST", subscribed, false);
+            let status = extra.contains("STATUS (");
+            if status && !c.cfg.list_status {
+                return c.finish(tag, "BAD STATUS unbekannt").await;
+            }
+            let mut out = list_lines(c, "LIST", subscribed, false);
+            if status {
+                let names: Vec<String> = {
+                    let store = c.shared.store();
+                    store.folders.iter().map(|f| f.name.clone()).collect()
+                };
+                out.extend(names.iter().filter_map(|n| status_line(c, n)));
+            }
             c.send(&out).await?;
             c.finish(tag, "OK LIST erledigt").await
         }
@@ -253,22 +282,7 @@ pub(super) async fn mailbox(
         }
         "SELECT" | "EXAMINE" => select(c, tag, name, &arg(0), &rest(1)).await,
         "STATUS" => {
-            let line = {
-                let store = c.shared.store();
-                store.folder(&arg(0)).filter(|f| f.selectable).map(|f| {
-                    let mut items = format!(
-                        "MESSAGES {} UIDNEXT {} UIDVALIDITY {} UNSEEN {}",
-                        f.messages.len(),
-                        f.uidnext,
-                        f.uidvalidity,
-                        f.unseen()
-                    );
-                    if c.cfg.condstore {
-                        items.push_str(&format!(" HIGHESTMODSEQ {}", f.highestmodseq));
-                    }
-                    format!("* STATUS {} ({items})\r\n", mbox(&f.name))
-                })
-            };
+            let line = status_line(c, &arg(0));
             match line {
                 Some(l) => {
                     c.send(&l).await?;
@@ -278,6 +292,9 @@ pub(super) async fn mailbox(
             }
         }
         "UID FETCH" => fetch(c, tag, &arg(0), &rest(1)).await,
+        "UID SEARCH" if c.utf8 && arg(0).eq_ignore_ascii_case("CHARSET") => {
+            c.finish(tag, "BAD CHARSET in einer UTF-8-Sitzung").await
+        }
         "UID SEARCH" => search(c, tag, args).await,
         "UID STORE" => store(c, tag, &arg(0), &arg(1), &rest(2)).await,
         "APPEND" => append(c, tag, args).await,
@@ -411,6 +428,22 @@ pub(super) async fn mailbox(
     }
 }
 
+fn status_line(c: &Conn, name: &str) -> Option<String> {
+    let store = c.shared.store();
+    let f = store.folder(name).filter(|f| f.selectable)?;
+    let mut items = format!(
+        "MESSAGES {} UIDNEXT {} UIDVALIDITY {} UNSEEN {}",
+        f.messages.len(),
+        f.uidnext,
+        f.uidvalidity,
+        f.unseen()
+    );
+    if c.cfg.condstore {
+        items.push_str(&format!(" HIGHESTMODSEQ {}", f.highestmodseq));
+    }
+    Some(format!("* STATUS {} ({items})\r\n", c.mbox(&f.name)))
+}
+
 fn list_lines(c: &Conn, kind: &str, with_subscribed: bool, only_subscribed: bool) -> String {
     let store = c.shared.store();
     let delimiter = store.delimiter;
@@ -440,7 +473,7 @@ fn list_lines(c: &Conn, kind: &str, with_subscribed: bool, only_subscribed: bool
         out.push_str(&format!(
             "* {kind} ({}) \"{delimiter}\" {}\r\n",
             attrs.join(" "),
-            mbox(&f.name)
+            c.mbox(&f.name)
         ));
     }
     out
@@ -905,7 +938,7 @@ fn notification(c: &Conn, ev: &MockEvent) -> Option<String> {
     if c.notify {
         return Some(format!(
             "* STATUS {} (MESSAGES {} UIDNEXT {} UNSEEN {})\r\n",
-            mbox(&f.name),
+            c.mbox(&f.name),
             f.messages.len(),
             f.uidnext,
             f.unseen()

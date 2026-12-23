@@ -118,7 +118,7 @@ impl Opened {
 ///
 /// Fehler: [`CryptoError::Locked`] – ein eigener Schlüssel passt, ist aber nicht entsperrt (die
 /// App fragt nach der Passphrase und versucht es erneut); [`CryptoError::NoSecretKey`] – kein
-/// eigener Schlüssel passt; [`CryptoError::Bzip2`], [`CryptoError::Unsupported`],
+/// eigener Schlüssel passt; [`CryptoError::TooLarge`], [`CryptoError::Unsupported`],
 /// [`CryptoError::Malformed`], [`CryptoError::Decrypt`].
 pub fn open_message(raw: &[u8], store: &mut KeyStore, ctx: &OpenContext<'_>) -> Result<Opened> {
     let (opened, gossip) = open_once(raw, store, ctx)?;
