@@ -38,7 +38,7 @@ Franko collects the keys of the people you write with in several ways:
 
 - **From signed emails:** Franko keeps S/MIME certificates contained in a valid signature.
 - **Sent along with emails:** Many mail programs send their OpenPGP key invisibly in the email header (Autocrypt) or attach it. Franko remembers it as an offer when you open the email – see [Keys sent along](#keys-sent-along).
-- **Web Key Directory (WKD):** While composing, **Find keys (WKD)** looks the key up with the recipient's mail provider.
+- **From key directories:** While composing, for new contacts and on request, Franko searches the directories you have chosen – see [Key directories](#key-directories).
 - **Manually:** **Import …** and choose a key file, for example a key someone sent you as an attachment.
 
 ## Keys sent along
@@ -68,9 +68,35 @@ A new version of a key you already have – for example with an extended expiry 
 
 When accepting or importing other people's keys, Franko removes third-party certifications and photos. It rejects very large keys (over 256 KB, over 32 KB in the email header). Keys Franko already knew before this version still count as accepted.
 
+## Key directories
+
+Under **KEY DIRECTORIES** you choose where Franko looks for public keys. Franko always asks them in this order; the first hit wins.
+
+| Directory | Default | What it does |
+| --- | --- | --- |
+| **Web Key Directory** | on | Asks the mail provider of the address (`openpgpkey.<domain>`, then `<domain>`) – confirms the address. |
+| **DNS (DANE)** | on | Reads the key from the domain's DNS. Franko only takes it if the DNSSEC signature is verified – confirms the address. |
+| **keys.openpgp.org** | on | Public key server. Only shows addresses their owner has confirmed by email. |
+| **keys.mailvelope.com** | off | Mailvelope's key server, also only with confirmed addresses. |
+| **keyserver.ubuntu.com** | off | Classic key server (HKP) that does not check addresses. Franko therefore only asks it for a fingerprint, never for an address. |
+
+**What Franko does with a hit:** If Franko finds a key **by address** (WKD, DANE, keys.openpgp.org, keys.mailvelope.com), it counts as accepted right away – these directories vouch that the key belongs to the address. Franko only keeps the user ID of that address. If Franko already knows a different key for the address that is still valid, it does not replace it silently but offers the new one. Hits **by fingerprint** (for example for the key of a signature) are always just offers, and Franko only takes a key with exactly that fingerprint.
+
+Franko searches
+
+- with **Search automatically** (on by default): while composing, for recipients Franko has no key for, and when you add or import a contact. Franko asks for the same address at most every six hours.
+- on request: **Find keys** in the compose window asks every chosen directory, even right after a search; **Search** in a contact searches for its addresses.
+- in the seal of an email whose key is missing ("Cannot verify – key missing"): **Find keys** first asks by the sender address and then by the fingerprint from the signature.
+
+**Refresh keys regularly** (on by default) fetches new expiry dates and revocations about once a week for the keys of others you have accepted – one at a time and at random times, so the requests form no pattern. If a key came from the Web Key Directory, Franko asks there; otherwise keys.openpgp.org by its fingerprint.
+
+:::note[What the directories learn]
+Every search tells the directory the address or fingerprint searched for and your IP address; a Web Key Directory tells the recipient's mail provider. Franko sends no cookies and no referrer. If you don't want that, turn off **Search automatically** and only search on request – or deselect the directories.
+:::
+
 ## Trust
 
-**OpenPGP:** Franko remembers the first key you accept, import or find via WKD for an address ("Trust on first use"). If it changes later, the seal shows yellow until you choose **Accept new key**. If you want to be completely sure, compare the **Fingerprint** with the other person, for example by phone, and click **Mark as verified** – here or in the seal details. **Withdraw verification** undoes it.
+**OpenPGP:** Franko remembers the first key you accept, import or find in a directory for an address ("Trust on first use"). If it changes later, the seal shows yellow until you choose **Accept new key**. If you want to be completely sure, compare the **Fingerprint** with the other person, for example by phone, and click **Mark as verified** – here or in the seal details. **Withdraw verification** undoes it.
 
 **S/MIME:** Franko checks certificates against your system's certificate authorities. You can accept certificates without a recognised authority, for example from your own company, with **Trust certificate**; **Stop trusting** undoes it. Franko does not query revocation lists (CRL) or OCSP.
 

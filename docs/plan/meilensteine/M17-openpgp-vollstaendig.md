@@ -60,15 +60,15 @@ Web of Trust (Beglaubigungen), Autocrypt v2 / v6-Schlüssel / Post-Quanten, Smar
 
 ### Teil B
 
-- [ ] Kontakt mit Schlüssel: `contacts.vcf` enthält `KEY;PREF=1:openpgp4fpr:<FPR>`; Export **Mit Schlüsseln exportieren** bettet den Schlüssel ein, Import einer solchen Datei (4.0 und 3.0) übernimmt ihn (Unit).
-- [ ] Suche gegen Mock-Server: WKD erweitert → direkt → DANE → keys.openpgp.org → Mailvelope in dieser Reihenfolge, erster Treffer gewinnt, abgeschaltete Verzeichnisse werden nicht gefragt (Integration im Prozess).
-- [ ] DANE: Antwort ohne gültige DNSSEC-Signatur wird verworfen (Unit mit nachgebauten Antworten).
-- [ ] HKP wird nie nach Adresse gefragt; ein Ergebnis mit anderem Fingerabdruck wird verworfen.
-- [ ] Treffer nach Adresse aus WKD/DANE/keys.openpgp.org sind sofort angenommen; Treffer nach Fingerabdruck sind Angebote.
-- [ ] Aktualisierung: Zeitpunkte gestreut, höchstens eine Anfrage gleichzeitig, nur angenommene fremde Schlüssel (Unit mit Uhr).
-- [ ] Kein Netzzugriff aus dem UI-Thread; Abrufe ohne Cookies und Referrer (Test am Mock-Server).
-- [ ] `cargo deny check` grün mit `hickory-resolver/dnssec-ring`.
-- [ ] Datenschutzerklärung Ziffer 8 nennt alle neuen Verbindungen.
+- [x] Kontakt mit Schlüssel: `contacts.vcf` enthält `KEY;PREF=1:openpgp4fpr:<FPR>`; Export **Mit Schlüsseln exportieren** bettet den Schlüssel ein, Import einer solchen Datei (4.0 und 3.0) übernimmt ihn (Unit).
+- [x] Suche gegen Mock-Server: WKD erweitert → direkt → DANE → keys.openpgp.org → Mailvelope in dieser Reihenfolge, erster Treffer gewinnt, abgeschaltete Verzeichnisse werden nicht gefragt (Integration im Prozess).
+- [x] DANE: Antwort ohne gültige DNSSEC-Signatur wird verworfen (Unit mit nachgebauten Antworten).
+- [x] HKP wird nie nach Adresse gefragt; ein Ergebnis mit anderem Fingerabdruck wird verworfen.
+- [x] Treffer nach Adresse aus WKD/DANE/keys.openpgp.org sind sofort angenommen; Treffer nach Fingerabdruck sind Angebote.
+- [x] Aktualisierung: Zeitpunkte gestreut, höchstens eine Anfrage gleichzeitig, nur angenommene fremde Schlüssel (Unit mit Uhr).
+- [x] Kein Netzzugriff aus dem UI-Thread; Abrufe ohne Cookies und Referrer (Test am Mock-Server).
+- [x] `cargo deny check` grün mit `hickory-resolver/dnssec-ring` (neu: `linked-hash-map` 0.5.6, `lru-cache` 0.1.2, beide MIT/Apache-2.0; Lizenzen, Verbote, Quellen grün – Advisories melden nur RUSTSEC-2026-0716 für `ammonia`, siehe Offene Punkte).
+- [x] Datenschutzerklärung Ziffer 8 nennt alle neuen Verbindungen.
 
 ### Teil C
 
@@ -97,6 +97,11 @@ Unit in `franko-crypto` (Kopfzeilen, Zusammenführen, Zustände, Lebenszeit), `f
 ## Offene Punkte
 
 - Platzhalter für den äußeren Betreff: umgesetzt nach RFC 9788 (`hcp_baseline`, `[...]`); Thunderbird schreibt `...`. Gegenprobe mit einem echten Thunderbird steht aus (Betreff, angehängter Schlüssel, Gossip) – Thunderbird war hier nicht installiert, die Fixtures sind nach seinem Aufbau nachgebaut.
-- Nicht M17, beim Abschluss von Teil A aufgefallen (23.12.2026): `cargo deny check` meldet RUSTSEC-2026-0716 für `ammonia` 4.2.6 (XSS über `<set href>` in MathML). Franko erlaubt weder `math` noch `set` und ist nicht betroffen; das Update auf 4.2.7 gehört als eigener Schritt auf `main`, damit die CI wieder grün ist.
+- Nicht M17, beim Abschluss von Teil A aufgefallen (23.12.2026): `cargo deny check` meldet RUSTSEC-2026-0716 für `ammonia` 4.2.6 (XSS über `<set href>` in MathML). Franko erlaubt weder `math` noch `set` und ist nicht betroffen; das Update auf 4.2.7 gehört als eigener Schritt auf `main`, damit die CI wieder grün ist. Inzwischen auf `main` (`db91c91`); dieser Zweig bekommt es mit dem nächsten Abgleich mit `main`.
 - Teil A, Umsetzung: `parse_keys` bereinigt fremde Schlüssel jetzt **vor** der Prüfung der Bindungen. Vorher scheiterte der Import jedes Schlüssels mit Beglaubigungen Dritter (rPGP prüft alle Beglaubigungen gegen den Primärschlüssel) – ein Fehler seit M12, mit Teil A behoben.
 - Treffer von keys.mailvelope.com zählen als adressprüfend (der Dienst bestätigt Adressen per Mail), sind aber standardmäßig aus.
+- Teil B, Umsetzung (23.12.2026): Signaturen nennen den Unterschlüssel, der signiert hat. Die Suche nach Fingerabdruck (Siegel, HKP, keys.openpgp.org) nimmt deshalb einen Schlüssel, dessen Primär- **oder** Unterschlüssel genau diesen Fingerabdruck hat; gespeichert und angeboten wird der Primärschlüssel.
+- Teil B: **Absender zu Kontakten hinzufügen** übernimmt einen angebotenen Schlüssel nicht im Menü selbst, sondern zeigt ihn im neuen Kontakt als **Angeboten** mit **Schlüssel übernehmen** (wie die Leiste im Mailkopf); ohne Angebot startet die Suche im Hintergrund.
+- Teil B: Automatische Suchen fragen dieselbe Adresse höchstens alle sechs Stunden (auch erfolglose); **Schlüssel suchen** und **Suchen** fragen immer. Die Aktualisierung sieht alle zehn Minuten nach Fälligem; neue Schlüssel bekommen ihren ersten Termin 5–9 Tage nach dem ersten Blick.
+- Teil B: DANE prüft DNSSEC selbst (`hickory-resolver` mit `validate`), fragt aber den DNS-Server des Systems. Liefert der keine DNSSEC-Daten mit (manche Router), gilt jede Antwort als ungeprüft und wird verworfen – dann findet DANE schlicht nichts.
+- Teil B: Für Tests zeigt `Crypto::open_for_tests` Verzeichnisse und DNS auf einen toten Port, damit kein Test ins echte Netz geht; `Crypto::use_key_servers` lenkt auf einen Mock-Server.

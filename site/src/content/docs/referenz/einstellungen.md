@@ -78,7 +78,7 @@ Die Liste deiner Signaturen und die Trennzeile `-- `. Siehe [Identitäten und Si
 
 ## Schlüssel & Zertifikate
 
-Eigene und fremde OpenPGP-Schlüssel und S/MIME-Zertifikate – **Schlüssel erzeugen**, **Importieren …**, Exportieren, **Als überprüft markieren**, **Zertifikat vertrauen** und **Löschen**. Ohne Schlüsselbund schützt ein Feld **Passphrase** neue eigene Schlüssel. Darunter die **ANGEBOTENEN SCHLÜSSEL** mit **Schlüssel übernehmen** und **Nicht übernehmen**, die Wahl **Schlüssel aus Mails** (*Nachfragen*, *Automatisch übernehmen*, *Nie*) und **Betreff verschlüsseln**. Siehe [Schlüssel verwalten](../../sicherheit/schluessel-verwalten/) und [Verschlüsselung und Signaturen](../../sicherheit/verschluesselung/#betreff-verschlüsseln).
+Eigene und fremde OpenPGP-Schlüssel und S/MIME-Zertifikate – **Schlüssel erzeugen**, **Importieren …**, Exportieren, **Als überprüft markieren**, **Zertifikat vertrauen** und **Löschen**. Ohne Schlüsselbund schützt ein Feld **Passphrase** neue eigene Schlüssel. Darunter die **ANGEBOTENEN SCHLÜSSEL** mit **Schlüssel übernehmen** und **Nicht übernehmen**, die Wahl **Schlüssel aus Mails** (*Nachfragen*, *Automatisch übernehmen*, *Nie*), die **SCHLÜSSELVERZEICHNISSE** (je Verzeichnis ein Haken, dazu **Automatisch suchen** und **Schlüssel regelmäßig aktualisieren**) und **Betreff verschlüsseln**. Siehe [Schlüssel verwalten](../../sicherheit/schluessel-verwalten/), [Schlüsselverzeichnisse](../../sicherheit/schluessel-verwalten/#schlüsselverzeichnisse) und [Verschlüsselung und Signaturen](../../sicherheit/verschluesselung/#betreff-verschlüsseln).
 
 ## Tastenkürzel
 

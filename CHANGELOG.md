@@ -14,11 +14,17 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 - **Betreff verschlüsseln** (Vorgabe an): Verschlüsselte Mails tragen außen nur „[...]“ als Betreff, der echte steht im verschlüsselten Teil (RFC 9788, OpenPGP und S/MIME) (M17).
 - Verschlüsselt an mehrere Empfänger legt Franko deren Schlüssel mit in die Mail (Autocrypt-Gossip), damit alle einander verschlüsselt antworten können (M17).
 - An der Identität **Verschlüsselung bevorzugen** und **Verschlüsseln, wenn möglich**: Franko schaltet **Verschlüsseln** selbst ein, wenn für alle Empfänger Schlüssel vorliegen (M17).
+- Schlüsselverzeichnisse: Franko sucht OpenPGP-Schlüssel im Web Key Directory, im DNS (DANE, nur mit geprüfter DNSSEC-Signatur), bei keys.openpgp.org und auf Wunsch bei keys.mailvelope.com und keyserver.ubuntu.com (dort nur nach Fingerabdruck); Auswahl in der Gruppe **SCHLÜSSELVERZEICHNISSE** unter **Schlüssel & Zertifikate** (M17).
+- **Automatisch suchen** (Vorgabe an): Beim Verfassen sucht Franko Schlüssel für Empfänger ohne Schlüssel, ebenso für neue und importierte Kontakte; Treffer nach Adresse gelten sofort, Treffer nach Fingerabdruck sind Angebote (M17).
+- **Schlüssel suchen** im Siegel, wenn der Schlüssel einer Signatur fehlt (M17).
+- **Schlüssel regelmäßig aktualisieren** (Vorgabe an): Ablaufdaten und Widerrufe übernommener Schlüssel etwa einmal pro Woche, einzeln und zu zufälligen Zeiten (M17).
+- Kontakte zeigen ihre OpenPGP-Schlüssel (Abschnitt **OPENPGP-SCHLÜSSEL** mit **Suchen**, **Importieren …**, **Entfernen**, **Als überprüft markieren**); `contacts.vcf` verweist per `KEY:openpgp4fpr:` darauf, **Mit Schlüsseln exportieren …** bettet sie ein, der Import übernimmt eingebettete Schlüssel (M17).
 
 ### Geändert
 
 - Autocrypt-Schlüssel aus Mails gelten nicht mehr sofort, sondern erst nach **Schlüssel übernehmen** (oder mit *Automatisch übernehmen*); bisher übernommene Schlüssel bleiben gültig (M17).
 - Neue Fassungen eines bekannten Schlüssels (verlängert, widerrufen) führt Franko ohne Nachfrage zusammen; Beglaubigungen Dritter und Fotos entfernt es aus fremden Schlüsseln (M17).
+- **Schlüssel suchen (WKD)** im Verfassen-Fenster heißt jetzt **Schlüssel suchen** und fragt alle gewählten Schlüsselverzeichnisse (M17).
 
 ### Behoben
 
