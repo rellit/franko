@@ -9,7 +9,7 @@ You'll find all keys and certificates in one place: **Settings → Keys & Certif
 
 ## Your own OpenPGP key
 
-- **Create a new one:** choose an identity in the list, then **Create key**. Franko creates a modern key (Ed25519/Cv25519) for that identity's address.
+- **Create a new one:** choose an identity in the list, then **Create key**. Franko creates a modern key (Ed25519/Cv25519) for that identity's address. It is valid for three years and can then be [extended](#extending-and-revoking). Right afterwards Franko offers **Publish …** next to the message.
 - **Import:** **Import …** and choose a key file (for example exported from GnuPG with `gpg --export-secret-keys --armor`). If the file is protected by a passphrase, Franko asks for it.
 
 Give your **public** key to people who want to write to you encrypted: **Export public key** saves it as an `.asc` file, **Attach to email** opens a new email with the key attached.
@@ -30,6 +30,65 @@ If there is no keyring, the page shows a **Passphrase** field: Franko protects n
 
 :::caution[Backup]
 Without your private key you can never read emails encrypted to you again. Keep a backup in a safe place: **Export with private key**, choose a passphrase for the backup, **Export**. You need that passphrase to restore the key.
+:::
+
+## Publishing your own key
+
+With Autocrypt, everyone you write to gets your key. So that others can write to you encrypted as well, publish it in directories: **Publish …** on your key's card opens a choice.
+
+| Target | Default | What happens |
+| --- | --- | --- |
+| **keys.openpgp.org** | on | Franko uploads the key and asks for your addresses to be confirmed. The service sends you one email per address; only then can people find the key by the address. |
+| **Your provider's Web Key Directory** | on if there is one | If your mail provider offers a Web Key Service, Franko sends it the key encrypted by email (through the identity's outbox). The provider replies with a confirmation request. Without a Web Key Service the checkbox is greyed out. |
+| **keys.mailvelope.com** | off | Like keys.openpgp.org, also with confirmation by email. |
+| **keyserver.ubuntu.com** | off | Classic key server without confirmation. The key can never be deleted from this server. |
+
+**Publish** uploads. You handle the confirmations in Franko:
+
+- In the email from keys.openpgp.org or keys.mailvelope.com, a bar above the text shows **Confirm address**. The button opens the confirmation link in your browser.
+- In your provider's confirmation request, the bar shows **Confirm publication**. Franko sends the reply back encrypted by email; shortly afterwards the Web Key Directory serves your key.
+
+The card shows where the key is listed, for example "keys.openpgp.org · anna@example.org: awaiting confirmation" or "published". Once an address is confirmed at keys.openpgp.org (or keys.mailvelope.com), signed emails from that address name the location in the `OpenPGP:` header.
+
+When you extend the key, add an address or revoke it, Franko uploads the new state to the same targets by itself. New addresses need to be confirmed there again, and with the Web Key Service every new version does.
+
+:::note[What the services learn]
+When you publish, the chosen services receive your public key with its addresses – that is the point. keys.openpgp.org and keys.mailvelope.com only show addresses after your confirmation and remove them again on request; keyserver.ubuntu.com shows everything at once and forever.
+:::
+
+### Web Key Directory for your own domain
+
+If you run the website of your mail domain yourself, set up the Web Key Directory there: **Export WKD files** asks for a folder and puts the files for both methods into it, for each address of the key:
+
+- `openpgpkey.<domain>/.well-known/openpgpkey/<domain>/hu/<hash>` with `policy` next to it – the advanced method with its own subdomain `openpgpkey.<domain>`,
+- `<domain>/.well-known/openpgpkey/hu/<hash>` with `policy` next to it – the direct method.
+
+Upload the contents of the matching folder to the root of the website, reachable over HTTPS. Then Franko, GnuPG (`gpg --locate-keys`) and other programs find your key.
+
+## Extending and revoking
+
+New keys are valid for three years. 30 days before they expire, the card and the compose window show the notice "Your key expires on …". **Extend validity …** offers **1 year**, **2 years** or **3 years** from today. Franko extends the key and its subkeys and updates the publication; people who already have your key get the new validity with your next email (Autocrypt) or from the directory.
+
+When you create or import a private key, Franko stores a **revocation certificate**: `openpgp/<fingerprint>.rev.asc` in the data folder. **Revoke …** asks for the reason on the card – **Compromised**, **Replaced** or **No longer used** – and only **Revoke permanently** carries it out. This cannot be undone:
+
+- The key no longer signs and is no longer sent along via Autocrypt.
+- Franko sends the revocation to all targets where the key is published.
+- You can still read emails encrypted to you.
+
+If the private key cannot be unlocked right now – no keyring and no passphrase entered – Franko revokes with the stored revocation certificate, then without a reason.
+
+## Adding an address
+
+If an account has several identities and one of their addresses is missing from your key, the card shows "‹address› is missing from the key." with **Add address**. Franko adds a user ID for that address; from then on the key signs for it too and is sent along with its emails. If the key is published, Franko uploads it again – confirm the new address as described above.
+
+## Transferring to another device
+
+To use your key on another computer – in Franko or another program with Autocrypt – choose **Transfer to another device …**. Franko puts an "Autocrypt Setup Message" in your inbox: an email to yourself that contains the private key, encrypted. Franko shows a **setup code** of 36 digits once. Write it down; after **Done** it is gone.
+
+On the other device, open the email. A bar above the text has a field for the code and **Set up key**; if there is no keyring on that device, choose a passphrase for the key in the second field. Dashes and spaces in the code don't matter. A wrong code changes nothing. Once the key is set up, you can delete the email.
+
+:::caution
+Whoever has the email and the setup code has your private key. Don't pass the code on, and only type it on your own devices.
 :::
 
 ## Other people's keys

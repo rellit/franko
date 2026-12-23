@@ -9,7 +9,7 @@ Alle Schlüssel und Zertifikate findest du an einer Stelle: **Einstellungen → 
 
 ## Eigener OpenPGP-Schlüssel
 
-- **Neu erzeugen:** Identität in der Auswahlliste wählen, dann **Schlüssel erzeugen**. Franko erzeugt einen modernen Schlüssel (Ed25519/Cv25519) für die Adresse dieser Identität.
+- **Neu erzeugen:** Identität in der Auswahlliste wählen, dann **Schlüssel erzeugen**. Franko erzeugt einen modernen Schlüssel (Ed25519/Cv25519) für die Adresse dieser Identität. Er gilt drei Jahre und lässt sich dann [verlängern](#gültigkeit-verlängern-und-widerrufen). Gleich danach bietet Franko neben der Meldung **Veröffentlichen …** an.
 - **Importieren:** **Importieren …** und eine Schlüsseldatei wählen (z. B. aus GnuPG exportiert mit `gpg --export-secret-keys --armor`). Ist die Datei mit einer Passphrase geschützt, fragt Franko danach.
 
 Gib deinen **öffentlichen** Schlüssel an Menschen weiter, die dir verschlüsselt schreiben wollen: **Öffentlichen Schlüssel exportieren** speichert ihn als `.asc`-Datei, **An Mail anhängen** öffnet eine neue Mail mit dem Schlüssel als Anhang.
@@ -30,6 +30,65 @@ Gibt es keinen Schlüsselbund, steht auf der Seite ein Feld **Passphrase**: Dami
 
 :::caution[Sicherung]
 Ohne deinen privaten Schlüssel kannst du an dich verschlüsselte Mails nie wieder lesen. Bewahre eine Sicherungskopie an einem sicheren Ort auf: **Mit privatem Schlüssel exportieren**, eine Passphrase für die Sicherung wählen, **Exportieren**. Die Passphrase brauchst du beim Einspielen.
+:::
+
+## Eigenen Schlüssel veröffentlichen
+
+Mit Autocrypt bekommt jeder deinen Schlüssel, dem du schreibst. Damit dir auch andere verschlüsselt schreiben können, veröffentlichst du ihn in Verzeichnissen: **Veröffentlichen …** auf der Karte deines Schlüssels öffnet eine Auswahl.
+
+| Ziel | Vorgabe | Was passiert |
+| --- | --- | --- |
+| **keys.openpgp.org** | an | Franko lädt den Schlüssel hoch und bittet um Bestätigung deiner Adressen. Der Dienst schickt dir je Adresse eine Mail; erst danach findet man den Schlüssel über die Adresse. |
+| **Web Key Directory deines Anbieters** | an, wenn es ihn gibt | Bietet dein Mailanbieter einen Web Key Service an, schickt Franko ihm den Schlüssel verschlüsselt per Mail (über den Postausgang der Identität). Der Anbieter antwortet mit einer Bestätigungsanfrage. Ohne Web Key Service ist der Haken ausgegraut. |
+| **keys.mailvelope.com** | aus | Wie keys.openpgp.org, ebenfalls mit Bestätigung per Mail. |
+| **keyserver.ubuntu.com** | aus | Klassischer Schlüsselserver ohne Bestätigung. Von diesem Server lässt sich der Schlüssel nie mehr löschen. |
+
+**Veröffentlichen** lädt hoch. Die Bestätigungen erledigst du in Franko:
+
+- In der Mail von keys.openpgp.org oder keys.mailvelope.com steht über dem Text eine Leiste mit **Adresse bestätigen**. Der Knopf öffnet den Bestätigungslink im Browser.
+- In der Bestätigungsanfrage deines Anbieters steht **Veröffentlichung bestätigen**. Franko schickt die Antwort verschlüsselt per Mail zurück; kurz darauf liefert das Web Key Directory deinen Schlüssel aus.
+
+Auf der Karte steht, wo der Schlüssel liegt, etwa „keys.openpgp.org · anna@example.org: Bestätigung ausstehend“ oder „veröffentlicht“. Sobald eine Adresse bei keys.openpgp.org (oder keys.mailvelope.com) bestätigt ist, nennen signierte Mails von dieser Adresse in der Kopfzeile `OpenPGP:` die Fundstelle.
+
+Verlängerst du den Schlüssel, fügst eine Adresse hinzu oder widerrufst ihn, lädt Franko den neuen Stand von selbst an dieselben Ziele hoch. Neue Adressen musst du dort wieder bestätigen, beim Web Key Service auch jede neue Fassung.
+
+:::note[Was die Dienste erfahren]
+Beim Veröffentlichen bekommen die gewählten Dienste deinen öffentlichen Schlüssel mit seinen Adressen – das ist der Zweck. keys.openpgp.org und keys.mailvelope.com zeigen Adressen erst nach deiner Bestätigung und löschen sie auf Wunsch wieder; keyserver.ubuntu.com zeigt alles sofort und für immer.
+:::
+
+### Web Key Directory für die eigene Domain
+
+Betreibst du die Website deiner Maildomain selbst, richtest du das Web Key Directory dort ein: **WKD-Dateien exportieren** fragt nach einem Ordner und legt darin für jede Adresse des Schlüssels die Dateien für beide Methoden ab:
+
+- `openpgpkey.<domain>/.well-known/openpgpkey/<domain>/hu/<hash>` und `policy` daneben – die erweiterte Methode mit eigener Subdomain `openpgpkey.<domain>`,
+- `<domain>/.well-known/openpgpkey/hu/<hash>` und `policy` daneben – die direkte Methode.
+
+Lade den Inhalt des passenden Ordners ins Wurzelverzeichnis der Website, erreichbar über HTTPS. Dann finden Franko, GnuPG (`gpg --locate-keys`) und andere Programme deinen Schlüssel.
+
+## Gültigkeit verlängern und widerrufen
+
+Neue Schlüssel gelten drei Jahre. 30 Tage vor dem Ablauf erscheint auf der Karte und im Verfassen-Fenster der Hinweis „Dein Schlüssel läuft am … ab“. **Gültigkeit verlängern …** bietet **1 Jahr**, **2 Jahre** oder **3 Jahre** ab heute an. Franko verlängert Schlüssel und Unterschlüssel und aktualisiert die Veröffentlichung; wer deinen Schlüssel schon hat, bekommt die neue Gültigkeit mit deiner nächsten Mail (Autocrypt) oder aus dem Verzeichnis.
+
+Beim Erzeugen und beim Import eines privaten Schlüssels legt Franko ein **Widerrufszertifikat** ab: `openpgp/<Fingerabdruck>.rev.asc` im Datenordner. **Widerrufen …** fragt auf der Karte nach dem Grund – **Kompromittiert**, **Ersetzt** oder **Nicht mehr genutzt** –, erst **Endgültig widerrufen** führt es aus. Das lässt sich nicht rückgängig machen:
+
+- Der Schlüssel signiert nicht mehr und wird nicht mehr per Autocrypt mitgeschickt.
+- Franko verteilt den Widerruf an alle Ziele, an denen der Schlüssel veröffentlicht ist.
+- An dich verschlüsselte Mails kannst du weiterhin lesen.
+
+Lässt sich der private Schlüssel gerade nicht entsperren – kein Schlüsselbund und keine Passphrase eingegeben –, widerruft Franko mit dem abgelegten Widerrufszertifikat, dann ohne Grund.
+
+## Adresse hinzufügen
+
+Hat ein Konto mehrere Identitäten und fehlt eine ihrer Adressen in deinem Schlüssel, steht auf der Karte „Im Schlüssel fehlt ‹Adresse›.“ mit **Adresse hinzufügen**. Franko ergänzt eine User-ID für diese Adresse; danach signiert der Schlüssel auch für sie und kommt mit ihren Mails mit. Ist der Schlüssel veröffentlicht, lädt Franko ihn neu hoch – die neue Adresse bestätigst du wie oben.
+
+## Auf ein anderes Gerät übertragen
+
+Um deinen Schlüssel auf einem anderen Rechner zu nutzen – in Franko oder einem anderen Programm mit Autocrypt –, wähle **Auf anderes Gerät übertragen …**. Franko legt eine „Autocrypt Setup Message“ in deinen Posteingang: eine Mail an dich selbst, die den privaten Schlüssel verschlüsselt enthält. Dazu zeigt Franko einmalig einen **Setup-Code** aus 36 Ziffern. Schreib ihn dir auf; nach **Fertig** ist er nicht mehr zu sehen.
+
+Auf dem anderen Gerät öffnest du die Mail. Über dem Text steht eine Leiste mit einem Feld für den Code und **Schlüssel einrichten**; gibt es dort keinen Schlüsselbund, wählst du im zweiten Feld eine Passphrase für den Schlüssel. Bindestriche und Leerzeichen im Code spielen keine Rolle. Ein falscher Code ändert nichts. Ist der Schlüssel eingerichtet, kannst du die Mail löschen.
+
+:::caution
+Wer die Mail und den Setup-Code hat, hat deinen privaten Schlüssel. Gib den Code nicht weiter und tippe ihn nur auf deinen eigenen Geräten ein.
 :::
 
 ## Schlüssel anderer

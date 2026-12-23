@@ -19,6 +19,12 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 - **Schlüssel suchen** im Siegel, wenn der Schlüssel einer Signatur fehlt (M17).
 - **Schlüssel regelmäßig aktualisieren** (Vorgabe an): Ablaufdaten und Widerrufe übernommener Schlüssel etwa einmal pro Woche, einzeln und zu zufälligen Zeiten (M17).
 - Kontakte zeigen ihre OpenPGP-Schlüssel (Abschnitt **OPENPGP-SCHLÜSSEL** mit **Suchen**, **Importieren …**, **Entfernen**, **Als überprüft markieren**); `contacts.vcf` verweist per `KEY:openpgp4fpr:` darauf, **Mit Schlüsseln exportieren …** bettet sie ein, der Import übernimmt eingebettete Schlüssel (M17).
+- **Veröffentlichen …** auf der Karte des eigenen OpenPGP-Schlüssels: bei keys.openpgp.org und im Web Key Directory des Mailanbieters (Web Key Service), auf Wunsch bei keys.mailvelope.com und keyserver.ubuntu.com; Bestätigungsmails zeigen **Adresse bestätigen** bzw. **Veröffentlichung bestätigen**, die Karte den Stand je Ziel, `OpenPGP:` nennt die Fundstelle (M17).
+- **WKD-Dateien exportieren** legt die Dateien für das Web Key Directory der eigenen Domain ab, für die erweiterte und die direkte Methode (M17).
+- Neue OpenPGP-Schlüssel gelten drei Jahre; **Gültigkeit verlängern …** (1, 2 oder 3 Jahre), Hinweis 30 Tage vor dem Ablauf auf der Karte und im Verfassen-Fenster (M17).
+- Widerrufszertifikat beim Erzeugen und Importieren; **Widerrufen …** mit Grund, der Widerruf geht an alle Ziele der Veröffentlichung, ein widerrufener Schlüssel signiert nicht mehr und kommt nicht mehr mit (M17).
+- **Adresse hinzufügen**, wenn die Adresse einer Identität im eigenen Schlüssel fehlt; nach Verlängern, Widerrufen und neuer Adresse lädt Franko den Schlüssel von selbst neu hoch (M17).
+- **Auf anderes Gerät übertragen …** legt eine Autocrypt Setup Message mit dem privaten Schlüssel in den eigenen Posteingang und zeigt den Setup-Code einmal; auf dem anderen Gerät richtet **Schlüssel einrichten** ihn ein (M17).
 
 ### Geändert
 

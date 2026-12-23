@@ -72,19 +72,19 @@ Web of Trust (Beglaubigungen), Autocrypt v2 / v6-Schlüssel / Post-Quanten, Smar
 
 ### Teil C
 
-- [ ] keys.openpgp.org gegen Mock: `upload`, `request-verify` mit den Adressen; die Bestätigungsmail im Cache zeigt **Adresse bestätigen**; der Stand erscheint auf der Karte.
-- [ ] Web Key Service gegen `gpg-wks-server` (Docker-Testumgebung, `--ignored`): Einreichung, Bestätigungsanfrage, **Veröffentlichung bestätigen**, danach liefert WKD den Schlüssel.
-- [ ] **WKD-Dateien exportieren** erzeugt `hu/<hash>` und `policy`, die der WKD-Abruf von Franko und `gpg --locate-keys` (lokaler Server) finden.
-- [ ] Neuer Schlüssel läuft nach 3 Jahren ab; **Gültigkeit verlängern …** verschiebt den Ablauf, GnuPG sieht das neue Datum; die Veröffentlichung wird automatisch aktualisiert (Mock).
-- [ ] **Widerrufen …** fragt in der Karte nach; danach ist der Schlüssel widerrufen (GnuPG bestätigt), signiert nicht mehr, fehlt in `Autocrypt:` und der Widerruf ging an alle Ziele (Mock).
-- [ ] **Adresse hinzufügen** ergänzt eine User-ID, GnuPG sieht sie.
-- [ ] Setup Message: Franko → Franko (zweites Profil) überträgt den geheimen Schlüssel mit dem Setup-Code; falscher Code scheitert ohne Absturz.
-- [ ] Kein geheimer Schlüssel, kein Setup-Code, keine Passphrase im Log oder im Cache (Test wie in M12).
+- [x] keys.openpgp.org gegen Mock: `upload`, `request-verify` mit den Adressen; die Bestätigungsmail im Cache zeigt **Adresse bestätigen**; der Stand erscheint auf der Karte.
+- [x] Web Key Service gegen `gpg-wks-server` (Docker-Testumgebung, `--ignored`): Einreichung, Bestätigungsanfrage, **Veröffentlichung bestätigen**, danach liefert WKD den Schlüssel. *(Gegen einen lokalen `gpg-wks-server` im normalen Testlauf, siehe Offene Punkte.)*
+- [x] **WKD-Dateien exportieren** erzeugt `hu/<hash>` und `policy`, die der WKD-Abruf von Franko und `gpg --locate-keys` (lokaler Server) finden. *(GnuPG-Gegenprobe mit `gpg-wks-client`, siehe Offene Punkte.)*
+- [x] Neuer Schlüssel läuft nach 3 Jahren ab; **Gültigkeit verlängern …** verschiebt den Ablauf, GnuPG sieht das neue Datum; die Veröffentlichung wird automatisch aktualisiert (Mock).
+- [x] **Widerrufen …** fragt in der Karte nach; danach ist der Schlüssel widerrufen (GnuPG bestätigt), signiert nicht mehr, fehlt in `Autocrypt:` und der Widerruf ging an alle Ziele (Mock).
+- [x] **Adresse hinzufügen** ergänzt eine User-ID, GnuPG sieht sie.
+- [x] Setup Message: Franko → Franko (zweites Profil) überträgt den geheimen Schlüssel mit dem Setup-Code; falscher Code scheitert ohne Absturz.
+- [x] Kein geheimer Schlüssel, kein Setup-Code, keine Passphrase im Log oder im Cache (Test wie in M12).
 
 ### Für alle Teile
 
-- [ ] `tests/english.rs` zeichnet die neuen Leisten, Gruppen und Karten auf Englisch.
-- [ ] Hilfe de/en beschreibt den Stand des jeweiligen Teils; `HILFE-ANNAHMEN.md` nachgezogen.
+- [x] `tests/english.rs` zeichnet die neuen Leisten, Gruppen und Karten auf Englisch.
+- [x] Hilfe de/en beschreibt den Stand des jeweiligen Teils; `HILFE-ANNAHMEN.md` nachgezogen.
 
 ## Tests
 
@@ -105,3 +105,11 @@ Unit in `franko-crypto` (Kopfzeilen, Zusammenführen, Zustände, Lebenszeit), `f
 - Teil B: Automatische Suchen fragen dieselbe Adresse höchstens alle sechs Stunden (auch erfolglose); **Schlüssel suchen** und **Suchen** fragen immer. Die Aktualisierung sieht alle zehn Minuten nach Fälligem; neue Schlüssel bekommen ihren ersten Termin 5–9 Tage nach dem ersten Blick.
 - Teil B: DANE prüft DNSSEC selbst (`hickory-resolver` mit `validate`), fragt aber den DNS-Server des Systems. Liefert der keine DNSSEC-Daten mit (manche Router), gilt jede Antwort als ungeprüft und wird verworfen – dann findet DANE schlicht nichts.
 - Teil B: Für Tests zeigt `Crypto::open_for_tests` Verzeichnisse und DNS auf einen toten Port, damit kein Test ins echte Netz geht; `Crypto::use_key_servers` lenkt auf einen Mock-Server.
+- Teil C, Umsetzung (23.12.2026): Der Web Key Service läuft im normalen Testlauf gegen einen lokalen `gpg-wks-server` (Mails über Mock-SMTP/-IMAP, App-Test `web_key_service_publishes_after_confirming_in_franko`, dazu `lifecycle.rs`), nicht in der Docker-Testumgebung mit `--ignored`. Ohne das Werkzeug wird übersprungen; in der Linux-CI installiert `ci.yml` jetzt `gpg-wks-server` und `gpg-wks-client`, und `FRANKO_REQUIRE_INTEROP` macht ein Fehlen zum Fehler.
+- Teil C: `gpg --locate-keys` fragt das WKD nur über HTTPS mit gültigem Zertifikat ab; ein lokaler Testserver geht damit nicht. Gegenprobe stattdessen: `gpg-wks-client --install-key` legt dieselbe Datei `hu/<hash>` an wie **WKD-Dateien exportieren**, `--print-wkd-hash` liefert denselben Hash, und Frankos WKD-Abruf findet die exportierten Dateien auf einem lokalen HTTP-Server (beide Methoden).
+- Teil C: „veröffentlicht“ setzt Franko bei keys.openpgp.org und keys.mailvelope.com, sobald du **Adresse bestätigen** klickst (ob die Bestätigung im Browser klappt, sieht Franko nicht; beim nächsten Hochladen zählt der Stand, den keys.openpgp.org meldet), beim Web Key Service, sobald die Antwort im Postausgang liegt. Bei keys.mailvelope.com bleiben bestätigte Adressen beim erneuten Hochladen bestätigt; ein widerrufener Schlüssel braucht dort keine Bestätigung.
+- Teil C: `OpenPGP: url=` zeigt auf `keys.openpgp.org/vks/v1/by-fingerprint/<FPR>`, sonst auf keys.mailvelope.com, wenn die Absenderadresse dort bestätigt ist. Das WKD nennt Franko nicht als `url=`, weil es nicht weiß, welche Methode der Anbieter nutzt.
+- Teil C: Zwei Eigensignaturen aus derselben Sekunde (Erzeugen und sofort Verlängern) führt GnuPG beim Zusammenführen zugunsten der älteren zusammen. Franko ersetzt alte Eigensignaturen und gibt nur den neuen Stand weiter; der Test importiert deshalb nur diesen.
+- Teil C: **Löschen** eines eigenen Schlüssels entfernt auch sein Widerrufszertifikat und den Stand der Veröffentlichung.
+- Teil C: Die Bestätigungsanfrage des Web Key Service erkennt Franko erst, wenn der eigene Schlüssel entsperrt ist – Mail und innerer Teil sind an ihn verschlüsselt. Mit Schlüsselbund geschieht das von selbst.
+- Teil C: Für Tests der Ablauf-Hinweise erzeugt `KeyStore::generate_openpgp_at` einen Schlüssel zu einem vorgegebenen Zeitpunkt; `tests/english.rs` setzt die Leisten der Leseansicht direkt, weil dort kein GnuPG läuft.

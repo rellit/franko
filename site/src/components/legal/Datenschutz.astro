@@ -171,6 +171,19 @@ const githubPrivacy = 'https://docs.github.com/site-policy/privacy-policies/gith
 		nach Fingerabdrücken, nie nach Adressen. Beide Automatiken und jedes Verzeichnis lassen sich dort abschalten.
 	</p>
 	<p>
+		<strong>Eigenen Schlüssel veröffentlichen.</strong> Nur wenn du auf der Karte deines Schlüssels
+		<em>Veröffentlichen</em> wählst, lädt Franko deinen öffentlichen Schlüssel mit seinen Adressen zu den dort
+		angekreuzten Diensten hoch: <code>keys.openpgp.org</code>, <code>keys.mailvelope.com</code> und
+		<code>keyserver.ubuntu.com</code> per HTTPS; dein Mailanbieter (Web Key Service) bekommt ihn verschlüsselt per
+		Mail über deinen eigenen Postausgang. Die Dienste sehen dabei deine IP-Adresse; <code>keys.openpgp.org</code>,
+		<code>keys.mailvelope.com</code> und dein Mailanbieter schicken dir zur Bestätigung eine Mail, deren Link Franko
+		erst auf deinen Klick im Browser öffnet. Was auf <code>keyserver.ubuntu.com</code> liegt, lässt sich nicht mehr
+		löschen. Verlängerst oder widerrufst du einen veröffentlichten Schlüssel oder ergänzt eine Adresse, lädt
+		Franko den neuen Stand an dieselben Dienste hoch. <em>Auf anderes Gerät übertragen</em> legt deinen privaten
+		Schlüssel, mit dem angezeigten Setup-Code verschlüsselt, als Mail in deinen eigenen Posteingang; den Code
+		speichert Franko nicht.
+	</p>
+	<p>
 		Ist <em>Nach Updates suchen</em> eingeschaltet (Voreinstellung), fragt Franko beim Start
 		einmal bei GitHub (<code>api.github.com</code>) nach der neuesten Version; GitHub sieht dabei deine IP-Adresse
 		und die Versionsnummer von Franko. Abschalten kannst du das unter Einstellungen → Allgemein. Bilder und andere
