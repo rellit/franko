@@ -14,6 +14,7 @@ pub mod autoconfig;
 pub mod keys;
 pub mod net;
 pub mod oauth;
+pub mod publish;
 pub mod srv;
 pub mod tokens;
 

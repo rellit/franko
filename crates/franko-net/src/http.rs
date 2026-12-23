@@ -141,6 +141,27 @@ impl Fetcher {
         Ok((status, self.body(response).await?))
     }
 
+    /// Sendet JSON und liefert Status und Inhalt (auch bei Fehlerstatus: Schlüsselserver
+    /// erklären Fehler im Inhalt).
+    pub async fn post_json(&self, url: &str, json: String) -> Result<(u16, Vec<u8>), FetchError> {
+        use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderValue};
+        let parsed = reqwest::Url::parse(url).map_err(|_| FetchError::Scheme)?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(FetchError::Scheme);
+        }
+        let response = self
+            .client
+            .post(parsed)
+            .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
+            .header(ACCEPT, HeaderValue::from_static("application/json"))
+            .body(json)
+            .send()
+            .await
+            .map_err(failed)?;
+        let status = response.status().as_u16();
+        Ok((status, self.body(response).await?))
+    }
+
     async fn body(&self, mut response: reqwest::Response) -> Result<Vec<u8>, FetchError> {
         if response
             .content_length()

@@ -238,16 +238,21 @@ mod tests {
 /// Eine Anfrage an den [`HttpServer`].
 #[derive(Debug, Clone)]
 pub struct HttpRequest {
+    /// `GET`, `POST` …
+    pub method: String,
     pub path: String,
     /// Anfragezeile und Kopfzeilen, wie gesendet.
     pub head: String,
+    /// Inhalt (nach `Content-Length`).
+    pub body: Vec<u8>,
 }
 
 /// Kleiner HTTP/1.1-Server für Tests externer Inhalte: zählt Anfragen, zeichnet Kopfzeilen auf,
 /// setzt bei jeder Antwort ein Cookie.
 ///
-/// Pfade: eigene Inhalte über [`HttpServer::put`]; sonst `/weiter` (302 nach `/ziel`), `/gross`
-/// (1000 Bytes), `/fehlt` (404), `/langsam` (antwortet nach 2 s), alles andere `bild:<pfad>`.
+/// Pfade: eigene Inhalte über [`HttpServer::put`] (für jede Methode); sonst `/weiter` (302 nach
+/// `/ziel`), `/gross` (1000 Bytes), `/fehlt` (404), `/langsam` (antwortet nach 2 s), alles
+/// andere `bild:<pfad>`. Inhalte von `POST`-Anfragen werden mit aufgezeichnet.
 pub struct HttpServer {
     port: u16,
     requests: Arc<std::sync::Mutex<Vec<HttpRequest>>>,
@@ -309,11 +314,35 @@ async fn serve(
         }
         buf.extend_from_slice(&chunk[..n]);
     }
-    let head = String::from_utf8_lossy(&buf).into_owned();
+    let end = buf
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .map_or(buf.len(), |p| p + 4);
+    let head = String::from_utf8_lossy(&buf[..end]).into_owned();
+    let mut body_in = buf[end..].to_vec();
+    let length = head
+        .lines()
+        .find_map(|l| {
+            l.to_ascii_lowercase()
+                .strip_prefix("content-length:")
+                .and_then(|v| v.trim().parse::<usize>().ok())
+        })
+        .unwrap_or(0)
+        .min(4 * 1024 * 1024);
+    while body_in.len() < length {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        body_in.extend_from_slice(&chunk[..n]);
+    }
+    let method = head.split_whitespace().next().unwrap_or("GET").to_owned();
     let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
     log.lock().unwrap().push(HttpRequest {
+        method,
         path: path.clone(),
         head: head.clone(),
+        body: body_in,
     });
     let stored = bodies.lock().unwrap().get(&path).cloned();
     let (status, extra, body): (&str, String, Vec<u8>) = match (stored, path.as_str()) {

@@ -255,6 +255,16 @@ impl KeyNet for SystemKeyNet {
     }
 }
 
+impl crate::publish::PublishNet for SystemKeyNet {
+    async fn post_json(&self, url: &str, body: String) -> Option<(u16, Vec<u8>)> {
+        self.http.as_ref()?.post_json(url, body).await.ok()
+    }
+
+    async fn post_form(&self, url: &str, body: String) -> Option<(u16, Vec<u8>)> {
+        self.http.as_ref()?.post_form(url, body).await.ok()
+    }
+}
+
 #[cfg(test)]
 mod key_tests {
     use super::*;
@@ -361,5 +371,156 @@ mod key_tests {
         assert!(paths[1].starts_with("/example.org/"));
         assert!(paths[2].starts_with("/vks/vks/v1/by-email/"));
         assert!(paths[3].starts_with("/mv/api/v1/key?email="));
+    }
+
+    /// Hochladen gegen einen lokalen Server (Mock): keys.openpgp.org mit `upload` und
+    /// `request-verify`, Mailvelope, HKP; Web Key Service finden. Ohne Cookies und Referrer.
+    #[tokio::test]
+    async fn publishing_against_a_local_server() {
+        use crate::publish::{self, VksStatus};
+        let server = franko_net::testing::HttpServer::start().await;
+        let key = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/crypto/pgp-ed.pub.asc"),
+        )
+        .unwrap();
+        server.put(
+            "/vks/vks/v1/upload",
+            br#"{"key_fpr":"AB","status":{"Ed@example.org":"unpublished"},"token":"t0k"}"#.to_vec(),
+        );
+        server.put(
+            "/vks/vks/v1/request-verify",
+            br#"{"key_fpr":"AB","status":{"ed@example.org":"pending"},"token":"t0k"}"#.to_vec(),
+        );
+        server.put("/mv/api/v1/key", Vec::new());
+        server.put("/hkp/pks/add", Vec::new());
+        let endpoints = crate::keys::Endpoints::local(&server.url(""));
+        let net = SystemKeyNet::with_name_server("127.0.0.1:9".parse().unwrap());
+
+        let up = publish::vks_upload(&net, &endpoints, &key).await.unwrap();
+        assert_eq!(up.token, "t0k");
+        assert_eq!(
+            up.status,
+            [("ed@example.org".into(), VksStatus::Unpublished)]
+        );
+        let verify = publish::vks_request_verify(
+            &net,
+            &endpoints,
+            &up.token,
+            &["ed@example.org".into()],
+            "de_DE",
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            verify.status,
+            [("ed@example.org".into(), VksStatus::Pending)]
+        );
+        publish::mailvelope_upload(&net, &endpoints, &key, &["ed@example.org".into()])
+            .await
+            .unwrap();
+        publish::hkp_upload(&net, &endpoints, &key).await.unwrap();
+
+        let requests = server.requests();
+        let by_path = |p: &str| requests.iter().find(|r| r.path == p).unwrap().clone();
+        let upload = by_path("/vks/vks/v1/upload");
+        assert_eq!(upload.method, "POST");
+        let json: serde_json::Value = serde_json::from_slice(&upload.body).unwrap();
+        assert_eq!(json["keytext"].as_str().unwrap(), key);
+        let verify = by_path("/vks/vks/v1/request-verify");
+        let json: serde_json::Value = serde_json::from_slice(&verify.body).unwrap();
+        assert_eq!(json["token"], "t0k");
+        assert_eq!(json["addresses"][0], "ed@example.org");
+        assert_eq!(json["locale"][0], "de_DE");
+        let mv = by_path("/mv/api/v1/key");
+        let json: serde_json::Value = serde_json::from_slice(&mv.body).unwrap();
+        assert_eq!(json["publicKeyArmored"].as_str().unwrap(), key);
+        assert_eq!(json["emails"][0], "ed@example.org");
+        let hkp = by_path("/hkp/pks/add");
+        assert!(
+            hkp.head
+                .to_ascii_lowercase()
+                .contains("application/x-www-form-urlencoded")
+        );
+        assert!(String::from_utf8_lossy(&hkp.body).starts_with("keytext=-----BEGIN%20PGP"));
+        for r in &requests {
+            let head = r.head.to_ascii_lowercase();
+            assert!(!head.contains("\r\ncookie:"), "{head}");
+            assert!(!head.contains("\r\nreferer:"), "{head}");
+        }
+
+        // Unerwartete Antwort; nicht erreichbar.
+        server.put("/vks/vks/v1/upload", Vec::new());
+        let dead = crate::keys::Endpoints::local("http://127.0.0.1:9");
+        assert_eq!(
+            publish::hkp_upload(&net, &dead, &key).await.unwrap_err(),
+            publish::PublishError::Unreachable
+        );
+        assert_eq!(
+            publish::vks_upload(&net, &endpoints, &key)
+                .await
+                .unwrap_err(),
+            publish::PublishError::Invalid
+        );
+
+        // Web Key Service: Submission-Adresse (erweiterte Methode fehlt, direkte da) und deren
+        // Schlüssel im WKD.
+        assert!(
+            publish::wks_service(&net, &endpoints, "ed@example.org")
+                .await
+                .is_none()
+        );
+        server.put(
+            "/example.org/.well-known/openpgpkey/submission-address",
+            b"ed@example.org\n".to_vec(),
+        );
+        let hash = franko_crypto::wkd_hash("ed");
+        server.put(
+            &format!("/example.org/.well-known/openpgpkey/hu/{hash}?l=ed"),
+            key.clone().into_bytes(),
+        );
+        let wks = publish::wks_service(&net, &endpoints, "Ed@Example.org")
+            .await
+            .unwrap();
+        assert_eq!(wks.submission, "ed@example.org");
+        assert_eq!(wks.key, key.as_bytes());
+    }
+
+    /// **WKD-Dateien exportieren**: so auf einen Webserver gelegt, findet Frankos WKD-Suche den
+    /// Schlüssel – mit der erweiterten und mit der direkten Methode.
+    #[tokio::test]
+    async fn exported_wkd_files_are_found() {
+        use franko_core::settings::KeyDirectory;
+        let dir = std::env::temp_dir().join(format!("franko-wkd-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut store =
+            franko_crypto::KeyStore::open_with(&dir, franko_crypto::KdfStrength::Weak).unwrap();
+        let info = store
+            .generate_openpgp(
+                "Anna",
+                "anna@example.org",
+                &franko_core::secret::Secret::new("x"),
+            )
+            .unwrap();
+        let files = store.wkd_files(&info.key).unwrap();
+        let net = SystemKeyNet::with_name_server("127.0.0.1:9".parse().unwrap());
+        for advanced in [true, false] {
+            let server = franko_net::testing::HttpServer::start().await;
+            for f in &files {
+                if f.path.starts_with("openpgpkey.") == advanced && f.path.contains("/hu/") {
+                    server.put(&format!("/{}?l=anna", f.path), f.data.clone());
+                }
+            }
+            let endpoints = crate::keys::Endpoints::local(&server.url(""));
+            let hit =
+                crate::keys::by_address(&net, &endpoints, "anna@example.org", &[KeyDirectory::Wkd])
+                    .await
+                    .unwrap_or_else(|| panic!("advanced={advanced}: {:?}", server.requests()));
+            assert!(franko_crypto::has_fingerprint(
+                &hit.data,
+                &info.key.fingerprint
+            ));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

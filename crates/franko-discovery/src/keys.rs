@@ -73,7 +73,7 @@ impl Endpoints {
         }
     }
 
-    fn wkd(&self, url: String) -> String {
+    pub(crate) fn wkd(&self, url: String) -> String {
         match (&self.wkd_base, url.strip_prefix("https://")) {
             (Some(base), Some(rest)) => format!("{base}{rest}"),
             _ => url,
