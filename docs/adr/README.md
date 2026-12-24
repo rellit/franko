@@ -29,4 +29,4 @@ Jede Grundsatzentscheidung, die das Konzept ergänzt oder davon abweicht, bekomm
 | [0023](0023-openpgp-vollstaendig.md) | OpenPGP vollständig: Autocrypt in jeder Mail, Übernahme fremder Schlüssel nach Bestätigung, Suche in WKD/DANE/keys.openpgp.org, Veröffentlichen auf Klick, Lebenszeit des eigenen Schlüssels | angenommen |
 | [0024](0024-mailto-links.md) | `mailto:`-Links: Anmeldung in Starter und MSI, Übergabe an ein laufendes Franko über Socket bzw. Named Pipe | angenommen – macOS offen |
 | [0025](0025-linux-pakete-und-repository.md) | deb und rpm mit nFPM, gemeinsames Paket-Repository `rellit/packages` auf GitHub Pages | angenommen |
-| [0026](0026-flatpak.md) | Flatpak aus dem fertigen Archiv, selbst gehostet unter `packages.rellit.de/flatpak` | Entwurf |
+| [0026](0026-flatpak.md) | Flatpak aus dem fertigen Archiv, selbst gehostet unter `packages.rellit.de/flatpak` | Angenommen |

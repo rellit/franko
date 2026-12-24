@@ -1,6 +1,6 @@
 # 0026 – Flatpak aus dem fertigen Archiv, selbst gehostet
 
-- **Status:** Entwurf (Freigabe durch Tim offen)
+- **Status:** Angenommen (Tim, 24.12.2026)
 - **Datum:** 2026-12-24
 - **Meilenstein:** M15, letzter Schritt von ADR 0025
 
@@ -42,4 +42,6 @@ Flatpak erreicht auch Systeme, für die es kein eigenes Paket gibt, und sperrt F
 
 In eigener D-Bus-Sitzung unter Xvfb mit nachgestelltem Infobereich, Benachrichtigungsdienst und Portal: Start, Fensterkennung, Symbol mit Menü, Klick auf eine Meldung, Zahl in der Taskleiste, Browser und Datei öffnen, `mailto:` an ein laufendes Franko, Passwort im Schlüsselbund speichern, lesen und löschen (ohne das Recht scheitert es), Rechtschreibprüfung mit den Wörterbüchern der Laufzeit, kein Zugriff auf das Home-Verzeichnis, Evolution und systemd. Repository: Installation, Update, Entfernen; veränderter Index und veränderte Inhalte werden abgelehnt.
 
-Offen: echter Desktop (Wayland, GNOME und KDE), Anmeldung mit OAuth2, Dateidialoge, ARM64 (nur gebaut), der Lauf auf GitHub.
+Auf Tims Desktop (Wayland) installiert, gestartet und von Tim freigegeben.
+
+Nicht einzeln geprüft: Anmeldung mit OAuth2, Dateidialoge, KDE, ARM64 (nur gebaut).
