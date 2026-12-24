@@ -153,6 +153,9 @@ debug = false
 [profile.release]
 lto = "thin"
 codegen-units = 4
+# Symboltabelle weglassen (Linux: 93 → 73 MB). Franko wertet keine Backtraces aus; Panics nennen
+# Datei und Zeile weiterhin.
+strip = "symbols"
 
 # cosmic-text 0.15.0 (über Iced 0.14) setzt reine ASCII-Wörter ganz in der Schrift ihres ersten
 # Zeichens – fett mitten im Wort fehlte im Editor (B12). Kopie mit dem Fix aus cosmic-text 0.16,

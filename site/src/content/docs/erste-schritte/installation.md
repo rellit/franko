@@ -19,7 +19,25 @@ Franko braucht keine Zusatzsoftware. Für die [Rechtschreibprüfung](../../schre
 
 ## Linux
 
-Die Pakete gibt es für `x86_64` (Intel/AMD) und `aarch64` (ARM64). Franko läuft auf Distributionen, die mindestens so aktuell sind wie Ubuntu 22.04 (glibc 2.35).
+Die Pakete gibt es für `x86_64` (Intel/AMD) und `aarch64` (ARM64). Franko läuft auf Distributionen, die mindestens so aktuell sind wie Ubuntu 22.04 oder Debian 12 (glibc 2.35), also auch auf aktuellem Fedora und openSUSE. RHEL 9 und seine Ableger sind zu alt.
+
+**Debian, Ubuntu, Linux Mint** (ab Franko 0.13): Lade das `.deb` von der [Release-Seite](https://github.com/rellit/franko/releases), `franko_<Version>-1_amd64.deb` für Intel/AMD oder `franko_<Version>-1_arm64.deb` für ARM64, und installiere es:
+
+```sh
+sudo apt install ./franko_*_amd64.deb
+```
+
+**Fedora** (ab Franko 0.13): Lade `franko-<Version>-1.x86_64.rpm` bzw. `franko-<Version>-1.aarch64.rpm` und installiere es:
+
+```sh
+sudo dnf install ./franko-*.x86_64.rpm
+```
+
+**openSUSE** (ab Franko 0.13): dieselbe Datei wie für Fedora. Das Paket von der Release-Seite ist nicht signiert, deshalb der Schalter; vergleiche vorher die [Prüfsumme](#download-prüfen):
+
+```sh
+sudo zypper install --allow-unsigned-rpm ./franko-*.x86_64.rpm
+```
 
 **Arch Linux und Derivate** (AUR):
 
@@ -94,7 +112,7 @@ Danach startet Franko normal.
 
 ## E-Mail-Links mit Franko öffnen
 
-Nach der Installation über AUR oder Archiv in `~/.local` (Linux) bzw. über das MSI (Windows) kannst du Franko als Programm für E-Mail-Links wählen. Von selbst macht Franko sich nicht zum Standard.
+Nach der Installation über `.deb`, `.rpm`, AUR oder Archiv in `~/.local` (Linux) bzw. über das MSI (Windows) kannst du Franko als Programm für E-Mail-Links wählen. Von selbst macht Franko sich nicht zum Standard.
 
 - **Linux:** in den Einstellungen deines Desktops unter **Standardanwendungen** bei **E-Mail**, oder im Terminal:
 
@@ -119,7 +137,7 @@ Unter Windows zeigt `Get-FileHash franko-<Version>-windows-x86_64.msi` in PowerS
 
 ## Aktualisieren
 
-Franko prüft beim Start, ob es eine neue Version gibt, und zeigt dann einen Hinweis. Es aktualisiert sich nicht selbst. Aktualisiere über denselben Weg, über den du installiert hast (dein AUR-Helfer, neues AppImage, neues MSI oder `.dmg`). Die Prüfung lässt sich unter **Einstellungen → Allgemein** abschalten.
+Franko prüft beim Start, ob es eine neue Version gibt, und zeigt dann einen Hinweis. Es aktualisiert sich nicht selbst. Aktualisiere über denselben Weg, über den du installiert hast (neues `.deb` oder `.rpm`, dein AUR-Helfer, neues AppImage, neues MSI oder `.dmg`). Die Prüfung lässt sich unter **Einstellungen → Allgemein** abschalten.
 
 ## Deinstallieren
 

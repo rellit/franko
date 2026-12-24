@@ -498,6 +498,8 @@ fn every_window_speaks_english() {
         url: "https://github.com/rellit/franko/releases/tag/v1.0.1".into(),
     })));
     check.screen("Update-Hinweis", &h.app, main, (1440.0, 900.0));
+    h.app = h.app.with_package_manager(true);
+    check.screen("Update-Hinweis (Paket)", &h.app, main, (1440.0, 900.0));
     h.send(Message::DismissUpdate);
     h.send(Message::Reader(Pane::Preview, ReaderMsg::Menu(true)));
     check.screen("Mailkopf-Menü", &h.app, main, (1440.0, 900.0));

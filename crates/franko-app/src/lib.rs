@@ -57,6 +57,16 @@ pub fn iced_settings(tokens: &theme::Tokens) -> iced::Settings {
 
 /// Startet Franko.
 pub fn run(started: Instant) -> anyhow::Result<()> {
+    // Nur Version ausgeben, ohne Fenster und Dateien (Pakettests in release.yml).
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--version") {
+        use std::io::Write as _;
+        // Unter Windows hat das Programm keine Konsole; dann geht die Ausgabe ins Leere.
+        let _ = writeln!(
+            std::io::stdout(),
+            concat!("franko ", env!("CARGO_PKG_VERSION"))
+        );
+        return Ok(());
+    }
     let paths = paths::AppPaths::detect().context("Verzeichnisse ermitteln")?;
     // Ein laufendes Franko öffnet den Link; dann ist hier nichts weiter zu tun.
     let link = instance::link(std::env::args_os().skip(1));
@@ -97,11 +107,13 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
     // Prüft die Tokens einmal vorab, damit der Boot unten nicht scheitern kann.
     app::Franko::new(config.clone()).context("Theme aus Tokens erzeugen")?;
 
+    let packaged = std::env::current_exe().is_ok_and(|exe| updates::from_package_manager(&exe));
     graphics::with_fallback(|| {
         iced::daemon(
             move || match app::Franko::new(config.clone()) {
                 Ok(state) => state
                     .with_update_check(true)
+                    .with_package_manager(packaged)
                     .with_desktop(true)
                     .with_mailto(link.as_deref())
                     .boot(),

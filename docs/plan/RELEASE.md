@@ -11,6 +11,8 @@ Wie aus einem Tag die Pakete für Windows, Linux und macOS werden und wie sie in
 | `franko-<v>-windows-x86_64.msi`, `…-aarch64.msi` | Windows 10/11 | Installer für alle Benutzer nach `Program Files\Franko`, Eintrag im Startmenü; ohne eigene Dialoge (ADR 0019). Grundlage für winget |
 | `franko-<v>-windows-x86_64.zip`, `…-aarch64.zip` | Windows | portabel: `franko.exe`, `LICENSE.txt`, `THIRD-PARTY-LICENSES.html` |
 | `franko-<v>-linux-x86_64.AppImage`, `…-aarch64.AppImage` | Linux ab glibc 2.35 | läuft ohne Installation |
+| `franko_<v>-1_amd64.deb`, `…_arm64.deb` | Debian 12, Ubuntu 22.04, Mint oder neuer | gebaut mit nFPM aus dem Baum des tar.gz (`packaging/linux/nfpm.yaml`); Grundlage für das Paket-Repository |
+| `franko-<v>-1.x86_64.rpm`, `….aarch64.rpm` | Fedora, openSUSE | wie oben; am Release unsigniert, im Paket-Repository signiert |
 | `franko-<v>-linux-x86_64.tar.gz`, `…-aarch64.tar.gz` | Linux | Präfix-Baum `bin/franko`, `share/applications`, `share/icons/hicolor`, `share/metainfo`; Grundlage für `franko-bin` im AUR |
 | `franko-<v>-macos-universal.dmg` | macOS 11+ | `Franko.app` (Apple Silicon und Intel, ad hoc signiert, nicht notarisiert) und Verknüpfung auf „Programme“ |
 | `SHA256SUMS` | – | Prüfsummen aller Dateien |
@@ -24,7 +26,7 @@ Der Text des Releases ist der Abschnitt `## [<Version>]` aus `CHANGELOG.md`, dar
 | Job | Runner | Was er tut |
 | --- | --- | --- |
 | `prepare` | ubuntu-24.04 | Tag gegen Version in `Cargo.toml` prüfen; `cargo xtask licenses --check` (cargo deny + eingebettete Liste aktuell); `THIRD-PARTY-LICENSES.html`; Starter und Metainfo prüfen (`desktop-file-validate`, `appstreamcli`); Release-Text |
-| `linux` | ubuntu-22.04, ubuntu-22.04-arm | Release-Build, `packaging/linux/package.sh` → tar.gz und AppImage |
+| `linux` | ubuntu-22.04, ubuntu-22.04-arm | Release-Build, `packaging/linux/package.sh` → tar.gz, deb, rpm und AppImage; `packaging/linux/test-packages.sh`: lintian, dann Installation, `--version` und Entfernen in Containern (Debian 12, Ubuntu 22.04/24.04, Fedora, openSUSE) |
 | `windows` | windows-latest (x64 nativ, aarch64 quer) | Release-Build mit `--target` (C-Laufzeit statisch, `.cargo/config.toml`), WiX 5.0.2, `packaging/windows/package.sh` → Importe prüfen (`llvm-readobj`: keine `VCRUNTIME*`/`MSVCP*`), ZIP und MSI (mit ICE-Prüfung) |
 | `macos` | macos-latest | Build für `aarch64-apple-darwin` und `x86_64-apple-darwin`, `packaging/macos/package.sh` → `lipo`, `Franko.app`, `.dmg` |
 | `release` | ubuntu-latest | `SHA256SUMS`, `packaging/fill-manifests.sh` → Artefakt `manifests` (PKGBUILD, winget-Manifeste, `SHA256SUMS`), GitHub-Release |
@@ -48,11 +50,11 @@ Die Skripte unter `packaging/` laufen auch lokal (Aufruf im Kopf jedes Skripts);
    ```
 
 7. Release prüfen: Pakete laden, Prüfsummen vergleichen, Installation nach `checklisten/installation-m15.md` auf frischen Systemen.
-8. AUR und winget laufen danach von selbst (`publish.yml`, unten); den Pull Request bei winget-pkgs und das AUR-Paket ansehen.
+8. AUR, winget und das Paket-Repository laufen danach von selbst (`publish.yml`, unten); den Pull Request bei winget-pkgs und das AUR-Paket ansehen.
 
 Ein Release für einen vorhandenen Tag lässt sich nachholen: *Run workflow* mit Tag und **publish**.
 
-## AUR und winget: `publish.yml`
+## AUR, winget und Paket-Repository: `publish.yml`
 
 Nach dem Release ruft `release.yml` den Workflow `.github/workflows/publish.yml` auf (wie bei Strax). Er gibt das Release weiter, soweit die Repository-Variablen es einschalten:
 
@@ -60,8 +62,9 @@ Nach dem Release ruft `release.yml` den Workflow `.github/workflows/publish.yml`
 | --- | --- | --- | --- |
 | AUR `franko-bin` | `AUR_PUBLISH` = `true` | `AUR_SSH_PRIVATE_KEY`, `AUR_USERNAME`, `AUR_EMAIL` | `packaging/aur/publish.sh` in einem Arch-Linux-Container: setzt `pkgver`, `pkgrel` und die Prüfsummen (lädt dazu die Linux-Pakete des Releases), baut zur Probe, prüft mit namcap, schreibt `.SRCINFO` und pusht ins AUR. Ein neues Paket legt der erste Push an |
 | winget `rellit.Franko` | `WINGET_PUBLISH` = `true` | `WINGET_TOKEN` | `packaging/fill-manifests.sh` füllt die Vorlagen aus `SHA256SUMS` des Releases, `packaging/winget/submit.sh` legt bei Bedarf den Fork von `microsoft/winget-pkgs` an, schreibt die Manifeste als einen Commit auf einen eigenen Branch und öffnet den Pull Request – für das erste Release („New package“) genauso wie für spätere („Update“). Einen offenen Pull Request für dieselbe Version aktualisiert es; offene für ältere Versionen schließt es mit Verweis auf den neuen, damit die Moderatoren nur einen prüfen |
+| apt, dnf, zypper: <https://packages.rellit.de> | `PACKAGES_PUBLISH` = `true` | `PACKAGES_TOKEN` | Stößt in [rellit/packages](https://github.com/rellit/packages) einen Neubau an. Dort werden deb und rpm der zwei neuesten Versionen von Strax und Franko geladen, geprüft, signiert, in Containern installiert und auf GitHub Pages veröffentlicht |
 
-Vorabversionen gehen weder ins AUR noch zu winget. Ist ein Ziel beim Release noch nicht eingerichtet, wird der Job übersprungen; nach dem Einrichten *Actions → Publish → Run workflow* mit dem Tag (z. B. `v0.9.0`) starten. Genauso nach einer Änderung an `packaging/aur/` oder `packaging/winget/`: der Lauf nimmt die Paketdateien des gewählten Branches. Änderungen am Paket gehören hierher, nicht ins AUR-Repository.
+Vorabversionen gehen weder ins AUR noch zu winget oder ins Paket-Repository. Ist ein Ziel beim Release noch nicht eingerichtet, wird der Job übersprungen; nach dem Einrichten *Actions → Publish → Run workflow* mit dem Tag (z. B. `v0.9.0`) starten. Genauso nach einer Änderung an `packaging/aur/` oder `packaging/winget/`: der Lauf nimmt die Paketdateien des gewählten Branches. Änderungen am Paket gehören hierher, nicht ins AUR-Repository.
 
 ### Einrichtung (einmalig, *Settings → Secrets and variables → Actions*)
 
@@ -72,6 +75,12 @@ Vorabversionen gehen weder ins AUR noch zu winget. Ist ein Ziel beim Release noc
 3. Secrets `AUR_SSH_PRIVATE_KEY` (Inhalt der privaten Schlüsseldatei), `AUR_USERNAME` und `AUR_EMAIL` (Autor der AUR-Commits; ohne sie `github-actions[bot]`), Variable `AUR_PUBLISH` = `true`.
 
 Lokal ohne Push prüfen (Arch Linux, nach dem Release): `packaging/aur/publish.sh franko-bin 0.9.0 --dry-run`. Den Host-Schlüssel des AUR hält `publish.sh` fest (Fingerabdruck mit <https://aur.archlinux.org> verglichen am 17.12.2026).
+
+**Paket-Repository** (gemeinsam mit Strax, ADR 0025):
+
+1. Feingranulares Token nur für `rellit/packages` mit *Contents: Read and write* → Secret `PACKAGES_TOKEN`. Ablaufdatum notieren.
+2. Erst wenn das Repository läuft: Variable `PACKAGES_PUBLISH` = `true`.
+3. Danach die Hilfe (`erste-schritte/installation.md`, de/en) und den Release-Text auf die Repository-Befehle umstellen, mit Fingerabdruck des Schlüssels und einem Abschnitt zum Entfernen.
 
 **winget:**
 
@@ -92,6 +101,8 @@ Nur Bauwerkzeuge; ausgeliefert wird nichts davon, außer wo vermerkt.
 | Werkzeug | Version | Lizenz | Wofür |
 | --- | --- | --- | --- |
 | WiX Toolset | 5.0.2 | MS-RL | MSI bauen und prüfen. Ohne Erweiterungen, damit kein WiX-Code ins MSI kommt. Ab Version 6 verlangt WiX die Zustimmung zur EULA der „Open Source Maintenance Fee“ |
+| nFPM | 2.44.1 | MIT | deb und rpm bauen, fest mit SHA-256 in `packaging/linux/package.sh` |
+| lintian, rpm, docker | Runner | GPL-2.0+/GPL-2.0/Apache-2.0 | deb und rpm prüfen (`packaging/linux/test-packages.sh`) |
 | appimagetool | 1.9.1 | MIT | AppImage bauen, fest mit SHA-256 in `packaging/linux/package.sh` |
 | AppImage-Laufzeit (type2-runtime) | 20251108 | MIT, darin statisch libfuse 3 (LGPL-2.1) und squashfuse (BSD-2-Clause) | **wird ausgeliefert** (Kopf jeder AppImage); als Ausnahme freigegeben (Tim, 17.12.2026, ADR 0019) |
 | `lipo`, `codesign`, `hdiutil`, `plutil` | macOS-Runner | Apple | Universal-Binary, Ad-hoc-Signatur, Disk-Image |
@@ -100,7 +111,7 @@ Nur Bauwerkzeuge; ausgeliefert wird nichts davon, außer wo vermerkt.
 | resvg (in `xtask`) | 0.45 | Apache-2.0 OR MIT | `cargo xtask icons` |
 | GitHub Actions: checkout, upload/download-artifact, rust-toolchain, rust-cache, install-action, action-gh-release | v2/v4 | MIT | Workflow |
 
-Neue Versionen von appimagetool und Laufzeit: URL und Prüfsumme in `packaging/linux/package.sh` ändern; GitHub zeigt die SHA-256 jeder Release-Datei an.
+Neue Versionen von nFPM, appimagetool und Laufzeit: URL und Prüfsumme in `packaging/linux/package.sh` ändern; GitHub zeigt die SHA-256 jeder Release-Datei an.
 
 ## Signieren
 
@@ -114,5 +125,5 @@ Bewusst erst nach V1 (Konzept). Ohne Signatur warnen Windows (SmartScreen) und m
 
 - Workflow vor 0.9.0 nie gelaufen; der erste Probelauf und 0.9.0 sind der Test (Stand in der Meilenstein-Datei M15). Besonders unsicher: der Querbau für Windows ARM64 (ring braucht clang), das ARM64-MSI und die AppImage auf `ubuntu-22.04-arm`.
 - Ungeprüft ohne Windows-Rechner: Symbol in Explorer und Taskleiste, Benachrichtigungen als „Franko“ (AppUserModelID am Startmenü-Eintrag), MSI-Installation von Hand und über winget.
-- Flatpak-Manifest: nicht angelegt. Braucht Kennung `org.franko_mail.Franko` als Starter-Namen, Rust-Abhängigkeiten offline (`flatpak-cargo-generator`), Secret Service und Benachrichtigungen über Portale; als eigener Schritt nach 1.0.
+- Flatpak-Manifest: nicht angelegt. Braucht Kennung `org.franko_mail.Franko` als Starter-Namen, Secret Service und Benachrichtigungen über Portale. Geplant als letzter Schritt von ADR 0025: aus dem fertigen tar.gz, selbst gehostet unter `packages.rellit.de/flatpak`.
 - mailto-Handler (ADR 0024): Starter und MSI melden Franko an. Mit 0.12.0 auf Windows prüfen, ob es unter „Standard-Apps“ erscheint und ein Klick im Browser das Fenster öffnet. macOS: noch nicht angemeldet.

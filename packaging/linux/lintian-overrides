@@ -1,0 +1,4 @@
+# Das Paket baut nFPM aus dem fertigen Programm, nicht aus einem Debian-Quellpaket. Änderungen
+# stehen im CHANGELOG.md des Repos und im GitHub-Release, eine Manpage gibt es nicht.
+franko: no-changelog
+franko: no-manual-page

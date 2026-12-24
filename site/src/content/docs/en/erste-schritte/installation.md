@@ -19,7 +19,25 @@ Franko doesn't need any additional software. For [spell checking](../../schreibe
 
 ## Linux
 
-The packages are available for `x86_64` (Intel/AMD) and `aarch64` (ARM64). Franko runs on distributions that are at least as recent as Ubuntu 22.04 (glibc 2.35).
+The packages are available for `x86_64` (Intel/AMD) and `aarch64` (ARM64). Franko runs on distributions that are at least as recent as Ubuntu 22.04 or Debian 12 (glibc 2.35), which includes current Fedora and openSUSE. RHEL 9 and its derivatives are too old.
+
+**Debian, Ubuntu, Linux Mint** (Franko 0.13 or later): download the `.deb` from the [releases page](https://github.com/rellit/franko/releases), `franko_<Version>-1_amd64.deb` for Intel/AMD or `franko_<Version>-1_arm64.deb` for ARM64, and install it:
+
+```sh
+sudo apt install ./franko_*_amd64.deb
+```
+
+**Fedora** (Franko 0.13 or later): download `franko-<Version>-1.x86_64.rpm` or `franko-<Version>-1.aarch64.rpm` and install it:
+
+```sh
+sudo dnf install ./franko-*.x86_64.rpm
+```
+
+**openSUSE** (Franko 0.13 or later): the same file as for Fedora. The package on the releases page isn't signed, hence the option; compare the [checksum](#verifying-the-download) first:
+
+```sh
+sudo zypper install --allow-unsigned-rpm ./franko-*.x86_64.rpm
+```
 
 **Arch Linux and derivatives** (AUR):
 
@@ -94,7 +112,7 @@ After that, Franko starts normally.
 
 ## Opening email links with Franko
 
-After installing from the AUR or the archive in `~/.local` (Linux), or via the MSI (Windows), you can choose Franko as the program for email links. Franko never makes itself the default.
+After installing from the `.deb`, the `.rpm`, the AUR or the archive in `~/.local` (Linux), or via the MSI (Windows), you can choose Franko as the program for email links. Franko never makes itself the default.
 
 - **Linux:** in your desktop's settings under **Default applications**, at **Email**, or in a terminal:
 
@@ -119,7 +137,7 @@ On Windows, `Get-FileHash franko-<Version>-windows-x86_64.msi` in PowerShell sho
 
 ## Updating
 
-When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (your AUR helper, a new AppImage, a new MSI or `.dmg`). You can turn the check off under **Settings → General**.
+When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (a new `.deb` or `.rpm`, your AUR helper, a new AppImage, a new MSI or `.dmg`). You can turn the check off under **Settings → General**.
 
 ## Uninstalling
 

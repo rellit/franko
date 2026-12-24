@@ -48,7 +48,7 @@ Allgemein · Darstellung · Konten · Sonderordner · Aktionsleiste · Lesen · 
 
 ## Pakete und Pfade (M00, M15)
 
-- [x] winget-ID `rellit.Franko`, AUR-Paket `franko-bin`. M15: Dateinamen einheitlich `franko-<Version>-<System>-<Architektur>.<Endung>` statt `Franko-<Version>-x86_64.AppImage` und `Franko-<Version>.dmg`: `…-windows-x86_64.msi`/`-aarch64.msi` (+ `.zip`), `…-linux-x86_64.AppImage`/`-aarch64` (+ `.tar.gz`), `…-macos-universal.dmg`, dazu `SHA256SUMS` (`.github/workflows/release.yml`, `erste-schritte/installation.md`).
+- [x] winget-ID `rellit.Franko`, AUR-Paket `franko-bin`. M15: Dateinamen einheitlich `franko-<Version>-<System>-<Architektur>.<Endung>` statt `Franko-<Version>-x86_64.AppImage` und `Franko-<Version>.dmg`: `…-windows-x86_64.msi`/`-aarch64.msi` (+ `.zip`), `…-linux-x86_64.AppImage`/`-aarch64` (+ `.tar.gz`), `franko_<Version>-1_amd64.deb`/`_arm64.deb` und `franko-<Version>-1.x86_64.rpm`/`.aarch64.rpm` (Namen von nFPM, ADR 0025), `…-macos-universal.dmg`, dazu `SHA256SUMS` (`.github/workflows/release.yml`, `erste-schritte/installation.md`).
 - [x] Datenpfade wie in `erste-schritte/installation.md` (Windows `%APPDATA%\Franko`, `%LOCALAPPDATA%\Franko`; Linux `~/.config/franko`, `~/.local/share/franko`, `~/.cache/franko`; macOS `~/Library/Application Support/Franko`, `~/Library/Caches/Franko`). M00: umgesetzt in `franko-app/src/paths.rs`; macOS-Daten (Cache-Datenbank) liegen in *Application Support*, die Hilfe ist angepasst (ADR 0004).
 - [x] Schlüsselbund-Einträge beginnen mit „franko“. M02: Dienst `franko`, Benutzer `<Konto-ID>:imap|smtp`, Bezeichnung „franko: <Konto> (IMAP)“ (`franko-secrets`).
 - [ ] Systemvoraussetzungen (Windows 10+, die zwei aktuellen macOS-Hauptversionen) nach M01 bestätigen.

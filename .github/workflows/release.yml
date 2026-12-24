@@ -4,7 +4,7 @@ name: Release
 # Pakete an ein GitHub-Release gleichen Namens:
 #
 #   Windows  MSI und portables ZIP, x86_64 und aarch64 (aarch64 quer gebaut auf x64)
-#   Linux    AppImage und tar.gz, x86_64 und aarch64 (Ubuntu 22.04, läuft ab glibc 2.35)
+#   Linux    deb, rpm, AppImage und tar.gz, x86_64 und aarch64 (Ubuntu 22.04, läuft ab glibc 2.35)
 #   macOS    Disk-Image mit Franko.app, Universal (Apple Silicon und Intel), unsigniert
 #   SHA256SUMS über alle Dateien
 #
@@ -164,13 +164,18 @@ jobs:
         env:
           FRANKO_BUILD_TAG: ${{ needs.prepare.outputs.build_tag }}
         run: cargo build --release --locked -p franko-app
-      - name: tar.gz und AppImage
+      - name: tar.gz, deb, rpm und AppImage
         run: packaging/linux/package.sh target/release/franko ${{ matrix.arch }} common/THIRD-PARTY-LICENSES.html dist
       - uses: actions/upload-artifact@v4
         with:
           name: package-linux-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
+      - name: deb und rpm prüfen
+        # Auf dem Runner der Architektur, also auch für ARM64 echt installiert und gestartet.
+        run: |
+          sudo apt-get install -y --no-install-recommends lintian rpm
+          packaging/linux/test-packages.sh dist
 
   windows:
     name: Windows (${{ matrix.arch }})
@@ -308,7 +313,7 @@ jobs:
           files: dist/*
 
   publish:
-    name: AUR und winget
+    name: AUR, winget und Paket-Repository
     needs: [prepare, release]
     if: needs.prepare.outputs.publish == 'true' && !contains(needs.prepare.outputs.tag, '-')
     uses: ./.github/workflows/publish.yml
