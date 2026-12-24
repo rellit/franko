@@ -923,3 +923,65 @@ fn remove_account_forgets_settings_and_secrets() {
     let text = std::fs::read_to_string(&h.path).unwrap();
     assert!(!text.contains("[[account]]"), "{text}");
 }
+
+/// Erster Start: Der Assistent geht erst auf, wenn das Hauptfenster steht. Gingen beide
+/// zugleich auf, läge das Hauptfenster je nach Reihenfolge darüber.
+#[test]
+fn first_start_opens_the_wizard_after_the_main_window() {
+    use franko_app::app::WindowKind;
+    let app = franko(
+        Settings::default(),
+        temp_settings("welcome"),
+        Arc::new(MemoryStore::default()),
+    );
+    let (mut app, _task) = app.boot();
+    assert!(app.opening_window(WindowKind::Main).is_some());
+    assert!(app.opening_window(WindowKind::AccountWizard).is_none());
+
+    let _task = app.update(Message::Frame);
+    let wizard = app.opening_window(WindowKind::AccountWizard);
+    assert!(wizard.is_some() && app.wizard.is_some());
+
+    // Nur beim ersten Bild, nicht bei jedem.
+    let _task = app.update(Message::Frame);
+    assert_eq!(app.opening_window(WindowKind::AccountWizard), wizard);
+}
+
+/// „+“ holt den offenen Assistenten nach vorn. Unter Wayland geht das nur mit einem neuen
+/// Fenster; die Eingaben bleiben, auch wenn das alte erst danach als geschlossen gemeldet wird.
+#[test]
+fn raising_the_wizard_keeps_its_input() {
+    use franko_app::app::WindowKind;
+    for reopen in [true, false] {
+        let app = franko(
+            Settings::default(),
+            temp_settings(&format!("raise-{reopen}")),
+            Arc::new(MemoryStore::default()),
+        );
+        let mut app = app.with_reopen_to_raise(reopen);
+        let _task = app.update(Message::OpenAccountWizard);
+        let old = app.opening_window(WindowKind::AccountWizard).unwrap();
+        let _task = app.update(Message::WindowOpened(old, WindowKind::AccountWizard));
+        app.wizard.as_mut().unwrap().address = ADDRESS.into();
+
+        let _task = app.update(Message::OpenAccountWizard);
+        let new = app.opening_window(WindowKind::AccountWizard);
+        assert_eq!(new.is_some(), reopen);
+        let last = if let Some(new) = new {
+            // Ein zweiter Klick öffnet kein drittes Fenster.
+            let _task = app.update(Message::OpenAccountWizard);
+            assert_eq!(app.opening_window(WindowKind::AccountWizard), Some(new));
+            let _task = app.update(Message::WindowClosed(old));
+            assert_eq!(app.wizard.as_ref().unwrap().address, ADDRESS);
+            let _task = app.update(Message::WindowOpened(new, WindowKind::AccountWizard));
+            new
+        } else {
+            old
+        };
+        assert_eq!(app.wizard.as_ref().unwrap().address, ADDRESS);
+
+        // Wirklich geschlossen: Der nächste Assistent beginnt leer.
+        let _task = app.update(Message::WindowClosed(last));
+        assert!(app.wizard.is_none());
+    }
+}

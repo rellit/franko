@@ -54,8 +54,8 @@ impl Franko {
     pub(super) fn about_update(&mut self, msg: AboutMsg) -> Task<Message> {
         match msg {
             AboutMsg::Open => {
-                if let Some(id) = self.window_of(WindowKind::About) {
-                    return window::gain_focus(id);
+                if let Some(raise) = self.raise_window(WindowKind::About, about_window_settings()) {
+                    return raise;
                 }
                 self.about.copied = false;
                 let (_, open) = self.open_window(about_window_settings(), WindowKind::About);
