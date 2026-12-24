@@ -139,7 +139,7 @@ fn from_message(msg: MessageRef<'_>, depth: u8) -> ParsedMail {
     }
 
     ParsedMail {
-        subject: msg.subject().map(str::to_owned),
+        subject: msg.subject().map(crate::header::single_line),
         from: mailboxes(msg.from()),
         to: mailboxes(msg.to()),
         cc: mailboxes(msg.cc()),
@@ -311,6 +311,12 @@ mod tests {
         );
         assert_eq!(m.headers.len(), 5);
         assert!(m.attachments.is_empty());
+    }
+
+    #[test]
+    fn subject_with_encoded_line_break_is_one_line() {
+        let m = parse(b"Subject: =?UTF-8?Q?=0D=0ADein_Abo?=\r\n\r\nHallo\r\n");
+        assert_eq!(m.subject.as_deref(), Some("Dein Abo"));
     }
 
     #[test]

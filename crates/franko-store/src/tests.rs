@@ -467,6 +467,47 @@ fn old_cache_gets_texts_backfilled() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Ein Cache aus Schema 7 kann Betreffs mit Zeilenumbruch enthalten; sie werden einzeilig.
+#[test]
+fn old_cache_loses_line_breaks_in_texts() {
+    let dir = std::env::temp_dir().join(format!("franko-store-v7-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    {
+        let s = Store::open(&dir).unwrap();
+        let a = account();
+        s.sync_folder_list(&a, &[folder("INBOX")]).unwrap();
+        let f = s.folder_id(&a, "INBOX").unwrap().unwrap();
+        s.upsert_headers(
+            f,
+            &[
+                mail(1, "=?UTF-8?Q?=0D=0ADein_Abo?=", "Anna", &[], 1, 1),
+                mail(2, "Hallo", "Bob", &[], 2, 2),
+            ],
+        )
+        .unwrap();
+        // Zeile 2 trägt eine Marke: Unauffällige Texte rechnet die Migration nicht neu.
+        s.conn()
+            .execute_batch(
+                "UPDATE messages SET subject_text = char(13, 10) || 'Dein Abo' WHERE uid = 1; \
+                 UPDATE messages SET subject_text = 'unberührt' WHERE uid = 2; \
+                 PRAGMA user_version = 7;",
+            )
+            .unwrap();
+    }
+    let s = Store::open(&dir).unwrap();
+    let f = s.folder_id(&account(), "INBOX").unwrap().unwrap();
+    let mut texts: Vec<String> = s
+        .messages(f, 0, 2)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.subject_text)
+        .collect();
+    texts.sort();
+    assert_eq!(texts, ["Dein Abo", "unberührt"]);
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn wrote_to_finds_recipients_in_sent_folders() {
     let s = Store::open_in_memory().unwrap();

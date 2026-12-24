@@ -12,9 +12,22 @@ pub fn decode_text(raw: &str) -> String {
 pub fn decode_bytes(raw: &[u8]) -> String {
     let parsed = HeaderForm::Text.parse(raw);
     match parsed.value().as_text() {
-        Some(text) => text.to_owned(),
-        None => String::from_utf8_lossy(raw).trim().to_owned(),
+        Some(text) => single_line(text),
+        None => single_line(String::from_utf8_lossy(raw).trim()),
     }
+}
+
+/// Macht aus Zeilenumbrüchen und anderen Steuerzeichen Leerzeichen. Kodierte Wörter dürfen
+/// solche Zeichen enthalten (`=0D=0A`), eine Kopfzeile bleibt trotzdem einzeilig.
+pub(crate) fn single_line(text: &str) -> String {
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    if !text.contains(breaks) {
+        return text.to_owned();
+    }
+    text.split(|c| c == ' ' || breaks(c))
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Betreff ohne „Re:“, „AW:“, „Fwd:“ und ähnliche Präfixe (für Sortierung und Threads).
@@ -49,11 +62,7 @@ pub struct Mailbox {
 
 impl Mailbox {
     pub fn new(name: Option<&str>, email: Option<&str>) -> Self {
-        let clean = |s: Option<&str>| {
-            s.map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        };
+        let clean = |s: Option<&str>| s.map(|s| single_line(s.trim())).filter(|s| !s.is_empty());
         Self {
             name: clean(name),
             email: clean(email),
@@ -114,6 +123,21 @@ mod tests {
             "Grüße direkt in UTF-8"
         );
         assert_eq!(decode_text("  gefaltet\r\n weiter "), "gefaltet weiter");
+    }
+
+    /// Google Play schickt Betreffs, deren kodierter Text mit einem Umbruch beginnt.
+    #[test]
+    fn encoded_line_breaks_become_spaces() {
+        assert_eq!(
+            decode_text(
+                "=?UTF-8?Q?=0D=0ADein_Abo_f=C3=BCr_Fu=C3=9Fball_wird_v?=\r\n =?UTF-8?Q?erl=C3=A4ngert?="
+            ),
+            "Dein Abo für Fußball wird verlängert"
+        );
+        assert_eq!(decode_text("=?UTF-8?Q?Eins=0D=0A=09Zwei=0A?="), "Eins Zwei");
+        assert_eq!(decode_text("=?UTF-8?Q?=0D=0A?="), "");
+        let m = Mailbox::new(Some("\r\nAnna\nBeispiel"), Some("anna@example.org"));
+        assert_eq!(m.short(), "Anna Beispiel");
     }
 
     #[test]
