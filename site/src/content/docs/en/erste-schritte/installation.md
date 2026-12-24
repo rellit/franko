@@ -43,7 +43,7 @@ sudo dnf install franko
 **openSUSE:**
 
 ```sh
-sudo zypper addrepo https://packages.rellit.de/rellit.repo
+sudo zypper addrepo --refresh https://packages.rellit.de/rellit.repo
 sudo zypper install franko
 ```
 
