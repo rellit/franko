@@ -21,6 +21,8 @@ Franko braucht keine Zusatzsoftware. Für die [Rechtschreibprüfung](../../schre
 
 Die Pakete gibt es für `x86_64` (Intel/AMD) und `aarch64` (ARM64). Franko läuft auf Distributionen, die mindestens so aktuell sind wie Ubuntu 22.04 oder Debian 12 (glibc 2.35), also auch auf aktuellem Fedora und openSUSE. RHEL 9 und seine Ableger sind zu alt.
 
+Für Debian, Ubuntu, Linux Mint, Fedora und openSUSE gibt es ein eigenes Paket-Repository: [packages.rellit.de](https://packages.rellit.de). Du richtest es einmal ein, danach kommen Updates mit den normalen Systemupdates.
+
 **Debian, Ubuntu, Linux Mint:**
 
 ```sh
@@ -45,7 +47,7 @@ sudo zypper addrepo https://packages.rellit.de/rellit.repo
 sudo zypper install franko
 ```
 
-Updates kommen danach mit den normalen Systemupdates. dnf und zypper fragen beim ersten Mal, ob du dem Schlüssel des Repositorys vertraust. Sein Fingerabdruck:
+dnf und zypper fragen beim ersten Mal, ob du dem Schlüssel des Repositorys vertraust. Sein Fingerabdruck:
 
 ```text
 3D62 EB89 76BB F1ED 5B00 69B4 4F63 DC65 E51C 5E82
