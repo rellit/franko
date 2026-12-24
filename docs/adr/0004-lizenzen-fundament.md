@@ -34,7 +34,7 @@ Plattformpfade über **`etcetera`** mit eigener Zuordnung (A2); **CC0-1.0 als Ei
 ## Folgen
 
 - `crates/franko-app/src/paths.rs`: Zuordnung je Plattform, getestet gegen die Tabelle in
-  `erste-schritte/installation.md`. Für macOS liegt der Datenbank-Cache (mit Offline-Warteschlange)
+  `erste-schritte/installation.mdx`. Für macOS liegt der Datenbank-Cache (mit Offline-Warteschlange)
   bewusst in `~/Library/Application Support/Franko`, nicht in `~/Library/Caches` – macOS darf
   `Caches` jederzeit leeren, das wäre für nicht abgespielte Aktionen ein Datenverlust. Die Hilfe ist
   entsprechend angepasst.

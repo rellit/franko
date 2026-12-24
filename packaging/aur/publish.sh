@@ -8,7 +8,7 @@
 #
 # Aufruf: packaging/aur/publish.sh PAKET VERSION [--dry-run]
 #
-#   PAKET      franko-bin
+#   PAKET      franko-bin oder franko
 #   VERSION    die erschienene Version ohne „v“, z. B. 1.0.0
 #   --dry-run  alles außer dem Push
 #
