@@ -13,7 +13,7 @@ Page **General**:
 
 - **Unified view:** **Combine accounts under “Unified” at the top** (on) and, below it, the folders that appear there: **Inbox**, **Drafts**, **Sent**, **Archive**, **Spam**, **Trash** (Inbox, Sent and Drafts at first). When turned off, the choice is kept but locked. **Unified** appears with two or more accounts; whether an account takes part is set in its special folders. See [The unified inbox](../../ordnen/sonderordner/#the-unified-inbox).
 - **Minimize to the notification area on close** – Franko keeps running, notifies you of new mail and shows the number of unread messages in the inboxes of all accounts on its icon. Clicking the icon brings the window back; the icon's menu has **Open Franko** and **Quit**. If your system has no notification area (some Linux desktops), a note says so below the setting, and closing quits Franko as usual.
-- **Check for updates** (section **UPDATES**) – at startup, Franko asks GitHub for the latest version. If a newer one has been released, the right end of the status bar shows "Franko … is available"; clicking it opens the release page in your browser, the ✕ hides the notice. Franko does not download or install anything by itself.
+- **Check for updates** (section **UPDATES**) – at startup, Franko asks GitHub for the latest version. If a newer one has been released, the right end of the status bar shows "Franko … is available"; clicking it opens the release page in your browser, the ✕ hides the notice. Franko does not download or install anything by itself. As a Flatpak, Franko does not have this switch; updates then come through Flatpak.
 
 ## Appearance
 

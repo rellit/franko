@@ -13,6 +13,7 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 ### Hinzugefügt
 
 - Arch Linux: Neben `franko-bin` gibt es im AUR das Paket `franko`, das Franko aus den Quellen baut.
+- Linux: Franko als Flatpak über `packages.rellit.de`, abgeschottet und ohne Zugriff auf deine Dateien.
 
 ## [0.13.0] - 2026-12-24
 
