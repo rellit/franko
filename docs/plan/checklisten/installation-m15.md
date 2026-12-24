@@ -1,6 +1,6 @@
 # Installations-Checkliste auf frischen Systemen (M15)
 
-Abnahmekriterium M15: „Installation und Start auf frischen Systemen: Windows 11, Ubuntu LTS, Arch, Fedora, macOS (aktuell und Vorversion) – Checkliste abgehakt.“ Von Hand mit den Paketen eines Release-Laufs (Probelauf oder Vorabversion `v1.0.0-rc.N`), je System in einer frischen VM bzw. einem frischen Benutzerkonto. Ablauf und Dateinamen: `../RELEASE.md`, Anwenderhilfe `erste-schritte/installation.md`.
+Abnahmekriterium M15: „Installation und Start auf frischen Systemen: Windows 11, Ubuntu LTS, Arch, Fedora, macOS (aktuell und Vorversion) – Checkliste abgehakt.“ Von Hand mit den Paketen eines Release-Laufs (Probelauf oder Vorabversion `v1.0.0-rc.N`), je System in einer frischen VM bzw. einem frischen Benutzerkonto. Ablauf und Dateinamen: `../RELEASE.md`, Anwenderhilfe `erste-schritte/installation.mdx`.
 
 Die Windows-Systeme ohne „Visual C++ Redistributable“ (unter *Apps → Installierte Apps* nicht vorhanden): Franko muss ohne starten (ADR 0019).
 

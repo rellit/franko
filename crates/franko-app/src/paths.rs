@@ -1,6 +1,6 @@
 //! Plattformübliche Verzeichnisse für Einstellungen, Daten und Cache.
 //!
-//! Die Zuordnung entspricht der Tabelle in `site/src/content/docs/erste-schritte/installation.md`.
+//! Die Zuordnung entspricht der Tabelle in `site/src/content/docs/erste-schritte/installation.mdx`.
 //! Die Basisverzeichnisse liefert `etcetera` (MIT/Apache-2.0); `directories` scheidet aus, weil es
 //! über `dirs-sys` die MPL-2.0-Crate `option-ext` mitbringt (siehe ADR 0004).
 //!

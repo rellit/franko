@@ -5,6 +5,8 @@ sidebar:
   order: 1
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 ## Systemvoraussetzungen
 
 | | Mindestens |
@@ -53,11 +55,40 @@ dnf und zypper fragen beim ersten Mal, ob du dem Schlüssel des Repositorys vert
 3D62 EB89 76BB F1ED 5B00 69B4 4F63 DC65 E51C 5E82
 ```
 
-**Arch Linux und Derivate** (AUR):
+**Arch Linux und Derivate** (AUR), wähle dein Werkzeug:
+
+<Tabs syncKey="aur">
+<TabItem label="paru">
+
+```sh
+paru -S franko-bin
+```
+
+</TabItem>
+<TabItem label="yay">
 
 ```sh
 yay -S franko-bin
 ```
+
+</TabItem>
+<TabItem label="pikaur">
+
+```sh
+pikaur -S franko-bin
+```
+
+</TabItem>
+<TabItem label="git">
+
+```sh
+git clone https://aur.archlinux.org/franko-bin.git
+cd franko-bin
+makepkg -si
+```
+
+</TabItem>
+</Tabs>
 
 **Alle Distributionen** (AppImage): Lade `franko-<Version>-linux-x86_64.AppImage` von der [Release-Seite](https://github.com/rellit/franko/releases), mache die Datei ausführbar und starte sie:
 
@@ -100,7 +131,7 @@ Ohne Installation geht es mit dem ZIP-Archiv `franko-<Version>-windows-x86_64.zi
 
 **winget: kommt noch.** Das Paket ist eingereicht, aber noch nicht aufgenommen. Bis dahin nimm das MSI oder das ZIP.
 
-<!-- Anker der anderen Sprache: src/lang-redirect.js nimmt ihn beim Umleiten mit. -->
+{/* Anker der anderen Sprache: src/lang-redirect.js nimmt ihn beim Umleiten mit. */}
 <span id="why-does-windows-warn-about-franko"></span>
 
 ### Warum warnt Windows vor Franko?

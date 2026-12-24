@@ -5,6 +5,8 @@ sidebar:
   order: 1
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 ## System requirements
 
 | | Minimum |
@@ -53,11 +55,40 @@ The first time, dnf and zypper ask whether you trust the repository's key. Its f
 3D62 EB89 76BB F1ED 5B00 69B4 4F63 DC65 E51C 5E82
 ```
 
-**Arch Linux and derivatives** (AUR):
+**Arch Linux and derivatives** (AUR), pick your tool:
+
+<Tabs syncKey="aur">
+<TabItem label="paru">
+
+```sh
+paru -S franko-bin
+```
+
+</TabItem>
+<TabItem label="yay">
 
 ```sh
 yay -S franko-bin
 ```
+
+</TabItem>
+<TabItem label="pikaur">
+
+```sh
+pikaur -S franko-bin
+```
+
+</TabItem>
+<TabItem label="git">
+
+```sh
+git clone https://aur.archlinux.org/franko-bin.git
+cd franko-bin
+makepkg -si
+```
+
+</TabItem>
+</Tabs>
 
 **All distributions** (AppImage): download `franko-<Version>-linux-x86_64.AppImage` from the [releases page](https://github.com/rellit/franko/releases), make the file executable and run it:
 
@@ -100,7 +131,7 @@ To use Franko without installing it, take the ZIP archive `franko-<Version>-wind
 
 **winget: coming later.** The package has been submitted but not accepted yet. Until then, use the MSI or the ZIP.
 
-<!-- Anker der anderen Sprache: src/lang-redirect.js nimmt ihn beim Umleiten mit. -->
+{/* Anker der anderen Sprache: src/lang-redirect.js nimmt ihn beim Umleiten mit. */}
 <span id="warum-warnt-windows-vor-franko"></span>
 
 ### Why does Windows warn about Franko?

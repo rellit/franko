@@ -40,8 +40,8 @@ Die Skripte unter `packaging/` laufen auch lokal (Aufruf im Kopf jedes Skripts);
 3. In `CHANGELOG.md` den Abschnitt `[Unreleased]` in `## [1.0.0] - JJJJ-MM-TT` umbenennen (Einträge einzeilig: GitHub zeigt jeden Zeilenumbruch).
 4. In `packaging/linux/org.franko_mail.Franko.metainfo.xml` unter `<releases>` einen Eintrag `<release version="1.0.0" date="JJJJ-MM-TT"/>` ergänzen.
 5. Hilfe: Der Hinweis oben auf der Startseite (`site/src/content/docs/index.mdx`, `en/index.mdx`) nennt die Version aus `Cargo.toml` (`site/src/data/release.ts`); `pages.yml` baut die Seite beim Push neu. Prüfen, ob sein Text („Bis 1.0 …“) noch stimmt; bei 1.0.0 entfernen. Die Hinweise zu winget und zur Signatur hängen nicht an 1.0, sondern an diesen Bedingungen:
-   - **winget:** Der Hinweis „kommt noch“ fällt erst weg, wenn `winget show rellit.Franko` auf einem Windows-PC das Paket findet. Dann alle Stellen gemeinsam ändern: `erste-schritte/installation.md` (de/en), `README.md`, `README.de.md` und die Tabelle in `packaging/release-notes.md`. Auch danach gilt: Smart App Control prüft unsignierte Programme aus winget genauso.
-   - **Signatur:** Der Windows-Hinweis bleibt, bis die Pakete signiert sind. Er steht in `erste-schritte/installation.md`, `hilfe/faq.md` und `hilfe/fehlerbehebung.md` (de/en), `README.md`, `README.de.md` und `packaging/release-notes.md`. README und Release-Text verlinken auf den Abschnitt „Warum warnt Windows vor Franko?“; seine Überschrift (de/en) deshalb nicht ändern.
+   - **winget:** Der Hinweis „kommt noch“ fällt erst weg, wenn `winget show rellit.Franko` auf einem Windows-PC das Paket findet. Dann alle Stellen gemeinsam ändern: `erste-schritte/installation.mdx` (de/en), `README.md`, `README.de.md` und die Tabelle in `packaging/release-notes.md`. Auch danach gilt: Smart App Control prüft unsignierte Programme aus winget genauso.
+   - **Signatur:** Der Windows-Hinweis bleibt, bis die Pakete signiert sind. Er steht in `erste-schritte/installation.mdx`, `hilfe/faq.md` und `hilfe/fehlerbehebung.md` (de/en), `README.md`, `README.de.md` und `packaging/release-notes.md`. README und Release-Text verlinken auf den Abschnitt „Warum warnt Windows vor Franko?“; seine Überschrift (de/en) deshalb nicht ändern.
 6. Committen, Tag setzen und pushen:
 
    ```sh
@@ -80,7 +80,7 @@ Lokal ohne Push prüfen (Arch Linux, nach dem Release): `packaging/aur/publish.s
 
 1. Feingranulares Token nur für `rellit/packages` mit *Contents: Read and write* → Secret `PACKAGES_TOKEN`. Ablaufdatum notieren.
 2. Erst wenn das Repository läuft: Variable `PACKAGES_PUBLISH` = `true`.
-3. Die Hilfe (`erste-schritte/installation.md`, de/en) nennt den Fingerabdruck des Signierschlüssels; bei einem neuen Schlüssel dort und auf der Startseite des Repositorys ändern.
+3. Die Hilfe (`erste-schritte/installation.mdx`, de/en) nennt den Fingerabdruck des Signierschlüssels; bei einem neuen Schlüssel dort und auf der Startseite des Repositorys ändern.
 
 **winget:**
 
@@ -115,7 +115,7 @@ Neue Versionen von nFPM, appimagetool und Laufzeit: URL und Prüfsumme in `packa
 
 ## Signieren
 
-Bewusst erst nach V1 (Konzept). Ohne Signatur warnen Windows (SmartScreen) und macOS (Gatekeeper) beim ersten Start; Hilfe (`erste-schritte/installation.md`) und Release-Text sagen, wie man trotzdem startet. Die macOS-App bekommt nur eine Ad-hoc-Signatur, ohne die sie auf Apple Silicon nicht liefe. Kandidaten für später: SignPath Foundation oder Azure Trusted Signing (Windows: `franko.exe` vor dem Packen und das MSI), Apple Developer ID mit Notarisierung (macOS).
+Bewusst erst nach V1 (Konzept). Ohne Signatur warnen Windows (SmartScreen) und macOS (Gatekeeper) beim ersten Start; Hilfe (`erste-schritte/installation.mdx`) und Release-Text sagen, wie man trotzdem startet. Die macOS-App bekommt nur eine Ad-hoc-Signatur, ohne die sie auf Apple Silicon nicht liefe. Kandidaten für später: SignPath Foundation oder Azure Trusted Signing (Windows: `franko.exe` vor dem Packen und das MSI), Apple Developer ID mit Notarisierung (macOS).
 
 ## Programmsymbole
 

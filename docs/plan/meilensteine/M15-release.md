@@ -20,7 +20,7 @@
 - [ ] Tag `v1.0.0` erzeugt alle Artefakte ohne Handarbeit. – Vorbereitet (17.12.2026): `.github/workflows/release.yml` baut Windows x64/ARM64 (MSI, ZIP), Linux x86_64/aarch64 (AppImage, tar.gz), macOS Universal (`.dmg`) und `SHA256SUMS`, füllt PKGBUILD und winget-Manifeste; Skripte unter `packaging/`, Ablauf in [`docs/plan/RELEASE.md`](../RELEASE.md), Entscheidungen in [ADR 0019](../../adr/0019-pakete-und-release.md). Lokal geprüft: tar.gz, AUR-Paket (`makepkg`), Manifeste, Starter und Metainfo. **Erster Probelauf grün** (17.12.2026, Lauf 50059112965, Push auf `main`): alle sechs Pakete einschließlich Windows ARM64 und AppImage aarch64, `SHA256SUMS`, gefüllte Manifeste. **Release 0.9.0 veröffentlicht** (Lauf 50069550937): zehn Dateien und `SHA256SUMS` auf <https://github.com/rellit/franko/releases/tag/v0.9.0>, CI auf allen drei Systemen grün; tar.gz geprüft und gestartet, AUR-Paket lokal aus dem Release gebaut (`publish.sh franko-bin 0.9.0 --dry-run`). Danach Publish von Hand (Lauf 50084691821, beide Jobs grün): AUR `franko-bin 0.9.0-1` veröffentlicht (Prüfsummen = `SHA256SUMS`), winget-Pull-Request [microsoft/winget-pkgs#509573](https://github.com/microsoft/winget-pkgs/pull/509573) angelegt, CLA zugestimmt, inzwischen durch neuere Versionen ersetzt. Stand 23.12.2026: 0.11.0 veröffentlicht; AUR-Push und winget-Pull-Request [microsoft/winget-pkgs#515339](https://github.com/microsoft/winget-pkgs/pull/515339) kamen ohne Handarbeit aus `publish.yml` (Lauf 51349358562), der Pull Request für 0.10.2 ist geschlossen. Für 1.0.0 offen: ohne Handarbeit heißt auch AUR-Push und winget-PR aus `publish.yml`.
 - [ ] Installation und Start auf frischen Systemen: Windows 11, Ubuntu LTS, Arch, Fedora, macOS (aktuell und Vorversion) – Checkliste abgehakt. – Checkliste angelegt: [`docs/plan/checklisten/installation-m15.md`](../checklisten/installation-m15.md), Windows und Linux von Tim bestätigt (23.12.2026), **macOS offen**.
 - [x] Alle Leistungsziele erreicht oder Abweichung begründet und als Issue erfasst. – [`docs/plan/LEISTUNG.md`](../LEISTUNG.md): Start bis erstes Bild 151–162 ms, Ordnerwechsel flach 32–57 ms und als Konversationen 90–95 ms bei 100 000 Mails, Mail anzeigen unter 0,3 ms. Kaltstart, Start mit drei Konten, Speicher, Windows und macOS von Tim ohne Zahlen abgenommen („passt“, 23.12.2026).
-- [ ] Hilfe enthält keine Platzhalter mehr; Link-Check grün; jeder Menüpunkt der App ist beschrieben. – `erste-schritte/installation.md` (de/en) nennt die echten Paketnamen, `npm run build` grün; Komplett-Review steht aus.
+- [ ] Hilfe enthält keine Platzhalter mehr; Link-Check grün; jeder Menüpunkt der App ist beschrieben. – `erste-schritte/installation.mdx` (de/en) nennt die echten Paketnamen, `npm run build` grün; Komplett-Review steht aus.
 - [ ] Keine offenen Issues mit Label `datenverlust` oder `sicherheit`. – nicht geprüft.
 
 ## Tests
@@ -29,7 +29,7 @@ Gesamter Testlauf inkl. Integration und Benchmarks; manuelle Abnahme-Checkliste.
 
 ## Anwenderhilfe
 
-Komplett-Review, `erste-schritte/installation.md` mit echten Paketnamen (erledigt: MSI, winget `rellit.Franko`, ZIP, AUR `franko-bin`, AppImage, tar.gz, `.dmg` mit Gatekeeper-Hinweis, `SHA256SUMS`).
+Komplett-Review, `erste-schritte/installation.mdx` mit echten Paketnamen (erledigt: MSI, winget `rellit.Franko`, ZIP, AUR `franko-bin`, AppImage, tar.gz, `.dmg` mit Gatekeeper-Hinweis, `SHA256SUMS`).
 
 ## Offene Punkte
 

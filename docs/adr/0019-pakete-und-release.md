@@ -56,6 +56,6 @@ Pakete werden mit eigenen Skripten unter `packaging/<System>/package.sh` gebaut,
 ## Folgen
 
 - Neu: `packaging/` (Skripte, WXS, Info.plist, Starter, Metainfo, PKGBUILD, winget-Vorlagen, Symbole), `docs/plan/RELEASE.md`, `.github/workflows/release.yml` neu aufgebaut.
-- Anwenderhilfe `erste-schritte/installation.md` (de/en) nennt die echten Dateinamen; `docs/plan/HILFE-ANNAHMEN.md` ist angepasst (statt `Franko-<Version>-x86_64.AppImage`).
+- Anwenderhilfe `erste-schritte/installation.mdx` (de/en) nennt die echten Dateinamen; `docs/plan/HILFE-ANNAHMEN.md` ist angepasst (statt `Franko-<Version>-x86_64.AppImage`).
 - In der App (M15, erledigt): Symbol in `franko.exe`, Fenstersymbol, Wayland-App-ID `franko` passend zu `franko.desktop`, AppUserModelID `rellit.Franko` am Startmenü-Eintrag des MSI und in Windows-Benachrichtigungen.
 - Konzept: Abschnitt „Plattformen und Auslieferung“ verweist auf diese ADR.
