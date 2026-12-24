@@ -33,5 +33,5 @@ Der Link kommt von fremden Webseiten. Er darf nichts auslösen, was man nicht si
 
 - Neu: `franko-core/src/mailto.rs`, `franko-app/src/instance.rs`; tokio in `franko-app` mit `net` und `io-util`.
 - Ein zweiter Start **ohne** Link öffnet weiterhin ein zweites Franko (unverändert, Offener Punkt in M15).
-- Hilfe: `erste-schritte/installation.md` (de/en). ADR 0019 verweist hierher.
+- Hilfe: `erste-schritte/installation.mdx` (de/en). ADR 0019 verweist hierher.
 - Auf Windows ist die Anmeldung ungeprüft, bis das nächste MSI installiert ist (`docs/plan/checklisten/installation-m15.md`).

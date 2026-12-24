@@ -10,6 +10,10 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
 
+### Hinzugefügt
+
+- Arch Linux: Neben `franko-bin` gibt es im AUR das Paket `franko`, das Franko aus den Quellen baut.
+
 ## [0.13.0] - 2026-12-24
 
 Pakete für Debian, Ubuntu, Linux Mint, Fedora und openSUSE.
