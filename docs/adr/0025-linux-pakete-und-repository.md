@@ -1,6 +1,6 @@
 # 0025 – deb und rpm mit nFPM, gemeinsames Paket-Repository auf GitHub Pages
 
-- **Status:** angenommen (Übergabe vom 24.12.2026); Flatpak offen
+- **Status:** angenommen (Übergabe vom 24.12.2026); Flatpak: ADR 0026
 - **Datum:** 2026-12-24
 - **Meilenstein:** M15
 
@@ -31,4 +31,4 @@ Debian, Ubuntu, Mint, Fedora und openSUSE sind die verbreitetsten Linux-Distribu
 
 - Neu: `packaging/linux/nfpm.yaml`, `lintian-overrides`, `test-packages.sh`, Job `packages` in `publish.yml`, `franko --version` für die Pakettests.
 - Die Hilfe nennt das Repository als Hauptweg und die einzelnen Dateien als Alternative.
-- **Flatpak** folgt als letzter Schritt: eigenes Repository unter `packages.rellit.de/flatpak`, Kennung `org.franko_mail.Franko`, mit eigener ADR. Flathub ist damit nicht gemeint; dort sind mit KI erstellte Manifeste nicht erlaubt.
+- **Flatpak** folgt als letzter Schritt: eigenes Repository unter `packages.rellit.de/flatpak`, Kennung `org.franko_mail.Franko`, siehe ADR 0026. Flathub ist damit nicht gemeint; dort sind mit KI erstellte Manifeste nicht erlaubt.

@@ -45,8 +45,12 @@ fn msg(m: ContactsMsg) -> Message {
     Message::Contacts(m)
 }
 
+/// Im Flatpak ohne freigegebenes Adressbuch.
+pub const FLATPAK_CONTACTS: &str =
+    "Franko läuft als Flatpak und darf die Adressbücher des Systems nicht lesen.";
+
 /// Was unter „Adressbücher des Systems“ steht.
-pub fn system_status(contacts: &Contacts, on: bool) -> Option<String> {
+pub fn system_status(contacts: &Contacts, on: bool, flatpak: bool) -> Option<String> {
     if !on {
         return None;
     }
@@ -58,6 +62,7 @@ pub fn system_status(contacts: &Contacts, on: bool) -> Option<String> {
     }
     Some(match &contacts.system {
         None => tr("Wird gelesen …").to_owned(),
+        Some(s) if s.sources.is_empty() && flatpak => tr(FLATPAK_CONTACTS).to_owned(),
         Some(s) if s.sources.is_empty() => {
             tr("Kein Adressbuch gefunden (GNOME oder KDE).").to_owned()
         }
@@ -205,6 +210,7 @@ pub fn view<'a>(
     ui: Ui<'a>,
     contacts: &'a Contacts,
     system_on: bool,
+    flatpak: bool,
     crypto: Option<&'a Crypto>,
 ) -> Element<'a, Message> {
     let p = ui.p;
@@ -417,7 +423,7 @@ pub fn view<'a>(
         .style(style::flat_button(p, t.radius.small)),
     ]
     .spacing(ui.gap(2));
-    if let Some(status) = system_status(contacts, system_on) {
+    if let Some(status) = system_status(contacts, system_on, flatpak) {
         system = system.push(ui.text(status, scale.meta, p.text_tertiary));
     }
     page.push(system).into()

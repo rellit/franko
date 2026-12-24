@@ -41,7 +41,7 @@ impl Item {
 
     #[zbus(property)]
     fn id(&self) -> String {
-        super::APP_ID.to_owned()
+        super::app_id().to_owned()
     }
 
     #[zbus(property)]
@@ -283,17 +283,26 @@ impl Tray {
 }
 
 fn serve(labels: Labels, icon: Rgba, tooltip: String) -> zbus::Result<Connection> {
-    let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
     let item = Item {
         title: labels.title.clone(),
         tooltip,
         icon: pixmaps(&icon),
     };
-    let conn = zbus::blocking::connection::Builder::session()?
-        .name(name.as_str())?
+    let mut builder = zbus::blocking::connection::Builder::session()?
         .serve_at(ITEM_PATH, item)?
-        .serve_at(MENU_PATH, Menu { labels })?
-        .build()?;
+        .serve_at(MENU_PATH, Menu { labels })?;
+    // Im Flatpak ist die Prozessnummer fast immer dieselbe, der Name träfe also auf den anderer
+    // Apps, und die Sandbox gibt ihn nicht frei. Dort meldet sich Franko mit dem eindeutigen
+    // Namen der Verbindung an.
+    let name = (!super::in_flatpak())
+        .then(|| format!("org.kde.StatusNotifierItem-{}-1", std::process::id()));
+    if let Some(name) = &name {
+        builder = builder.name(name.as_str())?;
+    }
+    let conn = builder.build()?;
+    let name = name
+        .or_else(|| conn.unique_name().map(ToString::to_string))
+        .ok_or_else(|| zbus::Error::Failure("Verbindung ohne Namen".into()))?;
     conn.call_method(
         Some("org.kde.StatusNotifierWatcher"),
         "/StatusNotifierWatcher",
@@ -408,8 +417,8 @@ fn start_notifier() -> zbus::Result<mpsc::Sender<Request>> {
                 };
                 let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
                 hints.insert("category", Value::from("email.arrived"));
-                // Damit der Desktop Symbol und Einstellungen aus `franko.desktop` nimmt.
-                hints.insert("desktop-entry", Value::from(super::APP_ID));
+                // Damit der Desktop Symbol und Einstellungen aus der `.desktop`-Datei nimmt.
+                hints.insert("desktop-entry", Value::from(super::app_id()));
                 let reply = conn.call_method(
                     Some(NOTIFY_DEST),
                     NOTIFY_PATH,
@@ -503,7 +512,7 @@ pub fn show_badge(unread: u32) {
         "/com/canonical/Unity/LauncherEntry",
         "com.canonical.Unity.LauncherEntry",
         "Update",
-        &launcher_entry(unread),
+        &launcher_entry(super::app_id(), unread),
     ) {
         Ok(()) => *last = unread,
         Err(e) => tracing::debug!(error = %e, "Zahl in der Taskleiste nicht gemeldet"),
@@ -514,9 +523,9 @@ pub fn clear_badge() {
     show_badge(0);
 }
 
-fn launcher_entry(unread: u32) -> (String, HashMap<&'static str, Value<'static>>) {
+fn launcher_entry(app_id: &str, unread: u32) -> (String, HashMap<&'static str, Value<'static>>) {
     (
-        format!("application://{}.desktop", super::APP_ID),
+        format!("application://{app_id}.desktop"),
         HashMap::from([
             ("count", Value::from(i64::from(unread))),
             ("count-visible", Value::from(unread > 0)),
@@ -535,10 +544,12 @@ mod tests {
 
     #[test]
     fn taskbar_count_is_hidden_without_unread_mail() {
-        let (app, props) = launcher_entry(3);
+        let (app, props) = launcher_entry(crate::desktop::APP_ID, 3);
         assert_eq!(app, "application://franko.desktop");
         assert_eq!(props["count"], Value::from(3i64));
         assert_eq!(props["count-visible"], Value::from(true));
-        assert_eq!(launcher_entry(0).1["count-visible"], Value::from(false));
+        let (app, props) = launcher_entry(crate::desktop::FLATPAK_ID, 0);
+        assert_eq!(app, "application://org.franko_mail.Franko.desktop");
+        assert_eq!(props["count-visible"], Value::from(false));
     }
 }

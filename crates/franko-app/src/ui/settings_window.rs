@@ -286,6 +286,7 @@ pub fn view<'a>(
                 ui,
                 contacts,
                 settings.contacts.system_address_books,
+                folders.system.flatpak,
                 folders.keys.and_then(|k| k.crypto),
             )],
             None => column![],

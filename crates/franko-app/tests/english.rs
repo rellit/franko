@@ -804,6 +804,12 @@ fn every_window_speaks_english() {
             Page::Contacts => {
                 use franko_app::app::contacts::ContactsMsg;
                 check.screen("Kontakte leer", &h.app, settings, (900.0, 900.0));
+                h.app = h.app.with_flatpak(true);
+                h.send(Message::Contacts(ContactsMsg::SystemLoaded(
+                    Default::default(),
+                )));
+                check.screen("Kontakte (Flatpak)", &h.app, settings, (900.0, 900.0));
+                h.app = h.app.with_flatpak(false);
                 // Kontakt mit Schlüssel (M17): angenommen, fehlt in der Ablage, entfernt.
                 let mut anna =
                     franko_core::contacts::Contact::new("Anna Smith", "anna@example.org");

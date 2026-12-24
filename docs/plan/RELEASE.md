@@ -102,6 +102,7 @@ Nur Bauwerkzeuge; ausgeliefert wird nichts davon, außer wo vermerkt.
 | --- | --- | --- | --- |
 | WiX Toolset | 5.0.2 | MS-RL | MSI bauen und prüfen. Ohne Erweiterungen, damit kein WiX-Code ins MSI kommt. Ab Version 6 verlangt WiX die Zustimmung zur EULA der „Open Source Maintenance Fee“ |
 | nFPM | 2.44.1 | MIT | deb und rpm bauen, fest mit SHA-256 in `packaging/linux/package.sh` |
+| flatpak | Runner | LGPL-2.1+ | Flatpak-Bündel bauen (`packaging/linux/flatpak.sh`) |
 | lintian, rpm, docker | Runner | GPL-2.0+/GPL-2.0/Apache-2.0 | deb und rpm prüfen (`packaging/linux/test-packages.sh`) |
 | appimagetool | 1.9.1 | MIT | AppImage bauen, fest mit SHA-256 in `packaging/linux/package.sh` |
 | AppImage-Laufzeit (type2-runtime) | 20251108 | MIT, darin statisch libfuse 3 (LGPL-2.1) und squashfuse (BSD-2-Clause) | **wird ausgeliefert** (Kopf jeder AppImage); als Ausnahme freigegeben (Tim, 17.12.2026, ADR 0019) |
@@ -125,5 +126,5 @@ Bewusst erst nach V1 (Konzept). Ohne Signatur warnen Windows (SmartScreen) und m
 
 - Workflow vor 0.9.0 nie gelaufen; der erste Probelauf und 0.9.0 sind der Test (Stand in der Meilenstein-Datei M15). Besonders unsicher: der Querbau für Windows ARM64 (ring braucht clang), das ARM64-MSI und die AppImage auf `ubuntu-22.04-arm`.
 - Ungeprüft ohne Windows-Rechner: Symbol in Explorer und Taskleiste, Benachrichtigungen als „Franko“ (AppUserModelID am Startmenü-Eintrag), MSI-Installation von Hand und über winget.
-- Flatpak-Manifest: nicht angelegt. Braucht Kennung `org.franko_mail.Franko` als Starter-Namen, Secret Service und Benachrichtigungen über Portale. Geplant als letzter Schritt von ADR 0025: aus dem fertigen tar.gz, selbst gehostet unter `packages.rellit.de/flatpak`.
+- Flatpak (ADR 0026): `packaging/linux/flatpak.sh` baut das Bündel, veröffentlicht wird es über `rellit/packages`. Vor dem ersten Release auf einem echten Desktop prüfen.
 - mailto-Handler (ADR 0024): Starter und MSI melden Franko an. Mit 0.12.0 auf Windows prüfen, ob es unter „Standard-Apps“ erscheint und ein Klick im Browser das Fenster öffnet. macOS: noch nicht angemeldet.
