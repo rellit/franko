@@ -20,6 +20,12 @@ Die Windows-Systeme ohne „Visual C++ Redistributable“ (unter *Apps → Insta
 8. Neuere Version darüberziehen, App löschen: Einstellungen und Cache bleiben.
 9. Klick auf eine E-Mail-Adresse im Browser öffnet **nicht** Franko; das ist bekannt (ADR 0024).
 
+**Mit deb und rpm** (Debian 12, Ubuntu 24.04, Fedora, openSUSE Tumbleweed; Installation, `--version`, Update und Entfernen prüft CI in Containern, es bleibt die Oberfläche):
+
+1. Installieren wie in der Hilfe, Franko aus dem Anwendungsmenü starten: Eintrag und Symbol sind da, das Fenster öffnet sich.
+2. Konto einrichten, neu starten: keine Passwortabfrage.
+3. Franko für `mailto:` wählen (`xdg-settings set default-url-scheme-handler mailto franko.desktop`) und einen Link anklicken.
+
 **Mit 0.12.0, Windows und Linux** (neu, noch nicht Teil der Bestätigung):
 
 1. Windows (MSI): Franko steht unter **Einstellungen → Apps → Standard-Apps** und lässt sich für `MAILTO` wählen; nach dem Deinstallieren ist der Eintrag weg.

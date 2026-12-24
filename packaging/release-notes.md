@@ -7,6 +7,8 @@
 
 | System | Datei | Hinweis |
 | --- | --- | --- |
+| Debian 12, Ubuntu 22.04, Linux Mint oder neuer | `franko_@VERSION@-1_<arch>.deb` | `sudo apt install ./franko_@VERSION@-1_<arch>.deb`; `<arch>` ist hier `amd64` oder `arm64` |
+| Fedora, openSUSE | `franko-@VERSION@-1.<arch>.rpm` | `sudo dnf install ./…rpm`; openSUSE: `sudo zypper install --allow-unsigned-rpm ./…rpm` |
 | Linux | `franko-@VERSION@-linux-<arch>.AppImage` | ausführbar machen und starten, ohne Installation |
 | Linux (portabel) | `franko-@VERSION@-linux-<arch>.tar.gz` | `bin/franko` direkt starten oder `bin` und `share` nach `~/.local` kopieren |
 | Arch Linux | AUR `franko-bin` | z. B. `yay -S franko-bin` |

@@ -1,8 +1,9 @@
 name: Publish
 
 # Gibt ein veröffentlichtes Release an die Paketquellen weiter: das AUR-Paket franko-bin
-# (packaging/aur) und einen Pull Request an microsoft/winget-pkgs (packaging/winget). Jedes ist
-# aus, bis seine Repository-Variable gesetzt ist: AUR_PUBLISH = true bzw. WINGET_PUBLISH = true.
+# (packaging/aur), einen Pull Request an microsoft/winget-pkgs (packaging/winget) und das apt- und
+# dnf/zypper-Repository (rellit/packages, ADR 0025). Jedes ist aus, bis seine Repository-Variable
+# gesetzt ist: AUR_PUBLISH, WINGET_PUBLISH bzw. PACKAGES_PUBLISH = true.
 # Vorabversionen (Tag mit Bindestrich) gehen nirgends hin.
 #
 # release.yml ruft diesen Workflow nach dem Release auf. Von Hand gestartet (Actions → Publish →
@@ -60,3 +61,18 @@ jobs:
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/SHA256SUMS"
           packaging/fill-manifests.sh "$version" SHA256SUMS out
           packaging/winget/submit.sh "$version" "out/winget/manifests/r/rellit/Franko/$version"
+
+  packages:
+    name: Paket-Repository (deb, rpm)
+    if: vars.PACKAGES_PUBLISH == 'true' && !contains(inputs.tag, '-')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Neubau in rellit/packages anstoßen
+        # Dort werden die Pakete aller Releases geladen, geprüft, signiert und veröffentlicht.
+        env:
+          GH_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          gh api repos/rellit/packages/dispatches -f event_type=release \
+            -f 'client_payload[project]=franko' -f "client_payload[tag]=$TAG"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux-Pakete von Franko: portables tar.gz und AppImage.
+# Linux-Pakete von Franko: portables tar.gz, deb, rpm und AppImage.
 #
 # Aufruf (aus dem Wurzelordner des Repos):
 #
@@ -11,9 +11,11 @@
 #   OUT       Zielordner
 #
 # Ergebnis: OUT/franko-VERSION-linux-ARCH.tar.gz und OUT/franko-VERSION-linux-ARCH.AppImage.
-# Mit FRANKO_SKIP_APPIMAGE=1 nur das tar.gz (lokal ohne Download von appimagetool).
+# Dazu deb und rpm mit den Dateinamen von nFPM (franko_VERSION-1_amd64.deb,
+# franko-VERSION-1.x86_64.rpm); Inhalt und Abhängigkeiten stehen in nfpm.yaml.
+# Mit FRANKO_SKIP_APPIMAGE=1 ohne AppImage (lokal ohne Download von appimagetool).
 #
-# Beide enthalten denselben Baum, ein Installationspräfix (zum Kopieren nach ~/.local oder
+# Alle enthalten denselben Baum, ein Installationspräfix (zum Kopieren nach ~/.local oder
 # /usr/local; Franko selbst braucht nur bin/franko, alles andere ist eingebettet):
 #
 #   bin/franko
@@ -22,10 +24,11 @@
 #   share/metainfo/org.franko_mail.Franko.metainfo.xml
 #
 # Das tar.gz legt LICENSE, README.md und THIRD-PARTY-LICENSES.html oben dazu, die AppImage
-# nach usr/share/doc/franko.
+# nach usr/share/doc/franko. Nur deb und rpm enthalten share/franko/package-format.
 #
 # Werkzeuge (nur zum Bauen, nicht Teil von Franko):
 #   appimagetool 1.9.1 – MIT, https://github.com/AppImage/appimagetool
+#   nFPM 2.44.1 – MIT, https://github.com/goreleaser/nfpm
 #   type2-runtime 20251108 – MIT; der ausführbare Kopf jeder AppImage. Achtung: Er ist laut
 #     Projekt statisch mit libfuse 3 (LGPL-2.1) und squashfuse (BSD-2-Clause) gebaut. Die
 #     AppImage liefert diesen Kopf mit aus, Franko selbst linkt nichts davon (ADR 0019).
@@ -44,10 +47,13 @@ case $arch in
         ;;
 esac
 
-# appimagetool und Laufzeit in festen Versionen, geprüft gegen die SHA-256 der Release-Dateien.
+# nFPM, appimagetool und Laufzeit in festen Versionen, geprüft gegen die SHA-256 der Release-Dateien.
 appimagetool_url=https://github.com/AppImage/appimagetool/releases/download/1.9.1
 runtime_url=https://github.com/AppImage/type2-runtime/releases/download/20251108
+nfpm_url=https://github.com/goreleaser/nfpm/releases/download/v2.44.1
 declare -A sha256=(
+    [nfpm_2.44.1_Linux_x86_64.tar.gz]=c9dbdb62bece673053f8a5a002fc26e392b16f239ee23970a0dba506d967dbbd
+    [nfpm_2.44.1_Linux_arm64.tar.gz]=2264e8d533184df26f4b94fd0ee538b860ff9c1b0d0ff592acd7191f2b677e46
     [appimagetool-x86_64.AppImage]=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
     [appimagetool-aarch64.AppImage]=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
     [runtime-x86_64]=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
@@ -99,6 +105,25 @@ install -m644 LICENSE README.md "$root/"
 install -m644 "$licenses" "$root/THIRD-PARTY-LICENSES.html"
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
     -C "$work" -cf - "$name" | gzip -n -9 > "$out/$name.tar.gz"
+
+# deb und rpm aus demselben Baum. nFPM heißt nach dem Rechner, auf dem gebaut wird, das Paket
+# nach der Zielarchitektur; für rpm übersetzt nFPM selbst (amd64 → x86_64).
+case $(uname -m) in
+    aarch64) nfpm_host=arm64 ;;
+    *) nfpm_host=x86_64 ;;
+esac
+case $arch in
+    aarch64) export NFPM_ARCH=arm64 ;;
+    *) export NFPM_ARCH=amd64 ;;
+esac
+nfpm_archive=$(fetch "$nfpm_url" "nfpm_2.44.1_Linux_$nfpm_host.tar.gz")
+tar -xzf "$nfpm_archive" -C "$work" nfpm
+mkdir "$work/formats"
+export TREE=$root FORMATS=$work/formats VERSION
+for format in deb rpm; do
+    echo "$format" > "$FORMATS/$format"
+    "$work/nfpm" package -f packaging/linux/nfpm.yaml -p "$format" -t "$out/"
+done
 
 if [ "${FRANKO_SKIP_APPIMAGE:-}" = 1 ]; then
     ls -l "$out"
