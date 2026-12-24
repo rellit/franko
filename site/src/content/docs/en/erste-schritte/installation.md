@@ -21,22 +21,34 @@ Franko doesn't need any additional software. For [spell checking](../../schreibe
 
 The packages are available for `x86_64` (Intel/AMD) and `aarch64` (ARM64). Franko runs on distributions that are at least as recent as Ubuntu 22.04 or Debian 12 (glibc 2.35), which includes current Fedora and openSUSE. RHEL 9 and its derivatives are too old.
 
-**Debian, Ubuntu, Linux Mint** (Franko 0.13 or later): download the `.deb` from the [releases page](https://github.com/rellit/franko/releases), `franko_<Version>-1_amd64.deb` for Intel/AMD or `franko_<Version>-1_arm64.deb` for ARM64, and install it:
+**Debian, Ubuntu, Linux Mint:**
 
 ```sh
-sudo apt install ./franko_*_amd64.deb
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/rellit-packages.asc https://packages.rellit.de/rellit-packages.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/rellit.sources https://packages.rellit.de/rellit.sources
+sudo apt update
+sudo apt install franko
 ```
 
-**Fedora** (Franko 0.13 or later): download `franko-<Version>-1.x86_64.rpm` or `franko-<Version>-1.aarch64.rpm` and install it:
+**Fedora:**
 
 ```sh
-sudo dnf install ./franko-*.x86_64.rpm
+sudo curl -fsSLo /etc/yum.repos.d/rellit.repo https://packages.rellit.de/rellit.repo
+sudo dnf install franko
 ```
 
-**openSUSE** (Franko 0.13 or later): the same file as for Fedora. The package on the releases page isn't signed, hence the option; compare the [checksum](#verifying-the-download) first:
+**openSUSE:**
 
 ```sh
-sudo zypper install --allow-unsigned-rpm ./franko-*.x86_64.rpm
+sudo zypper addrepo https://packages.rellit.de/rellit.repo
+sudo zypper install franko
+```
+
+Updates then arrive with your normal system updates. The first time, dnf and zypper ask whether you trust the repository's key. Its fingerprint:
+
+```text
+3D62 EB89 76BB F1ED 5B00 69B4 4F63 DC65 E51C 5E82
 ```
 
 **Arch Linux and derivatives** (AUR):
@@ -57,6 +69,14 @@ chmod +x franko-*-linux-x86_64.AppImage
 ```sh
 tar xzf franko-*-linux-x86_64.tar.gz
 cp -r franko-*-linux-x86_64/bin franko-*-linux-x86_64/share ~/.local/
+```
+
+**`.deb` or `.rpm` without the repository:** download the file from the [releases page](https://github.com/rellit/franko/releases), compare the [checksum](#verifying-the-download) and install it. You then install new versions by hand. For ARM64, the names end in `_arm64.deb` and `.aarch64.rpm`.
+
+```sh
+sudo apt install ./franko_*_amd64.deb                           # Debian, Ubuntu, Linux Mint
+sudo dnf install ./franko-*.x86_64.rpm                          # Fedora
+sudo zypper install --allow-unsigned-rpm ./franko-*.x86_64.rpm  # openSUSE
 ```
 
 To store passwords securely, Franko needs a **keyring service** (Secret Service) such as GNOME Keyring or KWallet. On the common desktops it's already running. If it's missing, Franko asks for your passwords every time it starts.
@@ -137,7 +157,7 @@ On Windows, `Get-FileHash franko-<Version>-windows-x86_64.msi` in PowerShell sho
 
 ## Updating
 
-When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (a new `.deb` or `.rpm`, your AUR helper, a new AppImage, a new MSI or `.dmg`). You can turn the check off under **Settings → General**.
+When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (system updates, your AUR helper, a new `.deb` or `.rpm`, a new AppImage, a new MSI or `.dmg`). You can turn the check off under **Settings → General**.
 
 ## Uninstalling
 
@@ -148,6 +168,14 @@ Remove Franko through the Windows Control Panel, your package manager, or by del
 | Linux | `~/.config/franko` | `~/.local/share/franko`, `~/.cache/franko` |
 | Windows | `%APPDATA%\Franko` | `%LOCALAPPDATA%\Franko` |
 | macOS | `~/Library/Application Support/Franko` | `~/Library/Application Support/Franko`, `~/Library/Caches/Franko` |
+
+On Linux, this removes the package repository. If you also get Strax from it, leave it in place:
+
+```sh
+sudo rm /etc/apt/sources.list.d/rellit.sources /etc/apt/keyrings/rellit-packages.asc  # Debian, Ubuntu, Linux Mint
+sudo rm /etc/yum.repos.d/rellit.repo                                                  # Fedora
+sudo zypper removerepo rellit                                                         # openSUSE
+```
 
 Delete saved passwords in your system's keyring (the entries start with "franko"), or remove the accounts in Franko beforehand.
 

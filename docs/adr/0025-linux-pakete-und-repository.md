@@ -30,5 +30,5 @@ Debian, Ubuntu, Mint, Fedora und openSUSE sind die verbreitetsten Linux-Distribu
 ## Folgen
 
 - Neu: `packaging/linux/nfpm.yaml`, `lintian-overrides`, `test-packages.sh`, Job `packages` in `publish.yml`, `franko --version` für die Pakettests.
-- Die Hilfe beschreibt zuerst die Installation der Dateien. Die Befehle für das Repository kommen dazu, sobald es erreichbar ist.
+- Die Hilfe nennt das Repository als Hauptweg und die einzelnen Dateien als Alternative.
 - **Flatpak** folgt als letzter Schritt: eigenes Repository unter `packages.rellit.de/flatpak`, Kennung `org.franko_mail.Franko`, mit eigener ADR. Flathub ist damit nicht gemeint; dort sind mit KI erstellte Manifeste nicht erlaubt.
