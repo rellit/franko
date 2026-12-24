@@ -971,14 +971,13 @@ impl Franko {
     }
 
     fn open_account_wizard(&mut self) -> Task<Message> {
-        if let Some(raise) = self.raise_window(WindowKind::AccountWizard, account_window_settings())
-        {
-            return raise;
-        }
+        // Vor dem Nach-vorne-Holen: Gleich nach „Abbrechen“ ist das Fenster noch da, sein
+        // Inhalt aber schon weg.
         if self.wizard.is_none() {
             self.wizard = Some(Wizard::new());
         }
-        self.open_wizard_window()
+        self.raise_window(WindowKind::AccountWizard, account_window_settings())
+            .unwrap_or_else(|| self.open_wizard_window())
     }
 
     fn open_wizard_window(&mut self) -> Task<Message> {

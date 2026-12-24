@@ -388,8 +388,7 @@ pub fn build(items: &[ThreadInput]) -> Vec<Node> {
     let mut by_subject: HashMap<String, (usize, ReplyKind, i64)> = HashMap::new();
     for (t, tree) in trees.iter().enumerate() {
         // Platzhalter als Wurzel: die älteste Mail darunter steht für die Konversation.
-        let Some((base, kind)) = info(tree).or_else(|| tree.children.first().and_then(&info))
-        else {
+        let Some((base, kind)) = info(tree).or_else(|| tree.children.first().and_then(info)) else {
             continue;
         };
         if base.is_empty() {

@@ -985,3 +985,27 @@ fn raising_the_wizard_keeps_its_input() {
         assert!(app.wizard.is_none());
     }
 }
+
+/// Abbrechen leert den Assistenten sofort, sein Fenster schließt etwas später. „+“ genau
+/// dazwischen öffnet unter Wayland ein neues Fenster und braucht dafür einen neuen Inhalt.
+#[test]
+fn plus_right_after_cancel_shows_a_fresh_wizard() {
+    use franko_app::app::WindowKind;
+    let app = franko(
+        Settings::default(),
+        temp_settings("raise-cancel"),
+        Arc::new(MemoryStore::default()),
+    );
+    let mut app = app.with_reopen_to_raise(true);
+    let _task = app.update(Message::OpenAccountWizard);
+    let old = app.opening_window(WindowKind::AccountWizard).unwrap();
+    let _task = app.update(Message::WindowOpened(old, WindowKind::AccountWizard));
+    app.wizard.as_mut().unwrap().address = ADDRESS.into();
+
+    let _task = app.update(Message::Wizard(WizardMessage::Cancel));
+    assert!(app.wizard.is_none());
+    let _task = app.update(Message::OpenAccountWizard);
+    let _task = app.update(Message::WindowClosed(old));
+    assert!(app.opening_window(WindowKind::AccountWizard).is_some());
+    assert_eq!(app.wizard.as_ref().unwrap().address, "");
+}
