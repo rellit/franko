@@ -22,6 +22,8 @@ use crate::icons::Icon;
 pub struct Context<'a> {
     /// Gibt es einen Infobereich? `None`: unbekannt (noch nicht gestartet, Tests).
     pub tray: Option<bool>,
+    /// Läuft als Flatpak: keine eigene Update-Prüfung.
+    pub flatpak: bool,
     /// Befehl, dessen neues Kürzel gerade aufgenommen wird.
     pub capture: Option<Command>,
     /// Speicherorte (Beschriftung, Pfad).
@@ -37,6 +39,8 @@ pub struct Context<'a> {
 /// Beschriftungen (auch für Tests).
 pub const CLOSE_TO_TRAY: &str = "Beim Schließen in den Infobereich minimieren";
 pub const CHECK_UPDATES: &str = "Nach Updates suchen";
+pub const FLATPAK_UPDATES: &str =
+    "Franko läuft als Flatpak. Neue Versionen kommen mit den Updates deiner Flatpak-Apps.";
 pub const SHARED_ON: &str = "Konten oben unter „Gemeinsam“ zusammenfassen";
 pub const SHARED_HINT: &str =
     "Erscheint ab zwei Konten. Ob ein Konto dazugehört, legst du bei seinen Sonderordnern fest.";
@@ -213,7 +217,10 @@ pub fn general<'a>(ui: Ui<'a>, settings: &'a Settings, ctx: Context<'a>) -> Colu
         ));
     }
     let updates_on = settings.general.check_updates;
-    let updates = column![
+    let updates = if ctx.flatpak {
+        column![heading(ui, "UPDATES"), hint(ui, tr(FLATPAK_UPDATES))]
+    } else {
+        column![
         heading(ui, "UPDATES"),
         check(
             ui,
@@ -230,6 +237,7 @@ pub fn general<'a>(ui: Ui<'a>, settings: &'a Settings, ctx: Context<'a>) -> Colu
             )
         ),
     ]
+    }
     .spacing(ui.gap(2));
     column![
         ui.text(tr("Allgemein"), scale.preview_subject, ui.p.text),

@@ -17,3 +17,9 @@ Franko {version} ist erschienen – aktualisiere über deine Paketverwaltung
 
 Hinweis ausblenden
 = Hide notice
+
+Franko läuft als Flatpak. Neue Versionen kommen mit den Updates deiner Flatpak-Apps.
+= Franko is running as a Flatpak. New versions arrive with the updates of your Flatpak apps.
+
+Franko läuft als Flatpak und darf die Adressbücher des Systems nicht lesen.
+= Franko is running as a Flatpak and is not allowed to read the system address books.

@@ -47,6 +47,7 @@ If **Include system address books** is on (the default), Franko also suggests ad
 | --- | --- |
 | Linux with GNOME | the address books of GNOME Contacts or Evolution, including connected online accounts |
 | Linux with KDE | the personal address book (vCard folder) |
+| Linux, Franko as a Flatpak | nothing: the sandbox does not give access to the address books |
 | macOS | not yet – comes with the signed app bundle |
 | Windows | not possible: Windows only gives its address book to apps from the Store |
 

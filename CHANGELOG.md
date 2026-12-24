@@ -10,9 +10,18 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
 
+## [0.14.0] - 2026-12-24
+
+Franko als Flatpak, Franko zum Selbstkompilieren im AUR, und das Fenster **Konto hinzufügen** liegt unter Linux wieder vorn.
+
 ### Hinzugefügt
 
 - Arch Linux: Neben `franko-bin` gibt es im AUR das Paket `franko`, das Franko aus den Quellen baut.
+- Linux: Franko als Flatpak über `packages.rellit.de`, abgeschottet und ohne Zugriff auf deine Dateien.
+
+### Behoben
+
+- Linux (Wayland): Das Fenster **Konto hinzufügen** liegt beim ersten Start vor dem Hauptfenster, und **+** holt es wieder nach vorn. Dasselbe gilt für die Fenster **Passwort** und **Über Franko**.
 
 ## [0.13.0] - 2026-12-24
 

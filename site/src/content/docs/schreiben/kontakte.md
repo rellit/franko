@@ -47,6 +47,7 @@ Ist **Adressbücher des Systems einbeziehen** eingeschaltet (Standard), schlägt
 | --- | --- |
 | Linux mit GNOME | die Adressbücher von GNOME Kontakte bzw. Evolution, auch eingebundene Online-Konten |
 | Linux mit KDE | das persönliche Adressbuch (vCard-Ordner) |
+| Linux, Franko als Flatpak | nichts: Die Sandbox gibt die Adressbücher nicht frei |
 | macOS | noch nicht – folgt mit dem signierten App-Paket |
 | Windows | nicht möglich: Windows gibt sein Adressbuch nur an Apps aus dem Store heraus |
 

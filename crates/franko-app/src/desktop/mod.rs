@@ -150,6 +150,20 @@ pub const ICON_SIZE: u32 = 64;
 /// Benachrichtigungen.
 pub const APP_ID: &str = "franko";
 
+/// Dieselbe Kennung im Flatpak: Dort müssen Starter und Symbole wie die App heißen (ADR 0026).
+pub const FLATPAK_ID: &str = "org.franko_mail.Franko";
+
+/// Läuft Franko als Flatpak? Die Datei legt Flatpak in jede Sandbox; anders als die Variable
+/// `FLATPAK_ID` erbt sie kein Programm, das von dort gestartet wurde.
+pub fn in_flatpak() -> bool {
+    cfg!(target_os = "linux") && std::path::Path::new("/.flatpak-info").exists()
+}
+
+/// Kennung dieses laufenden Franko: [`APP_ID`] oder [`FLATPAK_ID`].
+pub fn app_id() -> &'static str {
+    if in_flatpak() { FLATPAK_ID } else { APP_ID }
+}
+
 /// Benachrichtigung zeigen. `key`: Kennung für [`close_notification`]; `open`: Klick öffnet
 /// diese Mail (wo das System Klicks meldet).
 pub fn notify(key: u64, title: String, body: String, open: Option<i64>, open_label: String) {

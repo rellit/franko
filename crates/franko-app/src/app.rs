@@ -400,6 +400,13 @@ pub struct Franko {
     pub update: Option<crate::updates::Release>,
     /// Als deb oder rpm installiert (`updates::from_package_manager`).
     packaged: bool,
+    /// Läuft als Flatpak (`desktop::in_flatpak`): Updates kommen von dort.
+    pub flatpak: bool,
+    /// Offene Fenster lassen sich nur durch Neu-Öffnen nach vorn holen (Wayland,
+    /// `window_bar::reopen_to_raise`).
+    reopen_to_raise: bool,
+    /// Erster Start ohne Konto: Den Assistenten öffnen, sobald das Hauptfenster steht.
+    welcome: bool,
     /// Einstellungsseite „Schlüssel & Zertifikate“.
     pub keys: keys::KeysPage,
     /// Regelmäßiges Aktualisieren fremder Schlüssel: höchstens ein Abruf gleichzeitig.
@@ -603,6 +610,9 @@ impl Franko {
             update_check: false,
             update: None,
             packaged: false,
+            flatpak: false,
+            reopen_to_raise: false,
+            welcome: false,
             keys: keys::KeysPage::default(),
             key_refresher: franko_core::keyrefresh::Refresher::default(),
             secrets_note: None,
@@ -693,7 +703,8 @@ impl Franko {
     }
 
     /// Start: Hauptfenster öffnen, Farbschema des Systems abfragen, Schlüsselbund öffnen; ohne
-    /// Konto zusätzlich den Assistenten „Konto hinzufügen“.
+    /// Konto danach den Assistenten „Konto hinzufügen“ (nach dem ersten Bild des Hauptfensters:
+    /// Gingen beide zugleich auf, läge das Hauptfenster je nach Reihenfolge darüber).
     pub fn boot(mut self) -> (Self, Task<Message>) {
         self.list.source = self.home_source();
         let main = geometry::window_settings(self.settings.window);
@@ -727,10 +738,12 @@ impl Franko {
                 Message::StoreReady,
             ));
         }
-        if self.settings.accounts.is_empty() && !self.startup_probe {
-            tasks.push(self.open_account_wizard());
-        }
-        if self.update_check && self.settings.general.check_updates && !self.startup_probe {
+        self.welcome = self.settings.accounts.is_empty() && !self.startup_probe;
+        if self.update_check
+            && !self.flatpak
+            && self.settings.general.check_updates
+            && !self.startup_probe
+        {
             tasks.push(Task::perform(
                 crate::updates::check(env!("CARGO_PKG_VERSION")),
                 Message::UpdateChecked,
@@ -768,6 +781,18 @@ impl Franko {
     /// Franko kam als deb oder rpm: Der Hinweis auf neue Versionen nennt die Paketverwaltung.
     pub fn with_package_manager(mut self, on: bool) -> Self {
         self.packaged = on;
+        self
+    }
+
+    /// Franko läuft als Flatpak: keine eigene Update-Prüfung, die Einstellungen sagen, warum.
+    pub fn with_flatpak(mut self, on: bool) -> Self {
+        self.flatpak = on;
+        self
+    }
+
+    /// Offene Fenster zum Nach-vorne-Holen neu öffnen (`window_bar::reopen_to_raise`).
+    pub fn with_reopen_to_raise(mut self, on: bool) -> Self {
+        self.reopen_to_raise = on;
         self
     }
 
@@ -828,6 +853,26 @@ impl Franko {
         (id, open.map(move |id| Message::WindowOpened(id, kind)))
     }
 
+    /// Holt das offene Fenster der Art `kind` nach vorn; `None`, wenn es keins gibt. Unter
+    /// Wayland geht das nur, indem Franko es schließt und neu öffnet; der Inhalt steht in
+    /// `self` und bleibt.
+    pub(crate) fn raise_window(
+        &mut self,
+        kind: WindowKind,
+        settings: window::Settings,
+    ) -> Option<Task<Message>> {
+        // Geht gerade erst auf und landet damit ohnehin vorn.
+        if self.opening_window(kind).is_some() {
+            return Some(Task::none());
+        }
+        let id = self.window_of(kind)?;
+        if !self.reopen_to_raise {
+            return Some(window::gain_focus(id));
+        }
+        let (_, open) = self.open_window(settings, kind);
+        Some(window::close::<Message>(id).chain(open))
+    }
+
     /// Art eines Fensters, auch wenn sein Öffnen noch nicht gemeldet ist.
     pub fn window_kind(&self, id: window::Id) -> Option<WindowKind> {
         self.windows
@@ -854,7 +899,7 @@ impl Franko {
                 .and_then(|i| window::icon::from_rgba(i.data, i.width, i.height).ok());
         #[cfg(target_os = "linux")]
         {
-            settings.platform_specific.application_id = crate::desktop::APP_ID.to_owned();
+            settings.platform_specific.application_id = crate::desktop::app_id().to_owned();
         }
         settings
     }
@@ -926,8 +971,9 @@ impl Franko {
     }
 
     fn open_account_wizard(&mut self) -> Task<Message> {
-        if let Some(id) = self.window_of(WindowKind::AccountWizard) {
-            return window::gain_focus(id);
+        if let Some(raise) = self.raise_window(WindowKind::AccountWizard, account_window_settings())
+        {
+            return raise;
         }
         if self.wizard.is_none() {
             self.wizard = Some(Wizard::new());
@@ -1000,6 +1046,12 @@ impl Franko {
                 Some(WindowKind::Main) => {
                     self.save_geometry();
                     iced::exit()
+                }
+                // Zum Nach-vorne-Holen neu geöffnet: Der Inhalt gehört jetzt dem neuen Fenster.
+                Some(kind @ (WindowKind::AccountWizard | WindowKind::Passwords))
+                    if self.opening_window(kind).or(self.window_of(kind)).is_some() =>
+                {
+                    Task::none()
                 }
                 Some(WindowKind::AccountWizard) => {
                     self.wizard = None;
@@ -1160,20 +1212,11 @@ impl Franko {
             Message::AccessLoaded(account, result) => self.access_loaded(account, result),
             Message::Sync(account, update) => self.sync_update(account, update),
             Message::OpenSettings => {
-                if let Some((id, _)) = self
-                    .windows
-                    .iter()
-                    .find(|(_, kind)| **kind == WindowKind::Settings)
+                // Die gewählte Seite steht in `settings_page` und bleibt.
+                if let Some(raise) =
+                    self.raise_window(WindowKind::Settings, settings_window_settings())
                 {
-                    let id = *id;
-                    // Unter Wayland kann Franko sein Fenster nicht nach vorn holen: schließen und
-                    // neu öffnen (die gewählte Seite steht in `settings_page` und bleibt).
-                    if ui::window_bar::reopen_to_raise() {
-                        let (_, open) =
-                            self.open_window(settings_window_settings(), WindowKind::Settings);
-                        return window::close::<Message>(id).chain(open);
-                    }
-                    return window::gain_focus(id);
+                    return raise;
                 }
                 self.open_window(settings_window_settings(), WindowKind::Settings)
                     .1
@@ -1231,6 +1274,9 @@ impl Franko {
                         elapsed.as_millis()
                     );
                     return iced::exit();
+                }
+                if std::mem::take(&mut self.welcome) {
+                    return self.open_account_wizard();
                 }
                 Task::none()
             }
@@ -3224,8 +3270,8 @@ impl Franko {
             reason: String::new(),
             kind: PromptKind::Rejected { keyring },
         });
-        if let Some(id) = self.window_of(WindowKind::Passwords) {
-            return window::gain_focus(id);
+        if let Some(raise) = self.raise_window(WindowKind::Passwords, passwords_window_settings()) {
+            return raise;
         }
         self.open_window(passwords_window_settings(), WindowKind::Passwords)
             .1
@@ -3438,6 +3484,7 @@ impl Franko {
     fn roles_context(&self) -> ui::roles_page::Context<'_> {
         let base = ui::roles_page::Context {
             system: ui::system_pages::Context {
+                flatpak: self.flatpak,
                 tray: self
                     .desktop
                     .then_some(self.tray_available && self.tray.is_some()),

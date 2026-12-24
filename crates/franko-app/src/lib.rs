@@ -114,6 +114,8 @@ pub fn run(started: Instant) -> anyhow::Result<()> {
                 Ok(state) => state
                     .with_update_check(true)
                     .with_package_manager(packaged)
+                    .with_flatpak(desktop::in_flatpak())
+                    .with_reopen_to_raise(ui::window_bar::reopen_to_raise())
                     .with_desktop(true)
                     .with_mailto(link.as_deref())
                     .boot(),

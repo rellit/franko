@@ -124,6 +124,14 @@ makepkg -si
 </TabItem>
 </Tabs>
 
+**All distributions** (Flatpak, from Franko 0.14):
+
+```sh
+flatpak install https://packages.rellit.de/franko.flatpakref
+```
+
+The Flatpak runs in a sandbox and has no access to your files. You pick and save attachments through the file dialog. It does not read the [system address books](../../schreiben/kontakte/#system-address-books), and it does not take over settings and accounts from another Franko installation. Updates arrive with the updates of your Flatpak apps.
+
 **All distributions** (AppImage): download `franko-<Version>-linux-x86_64.AppImage` from the [releases page](https://github.com/rellit/franko/releases), make the file executable and run it:
 
 ```sh
@@ -224,7 +232,7 @@ On Windows, `Get-FileHash franko-<Version>-windows-x86_64.msi` in PowerShell sho
 
 ## Updating
 
-When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (system updates, your AUR helper, a new `.deb` or `.rpm`, a new AppImage, a new MSI or `.dmg`). You can turn the check off under **Settings → General**.
+When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (system updates, your AUR helper, `flatpak update`, a new `.deb` or `.rpm`, a new AppImage, a new MSI or `.dmg`). You can turn the check off under **Settings → General**. As a Flatpak, Franko does not check by itself.
 
 ## Uninstalling
 
@@ -233,6 +241,7 @@ Remove Franko through the Windows Control Panel, your package manager, or by del
 | System | Settings | Cache and data |
 | --- | --- | --- |
 | Linux | `~/.config/franko` | `~/.local/share/franko`, `~/.cache/franko` |
+| Linux (Flatpak) | `~/.var/app/org.franko_mail.Franko` | in the same folder |
 | Windows | `%APPDATA%\Franko` | `%LOCALAPPDATA%\Franko` |
 | macOS | `~/Library/Application Support/Franko` | `~/Library/Application Support/Franko`, `~/Library/Caches/Franko` |
 
@@ -242,6 +251,7 @@ On Linux, this removes the package repository. If you also get Strax from it, le
 sudo rm /etc/apt/sources.list.d/rellit.sources /etc/apt/keyrings/rellit-packages.asc  # Debian, Ubuntu, Linux Mint
 sudo rm /etc/yum.repos.d/rellit.repo                                                  # Fedora
 sudo zypper removerepo rellit                                                         # openSUSE
+flatpak uninstall org.franko_mail.Franko && flatpak remote-delete rellit               # Flatpak
 ```
 
 Delete saved passwords in your system's keyring (the entries start with "franko"), or remove the accounts in Franko beforehand.

@@ -390,10 +390,13 @@ impl Franko {
         let Some(a) = self.settings.accounts.iter().find(|a| &a.id == account) else {
             return Task::none();
         };
-        if let Some(id) = self.window_of(WindowKind::AccountWizard) {
-            return window::gain_focus(id);
+        let wizard = crate::wizard::Wizard::for_account(a);
+        if let Some(raise) =
+            self.raise_window(WindowKind::AccountWizard, super::account_window_settings())
+        {
+            return raise;
         }
-        self.wizard = Some(crate::wizard::Wizard::for_account(a));
+        self.wizard = Some(wizard);
         self.open_wizard_window()
     }
 

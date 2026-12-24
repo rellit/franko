@@ -16,7 +16,7 @@ A lean, fast and complete IMAP mail client for Windows, Linux and macOS – writ
 
 ![Franko main window](docs/design/screens/franko-hauptfenster-hell.png)
 
-> **Status:** Franko is close to version 1.0 and ready to use. The latest version is on the [releases page](https://github.com/rellit/franko/releases): for Linux as `.deb`, `.rpm`, AppImage and `.tar.gz` (with updates: [packages.rellit.de](https://packages.rellit.de) for apt, dnf and zypper, AUR `franko-bin` for Arch Linux), for Windows as MSI and ZIP, for macOS as `.dmg`. All steps: [Installation](https://franko-mail.org/en/erste-schritte/installation/). Changes: [CHANGELOG.md](CHANGELOG.md) (German).
+> **Status:** Franko is close to version 1.0 and ready to use. The latest version is on the [releases page](https://github.com/rellit/franko/releases): for Linux as `.deb`, `.rpm`, AppImage and `.tar.gz` (with updates: [packages.rellit.de](https://packages.rellit.de) for apt, dnf, zypper and Flatpak, AUR `franko-bin` for Arch Linux), for Windows as MSI and ZIP, for macOS as `.dmg`. All steps: [Installation](https://franko-mail.org/en/erste-schritte/installation/). Changes: [CHANGELOG.md](CHANGELOG.md) (German).
 >
 > **Windows:** The packages aren't signed. Windows therefore warns when you start them, or blocks them if Smart App Control is on. [What this means and what you can do](https://franko-mail.org/en/erste-schritte/installation/#why-does-windows-warn-about-franko)
 >

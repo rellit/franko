@@ -233,3 +233,26 @@ fn update_notice_shows_hides_and_respects_the_setting() {
     h.send(Message::UpdateChecked(Some(release)));
     assert!(h.app.update.is_none(), "nichts zeigen, wenn abgeschaltet");
 }
+
+/// Als Flatpak: Statt des Schalters für die Update-Prüfung steht dort, woher Updates kommen.
+#[test]
+fn flatpak_replaces_the_update_switch() {
+    use franko_app::ui::system_pages::{CHECK_UPDATES, FLATPAK_UPDATES};
+    let (mut h, _server, _id) = setup();
+    let settings = window::Id::unique();
+    h.send(Message::WindowOpened(settings, WindowKind::Settings));
+    h.send(Message::SettingsPage(Page::General));
+    let shows = |app: &Franko, text: &str| {
+        let tokens = franko_app::theme::Tokens::bundled().unwrap();
+        iced_test::Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (900.0, 1400.0),
+            app.view(settings),
+        )
+        .find(text)
+        .is_ok()
+    };
+    assert!(shows(&h.app, CHECK_UPDATES) && !shows(&h.app, FLATPAK_UPDATES));
+    h.app = h.app.with_flatpak(true);
+    assert!(!shows(&h.app, CHECK_UPDATES) && shows(&h.app, FLATPAK_UPDATES));
+}

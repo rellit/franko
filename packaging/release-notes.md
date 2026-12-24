@@ -9,6 +9,7 @@
 | --- | --- | --- |
 | Debian 12, Ubuntu 22.04, Linux Mint oder neuer | `sudo apt install franko` | [Paket-Repository einmal einrichten](https://franko-mail.org/erste-schritte/installation/#linux) · [English](https://franko-mail.org/en/erste-schritte/installation/#linux); einzeln: `franko_@VERSION@-1_<amd64 oder arm64>.deb` |
 | Fedora, openSUSE | `sudo dnf install franko`, `sudo zypper install franko` | wie oben; einzeln: `franko-@VERSION@-1.<arch>.rpm` |
+| Linux, alle Distributionen | `flatpak install https://packages.rellit.de/franko.flatpakref` | Flatpak mit Updates; einzeln: `franko-@VERSION@-linux-<arch>.flatpak` |
 | Linux | `franko-@VERSION@-linux-<arch>.AppImage` | ausführbar machen und starten, ohne Installation |
 | Linux (portabel) | `franko-@VERSION@-linux-<arch>.tar.gz` | `bin/franko` direkt starten oder `bin` und `share` nach `~/.local` kopieren |
 | Arch Linux | AUR `franko-bin`, aus den Quellen: `franko` | z. B. `yay -S franko-bin` |
