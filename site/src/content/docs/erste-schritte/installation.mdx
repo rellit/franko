@@ -60,30 +60,64 @@ dnf und zypper fragen beim ersten Mal, ob du dem Schlüssel des Repositorys vert
 <Tabs syncKey="aur">
 <TabItem label="paru">
 
+Fertiges Programm:
+
 ```sh
 paru -S franko-bin
+```
+
+Selbst kompilieren:
+
+```sh
+paru -S franko
 ```
 
 </TabItem>
 <TabItem label="yay">
 
+Fertiges Programm:
+
 ```sh
 yay -S franko-bin
+```
+
+Selbst kompilieren:
+
+```sh
+yay -S franko
 ```
 
 </TabItem>
 <TabItem label="pikaur">
 
+Fertiges Programm:
+
 ```sh
 pikaur -S franko-bin
+```
+
+Selbst kompilieren:
+
+```sh
+pikaur -S franko
 ```
 
 </TabItem>
 <TabItem label="git">
 
+Fertiges Programm:
+
 ```sh
 git clone https://aur.archlinux.org/franko-bin.git
 cd franko-bin
+makepkg -si
+```
+
+Selbst kompilieren:
+
+```sh
+git clone https://aur.archlinux.org/franko.git
+cd franko
 makepkg -si
 ```
 

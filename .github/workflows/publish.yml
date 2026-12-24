@@ -1,7 +1,7 @@
 name: Publish
 
-# Gibt ein veröffentlichtes Release an die Paketquellen weiter: das AUR-Paket franko-bin
-# (packaging/aur), einen Pull Request an microsoft/winget-pkgs (packaging/winget) und das apt- und
+# Gibt ein veröffentlichtes Release an die Paketquellen weiter: die AUR-Pakete franko-bin und
+# franko (packaging/aur), einen Pull Request an microsoft/winget-pkgs (packaging/winget) und das apt- und
 # dnf/zypper-Repository (rellit/packages, ADR 0025). Jedes ist aus, bis seine Repository-Variable
 # gesetzt ist: AUR_PUBLISH, WINGET_PUBLISH bzw. PACKAGES_PUBLISH = true.
 # Vorabversionen (Tag mit Bindestrich) gehen nirgends hin.
@@ -28,10 +28,15 @@ permissions:
 
 jobs:
   aur:
-    name: AUR (franko-bin)
+    name: AUR (${{ matrix.package }})
     if: vars.AUR_PUBLISH == 'true' && !contains(inputs.tag, '-')
     runs-on: ubuntu-latest
     container: archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        # Fertiges Programm und Bau aus den Quellen.
+        package: [franko-bin, franko]
     env:
       TAG: ${{ inputs.tag }}
     steps:
@@ -42,7 +47,7 @@ jobs:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           AUR_USERNAME: ${{ secrets.AUR_USERNAME }}
           AUR_EMAIL: ${{ secrets.AUR_EMAIL }}
-        run: packaging/aur/publish.sh franko-bin "${TAG#v}"
+        run: packaging/aur/publish.sh "${{ matrix.package }}" "${TAG#v}"
 
   winget:
     name: winget (rellit.Franko)
