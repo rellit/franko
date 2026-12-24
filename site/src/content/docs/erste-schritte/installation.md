@@ -21,22 +21,36 @@ Franko braucht keine Zusatzsoftware. Für die [Rechtschreibprüfung](../../schre
 
 Die Pakete gibt es für `x86_64` (Intel/AMD) und `aarch64` (ARM64). Franko läuft auf Distributionen, die mindestens so aktuell sind wie Ubuntu 22.04 oder Debian 12 (glibc 2.35), also auch auf aktuellem Fedora und openSUSE. RHEL 9 und seine Ableger sind zu alt.
 
-**Debian, Ubuntu, Linux Mint** (ab Franko 0.13): Lade das `.deb` von der [Release-Seite](https://github.com/rellit/franko/releases), `franko_<Version>-1_amd64.deb` für Intel/AMD oder `franko_<Version>-1_arm64.deb` für ARM64, und installiere es:
+Für Debian, Ubuntu, Linux Mint, Fedora und openSUSE gibt es ein eigenes Paket-Repository: [packages.rellit.de](https://packages.rellit.de). Du richtest es einmal ein, danach kommen Updates mit den normalen Systemupdates.
+
+**Debian, Ubuntu, Linux Mint:**
 
 ```sh
-sudo apt install ./franko_*_amd64.deb
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/rellit-packages.asc https://packages.rellit.de/rellit-packages.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/rellit.sources https://packages.rellit.de/rellit.sources
+sudo apt update
+sudo apt install franko
 ```
 
-**Fedora** (ab Franko 0.13): Lade `franko-<Version>-1.x86_64.rpm` bzw. `franko-<Version>-1.aarch64.rpm` und installiere es:
+**Fedora:**
 
 ```sh
-sudo dnf install ./franko-*.x86_64.rpm
+sudo curl -fsSLo /etc/yum.repos.d/rellit.repo https://packages.rellit.de/rellit.repo
+sudo dnf install franko
 ```
 
-**openSUSE** (ab Franko 0.13): dieselbe Datei wie für Fedora. Das Paket von der Release-Seite ist nicht signiert, deshalb der Schalter; vergleiche vorher die [Prüfsumme](#download-prüfen):
+**openSUSE:**
 
 ```sh
-sudo zypper install --allow-unsigned-rpm ./franko-*.x86_64.rpm
+sudo zypper addrepo --refresh https://packages.rellit.de/rellit.repo
+sudo zypper install franko
+```
+
+dnf und zypper fragen beim ersten Mal, ob du dem Schlüssel des Repositorys vertraust. Sein Fingerabdruck:
+
+```text
+3D62 EB89 76BB F1ED 5B00 69B4 4F63 DC65 E51C 5E82
 ```
 
 **Arch Linux und Derivate** (AUR):
@@ -57,6 +71,14 @@ chmod +x franko-*-linux-x86_64.AppImage
 ```sh
 tar xzf franko-*-linux-x86_64.tar.gz
 cp -r franko-*-linux-x86_64/bin franko-*-linux-x86_64/share ~/.local/
+```
+
+**`.deb` oder `.rpm` ohne Repository:** Lade die Datei von der [Release-Seite](https://github.com/rellit/franko/releases), vergleiche die [Prüfsumme](#download-prüfen) und installiere sie. Neue Versionen installierst du dann von Hand. Für ARM64 enden die Namen auf `_arm64.deb` und `.aarch64.rpm`.
+
+```sh
+sudo apt install ./franko_*_amd64.deb                           # Debian, Ubuntu, Linux Mint
+sudo dnf install ./franko-*.x86_64.rpm                          # Fedora
+sudo zypper install --allow-unsigned-rpm ./franko-*.x86_64.rpm  # openSUSE
 ```
 
 Damit Franko Passwörter sicher speichern kann, braucht es einen **Schlüsselbund-Dienst** (Secret Service), etwa GNOME Keyring oder KWallet. Auf den üblichen Desktops ist er bereits aktiv. Fehlt er, fragt Franko bei jedem Start nach den Passwörtern.
@@ -137,7 +159,7 @@ Unter Windows zeigt `Get-FileHash franko-<Version>-windows-x86_64.msi` in PowerS
 
 ## Aktualisieren
 
-Franko prüft beim Start, ob es eine neue Version gibt, und zeigt dann einen Hinweis. Es aktualisiert sich nicht selbst. Aktualisiere über denselben Weg, über den du installiert hast (neues `.deb` oder `.rpm`, dein AUR-Helfer, neues AppImage, neues MSI oder `.dmg`). Die Prüfung lässt sich unter **Einstellungen → Allgemein** abschalten.
+Franko prüft beim Start, ob es eine neue Version gibt, und zeigt dann einen Hinweis. Es aktualisiert sich nicht selbst. Aktualisiere über denselben Weg, über den du installiert hast (Systemupdate, dein AUR-Helfer, neues `.deb` oder `.rpm`, neues AppImage, neues MSI oder `.dmg`). Die Prüfung lässt sich unter **Einstellungen → Allgemein** abschalten.
 
 ## Deinstallieren
 
@@ -148,6 +170,14 @@ Entferne Franko über die Systemsteuerung, deinen Paketmanager oder durch Lösch
 | Linux | `~/.config/franko` | `~/.local/share/franko`, `~/.cache/franko` |
 | Windows | `%APPDATA%\Franko` | `%LOCALAPPDATA%\Franko` |
 | macOS | `~/Library/Application Support/Franko` | `~/Library/Application Support/Franko`, `~/Library/Caches/Franko` |
+
+Das Paket-Repository entfernst du unter Linux so. Nutzt du auch Strax daraus, lass es stehen:
+
+```sh
+sudo rm /etc/apt/sources.list.d/rellit.sources /etc/apt/keyrings/rellit-packages.asc  # Debian, Ubuntu, Linux Mint
+sudo rm /etc/yum.repos.d/rellit.repo                                                  # Fedora
+sudo zypper removerepo rellit                                                         # openSUSE
+```
 
 Gespeicherte Passwörter löschst du im Schlüsselbund deines Systems (Einträge beginnen mit „franko“), oder du entfernst vorher die Konten in Franko.
 

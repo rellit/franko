@@ -80,7 +80,7 @@ Lokal ohne Push prüfen (Arch Linux, nach dem Release): `packaging/aur/publish.s
 
 1. Feingranulares Token nur für `rellit/packages` mit *Contents: Read and write* → Secret `PACKAGES_TOKEN`. Ablaufdatum notieren.
 2. Erst wenn das Repository läuft: Variable `PACKAGES_PUBLISH` = `true`.
-3. Danach die Hilfe (`erste-schritte/installation.md`, de/en) und den Release-Text auf die Repository-Befehle umstellen, mit Fingerabdruck des Schlüssels und einem Abschnitt zum Entfernen.
+3. Die Hilfe (`erste-schritte/installation.md`, de/en) nennt den Fingerabdruck des Signierschlüssels; bei einem neuen Schlüssel dort und auf der Startseite des Repositorys ändern.
 
 **winget:**
 
