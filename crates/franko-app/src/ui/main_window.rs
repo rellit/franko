@@ -45,6 +45,9 @@ pub const EMPTY_LIST_TEXT: &str = "Keine Nachrichten";
 pub const NEW_MAIL: &str = "Neu";
 /// Hinweis in der Statusleiste, wenn eine neue Version erschienen ist (M15).
 pub const UPDATE_AVAILABLE: &str = "Franko {version} ist erschienen";
+/// Derselbe Hinweis, wenn Franko als deb oder rpm installiert ist.
+pub const UPDATE_PACKAGED: &str =
+    "Franko {version} ist erschienen – aktualisiere über deine Paketverwaltung";
 pub const REPLY: &str = "Antworten";
 pub const REPLY_ALL: &str = "Allen antworten";
 pub const FORWARD: &str = "Weiterleiten";
@@ -196,6 +199,8 @@ pub struct MainData<'a> {
     pub toast: Option<&'a Toast>,
     /// Neuere Version erschienen (M15): Hinweis rechts in der Statusleiste.
     pub update: Option<&'a crate::updates::Release>,
+    /// Als deb oder rpm installiert: Der Hinweis nennt die Paketverwaltung.
+    pub packaged: bool,
     pub confirm: Option<&'a Confirm>,
     pub row_menu: Option<i64>,
     /// Offenes Menü „Kopieren“ in der Vorschau (B11).
@@ -438,6 +443,11 @@ fn status_bar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
         );
     }
     if let Some(release) = data.update {
+        let update_text = if data.packaged {
+            UPDATE_PACKAGED
+        } else {
+            UPDATE_AVAILABLE
+        };
         line = line.push(Space::new().width(Length::Fill));
         line = line.push(
             row![
@@ -445,7 +455,7 @@ fn status_bar<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
                     row![
                         ui.icon(Icon::Download, t.size.icon_small, p.accent_text),
                         ui.text(
-                            trf(UPDATE_AVAILABLE, &[("version", &release.version)]),
+                            trf(update_text, &[("version", &release.version)]),
                             scale.meta,
                             p.accent_text
                         )

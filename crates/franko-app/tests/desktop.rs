@@ -198,7 +198,7 @@ fn shortcuts_can_be_changed_cleared_and_reset() {
 /// `with_update_check` fragt Franko nie im Netz (Tests).
 #[test]
 fn update_notice_shows_hides_and_respects_the_setting() {
-    use franko_app::ui::main_window::UPDATE_AVAILABLE;
+    use franko_app::ui::main_window::{UPDATE_AVAILABLE, UPDATE_PACKAGED};
     use franko_app::updates::Release;
     let (mut h, _server, _id) = setup();
     h.send(Message::WindowOpened(
@@ -216,6 +216,12 @@ fn update_notice_shows_hides_and_respects_the_setting() {
     };
     h.send(Message::UpdateChecked(Some(release.clone())));
     assert!(h.main_ui().find(text.as_str()).is_ok(), "Hinweis sichtbar");
+    // Als deb oder rpm installiert: Der Hinweis nennt die Paketverwaltung.
+    h.app = h.app.with_package_manager(true);
+    let packaged = UPDATE_PACKAGED.replace("{version}", "9.0.0");
+    assert!(h.main_ui().find(packaged.as_str()).is_ok());
+    assert!(h.main_ui().find(text.as_str()).is_err());
+    h.app = h.app.with_package_manager(false);
     h.send(Message::DismissUpdate);
     assert!(h.main_ui().find(text.as_str()).is_err(), "ausgeblendet");
 

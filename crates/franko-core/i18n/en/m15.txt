@@ -12,5 +12,8 @@ Beim Start fragt Franko bei GitHub nach, ob eine neue Version erschienen ist, un
 Franko {version} ist erschienen
 = Franko {version} is available
 
+Franko {version} ist erschienen – aktualisiere über deine Paketverwaltung
+= Franko {version} is available – update with your package manager
+
 Hinweis ausblenden
 = Hide notice

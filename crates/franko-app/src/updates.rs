@@ -2,6 +2,7 @@
 //! „Nach Updates suchen“ an ist. Es lädt nichts herunter und installiert nichts; der Hinweis in
 //! der Statusleiste öffnet die Release-Seite im Browser.
 
+use std::path::Path;
 use std::time::Duration;
 
 /// Neuestes veröffentlichtes Release (ohne Entwürfe und Vorabversionen).
@@ -18,6 +19,16 @@ pub struct Release {
     pub version: String,
     /// Release-Seite auf GitHub.
     pub url: String,
+}
+
+/// Kam dieses Franko als deb oder rpm? Nur diese Pakete legen `share/franko/package-format` neben
+/// `bin/` ab (packaging/linux/nfpm.yaml); Updates bringt dann die Paketverwaltung.
+pub fn from_package_manager(exe: &Path) -> bool {
+    let Some(prefix) = exe.parent().and_then(Path::parent) else {
+        return false;
+    };
+    std::fs::read_to_string(prefix.join("share/franko/package-format"))
+        .is_ok_and(|format| matches!(format.trim(), "deb" | "rpm"))
 }
 
 /// `x.y.z` als Zahlen; Vorabversionen (`1.0.0-rc.1`) und Fremdes ergeben `None`.
@@ -78,6 +89,22 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn recognises_deb_and_rpm_by_their_marker() {
+        let prefix = std::env::temp_dir().join(format!("franko-package-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&prefix);
+        let exe = prefix.join("bin/franko");
+        let marker = prefix.join("share/franko/package-format");
+        assert!(!from_package_manager(&exe), "Tarball, AUR, AppImage");
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        for (content, expected) in [("deb\n", true), ("rpm", true), ("", false), ("zip", false)] {
+            std::fs::write(&marker, content).unwrap();
+            assert_eq!(from_package_manager(&exe), expected, "{content:?}");
+        }
+        std::fs::remove_dir_all(&prefix).unwrap();
+        assert!(!from_package_manager(Path::new("franko")));
+    }
 
     #[test]
     fn compares_versions() {

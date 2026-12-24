@@ -398,6 +398,8 @@ pub struct Franko {
     update_check: bool,
     /// Neuere Version gefunden (Hinweis in der Statusleiste, bis er weggeklickt wird).
     pub update: Option<crate::updates::Release>,
+    /// Als deb oder rpm installiert (`updates::from_package_manager`).
+    packaged: bool,
     /// Einstellungsseite „Schlüssel & Zertifikate“.
     pub keys: keys::KeysPage,
     /// Regelmäßiges Aktualisieren fremder Schlüssel: höchstens ein Abruf gleichzeitig.
@@ -600,6 +602,7 @@ impl Franko {
             crypto: None,
             update_check: false,
             update: None,
+            packaged: false,
             keys: keys::KeysPage::default(),
             key_refresher: franko_core::keyrefresh::Refresher::default(),
             secrets_note: None,
@@ -759,6 +762,12 @@ impl Franko {
     /// Update-Prüfung beim Start erlauben (nur `lib::run`; Tests fragen nie im Netz).
     pub fn with_update_check(mut self, on: bool) -> Self {
         self.update_check = on;
+        self
+    }
+
+    /// Franko kam als deb oder rpm: Der Hinweis auf neue Versionen nennt die Paketverwaltung.
+    pub fn with_package_manager(mut self, on: bool) -> Self {
+        self.packaged = on;
         self
     }
 
@@ -3373,6 +3382,7 @@ impl Franko {
                 keymap: &self.keymap,
                 toast: self.toast.as_ref(),
                 update: self.update.as_ref(),
+                packaged: self.packaged,
                 confirm: self.confirm.as_ref(),
                 row_menu: self.row_menu,
                 text_menu: self.text_menu.as_ref(),
