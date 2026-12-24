@@ -10,6 +10,10 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
 
+## [0.12.1] - 2026-12-24
+
+Kleine Korrektur: Betreffs mit verstecktem Zeilenumbruch, etwa von Google Play, sind in der Mailliste wieder lesbar.
+
 ### Behoben
 
 - Mails, deren Betreff einen versteckten Zeilenumbruch enthält (etwa von Google Play), zeigen ihren Betreff in der Liste wieder vollständig. Schon geladene Mails korrigiert Franko beim ersten Start.
