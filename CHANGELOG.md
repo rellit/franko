@@ -10,6 +10,10 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
 
+### Behoben
+
+- Mails, deren Betreff einen versteckten Zeilenumbruch enthält (etwa von Google Play), zeigen ihren Betreff in der Liste wieder vollständig. Schon geladene Mails korrigiert Franko beim ersten Start.
+
 ## [0.12.0] - 2026-12-23
 
 Bedienung und Tempo: E-Mail-Links öffnen in Franko, Menüs gehen mit der Tastatur, viele Anhänge stehen in einer Liste, das Fenster kommt zurück, wie es war, und Konversationen öffnen dreimal so schnell. Viele HTML-Mails, die bisher Inhalt verloren, erscheinen jetzt vollständig.

@@ -171,6 +171,13 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX messages_threads ON messages (folder, moving_to, deleted, internal_date, seen,
         flagged, has_attachments, thread, thread_subject, thread_kind);
     ",
+    // 8 – Listentexte mit Zeilenumbrüchen oder anderen Steuerzeichen verwerfen; `backfill_texts`
+    // berechnet sie nach dem Öffnen neu, jetzt einzeilig.
+    r"
+    UPDATE messages SET subject_text = NULL
+    WHERE subject_text GLOB '*[' || char(1) || '-' || char(31) || char(127, 8232, 8233) || ']*'
+       OR from_text GLOB '*[' || char(1) || '-' || char(31) || char(127, 8232, 8233) || ']*';
+    ",
 ];
 
 /// Schema, ab dem Mails ihre Konversation kennen.
