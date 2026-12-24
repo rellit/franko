@@ -16,7 +16,11 @@ Ein schlanker, schneller und vollständiger IMAP-Mailclient für Windows, Linux 
 
 ![Franko Hauptfenster](docs/design/screens/franko-hauptfenster-hell.png)
 
-> **Stand:** Version 1.0 wird vorbereitet (Meilenstein M15; S/MIME, OpenPGP und OAuth2 werden noch fertiggestellt). Noch nichts zum Herunterladen: Der Release-Workflow baut die Pakete – Windows-MSI (auch über winget), Linux-AppImage, `.tar.gz` und AUR `franko-bin`, macOS-`.dmg` –, sobald `v1.0.0` getaggt ist. Bis dahin [aus dem Quellcode bauen](#bauen). Änderungen: [CHANGELOG.md](CHANGELOG.md).
+> **Stand:** Franko steht kurz vor Version 1.0 und lässt sich schon benutzen. Die neueste Version liegt auf der [Release-Seite](https://github.com/rellit/franko/releases): für Linux als AppImage und `.tar.gz` (Arch Linux: AUR `franko-bin`), für Windows als MSI und ZIP, für macOS als `.dmg`. Alle Schritte: [Installation](https://franko-mail.org/erste-schritte/installation/). Änderungen: [CHANGELOG.md](CHANGELOG.md).
+>
+> **Windows:** Die Pakete sind nicht signiert. Windows warnt deshalb beim Start oder blockiert sie, wenn Smart App Control aktiv ist. [Was das bedeutet und was du tun kannst](https://franko-mail.org/erste-schritte/installation/#warum-warnt-windows-vor-franko)
+>
+> **winget: kommt noch.** Das Paket ist eingereicht, aber noch nicht aufgenommen. Bis dahin nimm das MSI oder das ZIP.
 
 ## Warum „Franko“?
 

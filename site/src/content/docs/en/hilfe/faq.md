@@ -41,6 +41,10 @@ Yes. Because IMAP keeps everything on the server, you see the same state everywh
 
 Because you can undo almost every action with **Undo** or **Ctrl+Z**. Franko only asks for confirmation when you delete permanently and when you move mail between accounts.
 
+### Why does Windows show a warning on first launch?
+
+Our Windows packages aren't signed, and Windows doesn't know the files yet. What this means and what you can do is explained under [Installation](../../erste-schritte/installation/#why-does-windows-warn-about-franko).
+
 ### Why does macOS show a warning on first launch?
 
 Franko for macOS is not yet signed by Apple. How to open it anyway is explained under [Installation](../../erste-schritte/installation/#macos).

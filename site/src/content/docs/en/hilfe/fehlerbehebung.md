@@ -5,6 +5,12 @@ sidebar:
   order: 1
 ---
 
+## Installation and launch
+
+### Windows blocks Franko
+
+Our Windows packages aren't signed. Windows therefore warns when you start Franko, or blocks it if Smart App Control is on. What you can do is explained under [Installation](../../erste-schritte/installation/#why-does-windows-warn-about-franko).
+
 ## Connection and sign-in
 
 ### "Server nicht gefunden" (*Server not found*)
