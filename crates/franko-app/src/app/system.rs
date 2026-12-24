@@ -391,13 +391,12 @@ impl Franko {
             return Task::none();
         };
         let wizard = crate::wizard::Wizard::for_account(a);
-        if let Some(raise) =
-            self.raise_window(WindowKind::AccountWizard, super::account_window_settings())
-        {
-            return raise;
+        // Ein offener Assistent behält seine Eingaben (siehe `open_account_wizard`).
+        if self.wizard.is_none() {
+            self.wizard = Some(wizard);
         }
-        self.wizard = Some(wizard);
-        self.open_wizard_window()
+        self.raise_window(WindowKind::AccountWizard, super::account_window_settings())
+            .unwrap_or_else(|| self.open_wizard_window())
     }
 
     fn account_removed(&mut self, account: AccountId, result: Result<(), String>) -> Task<Message> {

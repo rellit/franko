@@ -10,6 +10,10 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
 
+### Behoben
+
+- Linux (Wayland): **+** direkt nach **Abbrechen** im Fenster **Konto hinzufügen** öffnet kein leeres Fenster mehr.
+
 ## [0.14.0] - 2026-12-24
 
 Franko als Flatpak, Franko zum Selbstkompilieren im AUR, und das Fenster **Konto hinzufügen** liegt unter Linux wieder vorn.
