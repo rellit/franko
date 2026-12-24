@@ -6,6 +6,14 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### In Arbeit
+
+- **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
+
+## [0.13.0] - 2026-12-24
+
+Pakete für Debian, Ubuntu, Linux Mint, Fedora und openSUSE.
+
 ### Hinzugefügt
 
 - Linux: Pakete für Debian, Ubuntu und Linux Mint (`.deb`) sowie Fedora und openSUSE (`.rpm`), jeweils für x86_64 und ARM64. Ist Franko so installiert, nennt der Hinweis auf eine neue Version die Paketverwaltung.
@@ -14,10 +22,6 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 ### Geändert
 
 - Das Programm ist unter Linux rund 20 MB kleiner.
-
-### In Arbeit
-
-- **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
 
 ## [0.12.1] - 2026-12-24
 
