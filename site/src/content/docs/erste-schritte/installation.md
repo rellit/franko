@@ -1,44 +1,21 @@
 ---
 title: Installation
-description: Franko auf Windows, Linux und macOS installieren, aktualisieren und entfernen.
+description: Franko auf Linux, Windows und macOS installieren, aktualisieren und entfernen.
 sidebar:
   order: 1
 ---
-
-:::note[winget]
-Alle Pakete unten liegen auf der [Release-Seite](https://github.com/rellit/franko/releases), im AUR gibt es `franko-bin`. Über winget gibt es Franko, sobald Microsoft das Paket aufgenommen hat; bis dahin nimm unter Windows das MSI oder das ZIP.
-:::
 
 ## Systemvoraussetzungen
 
 | | Mindestens |
 | --- | --- |
-| Windows | Windows 10 (64 Bit) oder neuer, x64 oder ARM64 |
 | Linux | Aktuelle Distribution mit Wayland oder X11, x64 oder ARM64 |
+| Windows | Windows 10 (64 Bit) oder neuer, x64 oder ARM64 |
 | macOS | Eine der beiden aktuellen Hauptversionen, Apple Silicon oder Intel |
 | Grafik | Vulkan, DirectX 12 oder Metal; ohne passende Grafik fällt Franko auf Software-Rendering zurück (langsamer) |
 | Postfach | Ein E-Mail-Konto mit IMAP-Zugang und SMTP-Versand |
 
 Franko braucht keine Zusatzsoftware. Für die [Rechtschreibprüfung](../../schreiben/rechtschreibung/) nutzt es die Wörterbücher deines Systems.
-
-## Windows
-
-Mit **winget** in einer Eingabeaufforderung oder PowerShell:
-
-```powershell
-winget install rellit.Franko
-```
-
-Alternativ lädst du den Installer von der [Release-Seite](https://github.com/rellit/franko/releases) und führst ihn aus:
-
-| Rechner | Datei |
-| --- | --- |
-| Intel oder AMD (x64) | `franko-<Version>-windows-x86_64.msi` |
-| ARM (z. B. Snapdragon) | `franko-<Version>-windows-aarch64.msi` |
-
-Der Installer richtet Franko für alle Benutzer ein und legt einen Eintrag im Startmenü an. Weil er noch nicht digital signiert ist, kann Windows SmartScreen warnen: Klicke auf **Weitere Informationen** und dann **Trotzdem ausführen**.
-
-Ohne Installation geht es mit dem ZIP-Archiv `franko-<Version>-windows-x86_64.zip` (bzw. `-aarch64.zip`): entpacken und `franko.exe` starten.
 
 ## Linux
 
@@ -66,18 +43,37 @@ cp -r franko-*-linux-x86_64/bin franko-*-linux-x86_64/share ~/.local/
 
 Damit Franko Passwörter sicher speichern kann, braucht es einen **Schlüsselbund-Dienst** (Secret Service), etwa GNOME Keyring oder KWallet. Auf den üblichen Desktops ist er bereits aktiv. Fehlt er, fragt Franko bei jedem Start nach den Passwörtern.
 
-## E-Mail-Links mit Franko öffnen
+## Windows
 
-Nach der Installation über MSI oder winget (Windows) bzw. AUR oder Archiv in `~/.local` (Linux) kannst du Franko als Programm für E-Mail-Links wählen. Von selbst macht Franko sich nicht zum Standard.
+Die Pakete sind nicht signiert. Windows warnt deshalb beim Start oder blockiert sie, wenn Smart App Control aktiv ist. [Was das bedeutet und was du tun kannst](#warum-warnt-windows-vor-franko)
 
-- **Windows:** **Einstellungen → Apps → Standard-Apps → Franko**, dann Franko für **MAILTO** festlegen.
-- **Linux:** in den Einstellungen deines Desktops unter **Standardanwendungen** bei **E-Mail**, oder im Terminal:
+Lade den Installer von der [Release-Seite](https://github.com/rellit/franko/releases) und führe ihn aus:
 
-```sh
-xdg-settings set default-url-scheme-handler mailto franko.desktop
-```
+| Rechner | Datei |
+| --- | --- |
+| Intel oder AMD (x64) | `franko-<Version>-windows-x86_64.msi` |
+| ARM (z. B. Snapdragon) | `franko-<Version>-windows-aarch64.msi` |
 
-Ein Klick auf eine E-Mail-Adresse im Browser öffnet dann ein Verfassen-Fenster. Empfänger, Cc, Bcc, Betreff und Text übernimmt Franko aus dem Link, Anhänge nie. Gesendet wird erst, wenn du auf **Senden** klickst. AppImage und ZIP melden sich beim System nicht an. Unter macOS geht es noch nicht.
+Der Installer richtet Franko für alle Benutzer ein und legt einen Eintrag im Startmenü an.
+
+Ohne Installation geht es mit dem ZIP-Archiv `franko-<Version>-windows-x86_64.zip` (bzw. `-aarch64.zip`): entpacken und `franko.exe` starten.
+
+**winget: kommt noch.** Das Paket ist eingereicht, aber noch nicht aufgenommen. Bis dahin nimm das MSI oder das ZIP.
+
+<!-- Anker der anderen Sprache: src/lang-redirect.js nimmt ihn beim Umleiten mit. -->
+<span id="why-does-windows-warn-about-franko"></span>
+
+### Warum warnt Windows vor Franko?
+
+Franko ist ein neues Projekt. Unsere Windows-Pakete sind nicht digital signiert, und Windows kennt die Dateien noch nicht. Deshalb erscheint beim Start eine Warnung. Sie bedeutet nicht, dass Windows etwas Schädliches gefunden hat, sondern dass es Franko nicht einschätzen kann.
+
+**„Der Computer wurde durch Windows geschützt“ (SmartScreen):** Klicke auf **Weitere Informationen** und dann auf **Trotzdem ausführen**. Die Warnung kann bei jeder neuen Version wiederkommen.
+
+**Windows blockiert Franko ganz, ohne „Trotzdem ausführen“:** Dann ist wahrscheinlich **Smart App Control** aktiv, eine Schutzfunktion von Windows 11. Sie lässt keine Ausnahme für einzelne Programme zu, Franko läuft auf diesem PC deshalb zurzeit nicht. Wir raten davon ab, sie nur für Franko auszuschalten. Auf Firmenrechnern kann auch eine Richtlinie deiner IT der Grund sein.
+
+**Prüfen, ob die Datei echt ist:** Lade Franko nur von unserer [Release-Seite auf GitHub](https://github.com/rellit/franko/releases) und vergleiche die [Prüfsumme mit `SHA256SUMS`](#download-prüfen). Der Quelltext ist offen, und GitHub baut die Pakete öffentlich nachvollziehbar daraus.
+
+**Warum signiert ihr nicht einfach?** Zertifikate kosten Geld und müssen regelmäßig erneuert werden, und auch frisch signierte Programme können anfangs eine Warnung auslösen. Kostenlose Angebote für Open Source setzen voraus, dass ein Projekt schon bekannt ist. Das sind wir noch nicht.
 
 ## macOS
 
@@ -96,6 +92,20 @@ Bis macOS 14 geht es auch kürzer: Klicke im Ordner **Programme** mit der rechte
 Danach startet Franko normal.
 :::
 
+## E-Mail-Links mit Franko öffnen
+
+Nach der Installation über AUR oder Archiv in `~/.local` (Linux) bzw. über das MSI (Windows) kannst du Franko als Programm für E-Mail-Links wählen. Von selbst macht Franko sich nicht zum Standard.
+
+- **Linux:** in den Einstellungen deines Desktops unter **Standardanwendungen** bei **E-Mail**, oder im Terminal:
+
+```sh
+xdg-settings set default-url-scheme-handler mailto franko.desktop
+```
+
+- **Windows:** **Einstellungen → Apps → Standard-Apps → Franko**, dann Franko für **MAILTO** festlegen.
+
+Ein Klick auf eine E-Mail-Adresse im Browser öffnet dann ein Verfassen-Fenster. Empfänger, Cc, Bcc, Betreff und Text übernimmt Franko aus dem Link, Anhänge nie. Gesendet wird erst, wenn du auf **Senden** klickst. AppImage und ZIP melden sich beim System nicht an. Unter macOS geht es noch nicht.
+
 ## Download prüfen
 
 Auf der Release-Seite liegt die Datei `SHA256SUMS` mit den Prüfsummen aller Pakete. Lade sie in denselben Ordner wie das Paket und prüfe:
@@ -109,7 +119,7 @@ Unter Windows zeigt `Get-FileHash franko-<Version>-windows-x86_64.msi` in PowerS
 
 ## Aktualisieren
 
-Franko prüft beim Start, ob es eine neue Version gibt, und zeigt dann einen Hinweis. Es aktualisiert sich nicht selbst. Aktualisiere über denselben Weg, über den du installiert hast (`winget upgrade rellit.Franko`, dein AUR-Helfer, neues AppImage oder `.dmg`). Die Prüfung lässt sich unter **Einstellungen → Allgemein** abschalten.
+Franko prüft beim Start, ob es eine neue Version gibt, und zeigt dann einen Hinweis. Es aktualisiert sich nicht selbst. Aktualisiere über denselben Weg, über den du installiert hast (dein AUR-Helfer, neues AppImage, neues MSI oder `.dmg`). Die Prüfung lässt sich unter **Einstellungen → Allgemein** abschalten.
 
 ## Deinstallieren
 
@@ -117,8 +127,8 @@ Entferne Franko über die Systemsteuerung, deinen Paketmanager oder durch Lösch
 
 | System | Einstellungen | Cache und Daten |
 | --- | --- | --- |
-| Windows | `%APPDATA%\Franko` | `%LOCALAPPDATA%\Franko` |
 | Linux | `~/.config/franko` | `~/.local/share/franko`, `~/.cache/franko` |
+| Windows | `%APPDATA%\Franko` | `%LOCALAPPDATA%\Franko` |
 | macOS | `~/Library/Application Support/Franko` | `~/Library/Application Support/Franko`, `~/Library/Caches/Franko` |
 
 Gespeicherte Passwörter löschst du im Schlüsselbund deines Systems (Einträge beginnen mit „franko“), oder du entfernst vorher die Konten in Franko.

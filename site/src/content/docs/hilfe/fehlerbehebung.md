@@ -5,6 +5,12 @@ sidebar:
   order: 1
 ---
 
+## Installation und Start
+
+### Windows blockiert Franko
+
+Unsere Windows-Pakete sind nicht signiert. Windows warnt deshalb beim Start oder blockiert Franko, wenn Smart App Control aktiv ist. Was du tun kannst, steht unter [Installation](../../erste-schritte/installation/#warum-warnt-windows-vor-franko).
+
 ## Verbindung und Anmeldung
 
 ### „Server nicht gefunden“

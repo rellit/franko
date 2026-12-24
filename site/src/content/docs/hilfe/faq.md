@@ -41,6 +41,10 @@ Ja. Weil IMAP alles auf dem Server hält, siehst du überall denselben Stand. Ei
 
 Weil du fast jede Aktion mit **Rückgängig** oder **Strg+Z** zurücknehmen kannst. Nachgefragt wird nur bei endgültigem Löschen und beim Verschieben zwischen Konten.
 
+### Warum warnt Windows beim ersten Start?
+
+Unsere Windows-Pakete sind nicht signiert, und Windows kennt die Dateien noch nicht. Was das bedeutet und was du tun kannst, steht unter [Installation](../../erste-schritte/installation/#warum-warnt-windows-vor-franko).
+
 ### Warum warnt macOS beim ersten Start?
 
 Franko ist für macOS noch nicht von Apple signiert. Wie du es trotzdem öffnest, steht unter [Installation](../../erste-schritte/installation/#macos).

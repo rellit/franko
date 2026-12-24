@@ -17,7 +17,7 @@ Wie aus einem Tag die Pakete für Windows, Linux und macOS werden und wie sie in
 
 Jedes Paket enthält `LICENSE` und `THIRD-PARTY-LICENSES.html` (`cargo about generate about.hbs`); dieselbe Liste ist im Dialog **Über Franko** eingebettet.
 
-Der Text des Releases ist der Abschnitt `## [<Version>]` aus `CHANGELOG.md`, darunter `packaging/release-notes.md` (Downloads, SmartScreen- und Gatekeeper-Hinweis, Prüfsummen). Versionen mit Bindestrich (`1.0.0-rc.1`) werden Vorabversionen.
+Der Text des Releases ist der Abschnitt `## [<Version>]` aus `CHANGELOG.md`, darunter `packaging/release-notes.md` (Downloads, Windows- und Gatekeeper-Hinweis, Prüfsummen). Versionen mit Bindestrich (`1.0.0-rc.1`) werden Vorabversionen.
 
 ## Jobs des Workflows
 
@@ -37,7 +37,9 @@ Die Skripte unter `packaging/` laufen auch lokal (Aufruf im Kopf jedes Skripts);
 2. Version in `Cargo.toml` (`[workspace.package] version`) setzen, `Cargo.lock` mit `cargo check` nachziehen.
 3. In `CHANGELOG.md` den Abschnitt `[Unreleased]` in `## [1.0.0] - JJJJ-MM-TT` umbenennen (Einträge einzeilig: GitHub zeigt jeden Zeilenumbruch).
 4. In `packaging/linux/org.franko_mail.Franko.metainfo.xml` unter `<releases>` einen Eintrag `<release version="1.0.0" date="JJJJ-MM-TT"/>` ergänzen.
-5. Hilfe: Der Hinweis oben auf der Startseite (`site/src/content/docs/index.mdx`, `en/index.mdx`) nennt die Version aus `Cargo.toml` (`site/src/data/release.ts`); `pages.yml` baut die Seite beim Push neu. Prüfen, ob sein Text („Bis 1.0 …“) noch stimmt, ebenso der Hinweis zu winget in `erste-schritte/installation.md` (de/en). Bei 1.0.0 beide Hinweise entfernen.
+5. Hilfe: Der Hinweis oben auf der Startseite (`site/src/content/docs/index.mdx`, `en/index.mdx`) nennt die Version aus `Cargo.toml` (`site/src/data/release.ts`); `pages.yml` baut die Seite beim Push neu. Prüfen, ob sein Text („Bis 1.0 …“) noch stimmt; bei 1.0.0 entfernen. Die Hinweise zu winget und zur Signatur hängen nicht an 1.0, sondern an diesen Bedingungen:
+   - **winget:** Der Hinweis „kommt noch“ fällt erst weg, wenn `winget show rellit.Franko` auf einem Windows-PC das Paket findet. Dann alle Stellen gemeinsam ändern: `erste-schritte/installation.md` (de/en), `README.md`, `README.de.md` und die Tabelle in `packaging/release-notes.md`. Auch danach gilt: Smart App Control prüft unsignierte Programme aus winget genauso.
+   - **Signatur:** Der Windows-Hinweis bleibt, bis die Pakete signiert sind. Er steht in `erste-schritte/installation.md`, `hilfe/faq.md` und `hilfe/fehlerbehebung.md` (de/en), `README.md`, `README.de.md` und `packaging/release-notes.md`. README und Release-Text verlinken auf den Abschnitt „Warum warnt Windows vor Franko?“; seine Überschrift (de/en) deshalb nicht ändern.
 6. Committen, Tag setzen und pushen:
 
    ```sh
