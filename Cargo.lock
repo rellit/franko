@@ -2301,7 +2301,7 @@ dependencies = [
 
 [[package]]
 name = "franko-app"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2345,7 +2345,7 @@ dependencies = [
 
 [[package]]
 name = "franko-core"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "base64 0.22.1",
  "hmac 0.12.1",
@@ -2364,7 +2364,7 @@ dependencies = [
 
 [[package]]
 name = "franko-crypto"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -2400,7 +2400,7 @@ dependencies = [
 
 [[package]]
 name = "franko-discovery"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "base64 0.22.1",
  "franko-core",
@@ -2422,7 +2422,7 @@ dependencies = [
 
 [[package]]
 name = "franko-html"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "ammonia",
  "anyrender",
@@ -2443,7 +2443,7 @@ dependencies = [
 
 [[package]]
 name = "franko-imap"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -2463,7 +2463,7 @@ dependencies = [
 
 [[package]]
 name = "franko-mime"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "ammonia",
  "franko-core",
@@ -2479,7 +2479,7 @@ dependencies = [
 
 [[package]]
 name = "franko-net"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "base64 0.22.1",
  "franko-core",
@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "franko-secrets"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "franko-core",
  "keyring",
@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "franko-smtp"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "base64 0.22.1",
  "franko-core",
@@ -2530,7 +2530,7 @@ dependencies = [
 
 [[package]]
 name = "franko-spell"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "libloading",
  "objc2 0.6.5",
@@ -2541,7 +2541,7 @@ dependencies = [
 
 [[package]]
 name = "franko-store"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "franko-core",
  "franko-mime",
@@ -9417,7 +9417,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "anyhow",
  "resvg",
@@ -9466,9 +9466,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "2da099b19fd41254aef284ef9072100ec53f8f456bad64bd819155c333253b0b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -9512,9 +9512,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "6dc816465340e04d4ee24d162b2884cc783a034fa2ab235a7542a6cc6250abdb"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",

@@ -6,7 +6,7 @@ members = ["crates/*", "xtask"]
 exclude = ["spikes", "vendor"]
 
 [workspace.package]
-version = "0.14.0"
+version = "0.14.1"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -35,7 +35,7 @@ iced_test = "=0.14.0"
 sys-locale = "0.3"
 # Adressbücher des Systems unter Linux (Evolution Data Server, ADR 0015); steckt über Iced
 # (mundy) schon im Baum, gleiche Features
-zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+zbus = { version = "5.19.1", default-features = false, features = ["async-io"] }
 
 # Allgemein
 anyhow = "1"
