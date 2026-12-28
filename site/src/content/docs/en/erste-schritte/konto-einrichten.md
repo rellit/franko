@@ -69,6 +69,17 @@ The **No encryption** option is only meant for special cases, such as a local br
 
 When two-factor sign-in is turned on, many providers don't allow signing in over IMAP with your normal password. In that case, create an **app password** in your provider's security settings (sometimes called an "application password" or "device password") and enter it in Franko instead of your normal password.
 
+### Gmail and Google Workspace
+
+Google doesn't accept your normal password in email programs. Franko recognizes Google accounts and shows the button **Create app password at Google** below the password field, and again if Google rejects the sign-in. Here's how:
+
+1. Turn on **2-Step Verification** in your Google account if it's still off.
+2. Click **Create app password at Google** in Franko. Your browser opens [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
+3. Enter a name, for example "Franko", and copy the password shown. Google shows it only once.
+4. Enter it in Franko as the **Password** and click **Test connection**.
+
+If Google doesn't offer the page, you usually have a work or school account, use the Advanced Protection Program, or have 2-Step Verification set up only for security keys. If you change your Google password, app passwords stop working; create a new one then.
+
 ## Browser sign-in (OAuth2)
 
 With OAuth2 you sign in to your provider in your browser. Franko never sees your password; it only receives an access key (token), which it stores in the keyring and renews on its own.

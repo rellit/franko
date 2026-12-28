@@ -49,6 +49,8 @@ pub enum SystemMsg {
     /// „Konto entfernen“ (`false`) fragt in der Seite nach, „Endgültig entfernen“ (`true`).
     RemoveAccount(AccountId, bool),
     CancelRemove,
+    /// Konto in der Reihenfolge eins nach oben (`true`) oder unten.
+    MoveAccount(AccountId, bool),
     AccountRemoved(AccountId, Result<(), String>),
     /// Kontoname ändern (F6): Feld öffnen, tippen, übernehmen (Enter, ✓), verwerfen (Esc, ✕).
     RenameStart(AccountId),
@@ -198,6 +200,10 @@ impl Franko {
                 ])
             }
             SystemMsg::EditServers(account) => self.edit_servers(&account),
+            SystemMsg::MoveAccount(account, up) => {
+                self.move_account(&account, up);
+                Task::none()
+            }
             SystemMsg::RenameStart(account) => {
                 let Some(name) = self
                     .settings
@@ -383,6 +389,52 @@ impl Franko {
                 )
             }
         }
+    }
+
+    /// Tauscht ein Konto mit seinem Nachbarn. Was ein Konto über seinen Index anspricht (Ansicht,
+    /// Menüs, Suche, Einstellungsseite), zieht mit um.
+    fn move_account(&mut self, account: &AccountId, up: bool) {
+        use crate::ui::settings_window::Page;
+        self.account_menu = None;
+        let accounts = &mut self.settings.accounts;
+        let Some(from) = accounts.iter().position(|a| &a.id == account) else {
+            return;
+        };
+        let to = if up {
+            from.checked_sub(1)
+        } else {
+            Some(from + 1).filter(|to| *to < accounts.len())
+        };
+        let Some(to) = to else {
+            return;
+        };
+        accounts.swap(from, to);
+        self.save_settings();
+        let index = |i: usize| match i {
+            i if i == from => to,
+            i if i == to => from,
+            i => i,
+        };
+        use crate::reader::Source;
+        let source = |s: Source| match s {
+            Source::Role(i, role) => Source::Role(index(i), role),
+            s => s,
+        };
+        self.list.source = source(self.list.source);
+        if let Some(saved) = &mut self.search.saved {
+            saved.source = source(saved.source);
+        }
+        self.search.account = self.search.account.map(index);
+        self.folder_menu = self.folder_menu.map(source);
+        self.drag.over = self.drag.over.map(source);
+        self.settings_page = match self.settings_page {
+            Page::Account(i) => Page::Account(index(i)),
+            Page::Folders(i) => Page::Folders(index(i)),
+            page => page,
+        };
+        // Zählt über die Identitäten aller Konten; die Vorgabe ist wieder die erste.
+        self.keys.generate_for = None;
+        self.index_folders();
     }
 
     /// „Server ändern …“: Assistent mit den Angaben des Kontos.

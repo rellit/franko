@@ -224,6 +224,8 @@ pub enum Message {
     SelectSource(Source),
     /// Konto in der Ordnerleiste auf- oder zuklappen.
     ToggleAccount(AccountId),
+    /// Ordner mit Unterordnern (Name am Server) auf- oder zuklappen.
+    ToggleFolder(AccountId, String),
     ListLoaded(u64, Result<ListPage, String>),
     RowsLoaded(u64, Result<reader::Rows, String>),
     ListScrolled(scrollable::Viewport),
@@ -446,8 +448,6 @@ pub struct Franko {
     pub account_menu: Option<usize>,
     /// Formular „Weiteren Ordner zuordnen“.
     pub assign: AssignForm,
-    /// Zugeklappte Konten in der Ordnerleiste.
-    pub collapsed: BTreeSet<AccountId>,
     pub list: ListState,
     pub preview: Option<Reader>,
     /// Verlauf einer Konversation in der Vorschau (statt `preview`).
@@ -636,7 +636,6 @@ impl Franko {
             features: HashMap::new(),
             account_menu: None,
             assign: AssignForm::default(),
-            collapsed: BTreeSet::new(),
             list: ListState::default(),
             preview: None,
             conversation: None,
@@ -1284,8 +1283,18 @@ impl Franko {
                 self.select_source(source)
             }
             Message::ToggleAccount(account) => {
-                if !self.collapsed.remove(&account) {
-                    self.collapsed.insert(account);
+                if let Some(a) = self.settings.account_mut(&account) {
+                    a.collapsed = !a.collapsed;
+                    self.save_settings();
+                }
+                Task::none()
+            }
+            Message::ToggleFolder(account, name) => {
+                if let Some(a) = self.settings.account_mut(&account) {
+                    if !a.folders.collapsed.remove(&name) {
+                        a.folders.collapsed.insert(name);
+                    }
+                    self.save_settings();
                 }
                 Task::none()
             }
@@ -1971,11 +1980,33 @@ impl Franko {
         }
     }
 
+    /// → / ← in der Ordnerleiste: gewählten Eintrag mit Unterordnern auf- bzw. zuklappen.
+    fn fold_source(&mut self, collapse: bool) -> Task<Message> {
+        let source = self.list.source;
+        let found = self.source_account(source).and_then(|index| {
+            let account = self.settings.accounts.get(index)?;
+            let list = self.folders.get(&account.id)?;
+            let roles = self.roles.get(&account.id)?;
+            folders::open_tree(list, roles, &account.folders)
+                .into_iter()
+                .find(|row| match &row.item {
+                    folders::TreeItem::Role { role, .. } => source == Source::Role(index, *role),
+                    folders::TreeItem::Folder { folder, .. } => source == Source::Folder(folder.id),
+                })
+                .filter(|row| row.collapsed != collapse)
+                .and_then(|row| Some((account.id.clone(), row.fold?.to_owned())))
+        });
+        match found {
+            Some((account, name)) => self.update(Message::ToggleFolder(account, name)),
+            None => Task::none(),
+        }
+    }
+
     /// Einträge der Ordnerleiste in Reihenfolge (für ↑/↓).
     fn source_order(&self) -> Vec<Source> {
         let mut out: Vec<Source> = self.shared_view().into_iter().map(Source::Shared).collect();
         for (index, account) in self.settings.accounts.iter().enumerate() {
-            if self.collapsed.contains(&account.id) {
+            if account.collapsed {
                 continue;
             }
             let (Some(list), Some(roles)) =
@@ -1983,8 +2014,8 @@ impl Franko {
             else {
                 continue;
             };
-            for item in folders::account_tree(list, roles, &account.folders) {
-                match item {
+            for row in folders::open_tree(list, roles, &account.folders) {
+                match row.item {
                     folders::TreeItem::Role { role, .. } => out.push(Source::Role(index, role)),
                     folders::TreeItem::Folder { folder, .. } if folder.info.selectable => {
                         out.push(Source::Folder(folder.id));
@@ -2814,6 +2845,11 @@ impl Franko {
                 Some(id) => self.open_mail_window(id),
                 None => Task::none(),
             },
+            Key::Named(n @ (Named::ArrowRight | Named::ArrowLeft))
+                if self.focus == Area::Folders =>
+            {
+                self.fold_source(n == Named::ArrowLeft)
+            }
             Key::Named(Named::ArrowRight) if self.focus == Area::List => match self.list.selected {
                 Some(key) if reader::is_thread(key) => self.toggle_thread(key, Some(true)),
                 _ => Task::none(),
@@ -2909,6 +2945,7 @@ impl Franko {
                 .collect(),
             reason: ready.problem.unwrap_or_default(),
             kind: PromptKind::NoKeyring,
+            app_password: None,
         });
         self.open_window(passwords_window_settings(), WindowKind::Passwords)
             .1
@@ -3268,6 +3305,10 @@ impl Franko {
             }],
             reason: String::new(),
             kind: PromptKind::Rejected { keyring },
+            app_password: franko_core::account::app_password_page(
+                &acc.imap.host,
+                acc.address().unwrap_or_default(),
+            ),
         });
         if let Some(raise) = self.raise_window(WindowKind::Passwords, passwords_window_settings()) {
             return raise;
@@ -3402,7 +3443,6 @@ impl Franko {
                 }),
                 folders: &self.folders,
                 status: &self.sync_status,
-                collapsed: &self.collapsed,
                 list: &self.list,
                 title: self.list_title(),
                 preview: self.preview.as_ref(),

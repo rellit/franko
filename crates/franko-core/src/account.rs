@@ -416,6 +416,32 @@ impl Default for SyncScope {
     }
 }
 
+/// Seite, auf der man bei Google ein App-Passwort erstellt.
+pub const GOOGLE_APP_PASSWORDS: &str = "https://myaccount.google.com/apppasswords";
+
+/// Verlangt der Anbieter statt des normalen Passworts ein App-Passwort? Dann die Seite, auf der
+/// man es erstellt. Erkannt am Server (auch Google Workspace mit eigener Domain) oder, solange
+/// noch keiner feststeht, an der Adresse.
+pub fn app_password_page(host: &str, address: &str) -> Option<&'static str> {
+    let host = host.trim().to_ascii_lowercase();
+    let domain = if host.is_empty() {
+        address
+            .trim()
+            .rsplit_once('@')
+            .map(|(_, d)| d.to_ascii_lowercase())?
+    } else {
+        host
+    };
+    ["gmail.com", "googlemail.com"]
+        .iter()
+        .any(|g| {
+            domain
+                .strip_suffix(g)
+                .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+        })
+        .then_some(GOOGLE_APP_PASSWORDS)
+}
+
 /// Ein Konto.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -437,6 +463,9 @@ pub struct Account {
     pub notify: bool,
     /// Gehört zur gemeinsamen Ansicht („Gemeinsam“, F5).
     pub in_shared: bool,
+    /// In der Ordnerleiste zugeklappt.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
     /// OAuth2-Anbieter, wenn ein Server mit [`AuthMethod::OAuth2`] anmeldet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oauth2: Option<OAuth2Settings>,
@@ -457,6 +486,7 @@ impl Default for Account {
             folders: crate::roles::FolderSettings::default(),
             notify: true,
             in_shared: true,
+            collapsed: false,
             oauth2: None,
         }
     }
@@ -607,6 +637,21 @@ pub fn shorten_address(address: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn google_needs_an_app_password() {
+        let page = Some(GOOGLE_APP_PASSWORDS);
+        assert_eq!(app_password_page("", "tim@gmail.com"), page);
+        assert_eq!(app_password_page("", " Tim@GoogleMail.com "), page);
+        assert_eq!(
+            app_password_page("imap.gmail.com", "tim@firma.example"),
+            page
+        );
+        assert_eq!(app_password_page("imap.example.org", "tim@gmail.com"), None);
+        assert_eq!(app_password_page("", "tim@notgmail.com"), None);
+        assert_eq!(app_password_page("imap.gmail.com.example.org", ""), None);
+        assert_eq!(app_password_page("", "tim"), None);
+    }
 
     #[test]
     fn identity_crypto_settings_round_trip_and_stay_quiet_by_default() {

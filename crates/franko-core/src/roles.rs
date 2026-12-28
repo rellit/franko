@@ -187,6 +187,9 @@ pub struct FolderSettings {
     pub mark_on_server: bool,
     /// Auch nicht abonnierte Ordner zeigen.
     pub show_all: bool,
+    /// In der Ordnerleiste zugeklappte Ordner (Name am Server).
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub collapsed: std::collections::BTreeSet<String>,
 }
 
 impl Default for FolderSettings {
@@ -200,6 +203,7 @@ impl Default for FolderSettings {
             hide_assigned: true,
             mark_on_server: false,
             show_all: false,
+            collapsed: std::collections::BTreeSet::new(),
         }
     }
 }

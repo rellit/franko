@@ -12,6 +12,7 @@ use franko_core::settings::{LogLevel, Settings};
 use iced::widget::{Column, button, column, container, row};
 use iced::{Alignment, Element, Length};
 
+use super::main_window::{MOVE_DOWN, MOVE_UP};
 use super::{Ui, style};
 use crate::app::{Message, RoleMsg, SystemMsg};
 use crate::folders::{Role, role_title};
@@ -289,6 +290,7 @@ fn shared_view<'a>(ui: Ui<'a>, settings: &'a Settings) -> Column<'a, Message> {
 pub fn account_name<'a>(
     ui: Ui<'a>,
     account: &'a Account,
+    (index, count): (usize, usize),
     ctx: Context<'a>,
 ) -> Element<'a, Message> {
     let p = ui.p;
@@ -348,6 +350,26 @@ pub fn account_name<'a>(
                 .style(style::flat_button(p, t.radius.small)),
                 tr(RENAME),
             ),
+            if count > 1 {
+                let step = |icon, up: bool, possible: bool, tip| {
+                    icon_button(
+                        icon,
+                        if possible {
+                            p.text_secondary
+                        } else {
+                            p.text_tertiary
+                        },
+                        possible.then(|| sys(SystemMsg::MoveAccount(account.id.clone(), up))),
+                        tip,
+                    )
+                };
+                row![
+                    step(Icon::ChevronUp, true, index > 0, MOVE_UP),
+                    step(Icon::ChevronDown, false, index + 1 < count, MOVE_DOWN),
+                ]
+            } else {
+                row![]
+            },
         ]
         .spacing(ui.gap(1))
         .align_y(Alignment::Center)

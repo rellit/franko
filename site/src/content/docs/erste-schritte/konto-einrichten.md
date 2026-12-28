@@ -69,6 +69,17 @@ Die Option **Keine Verschlüsselung** ist nur für Sonderfälle gedacht, etwa ei
 
 Viele Anbieter lassen bei eingeschalteter Zwei-Faktor-Anmeldung keine Anmeldung mit dem normalen Passwort über IMAP zu. Erzeuge dann in den Sicherheitseinstellungen deines Anbieters ein **App-Passwort** (manchmal „Anwendungspasswort“ oder „Gerätepasswort“) und trage es in Franko statt deines normalen Passworts ein.
 
+### Gmail und Google Workspace
+
+Google nimmt in Mailprogrammen nicht dein normales Passwort an. Franko erkennt Google-Konten und zeigt unter dem Passwortfeld den Knopf **App-Passwort bei Google erstellen**, ebenso, wenn Google die Anmeldung ablehnt. So geht es:
+
+1. Schalte in deinem Google-Konto die **Bestätigung in zwei Schritten** ein, falls sie noch aus ist.
+2. Klicke in Franko auf **App-Passwort bei Google erstellen**. Dein Browser öffnet [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
+3. Vergib einen Namen, etwa „Franko“, und kopiere das angezeigte Passwort. Google zeigt es nur einmal.
+4. Trage es in Franko als **Passwort** ein und klicke auf **Verbindung testen**.
+
+Bietet Google die Seite nicht an, liegt das meist an einem Firmen- oder Schulkonto, am erweiterten Sicherheitsprogramm oder daran, dass die Bestätigung in zwei Schritten nur Sicherheitsschlüssel zulässt. Änderst du dein Google-Passwort, werden App-Passwörter ungültig; erstelle dann ein neues.
+
 ## Anmeldung im Browser (OAuth2)
 
 Bei OAuth2 meldest du dich im Browser beim Anbieter an. Franko sieht dein Passwort dabei nie; es erhält nur einen Zugangsschlüssel (Token), den es im Schlüsselbund speichert und selbstständig erneuert.

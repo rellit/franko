@@ -9,7 +9,7 @@ use std::time::Instant;
 use franko_app::app::{BootConfig, Franko, Message, SecretsReady};
 use franko_app::theme::Tokens;
 use franko_app::ui::{account_window, main_window, passwords_window};
-use franko_app::wizard::{Field, Step, TestStatus, WizardMessage};
+use franko_app::wizard::{Field, Step, TestOutcome, TestStatus, WizardMessage};
 use franko_core::account::{AuthMethod, Protocol, Security};
 use franko_core::settings::Settings;
 use franko_net::fingerprint;
@@ -1008,4 +1008,64 @@ fn plus_right_after_cancel_shows_a_fresh_wizard() {
     let _task = app.update(Message::WindowClosed(old));
     assert!(app.opening_window(WindowKind::AccountWizard).is_some());
     assert_eq!(app.wizard.as_ref().unwrap().address, "");
+}
+
+/// Google verlangt ein App-Passwort: Der Assistent sagt es schon bei der Adresse, noch einmal am
+/// abgelehnten Server und bei der späteren Passwortabfrage – jeweils mit dem Weg dorthin.
+#[test]
+fn google_accounts_get_the_way_to_an_app_password() {
+    use franko_app::ui::APP_PASSWORD_BUTTON;
+    use franko_core::account::GOOGLE_APP_PASSWORDS;
+    let shown = |h: &Harness| {
+        h.wizard_ui(|ui| {
+            let _ = ui.find(APP_PASSWORD_BUTTON).unwrap();
+        })
+    };
+    let mut h = Harness::new("google");
+    h.send(Message::OpenAccountWizard);
+    h.type_into(account_window::ids::ADDRESS, "tim@example.org");
+    h.wizard_ui(|ui| assert!(ui.find(APP_PASSWORD_BUTTON).is_err()));
+    h.send(Message::Wizard(WizardMessage::Edit(
+        Field::Address,
+        "tim@gmail.com".into(),
+    )));
+    shown(&h);
+    let messages = h.wizard_ui(|ui| {
+        ui.click(APP_PASSWORD_BUTTON).unwrap();
+    });
+    assert!(
+        matches!(&messages[..], [Message::OpenLink(url)] if url == GOOGLE_APP_PASSWORDS),
+        "{messages:?}"
+    );
+    h.snapshot("assistent-google-start");
+
+    // Eigene Domain bei Google: erkannt am Server.
+    h.click(account_window::MANUAL_BUTTON);
+    for (field, value) in [
+        (Field::Address, "tim@firma.example"),
+        (Field::Host(Protocol::Imap), "imap.gmail.com"),
+        (Field::Host(Protocol::Smtp), "smtp.gmail.com"),
+    ] {
+        h.send(Message::Wizard(WizardMessage::Edit(field, value.into())));
+    }
+    let w = h.app.wizard.as_mut().unwrap();
+    assert_eq!(w.rejected_app_password(Protocol::Imap), None);
+    w.apply_outcome(
+        Protocol::Imap,
+        TestOutcome::Failed(
+            "Anmeldung abgelehnt – der Server meldet: Application-specific password required"
+                .into(),
+        ),
+    );
+    w.apply_outcome(
+        Protocol::Smtp,
+        TestOutcome::Failed("Keine Verbindung".into()),
+    );
+    assert_eq!(
+        w.rejected_app_password(Protocol::Imap),
+        Some(GOOGLE_APP_PASSWORDS)
+    );
+    assert_eq!(w.rejected_app_password(Protocol::Smtp), None);
+    shown(&h);
+    h.snapshot("assistent-google-abgelehnt");
 }

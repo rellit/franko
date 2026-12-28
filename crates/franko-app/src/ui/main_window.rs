@@ -5,7 +5,7 @@
 //! ausgewählte Mail steht in der Vorschau (M04). Die Bereiche tragen feste Widget-IDs, damit
 //! Tests sie finden.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use franko_core::account::{Account, AccountId};
@@ -165,7 +165,6 @@ pub struct MainData<'a> {
     /// Ordner je Konto aus dem Cache.
     pub folders: &'a BTreeMap<AccountId, Vec<Folder>>,
     pub status: &'a BTreeMap<AccountId, SyncStatus>,
-    pub collapsed: &'a BTreeSet<AccountId>,
     pub list: &'a ListState,
     /// Überschrift der Liste (Name der Ansicht).
     pub title: String,
@@ -846,7 +845,7 @@ fn account_section<'a>(
         .width(8)
         .height(8)
         .style(style::card(color, color, 4.0));
-    let collapsed = data.collapsed.contains(&account.id);
+    let collapsed = account.collapsed;
     let unseen = data
         .folders
         .get(&account.id)
@@ -920,6 +919,18 @@ fn account_section<'a>(
             .on_press(message)
             .style(style::flat_button(p, t.radius.small))
         };
+        let step =
+            |up: bool| Message::System(crate::app::SystemMsg::MoveAccount(account.id.clone(), up));
+        let mut order = column![].spacing(2);
+        if data.accounts.len() > 1 {
+            order = order.push(ui.hline_soft());
+            if index > 0 {
+                order = order.push(item(tr(MOVE_UP), None, step(true)));
+            }
+            if index + 1 < data.accounts.len() {
+                order = order.push(item(tr(MOVE_DOWN), None, step(false)));
+            }
+        }
         menu = container(
             column![
                 item(
@@ -938,6 +949,7 @@ fn account_section<'a>(
                     Some(account.folders.show_all),
                     Message::Roles(RoleMsg::ShowAll(index))
                 ),
+                order,
             ]
             .spacing(2),
         )
@@ -1004,14 +1016,19 @@ fn account_section<'a>(
     let Some(roles) = data.roles.get(&account.id) else {
         return col.into();
     };
-    for item in folders::account_tree(list, roles, &account.folders) {
-        let (icon_role, label, source, selectable, unseen, depth, several) = match &item {
+    for folders::TreeRow {
+        item,
+        fold,
+        collapsed,
+        unseen,
+    } in folders::open_tree(list, roles, &account.folders)
+    {
+        let (icon_role, label, source, selectable, depth, several) = match &item {
             TreeItem::Role { role, sources } => (
                 *role,
                 role_title(*role).to_owned(),
                 Source::Role(index, *role),
                 true,
-                item.unseen(),
                 0,
                 sources.len() > 1,
             ),
@@ -1020,12 +1037,11 @@ fn account_section<'a>(
                 folder.display_name(),
                 Source::Folder(folder.id),
                 folder.info.selectable,
-                folder.unseen,
                 *depth,
                 false,
             ),
         };
-        let unread = unseen > 0 && selectable;
+        let unread = unseen > 0 && (selectable || collapsed);
         let name_color = if selectable { p.text } else { p.text_tertiary };
         let icon_color = if selectable {
             p.text_secondary
@@ -1045,6 +1061,39 @@ fn account_section<'a>(
             )
         } else {
             Space::new().width(0).into()
+        };
+        // Eigener Knopf in der Zeile: Der Pfeil klappt, der Rest wählt den Ordner.
+        let toggle = fold.map(|name| Message::ToggleFolder(account.id.clone(), name.to_owned()));
+        let arrow: Element<'a, Message> = match toggle.clone() {
+            Some(toggle) => button(
+                container(ui.icon(
+                    if collapsed {
+                        Icon::ChevronRight
+                    } else {
+                        Icon::ChevronDown
+                    },
+                    t.size.icon_small,
+                    p.text_tertiary,
+                ))
+                .id(fold_id(&account.id, fold.unwrap_or_default())),
+            )
+            // Rechts bündig mit dem Pfeil des Kontos.
+            .padding(iced::Padding {
+                right: 0.0,
+                ..iced::Padding::new(ui.gap(0))
+            })
+            .on_press(toggle)
+            .style(style::flat_button(p, t.radius.small))
+            .into(),
+            None => Space::new().into(),
+        };
+        // Ohne Zahl kein Abstand dahinter, sonst rückte der Pfeil ein.
+        let tail = if unread {
+            row![arrow, count]
+                .spacing(ui.gap(2))
+                .align_y(Alignment::Center)
+        } else {
+            row![arrow]
         };
         let indent = ui.gap(3) * depth as f32;
         let selected = !data.show_outbox && data.list.source == source;
@@ -1076,7 +1125,7 @@ fn account_section<'a>(
                         .spacing(ui.gap(2))
                         .align_y(Alignment::Center)
                     ),
-                    count,
+                    tail,
                 ]
                 .spacing(ui.gap(2))
                 .align_y(Alignment::Center),
@@ -1100,11 +1149,21 @@ fn account_section<'a>(
                 entry.on_press(Message::SelectSource(source)).into(),
             )
         } else {
-            entry.into()
+            // Nicht wählbar (nur Ebene am Server): Die ganze Zeile klappt.
+            entry.on_press_maybe(toggle).into()
         });
     }
     col.into()
 }
+
+/// Id des Pfeils, der einen Ordner auf- und zuklappt (auch für Tests).
+pub fn fold_id(account: &AccountId, folder: &str) -> iced::widget::Id {
+    iced::widget::Id::from(format!("klappen-{account}-{folder}"))
+}
+
+/// Reihenfolge der Konten (Kontextmenü und Kontoseite).
+pub const MOVE_UP: &str = "Nach oben";
+pub const MOVE_DOWN: &str = "Nach unten";
 
 /// Breite der Kontextmenüs in der Ordnerleiste.
 const FOLDER_MENU_WIDTH: f32 = 240.0;

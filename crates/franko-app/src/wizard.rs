@@ -380,6 +380,24 @@ impl Wizard {
         }
     }
 
+    /// Verlangt der Anbieter ein App-Passwort? Dann die Seite, auf der man es erstellt.
+    pub fn app_password_page(&self) -> Option<&'static str> {
+        [&self.imap, &self.smtp]
+            .into_iter()
+            .filter(|s| s.needs_password())
+            .find_map(|s| franko_core::account::app_password_page(&s.host, &self.address))
+    }
+
+    /// Dasselbe für einen Server, der die Anmeldung gerade abgelehnt hat.
+    pub fn rejected_app_password(&self, protocol: Protocol) -> Option<&'static str> {
+        let s = self.server(protocol);
+        let rejected =
+            matches!(&s.status, TestStatus::Failed(e) if e.starts_with(tr("Anmeldung abgelehnt")));
+        (rejected && s.needs_password())
+            .then(|| franko_core::account::app_password_page(&s.host, &self.address))
+            .flatten()
+    }
+
     /// OAuth2-Einstellungen aus dem Formular.
     pub fn oauth_settings(&self) -> OAuth2Settings {
         OAuth2Settings {

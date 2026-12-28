@@ -27,6 +27,10 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 | F5 | Wunsch | Gemeinsame Ansicht unter **Allgemein** ein- und ausschalten und ihre Ordner wählen; je Konto nur noch, ob es dazugehört | erledigt (0.10.1) |
 | F6 | Wunsch | Kontoname in den Einstellungen nachträglich ändern (Stift neben dem Namen) | erledigt (0.10.1) |
 | B13 | Bug | Zahl am Symbol in der Taskleiste zählt dauerhaft hoch | erledigt (0.12.0) |
+| F7 | Wunsch | Gmail: App-Passwort erklären und zur Google-Seite führen | umgesetzt, noch nicht veröffentlicht |
+| F8 | Wunsch | Reihenfolge der Konten ändern | umgesetzt, noch nicht veröffentlicht |
+| F9 | Wunsch | Klappzustand von Konten und Ordnern merken (Ordner zuklappen ist neu) | umgesetzt, noch nicht veröffentlicht |
+| F10 | Wunsch | Eigene Google-Client-ID, damit „Im Browser anmelden“ ohne App-Passwort geht | offen, langfristig |
 
 ## B1 – Drop-Ziel mit Akzentfarbe umranden
 
@@ -313,3 +317,9 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 - [x] **Tim:** „Die Nummer im Taskleisten-Overlay zählt dauerhaft hoch. Erste Mail: 1, Mail gelesen, Overlay weg. Nächste Mail: 2.“ (23.12.2026)
 - **Ursache:** Die Zahl kam nicht von Franko, sondern vom Desktop, der liegen gebliebene Benachrichtigungen zählt. Franko nahm sie nach dem Lesen nicht zurück.
 - **Umgesetzt:** Gelesene Mails nehmen ihre Benachrichtigung zurück; unter Linux meldet Franko die Zahl der ungelesenen Mails selbst (`com.canonical.Unity.LauncherEntry`). Tests in `tests/desktop.rs`.
+
+## F10 – Eigene Google-Client-ID
+
+- [ ] **Tim (28.12.2026):** „Langfristig sollten wir eine Google Client ID holen.“
+- **Heute:** OAuth2 ist eingebaut (ADR 0016), Franko bringt aber keine Registrierung mit. Gmail geht mit App-Passwort (F7).
+- **Vorher zu klären:** Registrierung im Google-Konto des Maintainers; Google prüft Apps mit vollem Mailzugriff (`https://mail.google.com/`) zusätzlich, Aufwand und Kosten der Prüfung aktuell nachsehen; wie die Client-ID in ein quelloffenes Programm kommt. Danach ADR, Datenschutzerklärung und Hilfe nachziehen. Microsoft ist derselbe Weg.

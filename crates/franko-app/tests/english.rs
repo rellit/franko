@@ -1018,6 +1018,16 @@ fn every_window_speaks_english() {
         let wizard = window::Id::unique();
         h.send(Message::WindowOpened(wizard, WindowKind::AccountWizard));
         check.screen("Konto hinzufügen", &h.app, wizard, (760.0, 1400.0));
+        // Google: Hinweis auf das App-Passwort.
+        h.send(Message::Wizard(WizardMessage::Edit(
+            Field::Address,
+            "tim@gmail.com".into(),
+        )));
+        check.screen("App-Passwort", &h.app, wizard, (760.0, 1400.0));
+        h.send(Message::Wizard(WizardMessage::Edit(
+            Field::Address,
+            "tim@example.org".into(),
+        )));
         h.app.wizard.as_mut().unwrap().step = Step::Searching;
         check.screen("Suche", &h.app, wizard, (760.0, 1400.0));
         let server = |host: &str, auth| franko_discovery::Server {

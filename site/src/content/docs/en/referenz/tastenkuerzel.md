@@ -34,7 +34,7 @@ The arrow keys work in the area you last clicked or selected with **Tab**: in th
 | Next / previous email | ↓ / ↑ |
 | One page down / up in the list | Page Down / Page Up |
 | First / last email in the list | Home / End |
-| Expand / collapse conversation | → / ← |
+| Expand / collapse a conversation or a folder with subfolders | → / ← |
 | Open email in its own window | Enter |
 | Switch between folder pane, list and preview pane | Tab / Shift+Tab |
 | Hide and show the folder pane | F9 |

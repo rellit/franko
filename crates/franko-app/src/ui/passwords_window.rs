@@ -42,6 +42,8 @@ pub struct PasswordPrompt {
     /// Warum es keinen Schlüsselbund gibt.
     pub reason: String,
     pub kind: PromptKind,
+    /// Der Anbieter verlangt ein App-Passwort: Seite, auf der man es erstellt.
+    pub app_password: Option<&'static str>,
 }
 
 /// Überschrift bei abgelehnter Anmeldung (auch für Tests).
@@ -88,6 +90,10 @@ pub fn view<'a>(ui: Ui<'a>, prompt: &'a PasswordPrompt) -> Element<'a, Message> 
         ),
     };
     let (title, explanation) = (tr(title), tr(explanation));
+    let help: Element<'a, Message> = match prompt.app_password {
+        Some(page) => super::app_password_hint(ui, page),
+        None => Space::new().height(0).into(),
+    };
     let body = column![
         row![
             ui.icon(Icon::KeyRound, t.size.icon_regular + 4.0, p.warning_text),
@@ -98,6 +104,7 @@ pub fn view<'a>(ui: Ui<'a>, prompt: &'a PasswordPrompt) -> Element<'a, Message> 
         ui.text(explanation, scale.mail_body, p.text_secondary),
         ui.text(prompt.reason.as_str(), scale.meta, p.text_tertiary),
         fields,
+        help,
     ]
     .spacing(ui.gap(4))
     .padding(ui.gap(5));

@@ -275,6 +275,74 @@ impl TreeItem<'_> {
     }
 }
 
+/// Liegt `child` in der Hierarchie unter `parent`?
+fn below(child: &Folder, parent: &Folder) -> bool {
+    parent.info.delimiter.is_some_and(|d| {
+        child
+            .info
+            .name
+            .strip_prefix(parent.info.name.as_str())
+            .is_some_and(|rest| rest.starts_with(d))
+    })
+}
+
+/// Sichtbare Zeile der Ordnerleiste, siehe [`open_tree`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeRow<'a> {
+    pub item: TreeItem<'a>,
+    /// Name, unter dem sich die Zeile auf- und zuklappen lässt; `None` ohne Unterordner.
+    pub fold: Option<&'a str>,
+    pub collapsed: bool,
+    /// Ungelesene; zugeklappt samt der verborgenen Unterordner.
+    pub unseen: u32,
+}
+
+/// Wie [`account_tree`], ohne die Unterordner zugeklappter Einträge.
+pub fn open_tree<'a>(
+    folders: &'a [Folder],
+    roles: &AccountRoles,
+    settings: &FolderSettings,
+) -> Vec<TreeRow<'a>> {
+    let mut items = account_tree(folders, roles, settings)
+        .into_iter()
+        .peekable();
+    let mut out: Vec<TreeRow<'a>> = Vec::new();
+    while let Some(item) = items.next() {
+        let own: Vec<&'a Folder> = match &item {
+            // Nur mit `hide_assigned` stehen Unterordner unter ihrer Rolle.
+            TreeItem::Role { .. } if !settings.hide_assigned => Vec::new(),
+            TreeItem::Role { sources, .. } => sources.clone(),
+            TreeItem::Folder { folder, .. } => vec![folder],
+        };
+        let is_child = |i: &TreeItem<'a>| match i {
+            TreeItem::Folder { folder, .. } => own.iter().any(|p| below(folder, p)),
+            TreeItem::Role { .. } => false,
+        };
+        let shut = own
+            .iter()
+            .map(|f| f.info.name.as_str())
+            .find(|n| settings.collapsed.contains(*n));
+        let parent = items.peek().is_some_and(is_child);
+        let fold = parent
+            .then(|| shut.or_else(|| own.first().map(|f| f.info.name.as_str())))
+            .flatten();
+        let collapsed = parent && shut.is_some();
+        let mut unseen = item.unseen();
+        if collapsed {
+            while let Some(hidden) = items.next_if(is_child) {
+                unseen += hidden.unseen();
+            }
+        }
+        out.push(TreeRow {
+            item,
+            fold,
+            collapsed,
+            unseen,
+        });
+    }
+    out
+}
+
 /// Ordnerleiste eines Kontos: Rollen in fester Reihenfolge (nur mit Quellen), darunter Unterordner
 /// ihrer Quellordner, dann die übrigen Ordner als Baum. Mit `hide_assigned` erscheinen
 /// zugeordnete Ordner nicht noch einmal; `show_all` zeigt auch nicht abonnierte Ordner.
@@ -297,15 +365,6 @@ pub fn account_tree<'a>(
         visible_tree(folders)
     };
     let assigned = |f: &Folder| roles.of.contains_key(&f.id);
-    let below = |child: &Folder, parent: &Folder| {
-        parent.info.delimiter.is_some_and(|d| {
-            child
-                .info
-                .name
-                .strip_prefix(parent.info.name.as_str())
-                .is_some_and(|rest| rest.starts_with(d))
-        })
-    };
     let mut out = Vec::new();
     let mut placed: HashSet<FolderId> = HashSet::new();
     let role_list: Vec<(Role, Vec<FolderId>)> =
@@ -537,6 +596,53 @@ mod tests {
                 || names.contains(&" Archive/2025".to_owned())
                 || names.iter().any(|n| n.trim() == "Archive/2025")
         );
+    }
+
+    /// Zugeklappt verschwinden alle Ebenen darunter, ihre Ungelesenen zählen beim Elternordner.
+    #[test]
+    fn collapsed_entries_hide_their_subfolders() {
+        let mut folders = mailbox();
+        folders.push(ids(10, f("Projekte/Franko", None, true)));
+        folders.push(ids(11, f("Projekte/Franko/Presse", None, true)));
+        folders.push(ids(12, f("Projekte-Alt", None, true)));
+        let mut settings = FolderSettings::default();
+        let roles = AccountRoles::new(&folders, &settings);
+        let shown = |settings: &FolderSettings| -> Vec<(String, Option<String>, bool, u32)> {
+            open_tree(&folders, &roles, settings)
+                .into_iter()
+                .map(|r| {
+                    let label = labels(std::slice::from_ref(&r.item)).remove(0);
+                    (label, r.fold.map(str::to_owned), r.collapsed, r.unseen)
+                })
+                .collect()
+        };
+        let row = |label: &str, fold: Option<&str>, collapsed, unseen| {
+            (label.to_owned(), fold.map(str::to_owned), collapsed, unseen)
+        };
+        let open = shown(&settings);
+        assert_eq!(open.len(), account_tree(&folders, &roles, &settings).len());
+        assert!(open.contains(&row("Inbox[INBOX]", Some("INBOX"), false, 3)));
+        assert!(open.contains(&row("Trash[Trash]", None, false, 3)));
+        assert!(open.contains(&row("  Projekte/Franko", Some("Projekte/Franko"), false, 3)));
+
+        settings.collapsed = ["INBOX", "Projekte", "Gibt es nicht"]
+            .map(Into::into)
+            .into();
+        let shut = shown(&settings);
+        assert!(shut.contains(&row("Inbox[INBOX]", Some("INBOX"), true, 6)));
+        assert!(shut.contains(&row("Projekte", Some("Projekte"), true, 9)));
+        assert!(shut.contains(&row("Projekte-Alt", None, false, 3)));
+        assert!(
+            !shut
+                .iter()
+                .any(|r| r.0.contains('/') && r.0.trim() != "Archive/2025")
+        );
+
+        // Zugeordnete Ordner doppelt zeigen: Unterordner stehen unter dem Ordner, nicht der Rolle.
+        settings.hide_assigned = false;
+        let double = shown(&settings);
+        assert!(double.contains(&row("Inbox[INBOX]", None, false, 3)));
+        assert!(double.contains(&row("INBOX", Some("INBOX"), true, 6)));
     }
 
     #[test]

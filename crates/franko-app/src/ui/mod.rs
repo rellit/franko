@@ -33,6 +33,7 @@ pub mod window_bar;
 use iced::widget::{Container, Svg, container, svg, text, tooltip};
 use iced::{Color, Element, Length};
 
+use crate::app::Message;
 use crate::icons::Icon;
 use crate::theme::{Palette, Tokens};
 
@@ -174,4 +175,47 @@ impl Ui<'_> {
         .delay(TOOLTIP_DELAY)
         .into()
     }
+}
+
+/// Beschriftung des Knopfs, der die Seite für App-Passwörter öffnet (auch für Tests).
+pub const APP_PASSWORD_BUTTON: &str = "App-Passwort bei Google erstellen";
+
+/// Hinweis „Google verlangt ein App-Passwort“ mit dem Weg dorthin. `page` öffnet der Browser.
+pub fn app_password_hint<'a>(ui: Ui<'a>, page: &'static str) -> iced::Element<'a, Message> {
+    use iced::widget::{column, container};
+    let p = ui.p;
+    let t = ui.t;
+    container(
+        column![
+            ui.text(
+                franko_core::i18n::tr(
+                    "Google nimmt in Mailprogrammen nicht dein normales Passwort an, sondern ein \
+                     App-Passwort. Erstelle es in deinem Google-Konto und trage es hier als \
+                     Passwort ein. Voraussetzung ist die Bestätigung in zwei Schritten.",
+                ),
+                t.typography.scale.meta,
+                p.text,
+            ),
+            app_password_button(ui, page),
+        ]
+        .spacing(ui.gap(2)),
+    )
+    .padding(ui.gap(3))
+    .width(iced::Length::Fill)
+    .style(style::card(p.selection, p.border, t.radius.medium))
+    .into()
+}
+
+/// Öffnet die Seite für App-Passwörter im Browser.
+pub fn app_password_button<'a>(ui: Ui<'a>, page: &'static str) -> iced::Element<'a, Message> {
+    let p = ui.p;
+    iced::widget::button(ui.text(
+        franko_core::i18n::tr(APP_PASSWORD_BUTTON),
+        ui.t.typography.scale.list,
+        p.text,
+    ))
+    .padding([ui.gap(1), ui.gap(2)])
+    .on_press(Message::OpenLink(page.to_owned()))
+    .style(style::secondary_button(p, ui.t.radius.medium))
+    .into()
 }

@@ -990,7 +990,25 @@ impl Franko {
             if to == name {
                 return Task::none();
             }
-            Action::RenameFolder { from: name, to }
+            // Zugeklappt bleibt zugeklappt, auch die Unterordner.
+            let account = account.clone();
+            if let Some(a) = self.settings.account_mut(&account) {
+                let shut = std::mem::take(&mut a.folders.collapsed);
+                a.folders.collapsed = shut
+                    .into_iter()
+                    .map(|n| match n.strip_prefix(name.as_str()) {
+                        Some(rest)
+                            if rest.is_empty()
+                                || delimiter.is_some_and(|d| rest.starts_with(d)) =>
+                        {
+                            format!("{to}{rest}")
+                        }
+                        _ => n,
+                    })
+                    .collect();
+                self.save_settings();
+            }
+            return self.folder_action(account, Action::RenameFolder { from: name, to });
         } else {
             let to = match delimiter {
                 Some(d) => format!("{name}{d}{encoded}"),

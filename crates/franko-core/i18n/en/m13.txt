@@ -269,3 +269,10 @@ Neu anmelden …
 
 Vertrauenswürdige Zertifikate
 = Trusted certificates
+
+# App-Passwort (Google)
+App-Passwort bei Google erstellen
+= Create app password at Google
+
+Google nimmt in Mailprogrammen nicht dein normales Passwort an, sondern ein App-Passwort. Erstelle es in deinem Google-Konto und trage es hier als Passwort ein. Voraussetzung ist die Bestätigung in zwei Schritten.
+= Google requires app passwords for email programs and rejects your normal password. Create one with your Google account and enter it here as the password. This requires 2-Step Verification.

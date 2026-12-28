@@ -11,7 +11,7 @@ No. Franko is free software under the MIT license. You may use, share and modify
 
 ### Does Franko work with Gmail, Outlook.com, GMX, Web.de …?
 
-It works with any provider that offers **IMAP** and **SMTP** – which is almost all of them. With the big providers, depending on your account settings, you need an app password or you sign in with OAuth2 in your browser. Features that only work through a provider's own interfaces (e.g. Gmail labels as labels, Exchange calendars) are not supported.
+It works with any provider that offers **IMAP** and **SMTP** – which is almost all of them. With the big providers, depending on your account settings, you need an app password or you sign in with OAuth2 in your browser. Gmail needs an app password, and Franko takes you there: [Gmail and Google Workspace](../../erste-schritte/konto-einrichten/#gmail-and-google-workspace). Features that only work through a provider's own interfaces (e.g. Gmail labels as labels, Exchange calendars) are not supported.
 
 ### Is there POP3 or Exchange support?
 

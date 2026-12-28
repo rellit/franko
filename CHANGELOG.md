@@ -6,6 +6,16 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Gmail und Google Workspace: Beim Einrichten und nach einer abgelehnten Anmeldung erklärt Franko, dass Google ein App-Passwort verlangt, und öffnet auf Klick die passende Seite im Google-Konto.
+- Reihenfolge der Konten ändern: Rechtsklick auf das Konto oder in den Einstellungen auf der Kontoseite, **Nach oben** und **Nach unten**.
+- Ordner mit Unterordnern lassen sich in der Ordnerleiste zuklappen, mit dem Pfeil oder mit **←** und **→**.
+
+### Geändert
+
+- Franko merkt sich, welche Konten und Ordner zugeklappt sind, auch über den Neustart.
+
 ### In Arbeit
 
 - **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.

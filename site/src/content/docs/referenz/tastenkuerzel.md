@@ -34,7 +34,7 @@ Die Pfeiltasten wirken in dem Bereich, den du zuletzt angeklickt oder mit **Tab*
 | Nächste / vorherige Mail | ↓ / ↑ |
 | Eine Seite weiter / zurück in der Liste | Bild↓ / Bild↑ |
 | Erste / letzte Mail der Liste | Pos1 / Ende |
-| Konversation aufklappen / zuklappen | → / ← |
+| Konversation bzw. Ordner mit Unterordnern aufklappen / zuklappen | → / ← |
 | Mail im eigenen Fenster öffnen | Enter |
 | Zwischen Ordnerleiste, Liste und Vorschau wechseln | Tab / Shift+Tab |
 | Ordnerleiste aus- und einblenden | F9 |

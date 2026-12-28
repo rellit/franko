@@ -132,6 +132,9 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
             Field::Password,
             true,
         ));
+        if let Some(page) = w.app_password_page() {
+            sender = sender.push(super::app_password_hint(ui, page));
+        }
     }
 
     let server = move |protocol: Protocol| -> Element<'a, Message> {
@@ -346,7 +349,12 @@ pub fn view<'a>(ui: Ui<'a>, w: &'a Wizard) -> Element<'a, Message> {
                 ));
             }
         }
-        col.push(status(ui, &s.status)).into()
+        col = col.push(status(ui, &s.status));
+        // Das Passwortfeld samt Hinweis steht oben und ist hier oft schon hinausgescrollt.
+        if let Some(page) = w.rejected_app_password(protocol) {
+            col = col.push(super::app_password_button(ui, page));
+        }
+        col.into()
     };
 
     let title = if w.editing.is_some() {
@@ -561,7 +569,7 @@ fn found<'a>(ui: Ui<'a>, w: &'a Wizard) -> Option<Element<'a, Message>> {
     } else {
         return None;
     }
-    if w.oauth_offered && !w.uses_oauth() {
+    if w.oauth_offered && !w.uses_oauth() && w.app_password_page().is_none() {
         col = col.push(ui.text(
             tr(
                 "Der Anbieter bietet die Anmeldung im Browser (OAuth2) an. Franko bringt dafür \

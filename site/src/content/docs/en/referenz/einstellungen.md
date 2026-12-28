@@ -41,7 +41,7 @@ See [Contacts](../../schreiben/kontakte/).
 
 Page **Accounts**, for each account:
 
-- **Name** and **Account color**. You change the name with the pencil next to it: **Enter** or ✓ applies it, **Esc** or ✕ discards it. An empty name can't be applied.
+- **Name** and **Account color**. You change the name with the pencil next to it: **Enter** or ✓ applies it, **Esc** or ✕ discards it. An empty name can't be applied. With two or more accounts, the arrows **Move up** and **Move down** next to it change the order of the accounts.
 - **SERVERS:** IMAP and SMTP with address, port and sign-in method. **Change servers …** opens the wizard with encryption, username, sign-in, client certificate, OAuth2 and trusted certificates; use **Test connection** to check the details. See [Setting up an account](../../erste-schritte/konto-einrichten/#changing-servers) and [Sign-in and certificates](../../sicherheit/anmeldung-und-zertifikate/).
 - **Identities**: see [Identities and signatures](../../schreiben/identitaeten-und-signaturen/).
 - **Synchronization**:
