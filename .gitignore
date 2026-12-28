@@ -29,3 +29,6 @@ Thumbs.db
 
 # Lokale Meilenstein-Releases (cargo xtask release)
 /releases/
+
+# Worktrees von Claude Code
+/.claude/worktrees/
