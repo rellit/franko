@@ -12,6 +12,14 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 - Reihenfolge der Konten ändern: Rechtsklick auf das Konto oder in den Einstellungen auf der Kontoseite, **Nach oben** und **Nach unten**.
 - Ordner mit Unterordnern lassen sich in der Ordnerleiste zuklappen, mit dem Pfeil oder mit **←** und **→**.
 
+- **Senden und empfangen**: Das Symbol neben der Zahl der Nachrichten, **F5** oder ein Rechtsklick auf Ordner und Konto holen neue Mails sofort und senden, was im Postausgang wartet.
+- Die Kontoseite in den Einstellungen weist auf nicht abonnierte Ordner hin und abonniert sie auf Klick.
+
+### Behoben
+
+- Gmail: Franko zeigte statt der Labels nur den leeren Ordner „[Gmail]“, weil Gmail Labels als nicht abonniert meldet. Jetzt erscheinen alle Ordner, die Gmail per IMAP anbietet.
+- Gesendet, Entwürfe, Spam, Papierkorb und Archiv blieben leer, wenn sie am Server nicht abonniert waren. Andere nicht abonnierte Ordner lädt Franko jetzt beim Öffnen.
+
 ### Geändert
 
 - Franko merkt sich, welche Konten und Ordner zugeklappt sind, auch über den Neustart.

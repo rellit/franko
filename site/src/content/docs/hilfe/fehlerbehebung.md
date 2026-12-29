@@ -62,11 +62,11 @@ Der Server zeigt ein anderes Zertifikat als beim Einrichten, und das System kann
 
 ### Neue Mails erscheinen verzögert
 
-Franko erhält neue Mails im Posteingang sofort per Push. Für andere Ordner fragt es regelmäßig nach (Standard: alle 5 Minuten), sofern der Server keinen Push für alle Ordner anbietet. Das Intervall stellst du unter **Einstellungen → Konten →** Konto **→ Synchronisation** ein. Steht dort **Verbindungen: 1**, gibt es keinen Push, und auch der Posteingang wird nur im Intervall abgefragt.
+Franko erhält neue Mails im Posteingang sofort per Push. Für andere Ordner fragt es regelmäßig nach (Standard: alle 5 Minuten), sofern der Server keinen Push für alle Ordner anbietet. Sofort geht es mit dem Symbol **Senden und empfangen** neben der Zahl der Nachrichten oder mit **F5**. Das Intervall stellst du unter **Einstellungen → Konten →** Konto **→ Synchronisation** ein. Steht dort **Verbindungen: 1**, gibt es keinen Push, und auch der Posteingang wird nur im Intervall abgefragt.
 
 ### Ein Ordner fehlt
 
-Franko zeigt standardmäßig nur **abonnierte** Ordner. Rechtsklick auf das Konto → **Alle Ordner anzeigen**, dann den Ordner abonnieren. Ist der Ordner einer Rolle zugeordnet, steht er nicht noch einmal im Baum, sondern in der Rolle.
+Franko zeigt standardmäßig nur **abonnierte** Ordner. Rechtsklick auf das Konto → **Alle Ordner anzeigen**, dann den Ordner abonnieren. Sind mehrere betroffen, steht unter **Einstellungen → Konten →** Konto ein Hinweis mit dem Knopf **Alle abonnieren**. Das Abo speichert der Server; andere Mailprogramme sehen es auch. Einen nicht abonnierten Ordner aktualisiert Franko nur, wenn du ihn öffnest. Ist der Ordner einer Rolle zugeordnet, steht er nicht noch einmal im Baum, sondern in der Rolle.
 
 ### Mails fehlen oder sind doppelt
 

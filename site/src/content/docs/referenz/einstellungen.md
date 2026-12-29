@@ -38,6 +38,7 @@ Siehe [Kontakte](../../schreiben/kontakte/).
 Pro Konto:
 
 - **Name** und **Kontofarbe**. Den Namen änderst du mit dem Stift daneben: **Enter** oder ✓ übernimmt, **Esc** oder ✕ verwirft. Leer lässt er sich nicht übernehmen. Ab zwei Konten stehen daneben die Pfeile **Nach oben** und **Nach unten** für die Reihenfolge der Konten.
+- **Ordner** (nur, wenn welche nicht abonniert sind): **Alle abonnieren** oder **Alle Ordner anzeigen**.
 - **SERVER:** IMAP und SMTP mit Adresse, Port und Anmeldeverfahren. **Server ändern …** öffnet den Assistenten mit Verschlüsselung, Benutzername, Anmeldung, Client-Zertifikat, OAuth2 und vertrauenswürdigen Zertifikaten; mit **Verbindung testen** prüfst du die Angaben. Siehe [Konto einrichten](../../erste-schritte/konto-einrichten/#server-ändern) und [Anmeldung und Zertifikate](../../sicherheit/anmeldung-und-zertifikate/).
 - **Identitäten:** siehe [Identitäten und Signaturen](../../schreiben/identitaeten-und-signaturen/).
 - **Synchronisation:**

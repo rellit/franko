@@ -12,7 +12,7 @@ use franko_core::account::{AuthMethod, Security, SyncScope};
 use franko_core::action::Action;
 use franko_core::secret::Secret;
 use franko_imap::sync::{Activity, Attention, EngineCommand, Event, PushMode};
-use franko_imap::testing::{MockConfig, MockServer, sample_mail};
+use franko_imap::testing::{Mailstore, MockConfig, MockServer, sample_mail};
 use franko_imap::{Command, ImapConfig, Session};
 use franko_net::Timeouts;
 use franko_net::testing::trust_test_ca;
@@ -1540,5 +1540,93 @@ async fn list_status_opens_only_changed_folders() {
     assert!(subjects(&store, "INBOX").contains(&"Neu".into()));
     assert!(subjects(&store, "Archiv/2025").is_empty());
     assert!(opened() < all, "{} von {all}", opened());
+    engine.stop().await;
+}
+
+/// Gmail meldet nur `INBOX` und `[Gmail]` als abonniert: Franko zeigt trotzdem alle Labels und
+/// gleicht sie samt Sonderordnern ab. Die Sammelansichten kommen erst auf Anforderung.
+#[tokio::test]
+async fn gmail_labels_are_synced_without_subscription() {
+    let cfg = MockConfig {
+        gmail: true,
+        ..MockConfig::default()
+    };
+    let server = MockServer::start_with(cfg, Mailstore::gmail()).await;
+    for name in [
+        "Vereine/Chor",
+        "[Gmail]/Gesendet",
+        "[Gmail]/Alle Nachrichten",
+        "[Gmail]/Wichtig",
+    ] {
+        server.append(
+            name,
+            &sample_mail("Probe", "a@example.org", "x"),
+            &[],
+            now(),
+        );
+    }
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(1, 3600));
+    engine.synced().await;
+    assert!(
+        store
+            .folders(&account())
+            .unwrap()
+            .iter()
+            .all(|f| f.info.subscribed)
+    );
+    assert_eq!(subjects(&store, "Vereine/Chor"), ["Probe"]);
+    assert_eq!(subjects(&store, "[Gmail]/Gesendet"), ["Probe"]);
+    for view in ["[Gmail]/Alle Nachrichten", "[Gmail]/Wichtig"] {
+        assert!(subjects(&store, view).is_empty(), "{view}");
+        assert_eq!(folder(&store, view).synced_at, None, "{view}");
+    }
+
+    let all = folder(&store, "[Gmail]/Alle Nachrichten").id;
+    engine.handle.send(EngineCommand::SyncFolder(all));
+    engine
+        .until(5, |e| matches!(e, Event::FolderSynced(f) if *f == all))
+        .await;
+    assert_eq!(subjects(&store, "[Gmail]/Alle Nachrichten"), ["Probe"]);
+    engine.stop().await;
+}
+
+/// „Senden und empfangen“: gleicht genau diesen Ordner ab, auch einen nicht abonnierten, und
+/// verbindet offline sofort neu.
+#[tokio::test]
+async fn one_folder_is_synced_on_request() {
+    let server = MockServer::start(MockConfig::default()).await;
+    seed(&server);
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut engine = Engine::start(&server, &store, scope(1, 3600));
+    engine.synced().await;
+    let old = folder(&store, "Alt").id;
+    assert!(subjects(&store, "Alt").is_empty(), "nicht abonniert");
+    let mail = |s: &str| sample_mail(s, "a@example.org", "x");
+    server.append("Archiv", &mail("Später"), &[], now());
+    server.clear_commands();
+    engine.handle.send(EngineCommand::SyncFolder(old));
+    engine
+        .until(5, |e| matches!(e, Event::FolderSynced(f) if *f == old))
+        .await;
+    assert_eq!(subjects(&store, "Alt"), ["Unabonniert"]);
+    assert!(!subjects(&store, "Archiv").contains(&"Später".into()));
+    assert_eq!(
+        server.commands().iter().filter(|c| *c == "EXAMINE").count(),
+        1
+    );
+
+    server.set_reachable(false);
+    engine.handle.send(EngineCommand::SyncNow);
+    engine
+        .until(10, |e| matches!(e, Event::Offline { .. }))
+        .await;
+    server.append("Alt", &mail("Offline gekommen"), &[], now());
+    server.set_reachable(true);
+    engine.handle.send(EngineCommand::SyncFolder(old));
+    engine
+        .until(10, |e| matches!(e, Event::FolderSynced(f) if *f == old))
+        .await;
+    assert!(subjects(&store, "Alt").contains(&"Offline gekommen".into()));
     engine.stop().await;
 }

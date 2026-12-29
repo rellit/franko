@@ -12,7 +12,7 @@ use franko_core::settings::{LogLevel, Settings};
 use iced::widget::{Column, button, column, container, row};
 use iced::{Alignment, Element, Length};
 
-use super::main_window::{MOVE_DOWN, MOVE_UP};
+use super::main_window::{MENU_ALL_FOLDERS, MOVE_DOWN, MOVE_UP};
 use super::{Ui, style};
 use crate::app::{Message, RoleMsg, SystemMsg};
 use crate::folders::{Role, role_title};
@@ -27,6 +27,8 @@ pub struct Context<'a> {
     pub flatpak: bool,
     /// Befehl, dessen neues Kürzel gerade aufgenommen wird.
     pub capture: Option<Command>,
+    /// Kontoseite: Ordner ohne Abo und alle Ordner, die eines brauchen.
+    pub unsubscribed: (usize, usize),
     /// Speicherorte (Beschriftung, Pfad).
     pub locations: &'a [(&'static str, PathBuf)],
     /// Konten, deren Cache gerade geleert wird.
@@ -375,6 +377,60 @@ pub fn account_name<'a>(
         .align_y(Alignment::Center)
         .into(),
     }
+}
+
+pub const SUBSCRIBE_ALL: &str = "Alle abonnieren";
+
+/// Hinweis der Kontoseite auf nicht abonnierte Ordner; deutlicher, wenn es alle sind.
+pub fn unsubscribed<'a>(
+    ui: Ui<'a>,
+    account: &'a Account,
+    index: usize,
+    ctx: Context<'a>,
+) -> Option<Element<'a, Message>> {
+    let (missing, all) = ctx.unsubscribed;
+    if missing == 0 {
+        return None;
+    }
+    let (p, t) = (ui.p, ui.t);
+    let scale = &t.typography.scale;
+    let none = missing == all;
+    let text = if none {
+        tr("Auf diesem Server ist keiner deiner eigenen Ordner abonniert. Franko zeigt und aktualisiert von selbst nur abonnierte Ordner.").to_owned()
+    } else {
+        trf(
+            "Nicht abonniert: {n} von {all} Ordnern. Franko zeigt und aktualisiert von selbst nur abonnierte Ordner.",
+            &[("n", &missing.to_string()), ("all", &all.to_string())],
+        )
+    };
+    let action = |label: &'static str, message: RoleMsg| {
+        button(ui.text(tr(label), scale.list, p.text))
+            .padding([ui.gap(1), ui.gap(2)])
+            .on_press(Message::Roles(message))
+            .style(style::secondary_button(p, t.radius.small))
+    };
+    let mut actions = row![action(SUBSCRIBE_ALL, RoleMsg::SubscribeAll(index))].spacing(ui.gap(2));
+    if !account.folders.show_all {
+        actions = actions.push(action(MENU_ALL_FOLDERS, RoleMsg::ShowAll(index)));
+    }
+    let (icon, color) = if none {
+        (Icon::TriangleAlert, p.warning_text)
+    } else {
+        (Icon::EyeOff, p.text_secondary)
+    };
+    Some(
+        column![
+            heading(ui, "ORDNER"),
+            row![
+                ui.icon(icon, t.size.icon_regular, color),
+                ui.text(text, scale.mail_body, color).width(Length::Fill),
+            ]
+            .spacing(ui.gap(2)),
+            actions,
+        ]
+        .spacing(ui.gap(2))
+        .into(),
+    )
 }
 
 /// Ergänzungen der Kontoseite: Benachrichtigungen, Synchronisation, externe Inhalte.

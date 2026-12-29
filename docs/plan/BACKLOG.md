@@ -323,3 +323,14 @@ Stand: 23.12.2026 – B1–B6 und F1–F3 umgesetzt (0.9.2), B8–B12 und F4 (M1
 - [ ] **Tim (28.12.2026):** „Langfristig sollten wir eine Google Client ID holen.“
 - **Heute:** OAuth2 ist eingebaut (ADR 0016), Franko bringt aber keine Registrierung mit. Gmail geht mit App-Passwort (F7).
 - **Vorher zu klären:** Registrierung im Google-Konto des Maintainers; Google prüft Apps mit vollem Mailzugriff (`https://mail.google.com/`) zusätzlich, Aufwand und Kosten der Prüfung aktuell nachsehen; wie die Client-ID in ein quelloffenes Programm kommt. Danach ADR, Datenschutzerklärung und Hilfe nachziehen. Microsoft ist derselbe Weg.
+
+## B14 – Gmail zeigt nur „[Gmail]“
+
+- [x] **Tim (29.12.2026):** „Ich sehe für mein GMail Konto einen Ordner [GMail]. Aber die richtigen Ordner nicht.“
+- **Ursache:** Gmail meldet nur `INBOX` und den nicht wählbaren Behälter `[Gmail]` als abonniert; Franko zeigte und synchronisierte nur Abonniertes. Sonderordner ohne Abo standen als Rolle in der Leiste, blieben aber leer.
+- **Umgesetzt:** Bei `X-GM-EXT-1` gelten alle Ordner als abonniert, Abonnieren/Abbestellen entfällt im Menü. Sonderordner gleicht Franko immer ab (`FolderInfo::auto_sync`). „Alle Nachrichten“, „Markiert“, „Wichtig“ und nicht abonnierte Ordner lädt es beim Öffnen. Die Kontoseite weist auf nicht abonnierte Ordner hin (**Alle abonnieren**).
+
+## F11 – Senden und empfangen
+
+- [x] **Tim (29.12.2026):** „Ein Knopf, um einen Ordner direkt zu aktualisieren, aka senden/empfangen“, als Symbol neben der Zahl der Nachrichten.
+- **Umgesetzt:** `EngineCommand::SyncFolder`, Befehl `Refresh` (F5), Symbol im Listenkopf, Eintrag im Menü von Ordner und Konto. Wartendes im Postausgang geht sofort erneut hinaus; geplante und endgültig abgelehnte Mails nicht.

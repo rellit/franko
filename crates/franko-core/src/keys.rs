@@ -31,6 +31,8 @@ pub enum Command {
     SelectAll,
     /// Ordnerleiste aus- und wieder einblenden (M14).
     ToggleFolderPane,
+    /// Gezeigte Ordner abgleichen und Wartendes senden.
+    Refresh,
     Move1,
     Move2,
     Move3,
@@ -43,7 +45,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 24] = [
+    pub const ALL: [Command; 25] = [
         Command::NewMail,
         Command::Reply,
         Command::ReplyAll,
@@ -59,6 +61,7 @@ impl Command {
         Command::Search,
         Command::SelectAll,
         Command::ToggleFolderPane,
+        Command::Refresh,
         Command::Move1,
         Command::Move2,
         Command::Move3,
@@ -95,6 +98,7 @@ impl Command {
             Command::Search => "Suchen",
             Command::SelectAll => "Alle auswählen",
             Command::ToggleFolderPane => "Ordnerleiste aus- und einblenden",
+            Command::Refresh => "Senden und empfangen",
             _ => "Verschiebe-Knopf {n}",
         }
     }
@@ -118,6 +122,7 @@ impl Command {
             Command::Search => s("Strg+F"),
             Command::SelectAll => s("Strg+A"),
             Command::ToggleFolderPane => s("F9"),
+            Command::Refresh => s("F5"),
             other => {
                 let n = other.move_button().unwrap_or(0) + 1;
                 s(&format!("Alt+{n}"))

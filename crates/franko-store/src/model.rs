@@ -21,6 +21,34 @@ pub struct FolderInfo {
     pub selectable: bool,
 }
 
+impl FolderInfo {
+    /// Sammelansicht von Gmail („Alle Nachrichten“, „Markiert“, „Wichtig“)? Sie zeigt Mails, die
+    /// schon in anderen Ordnern liegen.
+    pub fn gmail_view(&self) -> bool {
+        let top = self
+            .delimiter
+            .and_then(|d| self.name.split_once(d))
+            .map(|(top, _)| top);
+        matches!(top, Some("[Gmail]" | "[Google Mail]"))
+            && (matches!(self.special_use.as_deref(), Some("\\All" | "\\Flagged"))
+                || self
+                    .attributes
+                    .iter()
+                    .any(|a| a.eq_ignore_ascii_case("\\Important")))
+    }
+
+    /// Gleicht Franko den Ordner von selbst ab? Abonnierte Ordner und Sonderordner (auch ohne
+    /// Abo: die Rollen zeigen sie immer). Alles andere erst, wenn der Nutzer es öffnet.
+    pub fn auto_sync(&self) -> bool {
+        let special = self
+            .special_use
+            .as_deref()
+            .and_then(franko_core::roles::SpecialRole::from_attribute)
+            .is_some();
+        self.selectable && (self.subscribed || special) && !self.gmail_view()
+    }
+}
+
 /// Abgleichstand eines Ordners.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct FolderState {

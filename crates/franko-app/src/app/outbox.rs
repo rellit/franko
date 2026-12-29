@@ -214,6 +214,32 @@ impl Franko {
         Task::batch(tasks)
     }
 
+    /// Sendet, was fällig ist, und versucht nach einem vorübergehenden Fehler Wartendes sofort
+    /// erneut. Geplante Mails und endgültig abgelehnte bleiben liegen.
+    pub(super) fn outbox_send_waiting(&mut self) -> Task<Message> {
+        let waiting: Vec<i64> = self
+            .outbox
+            .iter()
+            .filter(|m| m.attempts > 0 && !m.permanent && !m.sending)
+            .map(|m| m.id)
+            .collect();
+        match self.store.clone() {
+            Some(store) if !waiting.is_empty() => Task::perform(
+                engines::blocking(move || {
+                    waiting
+                        .into_iter()
+                        .try_for_each(|id| store.outbox_retry(id, unix_now()))
+                        .map_err(|e| e.to_string())
+                }),
+                |r| match r {
+                    Ok(()) => Message::Outbox(OutboxMsg::Kick),
+                    Err(e) => Message::Outbox(OutboxMsg::Loaded(Err(e))),
+                },
+            ),
+            _ => self.outbox_kick(),
+        }
+    }
+
     /// Nach der Rückfrage: Mail samt Entwurf löschen.
     pub(super) fn outbox_delete(&mut self, id: i64) -> Task<Message> {
         self.outbox_take(id, false)

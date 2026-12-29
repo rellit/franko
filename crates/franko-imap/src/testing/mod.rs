@@ -92,6 +92,8 @@ pub struct MockConfig {
     pub utf8: bool,
     /// ID (RFC 2971).
     pub id: bool,
+    /// Gmail-Erweiterungen (`X-GM-EXT-1`).
+    pub gmail: bool,
 }
 
 impl Default for MockConfig {
@@ -124,6 +126,7 @@ impl Default for MockConfig {
             compress: false,
             utf8: false,
             id: false,
+            gmail: false,
         }
     }
 }
@@ -503,6 +506,7 @@ impl Conn {
                 (c.compress, "COMPRESS=DEFLATE"),
                 (c.utf8, "UTF8=ACCEPT"),
                 (c.id, "ID"),
+                (c.gmail, "X-GM-EXT-1"),
                 (true, "NAMESPACE"),
             ] {
                 if on {

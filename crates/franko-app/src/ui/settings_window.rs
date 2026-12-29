@@ -401,6 +401,7 @@ pub fn view<'a>(
                         (i, settings.accounts.len()),
                         system
                     ),
+                    super::system_pages::unsubscribed(ui, account, i, system),
                     colors,
                     super::system_pages::account(ui, account, system),
                     sent,

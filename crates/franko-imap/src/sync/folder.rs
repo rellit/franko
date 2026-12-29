@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use franko_core::account::AccountId;
-use franko_store::{FlagUpdate, Folder, FolderInfo, FolderState, MessageHeader, Store};
+use franko_store::{FlagUpdate, Folder, FolderId, FolderInfo, FolderState, MessageHeader, Store};
 
 use super::{Caps, SyncError};
 use crate::command::Command;
@@ -121,21 +121,34 @@ async fn list(
         }
     }
     for e in &mut entries {
-        // Den Posteingang zeigt und gleicht Franko immer ab, auch ohne Abo.
-        if franko_core::mailbox::is_inbox(&e.name) {
+        // Den Posteingang zeigt und gleicht Franko immer ab, auch ohne Abo. Gmail meldet Labels
+        // meist als nicht abonniert; was dort sichtbar ist, regelt „In IMAP anzeigen“.
+        if caps.gmail || franko_core::mailbox::is_inbox(&e.name) {
             e.subscribed = true;
         }
     }
     Ok(entries)
 }
 
-/// Ordner, die Franko abgleicht: abonniert (oder Posteingang) und auswählbar, Posteingang zuerst.
+/// Ordner, die Franko von selbst abgleicht ([`FolderInfo::auto_sync`]), Posteingang zuerst.
 pub(crate) fn synced_folders(store: &Store, account: &AccountId) -> Result<Vec<Folder>, SyncError> {
     Ok(store
         .folders(account)?
         .into_iter()
-        .filter(|f| f.info.selectable && f.info.subscribed)
+        .filter(|f| f.info.auto_sync())
         .collect())
+}
+
+/// Ein auswählbarer Ordner des Kontos, auch wenn Franko ihn nicht von selbst abgleicht.
+pub(crate) fn any_folder(
+    store: &Store,
+    account: &AccountId,
+    id: FolderId,
+) -> Result<Option<Folder>, SyncError> {
+    Ok(store
+        .folders(account)?
+        .into_iter()
+        .find(|f| f.id == id && f.info.selectable))
 }
 
 /// Was ein Ordnerabgleich verändert hat.

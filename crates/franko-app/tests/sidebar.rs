@@ -9,19 +9,23 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use common::{Harness, PASSWORD, account, secrets_with};
-use franko_app::app::{Area, BootConfig, Franko, Message, RoleMsg, SystemMsg, WindowKind};
+use franko_app::app::{
+    ActionMsg, Area, BootConfig, Franko, Message, RoleMsg, SystemMsg, WindowKind,
+};
 use franko_app::folders::Role;
 use franko_app::reader::Source;
 use franko_app::settings_file;
-use franko_app::sync::CacheLocation;
+use franko_app::sync::{CacheLocation, SyncStatus};
 use franko_app::theme::Tokens;
 use franko_app::ui::main_window;
 use franko_app::ui::settings_window::Page;
+use franko_app::ui::system_pages;
 use franko_core::account::{Account, AccountId, Protocol};
 use franko_core::secret::Secret;
 use franko_core::settings::Settings;
-use franko_imap::testing::{MockConfig, MockServer};
+use franko_imap::testing::{Mailstore, MockConfig, MockServer, sample_mail};
 use franko_secrets::{MemoryStore, SecretKey, SecretStore};
+use franko_store::Folder;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::selector;
 
@@ -191,4 +195,118 @@ fn account_order_and_collapsed_entries_survive_a_restart() {
     assert_eq!(press(Named::ArrowRight), shut + 1);
     let stored = settings_file::load(&path).settings;
     assert!(stored.accounts[0].folders.collapsed.is_empty());
+}
+
+/// Startet Franko mit einem Konto auf `server` und wartet auf den ersten Abgleich.
+fn single(server: &MockServer) -> Harness {
+    let a = account(server.port);
+    let secrets = secrets_with(&a, PASSWORD);
+    let mut settings = Settings::default();
+    settings.shared.enabled = false;
+    settings.accounts = vec![a];
+    let franko = Franko::new(BootConfig {
+        tokens: Tokens::bundled().unwrap(),
+        settings,
+        settings_path: None,
+        started: Instant::now(),
+        startup_probe: false,
+        locale: Some("de-DE".into()),
+        secrets: Some(secrets),
+        cache: CacheLocation::Memory,
+    })
+    .unwrap();
+    let mut h = Harness::boot(franko, tokio::runtime::Runtime::new().unwrap());
+    h.until("abgeglichen", |app| {
+        app.sync_status
+            .values()
+            .any(|s| matches!(s, SyncStatus::Online(_)))
+            && app.folders.values().all(|f| f.len() > 3)
+    });
+    h
+}
+
+fn folder(app: &Franko, name: &str) -> Folder {
+    let mut all = app.folders.values().flatten();
+    all.find(|f| f.info.name == name).unwrap().clone()
+}
+
+/// Gmail abonniert nur `INBOX` und `[Gmail]`: Labels und Sammelansichten stehen trotzdem in der
+/// Leiste, „Alle Nachrichten“ lädt beim Öffnen, und Abonnieren bietet Franko nicht an.
+#[test]
+fn gmail_shows_all_labels_and_loads_views_when_opened() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let cfg = MockConfig {
+        gmail: true,
+        ..MockConfig::default()
+    };
+    let server = rt.block_on(MockServer::start_with(cfg, Mailstore::gmail()));
+    let mail = sample_mail("Probe", "a@example.org", "x");
+    server.append("[Gmail]/Alle Nachrichten", &mail, &[], 1_700_000_000);
+    let mut h = single(&server);
+    for name in ["Vereine", "Chor", "Gesendet", "Alle Nachrichten", "Wichtig"] {
+        assert!(h.main_ui().find(name).is_ok(), "{name} fehlt");
+    }
+    let all = folder(&h.app, "[Gmail]/Alle Nachrichten");
+    assert_eq!(all.synced_at, None);
+    h.send(Message::SelectSource(Source::Folder(all.id)));
+    h.until("Alle Nachrichten geladen", |app| app.list.ids.len() == 1);
+
+    let choir = Source::Folder(folder(&h.app, "Vereine/Chor").id);
+    h.send(Message::Action(ActionMsg::CloseMenus));
+    h.app.folder_menu = Some(choir);
+    let mut ui = h.main_ui();
+    assert!(ui.find(main_window::REFRESH).is_ok());
+    assert!(ui.find(main_window::MENU_SUBSCRIBE).is_err());
+    assert!(ui.find(main_window::MENU_UNSUBSCRIBE).is_err());
+    common::save_snapshot(&h.app, &mut ui, "leiste-gmail");
+}
+
+/// Der Knopf neben der Zahl der Nachrichten holt neue Mails sofort (ohne IDLE, Abfrage erst in
+/// Minuten).
+#[test]
+fn refresh_button_fetches_the_open_folder() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let cfg = MockConfig {
+        idle: false,
+        ..MockConfig::default()
+    };
+    let server = rt.block_on(MockServer::start(cfg));
+    let mut h = single(&server);
+    h.send(Message::SelectSource(Source::Folder(
+        folder(&h.app, "Archiv/2025").id,
+    )));
+    h.until("leere Liste", |app| app.list.loaded);
+    let mail = sample_mail("Neu", "a@example.org", "x");
+    server.append("Archiv/2025", &mail, &[], 1_700_000_000);
+    click(&mut h, selector::id(main_window::REFRESH_BUTTON));
+    h.until("neue Mail", |app| app.list.ids.len() == 1);
+    let mut ui = h.main_ui();
+    common::save_snapshot(&h.app, &mut ui, "liste-aktualisieren");
+}
+
+/// Die Kontoseite weist auf nicht abonnierte Ordner hin und abonniert sie auf Klick.
+#[test]
+fn account_page_offers_to_subscribe() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let server = rt.block_on(MockServer::start(MockConfig::default()));
+    let mut h = single(&server);
+    h.app.settings_page = Page::Account(0);
+    let window = iced::window::Id::unique();
+    h.send(Message::WindowOpened(window, WindowKind::Settings));
+    let tokens = Tokens::bundled().unwrap();
+    let shown = |h: &Harness, name: Option<&str>| {
+        let mut ui = iced_test::Simulator::with_size(
+            franko_app::iced_settings(&tokens),
+            (900.0, 900.0),
+            h.app.view(window),
+        );
+        if let Some(name) = name {
+            common::save_snapshot(&h.app, &mut ui, name);
+        }
+        ui.find(system_pages::SUBSCRIBE_ALL).is_ok()
+    };
+    assert!(shown(&h, Some("konto-abos")), "„Alt“ ist nicht abonniert");
+    h.send(Message::Roles(RoleMsg::SubscribeAll(0)));
+    h.until("abonniert", |app| folder(app, "Alt").info.subscribed);
+    assert!(!shown(&h, None));
 }

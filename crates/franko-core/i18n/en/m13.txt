@@ -276,3 +276,20 @@ App-Passwort bei Google erstellen
 
 Google nimmt in Mailprogrammen nicht dein normales Passwort an, sondern ein App-Passwort. Erstelle es in deinem Google-Konto und trage es hier als Passwort ein. Voraussetzung ist die Bestätigung in zwei Schritten.
 = Google requires app passwords for email programs and rejects your normal password. Create one with your Google account and enter it here as the password. This requires 2-Step Verification.
+
+# Aktualisieren
+Senden und empfangen
+= Send and receive
+
+# Nicht abonnierte Ordner (Kontoseite)
+ORDNER
+= FOLDERS
+
+Alle abonnieren
+= Subscribe to all
+
+Auf diesem Server ist keiner deiner eigenen Ordner abonniert. Franko zeigt und aktualisiert von selbst nur abonnierte Ordner.
+= None of your own folders on this server are subscribed. Franko only shows and updates subscribed folders by itself.
+
+Nicht abonniert: {n} von {all} Ordnern. Franko zeigt und aktualisiert von selbst nur abonnierte Ordner.
+= Not subscribed: {n} of {all} folders. Franko only shows and updates subscribed folders by itself.

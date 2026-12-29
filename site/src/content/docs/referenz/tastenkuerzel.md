@@ -38,6 +38,7 @@ Die Pfeiltasten wirken in dem Bereich, den du zuletzt angeklickt oder mit **Tab*
 | Mail im eigenen Fenster öffnen | Enter |
 | Zwischen Ordnerleiste, Liste und Vorschau wechseln | Tab / Shift+Tab |
 | Ordnerleiste aus- und einblenden | F9 |
+| Senden und empfangen | F5 |
 | Nächstes / voriges Eingabefeld (Einstellungen, Konto hinzufügen, Verfassen) | Tab / Shift+Tab |
 | Kontextmenü des Bereichs öffnen | Menütaste oder Shift+F10 |
 | Menü **…** der Aktionsleiste öffnen | F10 |

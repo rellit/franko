@@ -80,6 +80,8 @@ Google doesn't accept your normal password in email programs. Franko recognizes 
 
 If Google doesn't offer the page, you usually have a work or school account, use the Advanced Protection Program, or have 2-Step Verification set up only for security keys. If you change your Google password, app passwords stop working; create a new one then.
 
+Labels appear as folders in Franko. If one is missing, open Gmail in your browser and tick **Show in IMAP** for it under **Settings → Labels**. **All Mail**, **Starred** and **Important** show messages that are already in other folders, so Franko only loads them when you open them.
+
 ## Browser sign-in (OAuth2)
 
 With OAuth2 you sign in to your provider in your browser. Franko never sees your password; it only receives an access key (token), which it stores in the keyring and renews on its own.

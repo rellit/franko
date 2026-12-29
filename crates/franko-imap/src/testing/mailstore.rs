@@ -122,6 +122,28 @@ impl Default for Mailstore {
 }
 
 impl Mailstore {
+    /// Wie ein deutsches Gmail-Konto: abonniert sind nur Posteingang und der Behälter `[Gmail]`.
+    pub fn gmail() -> Self {
+        let mut parent = MockFolder::new("[Gmail]", None, true);
+        parent.selectable = false;
+        Self {
+            folders: vec![
+                MockFolder::new("INBOX", None, true),
+                MockFolder::new("Vereine", None, false),
+                MockFolder::new("Vereine/Chor", None, false),
+                parent,
+                MockFolder::new("[Gmail]/Alle Nachrichten", Some("\\All"), false),
+                MockFolder::new("[Gmail]/Entw&APw-rfe", Some("\\Drafts"), false),
+                MockFolder::new("[Gmail]/Gesendet", Some("\\Sent"), false),
+                MockFolder::new("[Gmail]/Markiert", Some("\\Flagged"), false),
+                MockFolder::new("[Gmail]/Papierkorb", Some("\\Trash"), false),
+                MockFolder::new("[Gmail]/Spam", Some("\\Junk"), false),
+                MockFolder::new("[Gmail]/Wichtig", Some("\\Important"), false),
+            ],
+            delimiter: '/',
+        }
+    }
+
     /// Wie [`Default`], mit englischen Ordnernamen (englische Screenshots und Tests).
     pub fn english() -> Self {
         let mut parent = MockFolder::new("Projects", None, true);

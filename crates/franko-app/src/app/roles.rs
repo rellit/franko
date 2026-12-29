@@ -38,6 +38,8 @@ pub enum RoleMsg {
     Menu(Option<usize>),
     /// Kontextmenü: Alle Ordner anzeigen.
     ShowAll(usize),
+    /// Kontoseite: alle nicht abonnierten Ordner abonnieren.
+    SubscribeAll(usize),
     /// Kontextmenü: Sonderordner …
     Open(usize),
     /// Markieren am Server in die Warteschlange gestellt.
@@ -119,6 +121,17 @@ impl Franko {
                 self.account_menu = None;
                 self.change_roles(i, |s, _| s.show_all = !s.show_all)
             }
+            RoleMsg::SubscribeAll(i) => {
+                let Some(account) = self.settings.accounts.get(i) else {
+                    return Task::none();
+                };
+                let names = self
+                    .optional_folders(&account.id)
+                    .filter(|f| !f.info.subscribed)
+                    .map(|f| f.info.name.clone())
+                    .collect();
+                self.subscribe_all(account.id.clone(), names)
+            }
             RoleMsg::Open(i) => {
                 self.account_menu = None;
                 self.settings_page = Page::Folders(i);
@@ -140,6 +153,19 @@ impl Franko {
                 Task::none()
             }
         }
+    }
+
+    /// Ordner, die nur mit Abo in der Ordnerleiste stehen: auswählbar und ohne Rolle.
+    pub(super) fn optional_folders(
+        &self,
+        account: &franko_core::account::AccountId,
+    ) -> impl Iterator<Item = &franko_store::Folder> {
+        let roles = self.roles.get(account);
+        self.folders
+            .get(account)
+            .into_iter()
+            .flatten()
+            .filter(move |f| f.info.selectable && !roles.is_some_and(|r| r.of.contains_key(&f.id)))
     }
 
     /// Nach einer Änderung der gemeinsamen Ansicht: speichern, zur Startansicht wechseln, wenn

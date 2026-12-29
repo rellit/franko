@@ -38,6 +38,7 @@ The arrow keys work in the area you last clicked or selected with **Tab**: in th
 | Open email in its own window | Enter |
 | Switch between folder pane, list and preview pane | Tab / Shift+Tab |
 | Hide and show the folder pane | F9 |
+| Send and receive | F5 |
 | Next / previous input field (Settings, account setup, composing) | Tab / Shift+Tab |
 | Open the context menu of the area | Menu key or Shift+F10 |
 | Open the **…** menu of the action bar | F10 |

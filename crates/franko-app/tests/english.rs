@@ -841,6 +841,13 @@ fn every_window_speaks_english() {
                 h.send(Message::System(SystemMsg::RenameInput(String::new())));
                 check.screen("Konto umbenennen", &h.app, settings, (900.0, 900.0));
                 h.send(Message::System(SystemMsg::RenameCancel));
+                // Hinweis auf nicht abonnierte Ordner, wenn es alle sind (sonst: „Alt“).
+                let folders = h.app.folders.clone();
+                for f in h.app.folders.values_mut().flatten() {
+                    f.info.subscribed = false;
+                }
+                check.screen("Nichts abonniert", &h.app, settings, (900.0, 900.0));
+                h.app.folders = folders;
                 // „Konto entfernen“ fragt in der Seite nach.
                 h.send(Message::System(SystemMsg::RemoveAccount(id, false)));
                 check.screen("Konto entfernen", &h.app, settings, (900.0, 900.0));

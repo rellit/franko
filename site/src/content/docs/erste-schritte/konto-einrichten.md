@@ -80,6 +80,8 @@ Google nimmt in Mailprogrammen nicht dein normales Passwort an. Franko erkennt G
 
 Bietet Google die Seite nicht an, liegt das meist an einem Firmen- oder Schulkonto, am erweiterten Sicherheitsprogramm oder daran, dass die Bestätigung in zwei Schritten nur Sicherheitsschlüssel zulässt. Änderst du dein Google-Passwort, werden App-Passwörter ungültig; erstelle dann ein neues.
 
+Labels erscheinen in Franko als Ordner. Fehlt eines, setze in Gmail im Browser unter **Einstellungen → Labels** das Häkchen **In IMAP anzeigen**. **Alle Nachrichten**, **Markiert** und **Wichtig** zeigen Mails, die schon in anderen Ordnern liegen; Franko lädt sie deshalb erst, wenn du sie öffnest.
+
 ## Anmeldung im Browser (OAuth2)
 
 Bei OAuth2 meldest du dich im Browser beim Anbieter an. Franko sieht dein Passwort dabei nie; es erhält nur einen Zugangsschlüssel (Token), den es im Schlüsselbund speichert und selbstständig erneuert.

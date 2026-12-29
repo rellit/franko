@@ -828,6 +828,7 @@ impl Franko {
             }
             Command::Search => self.search_update(super::SearchMsg::Focus),
             Command::ToggleFolderPane => self.layout_update(super::LayoutMsg::ToggleFolderPane),
+            Command::Refresh => self.refresh(self.list.source),
             Command::NewMail => self.new_mail(),
             Command::Reply => self.respond(Kind::Reply, Pane::Preview),
             Command::ReplyAll => self.respond(Kind::ReplyAll, Pane::Preview),
@@ -959,6 +960,21 @@ impl Franko {
             store
                 .enqueue(&account, &action, unix_now())
                 .map_err(|e| e.to_string())?;
+            Ok(Applied {
+                accounts: [account].into(),
+                waiting: Vec::new(),
+            })
+        })
+    }
+
+    /// Abonniert mehrere Ordner eines Kontos.
+    pub(super) fn subscribe_all(&self, account: AccountId, names: Vec<String>) -> Task<Message> {
+        self.store_job(move |store| {
+            for name in names {
+                store
+                    .enqueue(&account, &Action::Subscribe { name, on: true }, unix_now())
+                    .map_err(|e| e.to_string())?;
+            }
             Ok(Applied {
                 accounts: [account].into(),
                 waiting: Vec::new(),

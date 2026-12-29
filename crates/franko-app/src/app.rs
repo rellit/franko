@@ -222,6 +222,10 @@ pub enum Message {
     Sync(AccountId, SyncUpdate),
     /// Ordner oder gemeinsame Ansicht in der Ordnerleiste gewählt.
     SelectSource(Source),
+    /// Ordner einer Ansicht sofort abgleichen und Wartendes senden („Senden und empfangen“).
+    Refresh(Source),
+    /// Dasselbe für alle Ordner eines Kontos.
+    RefreshAccount(AccountId),
     /// Konto in der Ordnerleiste auf- oder zuklappen.
     ToggleAccount(AccountId),
     /// Ordner mit Unterordnern (Name am Server) auf- oder zuklappen.
@@ -1282,6 +1286,14 @@ impl Franko {
                 self.show_outbox = false;
                 self.select_source(source)
             }
+            Message::Refresh(source) => self.refresh(source),
+            Message::RefreshAccount(account) => {
+                self.account_menu = None;
+                if let Some(engine) = self.engines.get(&account) {
+                    engine.send(EngineCommand::SyncNow);
+                }
+                self.outbox_send_waiting()
+            }
             Message::ToggleAccount(account) => {
                 if let Some(a) = self.settings.account_mut(&account) {
                     a.collapsed = !a.collapsed;
@@ -1746,7 +1758,29 @@ impl Franko {
         }
     }
 
+    /// Bittet die Engines, Ordner einer Ansicht sofort abzugleichen; `only_manual`: nur die, die
+    /// sie nicht von selbst abgleichen.
+    fn sync_source(&self, source: Source, only_manual: bool) {
+        for id in self.source_folders(source) {
+            if let Some((account, folder)) = self.folder_by_id(id)
+                && folder.info.selectable
+                && !(only_manual && folder.info.auto_sync())
+                && let Some(engine) = self.engines.get(account)
+            {
+                engine.send(EngineCommand::SyncFolder(id));
+            }
+        }
+    }
+
+    /// „Senden und empfangen“ für eine Ansicht.
+    fn refresh(&mut self, source: Source) -> Task<Message> {
+        self.folder_menu = None;
+        self.sync_source(source, false);
+        self.outbox_send_waiting()
+    }
+
     fn select_source(&mut self, source: Source) -> Task<Message> {
+        self.sync_source(source, true);
         // Ein anderer Ordner beendet die Suche (ohne die vorige Ansicht).
         let _ = self.end_search(false);
         self.focus = Area::Folders;
@@ -3443,6 +3477,7 @@ impl Franko {
                 }),
                 folders: &self.folders,
                 status: &self.sync_status,
+                features: &self.features,
                 list: &self.list,
                 title: self.list_title(),
                 preview: self.preview.as_ref(),
@@ -3532,6 +3567,17 @@ impl Franko {
                 clearing: &self.clearing,
                 removing: self.removing.as_ref(),
                 rename: self.rename.as_ref(),
+                unsubscribed: match self.settings_page {
+                    ui::settings_window::Page::Account(i) => {
+                        self.settings.accounts.get(i).map_or((0, 0), |a| {
+                            self.optional_folders(&a.id)
+                                .fold((0, 0), |(missing, all), f| {
+                                    (missing + usize::from(!f.info.subscribed), all + 1)
+                                })
+                        })
+                    }
+                    _ => (0, 0),
+                },
             },
             contacts: Some(&self.contacts),
             signatures: Some(&self.signature_editor),

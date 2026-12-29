@@ -62,11 +62,11 @@ The server presents a different certificate than when you set up the account, an
 
 ### New mail shows up late
 
-Franko receives new mail in the inbox immediately via push. For other folders it checks regularly (default: every 5 minutes), unless the server offers push for all folders. You set the interval under **Settings → Accounts → ** your account ** → Synchronization**. If it says **Connections: 1** there, there is no push, and the inbox is also only checked at that interval.
+Franko receives new mail in the inbox immediately via push. For other folders it checks regularly (default: every 5 minutes), unless the server offers push for all folders. To check right away, use the **Send and receive** icon next to the number of messages or press **F5**. You set the interval under **Settings → Accounts → ** your account ** → Synchronization**. If it says **Connections: 1** there, there is no push, and the inbox is also only checked at that interval.
 
 ### A folder is missing
 
-By default, Franko only shows **subscribed** folders. Right-click the account → **Show all folders**, then subscribe to the folder. If the folder is assigned to a role, it doesn't appear in the tree a second time but in the place of that role.
+By default, Franko only shows **subscribed** folders. Right-click the account → **Show all folders**, then subscribe to the folder. If several are affected, **Settings → Accounts →** your account shows a notice with the button **Subscribe to all**. The server stores the subscription, so other mail programs see it too. Franko only updates an unsubscribed folder when you open it. If the folder is assigned to a role, it doesn't appear in the tree a second time but in the place of that role.
 
 ### Mail is missing or shows up twice
 

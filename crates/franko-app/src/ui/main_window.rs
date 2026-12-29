@@ -70,6 +70,10 @@ pub const MENU_RENAME: &str = "Umbenennen …";
 pub const MENU_DELETE_FOLDER: &str = "Ordner löschen …";
 pub const MENU_SUBSCRIBE: &str = "Abonnieren";
 pub const MENU_UNSUBSCRIBE: &str = "Abbestellen";
+/// Symbol neben der Zahl der Nachrichten sowie Menü von Ordner und Konto.
+pub const REFRESH: &str = "Senden und empfangen";
+/// Kennung des Knopfs neben der Zahl der Nachrichten.
+pub const REFRESH_BUTTON: &str = "refresh";
 pub const MENU_ALL_SEEN: &str = "Alle als gelesen markieren";
 pub const MENU_EMPTY: &str = "Leeren …";
 pub const FORM_CREATE: &str = "Anlegen";
@@ -165,6 +169,8 @@ pub struct MainData<'a> {
     /// Ordner je Konto aus dem Cache.
     pub folders: &'a BTreeMap<AccountId, Vec<Folder>>,
     pub status: &'a BTreeMap<AccountId, SyncStatus>,
+    /// Was die Server der Konten können (erst nach dem Verbinden bekannt).
+    pub features: &'a std::collections::HashMap<AccountId, franko_imap::sync::Features>,
     pub list: &'a ListState,
     /// Überschrift der Liste (Name der Ansicht).
     pub title: String,
@@ -934,6 +940,11 @@ fn account_section<'a>(
         menu = container(
             column![
                 item(
+                    tr(REFRESH),
+                    None,
+                    Message::RefreshAccount(account.id.clone())
+                ),
+                item(
                     tr(MENU_ALL_SEEN),
                     None,
                     Message::Action(ActionMsg::AccountSeen(account.id.clone()))
@@ -1229,6 +1240,12 @@ fn with_menu<'a>(
             Message::Thread(ThreadMsg::ToggleSource(source))
         )]
         .spacing(2);
+        items = items.push(item(
+            ui.icon(Icon::RefreshCw, t.size.icon_small, p.text_secondary)
+                .into(),
+            tr(REFRESH),
+            Message::Refresh(source),
+        ));
         if let Some((f, role)) = folder {
             let id = f.id;
             let act = |verb| Message::Action(ActionMsg::Folder(id, verb));
@@ -1259,7 +1276,11 @@ fn with_menu<'a>(
                     tr(MENU_RENAME),
                     act(FolderVerb::Rename),
                 ));
-                items = items.push(if f.info.subscribed {
+                // Bei Gmail bewirken Abos nichts.
+                let gmail = data.folders.iter().any(|(a, list)| {
+                    data.features.get(a).is_some_and(|x| x.gmail) && list.iter().any(|x| x.id == id)
+                });
+                let subscribe = if f.info.subscribed {
                     item(
                         icon(Icon::EyeOff),
                         tr(MENU_UNSUBSCRIBE),
@@ -1271,7 +1292,10 @@ fn with_menu<'a>(
                         tr(MENU_SUBSCRIBE),
                         act(FolderVerb::Subscribe(true)),
                     )
-                });
+                };
+                if !gmail {
+                    items = items.push(subscribe);
+                }
                 items = items.push(item(
                     icon(Icon::X),
                     tr(MENU_DELETE_FOLDER),
@@ -2011,7 +2035,8 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
             .into()
     } else {
         row![
-            title,
+            // Ein langer Ordnername endet vor den Filtern.
+            clipped(title),
             chip(tr(FILTER_ALL), !state.has_filter(), Message::ClearFilters),
             chip(
                 tr(FILTER_UNREAD),
@@ -2063,8 +2088,18 @@ fn list<'a>(ui: Ui<'a>, data: &MainData<'a>) -> Element<'a, Message> {
             },
             scale.meta,
             p.text_tertiary
-        )
-        .width(Length::Fill),
+        ),
+        ui.tip(
+            button(
+                container(ui.icon(Icon::RefreshCw, t.size.icon_small, p.text_secondary))
+                    .id(REFRESH_BUTTON)
+            )
+            .padding(ui.gap(1))
+            .on_press(Message::Refresh(state.source))
+            .style(style::toggle_button(p, false, t.radius.small)),
+            with_key(REFRESH, data.keymap, Command::Refresh),
+        ),
+        Space::new().width(Length::Fill),
         pick_list(&SORTS[..], Some(SortChoice(q.sort)), |c: SortChoice| {
             Message::SetSort(c.0)
         })
