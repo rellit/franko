@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use common::{Harness, PASSWORD, account, secrets_with};
 use franko_app::app::{
-    ActionMsg, Area, BootConfig, Franko, Message, RoleMsg, SystemMsg, WindowKind,
+    ActionMsg, Area, BootConfig, Franko, LayoutMsg, Message, RoleMsg, SystemMsg, WindowKind,
 };
 use franko_app::folders::Role;
 use franko_app::reader::Source;
@@ -21,6 +21,7 @@ use franko_app::ui::main_window;
 use franko_app::ui::settings_window::Page;
 use franko_app::ui::system_pages;
 use franko_core::account::{Account, AccountId, Protocol};
+use franko_core::layout::AccountGap;
 use franko_core::secret::Secret;
 use franko_core::settings::Settings;
 use franko_imap::testing::{Mailstore, MockConfig, MockServer, sample_mail};
@@ -157,6 +158,26 @@ fn account_order_and_collapsed_entries_survive_a_restart() {
         let mut ui = h.main_ui();
         common::save_snapshot(&h.app, &mut ui, "leiste-ordner-zu");
     }
+    // Abstand zwischen den Konten: nur unter aufgeklappten, der erste Name bleibt stehen.
+    let mut tops = Vec::new();
+    for gap in AccountGap::ALL {
+        h.send(Message::Layout(LayoutMsg::AccountGap(gap)));
+        let mut ui = h.main_ui();
+        common::save_snapshot(&h.app, &mut ui, &format!("leiste-abstand-{gap:?}"));
+        let mut top = |name: &str| ui.find(name).unwrap().bounds().y;
+        tops.push((top("Verein"), top("Privat")));
+    }
+    assert!(tops.iter().all(|t| t.0 == tops[0].0), "{tops:?}");
+    assert!(tops[0].1 < tops[1].1 && tops[1].1 < tops[2].1, "{tops:?}");
+    let distance = |h: &Harness| {
+        let mut ui = h.main_ui();
+        ui.find("Privat").unwrap().bounds().y - ui.find("Verein").unwrap().bounds().y
+    };
+    h.send(Message::ToggleAccount(second.clone()));
+    let shut_large = distance(&h);
+    h.send(Message::Layout(LayoutMsg::AccountGap(AccountGap::None)));
+    assert_eq!(distance(&h), shut_large, "zugeklappt kein Abstand");
+    h.send(Message::ToggleAccount(second.clone()));
     // Konto zuklappen.
     click(&mut h, "Privat");
     assert!(h.app.settings.accounts[1].collapsed);

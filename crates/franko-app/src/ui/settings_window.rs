@@ -430,7 +430,7 @@ pub fn view<'a>(
         }
         Page::Appearance => {
             use crate::app::LayoutMsg;
-            use franko_core::layout::{Density, FolderPane, ListRows, ReadingPane};
+            use franko_core::layout::{AccountGap, Density, FolderPane, ListRows, ReadingPane};
             let language = settings.appearance.language;
             let speak = move |label: &'a str, value: Language| {
                 option(label, value == language, Message::LanguageSelected(value))
@@ -473,6 +473,16 @@ pub fn view<'a>(
                     Message::Layout(LayoutMsg::Density(value)),
                 ));
             }
+            let mut account_gap =
+                column![ui.text(tr("ABSTAND ZWISCHEN KONTEN"), scale.label, p.text_tertiary)]
+                    .spacing(ui.gap(2));
+            for value in AccountGap::ALL {
+                account_gap = account_gap.push(option(
+                    tr(value.label()),
+                    a.account_gap == value,
+                    Message::Layout(LayoutMsg::AccountGap(value)),
+                ));
+            }
             column![
                 ui.text(tr("Darstellung"), scale.preview_subject, p.text),
                 column![
@@ -505,6 +515,7 @@ pub fn view<'a>(
                 ]
                 .spacing(ui.gap(2)),
                 folders,
+                account_gap,
                 reading,
                 rows,
                 density,

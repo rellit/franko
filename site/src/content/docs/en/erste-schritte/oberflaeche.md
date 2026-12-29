@@ -36,6 +36,7 @@ Under **Settings → Appearance**:
 | Setting | Options |
 | --- | --- |
 | **Folder pane** | **Left**, **Right**, **Hidden** |
+| **Space between accounts** | **None**, **Medium**, **Large** (in the folder pane, between the last folder of an account and the name of the next) |
 | **List and preview** | **Side by side**, **Stacked**, **List only** |
 | **List rows** | **Follow the layout** (two lines with **Side by side**, otherwise one line with columns), **Two lines**, **One line with columns** |
 | **Density** | **Comfortable**, **Compact** (lower rows in the list and folder pane) |

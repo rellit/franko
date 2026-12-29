@@ -19,6 +19,7 @@ Die Einstellungen öffnest du mit **Strg+,** (macOS: **Cmd+,**). Änderungen gel
 - **Sprache:** wie das System, Deutsch, English. „Wie das System“ heißt Deutsch, wenn dein System auf Deutsch eingestellt ist, sonst Englisch. Die Sprache gilt sofort, auch für Datumsangaben und für den Zitatkopf in Antworten.
 - **Fensterleiste des Systems verwenden:** aus (Franko zeichnet die Leiste selbst) oder an.
 - **Ordnerleiste:** Links, Rechts, Ausgeblendet (**F9** blendet sie aus und wieder ein).
+- **Abstand zwischen Konten:** Kein, Mittel, Groß.
 - **Liste und Vorschau:** Nebeneinander, Untereinander, Nur Liste.
 - **Listenzeilen:** Wie das Layout, Zweizeilig, Einzeilig mit Spalten.
 - **Dichte:** Komfortabel, Kompakt.

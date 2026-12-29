@@ -34,6 +34,7 @@ Unter **Einstellungen → Darstellung**:
 | Einstellung | Möglichkeiten |
 | --- | --- |
 | Ordnerleiste | **Links**, **Rechts**, **Ausgeblendet** |
+| Abstand zwischen Konten | **Kein**, **Mittel**, **Groß** (in der Ordnerleiste zwischen dem letzten Ordner eines Kontos und dem Namen des nächsten) |
 | Liste und Vorschau | **Nebeneinander**, **Untereinander**, **Nur Liste** |
 | Listenzeilen | **Wie das Layout** (zweizeilig bei „Nebeneinander“, sonst einzeilig mit Spalten), **Zweizeilig**, **Einzeilig mit Spalten** |
 | Dichte | **Komfortabel**, **Kompakt** (niedrigere Zeilen in Liste und Ordnerleiste) |

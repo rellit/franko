@@ -12,7 +12,7 @@ use franko_core::account::{Account, AccountId};
 use franko_core::buttons::MoveButton;
 use franko_core::i18n::{number, tr, trf};
 use franko_core::keys::{Command, Keymap};
-use franko_core::layout::{Column, FolderPane, ReadingPane};
+use franko_core::layout::{AccountGap, Column, FolderPane, ReadingPane};
 use franko_store::{Folder, FolderId, MessageSummary, SortKey};
 use iced::widget::{
     Space, button, column, container, mouse_area, opaque, pick_list, pin, row, scrollable, stack,
@@ -226,6 +226,8 @@ pub struct MainData<'a> {
     /// Postausgang (M10); die Liste zeigt ihn statt eines Ordners.
     pub outbox: &'a [franko_store::OutboxSummary],
     pub show_outbox: bool,
+    /// Abstand zwischen den Konten in der Ordnerleiste.
+    pub account_gap: AccountGap,
     /// Statusleiste: was gerade läuft; leer = nichts, dann `status_idle`.
     pub status_bar: Vec<crate::status::Entry>,
     pub status_idle: String,
@@ -737,8 +739,19 @@ fn folder_pane<'a>(ui: Ui<'a>, data: &MainData<'a>, top: bool) -> Element<'a, Me
                 .padding([ui.gap(1), ui.gap(2)])
         ]
         .spacing(2);
+        let gap = match data.account_gap {
+            AccountGap::None => 0.0,
+            AccountGap::Medium => ui.gap(3),
+            AccountGap::Large => ui.gap(5),
+        };
+        // Der Abstand folgt auf Ordner: Zugeklappte Konten bleiben dicht beieinander.
+        let mut above = 0.0;
         for (index, account) in data.accounts.iter().enumerate() {
-            col = col.push(account_section(ui, index, account, data));
+            col = col.push(
+                container(account_section(ui, index, account, data))
+                    .padding(iced::Padding::ZERO.top(above)),
+            );
+            above = if account.collapsed { 0.0 } else { gap };
         }
         container(col).padding([ui.gap(2), 0.0]).into()
     };

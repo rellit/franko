@@ -10,6 +10,7 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 - Gmail und Google Workspace: Beim Einrichten und nach einer abgelehnten Anmeldung erklärt Franko, dass Google ein App-Passwort verlangt, und öffnet auf Klick die passende Seite im Google-Konto.
 - Reihenfolge der Konten ändern: Rechtsklick auf das Konto oder in den Einstellungen auf der Kontoseite, **Nach oben** und **Nach unten**.
+- **Einstellungen → Darstellung → Abstand zwischen Konten**: Abstand in der Ordnerleiste zwischen dem letzten Ordner eines Kontos und dem Namen des nächsten (**Kein**, **Mittel**, **Groß**).
 - Ordner mit Unterordnern lassen sich in der Ordnerleiste zuklappen, mit dem Pfeil oder mit **←** und **→**.
 
 - **Senden und empfangen**: Das Symbol neben der Zahl der Nachrichten, **F5** oder ein Rechtsklick auf Ordner und Konto holen neue Mails sofort und senden, was im Postausgang wartet.

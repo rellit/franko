@@ -45,6 +45,12 @@ Komfortabel
 Kompakt
 = Compact
 
+ABSTAND ZWISCHEN KONTEN
+= SPACE BETWEEN ACCOUNTS
+
+Kein
+= None
+
 Ordner
 = Folder
 

@@ -348,7 +348,7 @@ fn every_layout_combination_places_its_areas() {
 #[test]
 fn layout_survives_a_restart() {
     use franko_app::app::LayoutMsg;
-    use franko_core::layout::{Column, Density, FolderPane, ListRows, ReadingPane};
+    use franko_core::layout::{AccountGap, Column, Density, FolderPane, ListRows, ReadingPane};
     let dir = std::env::temp_dir().join(format!("franko-layout-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("settings.toml");
@@ -360,6 +360,7 @@ fn layout_survives_a_restart() {
         LayoutMsg::ReadingPane(ReadingPane::Below),
         LayoutMsg::ListRows(ListRows::OneLine),
         LayoutMsg::Density(Density::Compact),
+        LayoutMsg::AccountGap(AccountGap::Medium),
         LayoutMsg::ToggleColumn(Column::Size),
     ] {
         let _ = app.update(Message::Layout(msg));
@@ -374,6 +375,7 @@ fn layout_survives_a_restart() {
     assert_eq!(a.reading_pane, ReadingPane::Below);
     assert_eq!(a.list_rows, ListRows::OneLine);
     assert_eq!(a.density, Density::Compact);
+    assert_eq!(a.account_gap, AccountGap::Medium);
     assert!(a.columns.shows(Column::Size));
     assert_eq!(again.row_height(), tokens.size.list_row_one_line_compact);
 

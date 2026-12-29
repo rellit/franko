@@ -281,6 +281,8 @@ pub struct Appearance {
     pub list_rows: crate::layout::ListRows,
     /// Dichte komfortabel oder kompakt.
     pub density: crate::layout::Density,
+    /// Abstand zwischen den Konten in der Ordnerleiste.
+    pub account_gap: crate::layout::AccountGap,
     /// Spalten der einzeiligen Liste in ihrer Reihenfolge.
     pub columns: crate::layout::Columns,
 }
@@ -856,7 +858,7 @@ mod tests {
 
     #[test]
     fn layout_defaults_and_roundtrip() {
-        use crate::layout::{Column, Density, FolderPane, ListRows, ReadingPane};
+        use crate::layout::{AccountGap, Column, Density, FolderPane, ListRows, ReadingPane};
         // Datei von vor M14: Ordner links, nebeneinander, zweizeilig, komfortabel.
         let old = Settings::from_toml("[appearance]\ncolor-scheme = \"dark\"\n").unwrap();
         let a = &old.appearance;
@@ -864,12 +866,14 @@ mod tests {
         assert_eq!(a.reading_pane, ReadingPane::Beside);
         assert_eq!(a.list_rows, ListRows::Auto);
         assert_eq!(a.density, Density::Comfortable);
+        assert_eq!(a.account_gap, AccountGap::None);
         assert!(!a.one_line());
 
         let mut s = Settings::default();
         s.appearance.folder_pane = FolderPane::Right;
         s.appearance.reading_pane = ReadingPane::Below;
         s.appearance.density = Density::Compact;
+        s.appearance.account_gap = AccountGap::Large;
         s.appearance.list_height = Some(300);
         s.appearance.columns.toggle(Column::Size);
         let text = s.to_toml().unwrap();
@@ -877,6 +881,7 @@ mod tests {
             "folder-pane = \"right\"",
             "reading-pane = \"below\"",
             "density = \"compact\"",
+            "account-gap = \"large\"",
             "list-height = 300",
             "columns = [",
         ] {

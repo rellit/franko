@@ -2,7 +2,7 @@
 //! Vorschau nebeneinander/untereinander/nur Liste, Listenzeilen, Dichte und die Spaltenköpfe der
 //! einzeiligen Liste.
 
-use franko_core::layout::{Column, Density, FolderPane, ListRows, ReadingPane};
+use franko_core::layout::{AccountGap, Column, Density, FolderPane, ListRows, ReadingPane};
 use franko_store::SortKey;
 use iced::Task;
 
@@ -15,6 +15,7 @@ pub enum LayoutMsg {
     ReadingPane(ReadingPane),
     ListRows(ListRows),
     Density(Density),
+    AccountGap(AccountGap),
     /// F9: Ordnerleiste aus- bzw. wieder einblenden (auf ihrer vorigen Seite).
     ToggleFolderPane,
     /// Spalte ein- oder ausblenden (Kontextmenü der Spaltenköpfe).
@@ -158,6 +159,7 @@ impl Franko {
                 a.density = density;
                 self.tokens = self.base_tokens.with_density(density);
             }
+            LayoutMsg::AccountGap(gap) => a.account_gap = gap,
             LayoutMsg::ToggleColumn(column) => a.columns.toggle(column),
             LayoutMsg::ColumnMenu(open) => {
                 self.column_menu = open;

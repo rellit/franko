@@ -3516,6 +3516,7 @@ impl Franko {
                 search: &self.search,
                 outbox: &self.outbox,
                 show_outbox: self.show_outbox,
+                account_gap: self.settings.appearance.account_gap,
                 status_bar: self.status_entries(),
                 status_idle: crate::status::idle_text(self.last_synced.as_deref()),
                 contacts: Some(&self.contacts.book),

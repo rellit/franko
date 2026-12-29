@@ -108,6 +108,29 @@ impl Density {
     }
 }
 
+/// Abstand in der Ordnerleiste zwischen dem letzten Ordner eines Kontos und dem Namen des
+/// nächsten.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AccountGap {
+    #[default]
+    None,
+    Medium,
+    Large,
+}
+
+impl AccountGap {
+    pub const ALL: [AccountGap; 3] = [AccountGap::None, AccountGap::Medium, AccountGap::Large];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AccountGap::None => "Kein",
+            AccountGap::Medium => "Mittel",
+            AccountGap::Large => "Groß",
+        }
+    }
+}
+
 /// Spalten der einzeiligen Liste.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

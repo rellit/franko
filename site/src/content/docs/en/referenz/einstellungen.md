@@ -23,6 +23,7 @@ Page **Appearance**:
 - **Language:** Same as system, Deutsch, English. "Same as system" means German if your system is set to German, and English otherwise. The language applies immediately, including dates and the attribution line in replies.
 - **Use the system title bar:** off (Franko draws its own title bar) or on.
 - **Folder pane**: Left, Right, Hidden (**F9** hides and shows it).
+- **Space between accounts**: None, Medium, Large.
 - **List and preview**: Side by side, Stacked, List only.
 - **List rows**: Follow the layout, Two lines, One line with columns.
 - **Density**: Comfortable, Compact.
