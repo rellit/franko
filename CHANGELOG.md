@@ -6,13 +6,19 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### In Arbeit
+
+- **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
+
+## [0.14.3] - 2027-01-02
+
 ### Hinzugefügt
 
 - Windows: Franko gibt es jetzt über winget, `winget install rellit.Franko`.
 
-### In Arbeit
+### Sicherheit
 
-- **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
+- Aktualisierte Bausteine schließen vier Sicherheitslücken: Stark verschachteltes CSS konnte Franko beim Einlesen formatierter Texte abstürzen lassen (`ammonia`, RUSTSEC-2026-0756); unter Linux konnten andere Programme über D-Bus die Verbindung trennen, blockieren oder viel Speicher belegen (`zbus` und `zvariant`, RUSTSEC-2026-0740, -0741, -0752).
 
 ## [0.14.2] - 2026-12-29
 

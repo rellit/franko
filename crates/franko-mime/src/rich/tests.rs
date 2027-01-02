@@ -267,3 +267,14 @@ fn text_version_for_sending() {
         "Siehe hier <https://example.org> und https://x.org\n- Punkt"
     );
 }
+
+/// RUSTSEC-2026-0756: Tief verschachteltes CSS im `style`-Attribut ließ ammonia vor 4.2.9 abstürzen.
+#[test]
+fn deeply_nested_css_does_not_panic() {
+    let css = format!("font-weight: {}x{}", "a(".repeat(200), ")".repeat(200));
+    let doc = from_html(&format!("<p style=\"{css}\">Hallo</p>"), &mut no_images);
+    assert_eq!(
+        kinds(&doc),
+        [(Some(Kind::Paragraph), 0, "Hallo".to_owned())]
+    );
+}
