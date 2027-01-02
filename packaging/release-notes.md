@@ -13,6 +13,7 @@
 | Linux | `franko-@VERSION@-linux-<arch>.AppImage` | ausführbar machen und starten, ohne Installation |
 | Linux (portabel) | `franko-@VERSION@-linux-<arch>.tar.gz` | `bin/franko` direkt starten oder `bin` und `share` nach `~/.local` kopieren |
 | Arch Linux | AUR `franko-bin`, aus den Quellen: `franko` | z. B. `yay -S franko-bin` |
+| Windows 10/11 | `winget install rellit.Franko` | neue Versionen erscheinen dort nach der Prüfung durch Microsoft, oft etwas später |
 | Windows 10/11, x64 | `franko-@VERSION@-windows-x86_64.msi` | Installer für alle Benutzer mit Eintrag im Startmenü |
 | Windows 10/11, ARM64 | `franko-@VERSION@-windows-aarch64.msi` | wie oben, für ARM-Geräte |
 | Windows (portabel) | `franko-@VERSION@-windows-<arch>.zip` | entpacken und `franko.exe` starten |

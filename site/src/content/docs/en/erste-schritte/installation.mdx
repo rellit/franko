@@ -160,18 +160,24 @@ To store passwords securely, Franko needs a **keyring service** (Secret Service)
 
 The packages aren't signed. Windows therefore warns when you start them, or blocks them if Smart App Control is on. [What this means and what you can do](#why-does-windows-warn-about-franko)
 
-Download the installer from the [releases page](https://github.com/rellit/franko/releases) and run it:
+The easiest way is **winget**, the Windows package manager, in PowerShell or Terminal:
+
+```powershell
+winget install rellit.Franko
+```
+
+New versions often reach winget a little later than the releases page, because Microsoft checks them first.
+
+Or download the installer from the [releases page](https://github.com/rellit/franko/releases) and run it:
 
 | Computer | File |
 | --- | --- |
 | Intel or AMD (x64) | `franko-<Version>-windows-x86_64.msi` |
 | ARM (e.g. Snapdragon) | `franko-<Version>-windows-aarch64.msi` |
 
-The installer sets Franko up for all users and adds an entry to the Start menu.
+The installer, also when run by winget, sets Franko up for all users and adds an entry to the Start menu.
 
 To use Franko without installing it, take the ZIP archive `franko-<Version>-windows-x86_64.zip` (or `-aarch64.zip`): unpack it and run `franko.exe`.
-
-**winget: coming later.** The package has been submitted but not accepted yet. Until then, use the MSI or the ZIP.
 
 {/* Anker der anderen Sprache: src/lang-redirect.js nimmt ihn beim Umleiten mit. */}
 <span id="warum-warnt-windows-vor-franko"></span>
@@ -207,7 +213,7 @@ After that, Franko starts normally.
 
 ## Opening email links with Franko
 
-After installing from the `.deb`, the `.rpm`, the AUR or the archive in `~/.local` (Linux), or via the MSI (Windows), you can choose Franko as the program for email links. Franko never makes itself the default.
+After installing from the `.deb`, the `.rpm`, the AUR or the archive in `~/.local` (Linux), or via winget or the MSI (Windows), you can choose Franko as the program for email links. Franko never makes itself the default.
 
 - **Linux:** in your desktop's settings under **Default applications**, at **Email**, or in a terminal:
 
@@ -232,7 +238,7 @@ On Windows, `Get-FileHash franko-<Version>-windows-x86_64.msi` in PowerShell sho
 
 ## Updating
 
-When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (system updates, your AUR helper, `flatpak update`, a new `.deb` or `.rpm`, a new AppImage, a new MSI or `.dmg`). You can turn the check off under **Settings → General**. As a Flatpak, Franko does not check by itself.
+When it starts, Franko checks whether a new version is available and shows a notice if there is one. It doesn't update itself. Update the same way you installed it (system updates, your AUR helper, `flatpak update`, `winget upgrade rellit.Franko`, a new `.deb` or `.rpm`, a new AppImage, a new MSI or `.dmg`). You can turn the check off under **Settings → General**. As a Flatpak, Franko does not check by itself.
 
 ## Uninstalling
 

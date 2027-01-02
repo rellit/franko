@@ -160,18 +160,24 @@ Damit Franko Passwörter sicher speichern kann, braucht es einen **Schlüsselbun
 
 Die Pakete sind nicht signiert. Windows warnt deshalb beim Start oder blockiert sie, wenn Smart App Control aktiv ist. [Was das bedeutet und was du tun kannst](#warum-warnt-windows-vor-franko)
 
-Lade den Installer von der [Release-Seite](https://github.com/rellit/franko/releases) und führe ihn aus:
+Am einfachsten geht es mit **winget**, dem Paketmanager von Windows, in PowerShell oder im Terminal:
+
+```powershell
+winget install rellit.Franko
+```
+
+Neue Versionen erscheinen bei winget oft etwas später als auf der Release-Seite, weil Microsoft sie erst prüft.
+
+Oder lade den Installer von der [Release-Seite](https://github.com/rellit/franko/releases) und führe ihn aus:
 
 | Rechner | Datei |
 | --- | --- |
 | Intel oder AMD (x64) | `franko-<Version>-windows-x86_64.msi` |
 | ARM (z. B. Snapdragon) | `franko-<Version>-windows-aarch64.msi` |
 
-Der Installer richtet Franko für alle Benutzer ein und legt einen Eintrag im Startmenü an.
+Der Installer, auch über winget, richtet Franko für alle Benutzer ein und legt einen Eintrag im Startmenü an.
 
 Ohne Installation geht es mit dem ZIP-Archiv `franko-<Version>-windows-x86_64.zip` (bzw. `-aarch64.zip`): entpacken und `franko.exe` starten.
-
-**winget: kommt noch.** Das Paket ist eingereicht, aber noch nicht aufgenommen. Bis dahin nimm das MSI oder das ZIP.
 
 {/* Anker der anderen Sprache: src/lang-redirect.js nimmt ihn beim Umleiten mit. */}
 <span id="why-does-windows-warn-about-franko"></span>
@@ -207,7 +213,7 @@ Danach startet Franko normal.
 
 ## E-Mail-Links mit Franko öffnen
 
-Nach der Installation über `.deb`, `.rpm`, AUR oder Archiv in `~/.local` (Linux) bzw. über das MSI (Windows) kannst du Franko als Programm für E-Mail-Links wählen. Von selbst macht Franko sich nicht zum Standard.
+Nach der Installation über `.deb`, `.rpm`, AUR oder Archiv in `~/.local` (Linux) bzw. über winget oder das MSI (Windows) kannst du Franko als Programm für E-Mail-Links wählen. Von selbst macht Franko sich nicht zum Standard.
 
 - **Linux:** in den Einstellungen deines Desktops unter **Standardanwendungen** bei **E-Mail**, oder im Terminal:
 
@@ -232,7 +238,7 @@ Unter Windows zeigt `Get-FileHash franko-<Version>-windows-x86_64.msi` in PowerS
 
 ## Aktualisieren
 
-Franko prüft beim Start, ob es eine neue Version gibt, und zeigt dann einen Hinweis. Es aktualisiert sich nicht selbst. Aktualisiere über denselben Weg, über den du installiert hast (Systemupdate, dein AUR-Helfer, `flatpak update`, neues `.deb` oder `.rpm`, neues AppImage, neues MSI oder `.dmg`). Die Prüfung lässt sich unter **Einstellungen → Allgemein** abschalten. Als Flatpak prüft Franko nicht selbst.
+Franko prüft beim Start, ob es eine neue Version gibt, und zeigt dann einen Hinweis. Es aktualisiert sich nicht selbst. Aktualisiere über denselben Weg, über den du installiert hast (Systemupdate, dein AUR-Helfer, `flatpak update`, `winget upgrade rellit.Franko`, neues `.deb` oder `.rpm`, neues AppImage, neues MSI oder `.dmg`). Die Prüfung lässt sich unter **Einstellungen → Allgemein** abschalten. Als Flatpak prüft Franko nicht selbst.
 
 ## Deinstallieren
 

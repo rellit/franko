@@ -6,6 +6,10 @@ Bis zur Version 1.0 entsteht Franko in Meilensteinen ([Roadmap](docs/plan/ROADMA
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Windows: Franko gibt es jetzt über winget, `winget install rellit.Franko`.
+
 ### In Arbeit
 
 - **Bis 1.0:** Prüfung unter macOS, Durchsicht der Anwenderhilfe mit Tastatur- und Screenreader-Durchgang.
