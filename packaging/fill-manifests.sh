@@ -9,6 +9,8 @@
 #   SHA256SUMS  Prüfsummen des Releases (sha256sum-Format, Dateinamen wie in release.yml)
 #   OUT         Zielordner
 #
+#   RELEASE_DATE  Datum des Releases (JJJJ-MM-TT) für winget; ohne Angabe heute
+#
 # Ergebnis:
 #
 #   OUT/aur/franko-bin/PKGBUILD                       aus packaging/aur/franko-bin/PKGBUILD
@@ -45,7 +47,7 @@ linux_x86_64=$(sum "franko-$version-linux-x86_64.tar.gz")
 linux_aarch64=$(sum "franko-$version-linux-aarch64.tar.gz")
 msi_x86_64=$(sum "franko-$version-windows-x86_64.msi")
 msi_aarch64=$(sum "franko-$version-windows-aarch64.msi")
-date=$(date -u +%Y-%m-%d)
+date=${RELEASE_DATE:-$(date -u +%Y-%m-%d)}
 
 aur="$out/aur/franko-bin"
 mkdir -p "$aur"

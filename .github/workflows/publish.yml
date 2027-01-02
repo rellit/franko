@@ -64,6 +64,10 @@ jobs:
           version=${TAG#v}
           curl -fsSL -o SHA256SUMS \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/SHA256SUMS"
+          # Beim Nachholen eines älteren Releases zählt dessen Datum, nicht das des Laufs.
+          RELEASE_DATE=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json publishedAt --jq '.publishedAt[:10]')
+          export RELEASE_DATE
           packaging/fill-manifests.sh "$version" SHA256SUMS out
           packaging/winget/submit.sh "$version" "out/winget/manifests/r/rellit/Franko/$version"
 
